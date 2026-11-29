@@ -1924,7 +1924,11 @@
       const seq = (store.seq[route] = (store.seq[route] || 0) + 1);
       const gen = generation;
       const setting = def.setting(STATE);
-      def.rows.forEach(r => { store.entries[r] = {state: "checking", setting}; });
+      def.rows.forEach(r => {
+        const previous = store.entries[r];
+        const retrying = previous?.state === "error" || previous?.retrying === true;
+        store.entries[r] = {state: "checking", setting, retrying};
+      });
       renderOverviewStatusIfShown();
       let out;
       try {
@@ -1982,7 +1986,7 @@
         const source = e && e.at && (state === "counted" || state === "nodata" || state === "error") ? ["checked " + e.at, settingText].filter(Boolean).join(", ") : null;
         return {
           row: r.row, view: r.view, route: r.route, name: r.name, unit: r.unit,
-          state, state_text: words[state] || state,
+          state, state_text: words[state] || state, retrying: state === "checking" && e?.retrying === true,
           attention: num("attention"), warnings: num("warnings"), ok: num("ok"), other: num("other"), n_items: num("n_items"),
           detail: detail || null, source, checked_at: e && e.at ? e.at : null, setting,
           can_check: Boolean(r.route) && !(r.row === "calib" && gate),
@@ -2032,7 +2036,7 @@
     }
 
     function overviewIssues(rows) {
-      const failed = rows.filter(r => r.state === "error" || r.state === "groups_error");
+      const failed = rows.filter(r => r.state === "error" || r.state === "groups_error" || r.retrying);
       const attention = rows.filter(r => r.attention > 0);
       const warnings = rows.filter(r => r.warnings > 0 && !(r.attention > 0));
       const issues = [...failed, ...attention, ...warnings];
@@ -2045,15 +2049,15 @@
       }
       return '<ul class="issue-list">' + issues.map(r => {
         const isFailure = r.state === "error" || r.state === "groups_error";
-        const severity = isFailure ? "Check failed" : r.attention > 0 ? "Attention" : "Warning";
+        const severity = r.retrying ? "Checking…" : isFailure ? "Check failed" : r.attention > 0 ? "Attention" : "Warning";
         const unitCount = n => `${n} ${n === 1 ? r.unit.replace(/s$/, "") : r.unit}`;
         const counts = [];
         if (r.attention > 0) counts.push(unitCount(r.attention) + " requiring attention");
         if (r.warnings > 0) counts.push(unitCount(r.warnings) + " with warnings");
         const detail = isFailure ? r.detail : counts.join(" · ");
-        const retry = isFailure && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" data-row="${esc(r.row)}" data-route="${esc(r.route)}" aria-label="Retry: ${esc(r.name)}">Retry</button>` : "";
+        const retry = (isFailure || r.retrying) && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" aria-disabled="${Boolean(r.retrying)}" data-row="${esc(r.row)}" data-route="${esc(r.route)}" aria-label="Retry: ${esc(r.name)}">Retry</button>` : "";
         return `<li class="issue-row"><div class="issue-info"><strong>${esc(r.name)}</strong>
-          <span class="badge ${severity === "Warning" ? "badge-warn" : "badge-err"}">${severity}</span>
+          <span class="badge ${r.retrying ? "badge-info" : severity === "Warning" ? "badge-warn" : "badge-err"}">${severity}</span>
           <p class="sub">${esc(detail)}</p></div><div class="issue-actions">${retry}
           <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${esc(r.row)}" data-view="${esc(r.view)}" aria-label="Open: ${esc(r.name)}">Open</button></div></li>`;
       }).join("") + "</ul>";
@@ -2739,10 +2743,12 @@
     // dropped, so a slow answer for the previous group never overwrites the current one.
     let policySeq = 0;
 
-    async function loadPolicy() {
+    async function loadPolicy(ctx = {}) {
       const seq = ++policySeq;
       // What is kept belongs to the request on screen: none while another is on its way.
-      delete viewData.policy;
+      if (!ctx.inPlace) {
+        delete viewData.policy;
+      }
       const low = parseFloat(document.getElementById("inp-tau-low").value);
       const high = parseFloat(document.getElementById("inp-tau-high").value);
       const costS1 = parseFloat(document.getElementById("inp-cost-s1").value);
@@ -5130,14 +5136,14 @@
       if (STATE.view === view && line.textContent !== message) line.textContent = message;
     }
 
-    function runView(view, force = false) {
+    function runView(view, inPlace = false) {
       const def = viewDefs()[view];
       // The status block is the overview's own state: drawn on every visit, a cached one too.
       if (view === "overview") renderOverviewStatus();
       if (view === "calib") applyCalibInputs(STATE);
       if (view === "slices") applySlicesInputs(STATE);
       const sig = viewSig(view, STATE);
-      if (!force && loadedSig[view] === sig) {
+      if (!inPlace && loadedSig[view] === sig) {
         writeViewStatus(view, document.getElementById(def.container).loadMessage || "");
         rerenderView(view);
         return;
@@ -5149,7 +5155,9 @@
       const gen = generation;
       // What is kept belongs to the request it came from: a re-render until the new one answers
       // would show the old parameters' results under the new controls.
-      delete viewData[view];
+      if (!inPlace) {
+        delete viewData[view];
+      }
       const resolved = resolveGroup(STATE, GROUPS, groupsState);
       if (view === "policy") {
         policySeq += 1;  // the simulator's own guard drops any pending response
@@ -5171,6 +5179,7 @@
         return;
       }
       const ctx = {
+        inPlace,
         params: def.group ? groupParams(STATE, resolved) : {},
         dq: () => STATE.dq,
         cq: () => STATE.cq,
@@ -5187,13 +5196,18 @@
         keep: d => { viewData[view] = d; },
         isCurrent: () => viewSeq[view] === seq && generation === gen,
       };
-      showLoading(def.container);
-      writeViewStatus(view, "Loading " + name + "…");
+      if (inPlace) {
+        el.setAttribute("aria-busy", "true");
+      } else {
+        showLoading(def.container);
+        writeViewStatus(view, "Loading " + name + "…");
+      }
       run(def.loader, def.container, ctx).then(outcome => {
         if (viewSeq[view] !== seq || generation !== gen) return;
         document.getElementById(def.container).removeAttribute("aria-busy");
+        if (inPlace && outcome?.failure !== undefined) delete viewData[view];
         const message = outcome?.failure !== undefined ? "Failed to load " + name + ": " + outcome.failure
-          : outcome?.partial || "Loaded " + name + " at " + new Date().toLocaleTimeString();
+          : outcome?.partial || (inPlace ? name + " updated" : "Loaded " + name + " at " + new Date().toLocaleTimeString());
         writeViewStatus(view, message);
       });
     }
@@ -5478,7 +5492,7 @@
       const el = ev.target.closest("[data-act]");
       if (!el) return;
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim);
-      if (el.dataset.act === "ov-check") checkRoute(el.dataset.route);
+      if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();
       if (el.dataset.act === "project-open") {
         const url = projectUrl(el.dataset.id);

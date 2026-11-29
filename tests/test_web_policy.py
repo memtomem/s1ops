@@ -352,7 +352,7 @@ def _view(payload: dict | None, *, functions: str | None = None, inputs: dict | 
     answer = "throw Object.assign(new Error('boom'), {status: 500});" if payload is None else f"return {json.dumps(payload)};"
     js = f"""
 let policySeq = 0, GROUPS = [], viewData = {{}}, TSTATE = {{}};
-let STATE = {{view: "policy"}};
+let STATE = {{view: "policy"}}, viewSeq = {{}}, loadedSig = {{}}, generation = 0, groupsState = "ok";
 const els = {{}};
 const inputs = {json.dumps({**_INPUTS, **(inputs or {})})};
 const el = id => (els[id] ??= {{value: inputs[id] ?? "", textContent: "", innerHTML: "", style: {{}}}});
@@ -730,3 +730,29 @@ def test_a_sort_or_filter_survives_a_slider_move(payloads) -> None:
     assert out["sorted"] and out["filter"] and out["best"]
     assert 0 < out["count"] < out["total"] == 67 and out["csvRows"] == out["count"]
     assert out["header"].startswith("question_id,model_served,primitive,distribution,band,lo,hi,role,n,escalated,")
+
+
+@needs_node
+def test_input_recalculation_keeps_results_until_the_latest_response(payloads) -> None:
+    steps = """
+  STATE = {...defaultState(), view: "policy"};
+  const box = el("policy-container");
+  box.setAttribute = () => {};
+  box.removeAttribute = () => {};
+  runView("policy"); pending.shift().resolve(PAYLOAD); await tick();
+  const before = snapshot();
+  STATE.lo = 0.2; runView("policy", true);
+  STATE.lo = 0.1; runView("policy", true);
+  out.pending = [snapshot().html === before.html, snapshot().kept, el("loaded-at").textContent];
+  const old = pending.shift(), latest = pending.shift();
+  latest.reject(new Error("invalid policy")); await tick();
+  old.resolve(PAYLOAD); await tick();
+  out.failed = [snapshot().kept, el("loaded-at").textContent];
+  runView("policy", true); pending.shift().resolve(PAYLOAD); await tick();
+  out.recovered = [snapshot().kept, el("loaded-at").textContent];
+""".replace("PAYLOAD", json.dumps(payloads["noul"]))
+    out = _view({}, steps=steps)
+    assert out["pending"][:2] == [True, True]
+    assert out["pending"][2].startswith("Loaded Simulator at ")
+    assert out["failed"] == [False, "Failed to load Simulator: invalid policy"]
+    assert out["recovered"] == [True, "Simulator updated"]

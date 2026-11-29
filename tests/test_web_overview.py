@@ -496,11 +496,17 @@ def test_failed_report_disappears_from_attention_after_successful_retry() -> Non
   pending.shift().reject(new Error("Could not load canary")); await tick();
   out.failed = issues();
   checkRoute("drift");
+  out.retrying = issues();
+  pending.shift().reject(new Error("Still unavailable")); await tick();
+  out.failedAgain = issues();
+  checkRoute("drift");
   pending.shift().resolve({summary: {n_questions: 1, ok: 1, warn: 0, critical: 0}}); await tick();
   out.settled = issues();
 """)
     assert "Run a check" in out["idle"] and "in progress" in out["pending"]
     assert "Retry: Drift" in out["failed"] and "Could not load canary" in out["failed"]
+    assert 'aria-disabled="true"' in out["retrying"] and "Retry: Drift" in out["retrying"]
+    assert 'aria-disabled="false"' in out["failedAgain"] and "Still unavailable" in out["failedAgain"]
     assert "Retry" not in out["settled"] and "No issues in the reports with results." in out["settled"]
 
 

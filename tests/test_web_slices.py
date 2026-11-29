@@ -949,6 +949,7 @@ def test_a_show_only_column_is_shown_and_filtered_and_never_exported() -> None:
               prelude=f"const spec = {json.dumps(spec)}, rows = {json.dumps(rows)};")
     assert out == {"shown": ["a", "shown"], "data": ["a", "raw"], "csv": "a,raw\r\nx,0.12\r\ny,0.5\r\n", "hit": 1}
 
+
 @needs_node
 def test_hidden_view_completion_restores_its_own_status_on_return(client) -> None:
     out = _shell_run("""

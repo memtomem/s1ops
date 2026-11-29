@@ -240,9 +240,9 @@ def test_a_row_without_a_count_holds_null_and_shows_na(demo) -> None:
     lacking = {r["row"]: r for r in rows}
     assert lacking["policy"]["unit"] is None and lacking["lint"]["source"] is None  # null sorts last, never ""
     assert [r["state"] for r in rows] == ["none", "nostatus", "none", "none", "none", "none", "none", "none"]
-    assert _js(f"overviewStateLine({json.dumps(rows)})").startswith("8 rows: 7 not checked, 1 no status.")
+    assert _js(f"overviewStateLine({json.dumps(rows)})") == "7 Not checked · 1 No status"
     mixed = _rows({"lint": {"state": "counted", "attention": 0, "warnings": 0, "ok": None, "other": 0}, "drift": {"state": "nodata", "detail": ""}})
-    assert _js(f"overviewStateLine({json.dumps(mixed)})").startswith("8 rows: 5 not checked, 1 no status, 1 counted, 1 no data.")
+    assert _js(f"overviewStateLine({json.dumps(mixed)})") == "5 Not checked · 1 No status · 1 Counted · 1 No data"
     t = _js(f"tableHtml(overviewStatusTable({json.dumps(rows)}).spec, {json.dumps(rows)}, {{}})")
     lint_row = [tr for tr in re.findall(r"<tr>(.*?)</tr>", t, re.S) if ">Lint<" in tr][0]
     cells = re.findall(r"<td[^>]*>(.*?)</td>", lint_row, re.S)
@@ -467,6 +467,43 @@ def test_the_rendered_row_buttons_act_on_their_route_and_view() -> None:
     assert _click({"act": "ov-open", "row": "x", "view": "nowhere"}) == []
 
 
+@needs_node
+def test_overview_prioritizes_actionable_results_with_their_own_units() -> None:
+    rows = _rows({
+        "drift": {"state": "error", "detail": HOSTILE},
+        "lint": {"state": "counted", "warnings": 4, "attention": 0},
+        "slices": {"state": "counted", "attention": 3, "warnings": 2},
+        "compare": {"state": "nodata"},
+    }, gate="gated", groups=7)
+    issues = _js(f"overviewIssues({json.dumps(rows)})")
+    assert re.findall(r"<strong>([^<]+)</strong>", issues) == ["Drift", "Slices", "Lint"]
+    assert "<img" not in issues and "&lt;img" in issues
+    assert "3 groups requiring attention · 2 groups with warnings" in issues and "4 findings with warnings" in issues
+    assert "4 of 6 eligible reports checked" in _js(f"overviewProgress({json.dumps(rows)})")
+    buttons = _buttons(issues)
+    assert _click(buttons["Retry: Drift"]) == [["check", "drift"]]
+    assert _click(buttons["Open: Slices"]) == [["commit", "slices", "push"], ["focus", "nav-slices"]]
+    assert [name for name in buttons if name.startswith("Retry")] == ["Retry: Drift"]
+
+
+@needs_node
+def test_failed_report_disappears_from_attention_after_successful_retry() -> None:
+    out = _check_run("""
+  const issues = () => overviewIssues(overviewTables()["overview-views"].rows);
+  out.idle = issues();
+  checkRoute("drift");
+  out.pending = issues();
+  pending.shift().reject(new Error("Could not load canary")); await tick();
+  out.failed = issues();
+  checkRoute("drift");
+  pending.shift().resolve({summary: {n_questions: 1, ok: 1, warn: 0, critical: 0}}); await tick();
+  out.settled = issues();
+""")
+    assert "Run a check" in out["idle"] and "in progress" in out["pending"]
+    assert "Retry: Drift" in out["failed"] and "Could not load canary" in out["failed"]
+    assert "Retry" not in out["settled"] and "No issues in the reports with results." in out["settled"]
+
+
 def _live_run(active: dict) -> dict:
     """renderOverviewStatus with its table already mounted and `active` (detached) holding the focus."""
     js = f"""
@@ -498,7 +535,7 @@ process.stdout.write(JSON.stringify({{outer: status.html, line: line.textContent
 def test_a_settle_updates_the_mounted_table_in_place_and_keeps_the_focus() -> None:
     out = _live_run({"act": "ov-check", "row": "judge"})
     assert out["outer"] == "SENTINEL"  # the block (and its filter box) is not rewritten
-    assert out["line"].startswith("8 rows: 6 not checked, 1 no status, 1 counted.") and out["body"] and out["count"] == "8 rows"
+    assert out["line"] == "6 Not checked · 1 No status · 1 Counted" and out["body"] and out["count"] == "8 rows"
     assert out["focused"] == [{"act": "ov-check", "row": "judge"}]
     assert _live_run({"act": "tk-sort", "col": "attention"})["focused"] == [{"act": "tk-sort", "col": "attention"}]
     assert _live_run({"act": "tk-filter"})["focused"] == []

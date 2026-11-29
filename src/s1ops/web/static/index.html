@@ -173,6 +173,8 @@
     nav.views button[aria-selected="true"] {
       color: var(--accent);
       background: color-mix(in srgb, var(--accent) 12%, transparent);
+      box-shadow: inset 3px 0 var(--accent);
+      font-weight: 700;
     }
     nav.views .nav-step {
       font-family: var(--mono);
@@ -375,6 +377,8 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
+      min-width: 0;
+      max-width: 100%;
     }
     .control-group label {
       font-size: 11px;
@@ -433,6 +437,25 @@
       margin-bottom: 16px;
     }
     .overview-grid .card { margin-bottom: 0; }
+    .check-panel { padding: clamp(16px, 2vw, 28px); }
+    .check-head, .issue-row, .issue-actions { display: flex; align-items: center; gap: 12px; }
+    .check-head { justify-content: space-between; }
+    .check-head h2 { font-size: clamp(20px, 2vw, 28px); letter-spacing: -0.03em; margin: 0; }
+    .check-head button { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; padding: 9px 16px; }
+    .check-progress { margin: 16px 0 20px; font-variant-numeric: tabular-nums; }
+    .check-progress progress { display: block; width: 100%; height: 7px; margin-bottom: 6px; accent-color: var(--accent); }
+    #overview-status .tk-title { display: none; }
+    #overview-status .tk-toolbar { justify-content: flex-end; }
+    .check-panel h3 { border-top: 1px solid var(--border); padding-top: 16px; }
+    .issue-list { list-style: none; padding: 0; margin: 0; }
+    .issue-row { flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .issue-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .issue-info { flex: 1 1 250px; min-width: 0; overflow-wrap: anywhere; }
+    .issue-info strong { margin-right: 8px; }
+    .issue-info p { margin: 3px 0 0; }
+    .issue-actions { gap: 6px; }
+    .table-scroll { overflow-x: auto; }
+    #overview-container .card > .sub { overflow-wrap: anywhere; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
     .review-strip { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
     .review-strip button { min-width: 2.6em; }
@@ -561,7 +584,10 @@
         border-right: none;
         border-bottom: 1px solid var(--border);
       }
-      nav.views button { white-space: nowrap; }
+      nav.views button { white-space: nowrap; flex: none; }
+      nav.views button[aria-selected="true"] { box-shadow: inset 0 -3px var(--accent); }
+      .layout { grid-template-rows: max-content 1fr; }
+      :root[data-scope="registry"] .layout { grid-template-rows: 1fr; }
       nav.views .nav-section {
         align-self: center;
         margin: 0 4px 0 12px;
@@ -570,6 +596,8 @@
         white-space: nowrap;
       }
       .filter-bar { padding: 8px 16px; }
+      .filter-bar.filter-off:has(#btn-clear-group[hidden]) :is(label[for="flt-group"], #flt-group) { display: none; }
+      .project-tools, .header-tools { max-width: 100%; }
       main { padding: 16px 16px 40px; }
     }
   </style>
@@ -1732,17 +1760,17 @@
         </div>
         <div class="card">
           <h3>Groups</h3>
-          ${groups.length ? `<table>
+          ${groups.length ? `<div class="table-scroll"><table>
             <thead><tr><th>Question ID</th><th>Model Served</th><th>Primitive</th><th>Records</th><th>Fit</th><th></th></tr></thead>
             <tbody>${groupRows}</tbody>
-          </table>` : '<div class="sub">No records with a served model in this workspace.</div>'}
+          </table></div>` : '<div class="sub">No records with a served model in this workspace.</div>'}
         </div>
         <div class="card">
           <h3>Workspace files</h3>
-          <table>
+          <div class="table-scroll"><table>
             <thead><tr><th>File</th><th>Status</th><th>Feeds</th><th>Written by</th></tr></thead>
             <tbody>${fileRows}</tbody>
-          </table>
+          </table></div>
           <div class="sub">Workspace: <span class="mono">${esc(data.workspace)}</span></div>
         </div>`;
     }
@@ -1979,17 +2007,58 @@
     function overviewStateLine(rows) {
       const order = [];
       rows.forEach(r => { if (!order.includes(r.state_text)) order.push(r.state_text); });
-      return `${rows.length} rows: ` + order.map(w => `${rows.filter(r => r.state_text === w).length} ${w.toLowerCase()}`).join(", ") +
-        ". Counts are of each row's own unit and are not added across rows; Not checked and No data are not OK.";
+      return order.map(w => `${rows.filter(r => r.state_text === w).length} ${w}`).join(" · ");
+    }
+
+    function overviewProgress(rows) {
+      const eligible = rows.filter(r => r.can_check);
+      const finished = eligible.filter(r => ["error", "counted", "nodata"].includes(r.state)).length;
+      return `<progress aria-label="Reports checked" value="${finished}" max="${eligible.length}"></progress>
+        <strong>${finished} of ${eligible.length} eligible reports checked</strong>`;
+    }
+
+    function overviewIssues(rows) {
+      const failed = rows.filter(r => r.state === "error" || r.state === "groups_error");
+      const attention = rows.filter(r => r.attention > 0);
+      const warnings = rows.filter(r => r.warnings > 0 && !(r.attention > 0));
+      const issues = [...failed, ...attention, ...warnings];
+      if (!issues.length) {
+        const message = rows.some(r => r.state === "checking") ? "Checks in progress. No issues reported so far."
+          : rows.some(r => r.state === "counted") ? "No issues in the reports with results."
+          : rows.some(r => r.state === "nodata") ? "No findings available from the completed checks."
+          : "Run a check to see findings here.";
+        return `<div class="sub">${message}</div>`;
+      }
+      return '<ul class="issue-list">' + issues.map(r => {
+        const isFailure = r.state === "error" || r.state === "groups_error";
+        const severity = isFailure ? "Check failed" : r.attention > 0 ? "Attention" : "Warning";
+        const unitCount = n => `${n} ${n === 1 ? r.unit.replace(/s$/, "") : r.unit}`;
+        const counts = [];
+        if (r.attention > 0) counts.push(unitCount(r.attention) + " requiring attention");
+        if (r.warnings > 0) counts.push(unitCount(r.warnings) + " with warnings");
+        const detail = isFailure ? r.detail : counts.join(" · ");
+        const retry = isFailure && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" data-row="${esc(r.row)}" data-route="${esc(r.route)}" aria-label="Retry: ${esc(r.name)}">Retry</button>` : "";
+        return `<li class="issue-row"><div class="issue-info"><strong>${esc(r.name)}</strong>
+          <span class="badge ${severity === "Warning" ? "badge-warn" : "badge-err"}">${severity}</span>
+          <p class="sub">${esc(detail)}</p></div><div class="issue-actions">${retry}
+          <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${esc(r.row)}" data-view="${esc(r.view)}" aria-label="Open: ${esc(r.name)}">Open</button></div></li>`;
+      }).join("") + "</ul>";
     }
 
     function overviewStatusHtml(t, tstate) {
       return `
+        <section class="card check-panel" aria-labelledby="check-title">
+          <div class="check-head"><h2 id="check-title">Workspace checks</h2>
+            <button type="button" class="tool" id="overview-check-all" data-act="ov-check-all">Check all</button></div>
+          <div class="check-progress">
+            <div id="overview-progress">${overviewProgress(t.rows)}</div>
+            <div class="sub" role="status" id="overview-status-line">${esc(overviewStateLine(t.rows))}</div>
+          </div>
+          <h3>Needs attention</h3><div id="overview-issues">${overviewIssues(t.rows)}</div>
+        </section>
         <div class="card">
           <h3>Status of each view</h3>
-          <div class="sub">Each count is of the row's unit: every item once, at the worst status badge its view shows for it (Attention: error, Warnings: warning, Other: neither, OK: only good ones). Check requests a view's report; Check all requests every view's, except calibration past ${auditListLimit()} labeled groups.</div>
-          <div style="margin:8px 0;"><button type="button" class="tool" data-act="ov-check-all">Check all</button>
-            <span id="overview-status-line" class="sub">${esc(overviewStateLine(t.rows))}</span></div>
+          <div class="sub">Each item counts once under its most severe status. Check all skips calibration above ${auditListLimit()} labeled groups.</div>
           ${tableHtml(t.spec, t.rows, tstate)}
         </div>`;
     }
@@ -2007,6 +2076,8 @@
       const active = document.activeElement;
       const box = tableBox(t.spec.id);
       if (box && el.contains(box)) {
+        document.getElementById("overview-progress").innerHTML = overviewProgress(t.rows);
+        document.getElementById("overview-issues").innerHTML = overviewIssues(t.rows);
         document.getElementById("overview-status-line").textContent = overviewStateLine(t.rows);
         refreshTable(t.spec.id);
       } else {
@@ -2017,8 +2088,10 @@
       const act = active && active.dataset ? active.dataset.act : "";
       if ((act === "ov-check" || act === "ov-open" || act === "tk-sort") && !el.contains(active)) {
         const key = act === "tk-sort" ? "col" : "row";
-        const next = Array.from(el.querySelectorAll("button[data-act]")).find(b => b.dataset.act === act && b.dataset[key] === active.dataset[key]);
+        const next = Array.from(el.querySelectorAll("button[data-act]")).find(b =>
+          b.dataset.act === act && b.dataset[key] === active.dataset[key] && b.dataset.issue === active.dataset.issue);
         if (next) next.focus();
+        else if (active.dataset.issue) document.getElementById("overview-check-all").focus();
       }
     }
 
@@ -4977,10 +5050,29 @@
     function activateView(view) {
       document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
         const on = btn.dataset.view === view;
+        const reveal = on && btn.getAttribute("aria-selected") !== "true";
         btn.setAttribute("aria-selected", on ? "true" : "false");
         btn.tabIndex = on ? 0 : -1;
+        if (reveal) revealNavTab(btn);
       });
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
+    }
+
+    // Scroll only the horizontal tab strip. Restoring a link must not move the document vertically.
+    function revealNavTab(btn) {
+      const nav = btn.parentElement;
+      if (nav.getAttribute("aria-orientation") !== "horizontal") return;
+      const bounds = nav.getBoundingClientRect();
+      const tab = btn.getBoundingClientRect();
+      if (tab.left < bounds.left) nav.scrollLeft += tab.left - bounds.left - 4;
+      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right + 4;
+    }
+
+    function syncNavOrientation(media) {
+      const nav = document.querySelector("nav.views");
+      nav.setAttribute("aria-orientation", media.matches ? "horizontal" : "vertical");
+      const active = nav.querySelector('[aria-selected="true"]');
+      if (active && media.matches) revealNavTab(active);
     }
 
     // A picker's value. An unresolved group gets an entry of its own, so the picker never shows
@@ -5332,6 +5424,9 @@
     }
 
     applyTheme(readTheme());
+    const narrowNav = window.matchMedia("(max-width: 860px)");
+    syncNavOrientation(narrowNav);
+    narrowNav.addEventListener("change", syncNavOrientation);
     document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
       btn.addEventListener("click", () => commit({...STATE, view: btn.dataset.view}, "push"));
     });

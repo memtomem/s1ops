@@ -7,6 +7,7 @@
   <style>
     /* Light by default; dark from the system unless the viewer picked light, or when picked. */
     :root {
+      scroll-padding-top: calc(var(--filter-height, 0px) + 4px);
       color-scheme: light;
       --bg: #f5f7fa;
       --panel: #ffffff;
@@ -212,7 +213,7 @@
     .filter-bar select { max-width: min(520px, 100%); }
     .filter-bar .filter-note { font-size: 12px; color: var(--muted); }
     .filter-bar.filter-off select { opacity: 0.55; }
-    .filter-bar .loaded-at { margin-left: auto; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    .filter-bar .loaded-at { min-width: 0; max-width: 100%; overflow-wrap: anywhere; margin-left: auto; font-size: 11px; color: var(--muted); font-family: var(--mono); }
     main {
       max-width: 1360px;
       padding: 20px 24px 48px;
@@ -639,10 +640,11 @@
         <span class="filter-note" id="flt-note" aria-live="polite"></span>
         <button type="button" class="tool" id="btn-clear-group" hidden>Clear group</button>
         <button type="button" class="tool" id="btn-refresh">Refresh</button>
-        <span class="loaded-at" id="loaded-at"></span>
+        <span class="loaded-at" id="loaded-at" role="status"></span>
       </div>
   <main>
     <section id="tab-overview" class="tab-pane active" role="tabpanel" aria-labelledby="nav-overview">
+      <div id="check-announcement" class="sr-only" role="status"></div>
       <div id="overview-status"></div>
       <div id="overview-container">Loading overview...</div>
     </section>
@@ -964,6 +966,7 @@
     function run(loader, containerId, ctx) {
       return loader(ctx).catch(err => {
         if (!isStale(ctx)) showError(containerId, err);
+        return {failure: String(err.message).split(/\r?\n/)[0]};
       });
     }
 
@@ -1914,7 +1917,7 @@
 
     // Request a route and settle its rows. Only the latest request of the route, of the current
     // generation, writes (success or failure), as every view's loader.
-    async function checkRoute(route) {
+    async function checkRoute(route, announce = true) {
       const def = overviewRoutes()[route];
       if (!def) return;
       const store = overviewStore();
@@ -1935,12 +1938,23 @@
       const at = new Date().toLocaleTimeString();
       def.rows.forEach(r => { live.entries[r] = {...out[r], setting, at}; });
       renderOverviewStatusIfShown();
+      if (announce && STATE.view === "overview") {
+        const rows = overviewTables()["overview-views"].rows.filter(r => def.rows.includes(r.row));
+        document.getElementById("check-announcement").textContent = rows.map(r => r.name + ": " + r.state_text +
+          (r.state === "error" ? ". " + r.detail : r.state === "counted" ? ". Attention: " + (r.attention ?? 0) + ", warnings: " + (r.warnings ?? 0) : "")).join(". ");
+      }
     }
 
-    function checkAllRoutes() {
-      Object.keys(overviewRoutes()).forEach(route => {
-        if (route !== "audit" || calibGate(GROUPS, groupsState) === "") checkRoute(route);
-      });
+    async function checkAllRoutes() {
+      const store = overviewStore();
+      const batch = store.batch = (store.batch || 0) + 1;
+      const line = document.getElementById("check-announcement");
+      line.textContent = "Checking workspace reports.";
+      const routes = Object.keys(overviewRoutes()).filter(route => route !== "audit" || !calibGate(GROUPS, groupsState));
+      await Promise.all(routes.map(route => checkRoute(route, false)));
+      if (store === overviewStore() && batch === store.batch && STATE.view === "overview") {
+        line.textContent = overviewStateLine(overviewTables()["overview-views"].rows);
+      }
     }
 
     // The table's rows from the store and the calibration gate. A count a row lacks is null.
@@ -2052,7 +2066,7 @@
             <button type="button" class="tool" id="overview-check-all" data-act="ov-check-all">Check all</button></div>
           <div class="check-progress">
             <div id="overview-progress">${overviewProgress(t.rows)}</div>
-            <div class="sub" role="status" id="overview-status-line">${esc(overviewStateLine(t.rows))}</div>
+            <div class="sub" id="overview-status-line">${esc(overviewStateLine(t.rows))}</div>
           </div>
           <h3>Needs attention</h3><div id="overview-issues">${overviewIssues(t.rows)}</div>
         </section>
@@ -2827,7 +2841,7 @@
     ["inp-tau-low", "inp-tau-high", "inp-cost-s1", "inp-cost-s2", "inp-err-budget"].forEach(id => {
       document.getElementById(id).addEventListener("input", () => {
         if (id === "inp-tau-low" || id === "inp-tau-high") pushBand(id);
-        if (keepPolicyInputs() && policyReady()) run(loadPolicy, "policy-container");
+        if (keepPolicyInputs() && policyReady()) runView("policy", true);
       });
     });
     ["inp-group", "inp-dist"].forEach(id => {
@@ -2836,7 +2850,7 @@
           pickGroup(document.getElementById(id).value);
           return;
         }
-        if (keepPolicyInputs() && policyReady()) run(loadPolicy, "policy-container");
+        if (keepPolicyInputs() && policyReady()) runView("policy", true);
       });
     });
 
@@ -3131,6 +3145,11 @@
       // error card for a later re-render or table action to read.
       document.getElementById("slices-container").innerHTML = renderSlices(d, ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);
+      const failures = [["Slices", d.slicesError], ["Label audit", d.labelsError]].filter(([, err]) => err);
+      if (failures.length) {
+        const details = failures.map(([name, err]) => name + ": " + err.message.split(/\r?\n/)[0]).join(". ");
+        return failures.length === 2 ? {failure: details} : {partial: "Partially loaded Slices. Failed to load " + details};
+      }
     }
 
     // What a rejected request leaves for its card: the message and the status `errorKind` reads,
@@ -5104,14 +5123,22 @@
       document.getElementById("btn-clear-group").hidden = resolved.status === "none";
     }
 
-    function runView(view) {
+    function writeViewStatus(view, message) {
+      const el = document.getElementById(viewDefs()[view].container);
+      el.loadMessage = message;
+      const line = document.getElementById("loaded-at");
+      if (STATE.view === view && line.textContent !== message) line.textContent = message;
+    }
+
+    function runView(view, force = false) {
       const def = viewDefs()[view];
       // The status block is the overview's own state: drawn on every visit, a cached one too.
       if (view === "overview") renderOverviewStatus();
       if (view === "calib") applyCalibInputs(STATE);
       if (view === "slices") applySlicesInputs(STATE);
       const sig = viewSig(view, STATE);
-      if (loadedSig[view] === sig) {
+      if (!force && loadedSig[view] === sig) {
+        writeViewStatus(view, document.getElementById(def.container).loadMessage || "");
         rerenderView(view);
         return;
       }
@@ -5129,7 +5156,9 @@
         applyPolicyInputs(STATE);  // a blocked simulator still shows the link's settings
       }
       const el = document.getElementById(def.container);
+      const name = {policy: "Simulator", calib: "Calibration"}[view] || view[0].toUpperCase() + view.slice(1);
       if (def.group && !groupReady(resolved)) {
+        writeViewStatus(view, name + ": " + filterNote(view, resolved, STATE));
         el.removeAttribute("aria-busy");
         el.innerHTML = groupBlockedHtml(resolved);
         return;
@@ -5137,6 +5166,7 @@
       const mode = view === "calib" ? auditMode(resolved, GROUPS, groupsState) : "";
       if (mode === "wait" || mode === "error") {
         el.removeAttribute("aria-busy");
+        writeViewStatus(view, mode === "wait" ? "Waiting for groups" : "Failed to load groups");
         el.innerHTML = auditModeHtml(mode, groupsError);
         return;
       }
@@ -5158,10 +5188,13 @@
         isCurrent: () => viewSeq[view] === seq && generation === gen,
       };
       showLoading(def.container);
-      run(def.loader, def.container, ctx).finally(() => {
+      writeViewStatus(view, "Loading " + name + "…");
+      run(def.loader, def.container, ctx).then(outcome => {
         if (viewSeq[view] !== seq || generation !== gen) return;
         document.getElementById(def.container).removeAttribute("aria-busy");
-        document.getElementById("loaded-at").textContent = "Loaded " + new Date().toLocaleTimeString();
+        const message = outcome?.failure !== undefined ? "Failed to load " + name + ": " + outcome.failure
+          : outcome?.partial || "Loaded " + name + " at " + new Date().toLocaleTimeString();
+        writeViewStatus(view, message);
       });
     }
 
@@ -5221,7 +5254,9 @@
       if (!entry || !box) return;
       const st = tableState(TSTATE, id);
       box.querySelector(".tk-body").innerHTML = tableBodyHtml(entry.spec, entry.rows, st);
-      box.querySelector(".tk-count").textContent = tableCountText(viewRows(entry.spec, entry.rows, st).length, entry.rows.length);
+      const count = box.querySelector(".tk-count");
+      const text = tableCountText(viewRows(entry.spec, entry.rows, st).length, entry.rows.length);
+      if (count.textContent !== text) count.textContent = text;
     }
 
     function sortTable(id, col) {
@@ -5423,6 +5458,10 @@
       render();
     }
 
+    const filterBar = document.getElementById("filter-bar");
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
+    }).observe(filterBar, {box: "border-box"});
     applyTheme(readTheme());
     const narrowNav = window.matchMedia("(max-width: 860px)");
     syncNavOrientation(narrowNav);

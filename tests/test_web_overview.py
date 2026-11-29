@@ -519,7 +519,7 @@ const status = {{html: "SENTINEL", set innerHTML(v) {{ this.html = v; }}, get in
   querySelectorAll: () => [button({{act: "ov-check", row: "compare"}}), button({{act: "ov-check", row: "judge"}}),
     button({{act: "tk-sort", col: "ok"}}), button({{act: "tk-sort", col: "attention"}})]}};
 const line = {{textContent: "old"}};
-const document = {{getElementById: id => id === "overview-status" ? status : line, querySelectorAll: () => [box],
+const document = {{getElementById: id => id === "overview-status" ? status : id === "overview-check-all" ? button(id) : line, querySelectorAll: () => [box],
   activeElement: {{dataset: {json.dumps(active)}}}}};
 {_all_functions()}
 STATE = {{...defaultState(), view: "overview"}};
@@ -539,3 +539,19 @@ def test_a_settle_updates_the_mounted_table_in_place_and_keeps_the_focus() -> No
     assert out["focused"] == [{"act": "ov-check", "row": "judge"}]
     assert _live_run({"act": "tk-sort", "col": "attention"})["focused"] == [{"act": "tk-sort", "col": "attention"}]
     assert _live_run({"act": "tk-filter"})["focused"] == []
+    assert _live_run({"act": "ov-check", "row": "drift", "issue": "true"})["focused"] == ["overview-check-all"]
+
+
+@needs_node
+def test_batch_announces_start_and_completion_only() -> None:
+    out = _check_run("""
+  const messages = [];
+  Object.defineProperty(el("check-announcement"), "textContent", {set: v => messages.push(v)});
+  const done = checkAllRoutes();
+  pending.shift().reject(new Error("failed")); await tick();
+  out.mid = messages.slice();
+  pending.forEach(p => p.reject(new Error("failed"))); await done;
+  out.end = messages.slice();
+""")
+    assert out["mid"] == ["Checking workspace reports."]
+    assert out["end"] == ["Checking workspace reports.", "7 Error · 1 No status"]

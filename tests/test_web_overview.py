@@ -496,11 +496,17 @@ def test_failed_report_disappears_from_attention_after_successful_retry() -> Non
   pending.shift().reject(new Error("Could not load canary")); await tick();
   out.failed = issues();
   checkRoute("drift");
+  out.retrying = issues();
+  pending.shift().reject(new Error("Still unavailable")); await tick();
+  out.failedAgain = issues();
+  checkRoute("drift");
   pending.shift().resolve({summary: {n_questions: 1, ok: 1, warn: 0, critical: 0}}); await tick();
   out.settled = issues();
 """)
     assert "Run a check" in out["idle"] and "in progress" in out["pending"]
     assert "Retry: Drift" in out["failed"] and "Could not load canary" in out["failed"]
+    assert 'aria-disabled="true"' in out["retrying"] and "Retry: Drift" in out["retrying"]
+    assert 'aria-disabled="false"' in out["failedAgain"] and "Still unavailable" in out["failedAgain"]
     assert "Retry" not in out["settled"] and "No issues in the reports with results." in out["settled"]
 
 
@@ -519,7 +525,7 @@ const status = {{html: "SENTINEL", set innerHTML(v) {{ this.html = v; }}, get in
   querySelectorAll: () => [button({{act: "ov-check", row: "compare"}}), button({{act: "ov-check", row: "judge"}}),
     button({{act: "tk-sort", col: "ok"}}), button({{act: "tk-sort", col: "attention"}})]}};
 const line = {{textContent: "old"}};
-const document = {{getElementById: id => id === "overview-status" ? status : line, querySelectorAll: () => [box],
+const document = {{getElementById: id => id === "overview-status" ? status : id === "overview-check-all" ? button(id) : line, querySelectorAll: () => [box],
   activeElement: {{dataset: {json.dumps(active)}}}}};
 {_all_functions()}
 STATE = {{...defaultState(), view: "overview"}};
@@ -539,3 +545,19 @@ def test_a_settle_updates_the_mounted_table_in_place_and_keeps_the_focus() -> No
     assert out["focused"] == [{"act": "ov-check", "row": "judge"}]
     assert _live_run({"act": "tk-sort", "col": "attention"})["focused"] == [{"act": "tk-sort", "col": "attention"}]
     assert _live_run({"act": "tk-filter"})["focused"] == []
+    assert _live_run({"act": "ov-check", "row": "drift", "issue": "true"})["focused"] == ["overview-check-all"]
+
+
+@needs_node
+def test_batch_announces_start_and_completion_only() -> None:
+    out = _check_run("""
+  const messages = [];
+  Object.defineProperty(el("check-announcement"), "textContent", {set: v => messages.push(v)});
+  const done = checkAllRoutes();
+  pending.shift().reject(new Error("failed")); await tick();
+  out.mid = messages.slice();
+  pending.forEach(p => p.reject(new Error("failed"))); await done;
+  out.end = messages.slice();
+""")
+    assert out["mid"] == ["Checking workspace reports."]
+    assert out["end"] == ["Checking workspace reports.", "7 Error · 1 No status"]

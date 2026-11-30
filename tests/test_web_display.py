@@ -135,7 +135,7 @@ def test_a_handle_moved_past_the_other_pushes_it(noul, moved, lo, hi, expected) 
 def test_each_slider_has_one_input_listener_that_pushes_before_loading() -> None:
     script = HTML[HTML.index("<script>"):HTML.index("</script>")]
     wiring = re.search(r'\["inp-tau-low", "inp-tau-high", "inp-cost-s1", "inp-cost-s2", "inp-err-budget"\]\.forEach\(id => \{.*?\n    \}\);', script, re.S).group(0)
-    assert wiring.index("pushBand(id)") < wiring.index("run(loadPolicy")
+    assert wiring.index("pushBand(id)") < wiring.index('runView("policy", true)')
     assert wiring.count('addEventListener("input"') == 1
     # The page's one other input listener is the table kit's filter box, which never loads.
     rest = script.replace(wiring, "")

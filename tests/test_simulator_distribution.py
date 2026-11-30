@@ -98,7 +98,7 @@ def test_explicit_raw_does_not_read_calib(tmp_path) -> None:
 
 def test_the_policy_tab_sends_use_calib_only_when_chosen() -> None:
     html = STATIC.read_text()
-    body = html[html.index("async function loadPolicy()"):html.index('["inp-group", "inp-dist"].forEach')]
+    body = html[html.index("async function loadPolicy("):html.index('["inp-group", "inp-dist"].forEach')]
     assert 'const dist = document.getElementById("inp-dist").value;' in body
     assert 'if (dist) params.set("use_calib", dist);' in body
     assert body.index('params.set("use_calib"') < body.index("fetchJson(`/api/simulate-policy?${params}`)")

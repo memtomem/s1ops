@@ -149,7 +149,7 @@ def test_index_html_drops_stale_simulator_responses() -> None:
     # A response for an earlier pick must not overwrite the current one, success or error
     # (checked in headless Chrome by delaying one group's responses; here the guard's wiring).
     html = (STATIC_DIR / "index.html").read_text()
-    body = html[html.index("async function loadPolicy()"):html.index('["inp-group", "inp-dist"].forEach')]
+    body = html[html.index("async function loadPolicy("):html.index('["inp-group", "inp-dist"].forEach')]
     assert "const seq = ++policySeq;" in body
     assert body.count("if (seq !== policySeq) return;") == 2
     assert body.index("if (seq !== policySeq) return;") < body.index("const b = d.band_supported")

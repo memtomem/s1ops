@@ -755,6 +755,7 @@ SETTLE_STEPS = """
   if (payload.slices.detail) s.reject(fail(payload.slices)); else s.resolve(payload.slices);
   if (payload.labels.detail) l.reject(fail(payload.labels)); else l.resolve(payload.labels);
   await tick(); await tick();
+  out.status = el("loaded-at").textContent;
   out.html = shown();
   out.kept = "slices" in viewData;
   out.tables = Object.keys(currentTables()).map(k => k.split(":")[1].replace(/-\\d+$/, ""));
@@ -774,6 +775,7 @@ def test_a_broken_fit_file_hides_only_the_ranking(failing) -> None:
     payload = {k: failing["labels"][k] for k in ("slices", "labels")}
     out = _shell_run(SETTLE_STEPS, payload)
     assert out["html"].count("<h3>Group:") == len(payload["slices"]["groups"]) >= 1
+    assert out["status"].startswith("Partially loaded Slices. Failed to load Label audit")
     assert LABELS_HEAD in out["html"] and _error(out["html"], payload["labels"]["detail"])
     assert "Blind Label Audit: disagreement candidates" not in out["html"] and SLICES_HEAD not in out["html"]
     assert out["kept"] is True and out["tables"] == ["answerability", "errors"] * len(payload["slices"]["groups"])
@@ -839,6 +841,8 @@ def test_a_ranking_with_no_records_registers_no_table_to_export(tmp_path) -> Non
 
 
 STALE_MIXED_STEPS = """
+  let clock = 0;
+  Date.prototype.toLocaleTimeString = () => String(++clock);
   const writes = [];
   Object.defineProperty(el("loaded-at"), "textContent", {set(v) { writes.push(v); }, get() { return writes.length ? writes[writes.length - 1] : ""; }});
   const old = (p, msg) => p.url.startsWith(msg[0]) ? p.reject(Object.assign(new Error(msg[1]), {status: 400})) : p.resolve(p.url.startsWith("/api/slices") ? payload.slices : payload.labels);
@@ -870,7 +874,7 @@ STALE_MIXED_STEPS = """
 @needs_node
 def test_an_older_half_failed_pair_never_replaces_a_newer_one(client) -> None:
     d = _view(client)
-    assert _shell_run(STALE_MIXED_STEPS, d) == {"settings": [True, True, True, True, 1], "refresh": [True, False, True, True]}
+    assert _shell_run(STALE_MIXED_STEPS, d) == {"settings": [True, True, True, True, 2], "refresh": [True, False, True, True]}
     # Each guard is seen: without the loader's, the older pair is drawn and kept; without the
     # shell's, "Loaded" is written for it.
     loader = _shell_run(STALE_MIXED_STEPS, d, functions=_mutated(*NO_LOADER_GUARD))
@@ -944,3 +948,22 @@ def test_a_show_only_column_is_shown_and_filtered_and_never_exported() -> None:
     out = _js("({shown: shownColumns(spec).map(c => c.key), data: dataColumns(spec).map(c => c.key), csv: toCsv(spec, rows), hit: filterRows(spec, rows, '12.0').length})",
               prelude=f"const spec = {json.dumps(spec)}, rows = {json.dumps(rows)};")
     assert out == {"shown": ["a", "shown"], "data": ["a", "raw"], "csv": "a,raw\r\nx,0.12\r\ny,0.5\r\n", "hit": 1}
+
+
+@needs_node
+def test_hidden_view_completion_restores_its_own_status_on_return(client) -> None:
+    out = _shell_run("""
+  runView("slices");
+  STATE.view = "lint";
+  el("loaded-at").textContent = "Loading Lint…";
+  answer(); await tick();
+  out.hidden = el("loaded-at").textContent;
+  const settled = el("slices-container").loadMessage;
+  STATE.view = "slices"; runView("slices");
+  out.cached = el("loaded-at").textContent === settled && settled.startsWith("Loaded Slices at ");
+  out.requests = pending.length;
+  STATE.qid = "waiting"; STATE.model = "m"; STATE.prim = "noul"; groupsState = "loading";
+  runView("slices");
+  out.wait = el("loaded-at").textContent;
+""", _view(client))
+    assert out == {"hidden": "Loading Lint…", "cached": True, "requests": 0, "wait": "Slices: Loading the labeled groups…"}

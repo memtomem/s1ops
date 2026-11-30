@@ -464,7 +464,7 @@ REFRESH_STEPS = """
 
 @needs_node
 def test_a_request_a_refresh_outdated_keeps_and_renders_nothing(payloads) -> None:
-    assert _shell_run(REFRESH_STEPS, payloads["noul"]) == {"kept": False, "rendered": False, "loadedAt": ""}
+    assert _shell_run(REFRESH_STEPS, payloads["noul"]) == {"kept": False, "rendered": False, "loadedAt": "Loading Calibration…"}
 
 
 @needs_node
@@ -473,3 +473,15 @@ def test_the_refresh_check_catches_a_missing_generation_guard(payloads) -> None:
     functions = functions.replace("if (viewSeq[view] !== seq || generation !== gen) return;", "if (viewSeq[view] !== seq) return;")
     out = _shell_run(REFRESH_STEPS, payloads["noul"], functions=functions)
     assert out["kept"] is True and out["rendered"] is True and out["loadedAt"].startswith("Loaded ")
+
+
+@needs_node
+def test_failed_request_announces_only_the_first_error_line(payloads) -> None:
+    out = _shell_run("""
+  runView("calib");
+  pending.shift().reject(new Error("bad fits.json\\nextra detail"));
+  await tick();
+  out.status = el("loaded-at").textContent;
+  out.busy = "aria-busy" in el("calib-container").attrs;
+""", payloads["noul"])
+    assert out == {"status": "Failed to load Calibration: bad fits.json", "busy": False}

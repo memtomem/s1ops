@@ -756,3 +756,43 @@ def test_input_recalculation_keeps_results_until_the_latest_response(payloads) -
     assert out["pending"][2].startswith("Loaded Simulator at ")
     assert out["failed"] == [False, "Failed to load Simulator: invalid policy"]
     assert out["recovered"] == [True, "Simulator updated"]
+
+
+@needs_node
+def test_unresolved_group_keeps_band_labels_in_sync_from_link_and_slider() -> None:
+    js = f"""
+{TYPING}
+let viewSeq = {{}};
+const urls = [];
+const fetchJson = async url => {{ urls.push(url); return {{}}; }};
+const box = el("policy-container");
+box.setAttribute = () => {{}};
+box.removeAttribute = () => {{}};
+{_all_functions()}
+STATE = parseHash("#/policy?qid=q-nope&model=m&prim=noul&lo=0.4&hi=0.6");
+runView("policy");
+const afterLink = {{
+  ready: policyReady(),
+  lo: el("inp-tau-low").value,
+  hi: el("inp-tau-high").value,
+  lblLo: el("lbl-tau-low").textContent,
+  lblHi: el("lbl-tau-high").textContent,
+  urls: urls.length,
+}};
+el("inp-tau-low").value = "0.8";
+pushBand("inp-tau-low");
+const kept = keepPolicyInputs();
+const afterSlide = {{
+  ready: policyReady(),
+  kept,
+  lo: el("inp-tau-low").value,
+  hi: el("inp-tau-high").value,
+  lblLo: el("lbl-tau-low").textContent,
+  lblHi: el("lbl-tau-high").textContent,
+  urls: urls.length,
+}};
+process.stdout.write(JSON.stringify({{afterLink, afterSlide}}));
+"""
+    out = _node(js)
+    assert out["afterLink"] == {"ready": False, "lo": "0.4", "hi": "0.6", "lblLo": "0.40", "lblHi": "0.60", "urls": 0}
+    assert out["afterSlide"] == {"ready": False, "kept": True, "lo": "0.8", "hi": "0.8", "lblLo": "0.80", "lblHi": "0.80", "urls": 0}

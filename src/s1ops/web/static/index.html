@@ -2765,8 +2765,7 @@
       const costS1 = parseFloat(document.getElementById("inp-cost-s1").value);
       const costS2 = parseFloat(document.getElementById("inp-cost-s2").value);
       const budget = parseFloat(document.getElementById("inp-err-budget").value);
-      document.getElementById("lbl-tau-low").textContent = low.toFixed(2);
-      document.getElementById("lbl-tau-high").textContent = high.toFixed(2);
+      setBandLabels(low, high);
 
       const params = new URLSearchParams({tau_low: low, tau_high: high, cost_s1: costS1, cost_sys2: costS2, error_budget: budget});
       // Auto sends no use_calib: the server picks, and the response says which it used.
@@ -5387,12 +5386,18 @@
       el.value = String(v);
     }
 
+    function setBandLabels(lo, hi) {
+      document.getElementById("lbl-tau-low").textContent = Number(lo).toFixed(2);
+      document.getElementById("lbl-tau-high").textContent = Number(hi).toFixed(2);
+    }
+
     // The simulator's inputs from the state, before its loader reads them. The group picker is set
     // only for a resolved group or none; an unresolved one keeps its own entry (syncFilterBar).
     function applyPolicyInputs(st) {
       document.getElementById("inp-dist").value = st.dist;
       setNumberInput("inp-tau-low", st.lo);
       setNumberInput("inp-tau-high", st.hi);
+      setBandLabels(st.lo, st.hi);
       setNumberInput("inp-cost-s1", st.cs1);
       setNumberInput("inp-cost-s2", st.cs2);
       setNumberInput("inp-err-budget", st.budget);

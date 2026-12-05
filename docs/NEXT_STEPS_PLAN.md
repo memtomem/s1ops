@@ -1,13 +1,14 @@
 # `s1ops` 후속 확장 계획서 (Phase 4 & Ecosystem Integration Plan)
 
-> **현재 상태 요약 (`v0.2.0`, Commit `2fa8405`)**
-> - **완료된 범위 (Phase 1 ~ Phase 3)**:
+> **현재 상태 요약 (`v0.14.0` + `origin/main` `20ecf99`)**
+> - **완료된 범위 (Phase 1 ~ Phase 4 대부분)**:
 >   - 벤더 중립 계약(`questions.py`, `records.py`, `schemas.py`) 및 예산 안전 원장(`ledger/journal.py`)
 >   - 정적 문항 린터(`JL000`–`JL060`) 및 Noul/Choice Twin · Inverse 프로브 일관성 감사(`lint/`)
 >   - 보정 전/후 평가(`eval/metrics.py`, `audit.py`), 다중 백엔드 Shadow 비교(`compare.py`), 루브릭 심사자 합의도(`judge.py`)
->   - 사후 보정 컴파일러(`improve/calibrate.py`), 임계값/에스컬레이션 밴드 파레토 튜너(`policy.py`), 슬라이스 분석(`slices.py`), 블라인드 라벨 감사(`labelaudit.py`)
->   - 분포/모델 드리프트 모니터(`monitor/drift.py`), 예산 안전 프로브 러너(`monitor/runner.py`), 런타임 이진 게이트(`runtime/gate.py`)
->   - `safe-v1` Langfuse / Arize Phoenix 익스포터(`bridges/`), 6-탭 로컬 웹 워크벤치(`web/`), 통합 CLI(`cli.py`), 19개 오프라인 테스트 전원 통과
+>   - 사후 보정 컴파일러(`improve/calibrate.py`), 임계값/에스컬레이션 밴드 파레토 튜너(`policy.py`), 슬라이스 분석(`slices.py`), 블라인드 라벨 감사 및 패치/Langfuse 풀(`labelaudit.py`)
+>   - 파인튜닝 보조(`improve/trainset.py`, `trainrun.py`, `checkpoints.py`, `s1 promote`)
+>   - 분포/모델 드리프트 모니터(`monitor/drift.py`), 예산 안전 프로브 러너 및 라이브 백엔드 어댑터(`monitor/runner.py`, `backends.py`), 전 프리미티브 런타임 게이트·공통 라우팅(`runtime/gate.py`, `routing.py`)
+>   - `safe-v1` Langfuse / Arize Phoenix 익스포터(`bridges/`), 9개 뷰(개요 + 8뷰) 로컬 웹 워크벤치 및 SQLite 다중 프로젝트 레지스트리(`web/`, `registry.py`), 통합 CLI(`cli.py`), 3,400+ 오프라인 테스트(Python 3.11–3.14 CI 통과)
 
 ---
 

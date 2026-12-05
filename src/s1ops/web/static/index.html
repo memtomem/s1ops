@@ -1522,8 +1522,17 @@
       return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}">${esc(cellText(c, r))}</td>`;
     }
 
-    // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders. The table
-    // is named by its caption (a view with a table per question or group puts that name in it).
+    // A per-card table keeps its visible caption short and includes the card in its accessible name.
+    function tableName(spec) {
+      return spec.context ? spec.caption + " for " + spec.context : spec.caption;
+    }
+
+    // Group fields can contain the separator, so include the group's position in this report.
+    function tableGroupContext(g, index) {
+      return "group " + (index + 1) + ": " + [g.question_id, g.model_served, g.primitive].join(" · ");
+    }
+
+    // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
     function tableBodyHtml(spec, rows, st) {
       const cols = shownColumns(spec);
       const shown = viewRows(spec, rows, st);
@@ -1536,23 +1545,24 @@
       }).join("");
       const body = shown.map(r => `<tr>${cols.map(c => cellHtml(c, r)).join("")}</tr>`).join("");
       const empty = `<tr><td colspan="${cols.length}" class="sub">${rows.length ? "No rows match the filter." : "No rows."}</td></tr>`;
-      return `<table aria-label="${esc(spec.caption)}"><thead><tr>${head}</tr></thead><tbody>${body || empty}</tbody></table>`;
+      return `<table aria-label="${esc(tableName(spec))}"><thead><tr>${head}</tr></thead><tbody>${body || empty}</tbody></table>`;
     }
 
     // A table with its toolbar: title, filter box, row count and the two exports.
     function tableHtml(spec, rows, tstate) {
       const st = tableState(tstate, spec.id);
       const id = esc(spec.id);
+      const name = esc(tableName(spec));
       const shown = viewRows(spec, rows, st).length;
       const domId = spec.domId ? ` id="${esc(spec.domId)}"` : "";
       return `
         <div class="tk" data-table="${id}"${domId}>
           <div class="tk-toolbar">
             <span class="tk-title">${esc(spec.caption)}</span>
-            <input type="search" class="tk-filter" data-table="${id}" aria-label="Filter rows: ${esc(spec.caption)}" placeholder="Filter rows" value="${esc(st.q)}" />
+            <input type="search" class="tk-filter" data-table="${id}" aria-label="Filter rows: ${name}" placeholder="Filter rows" value="${esc(st.q)}" />
             <span class="tk-count sub" aria-live="polite">${esc(tableCountText(shown, rows.length))}</span>
-            <button type="button" class="tool" data-act="tk-csv" data-table="${id}" aria-label="CSV: ${esc(spec.caption)}">CSV</button>
-            <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${esc(spec.caption)}">JSON</button>
+            <button type="button" class="tool" data-act="tk-csv" data-table="${id}" aria-label="CSV: ${name}">CSV</button>
+            <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
           </div>
           <div class="tk-body">${tableBodyHtml(spec, rows, st)}</div>
         </div>`;
@@ -2226,7 +2236,8 @@
 
     // The group's tables for one strategy: its bins and its metrics, keyed by table id (the
     // view, the table and the group key, so a sort or filter survives a refetch of the group).
-    function auditTables(g, strategy) {
+    function auditTables(g, strategy, index = 0) {
+      const context = tableGroupContext(g, index);
       const key = JSON.stringify([g.question_id, g.model_served, g.primitive]);
       const groupCols = [
         {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
@@ -2247,7 +2258,7 @@
       }));
       return {
         bins: {
-          spec: {id: "calib:bins:" + key, caption: "Reliability bins", file: `calibration-bins-${strategy}-${file}`, columns: [
+          spec: {id: "calib:bins:" + key, context, caption: "Reliability bins", file: `calibration-bins-${strategy}-${file}`, columns: [
             ...groupCols,
             {key: "strategy", name: "strategy", kind: "text", exportOnly: true},
             {key: "series", name: "Side", kind: "text"},
@@ -2263,7 +2274,7 @@
           rows: bins,
         },
         metrics: {
-          spec: {id: "calib:metrics:" + key, caption: "Metrics with bootstrap 95% CIs", file: `calibration-metrics-${file}`, columns: [
+          spec: {id: "calib:metrics:" + key, context, caption: "Metrics with bootstrap 95% CIs", file: `calibration-metrics-${file}`, columns: [
             ...groupCols,
             {key: "metric", name: "Metric", kind: "text"},
             {key: "before", name: "Before", kind: "num", digits: 4},
@@ -2301,8 +2312,8 @@
       }
       const strategy = opts && opts.cbins === "width" ? "width" : "mass";
       const out = {};
-      ((d && d.groups) || []).forEach(g => {
-        Object.values(auditTables(g, strategy)).forEach(t => { out[t.spec.id] = t; });
+      ((d && d.groups) || []).forEach((g, index) => {
+        Object.values(auditTables(g, strategy, index)).forEach(t => { out[t.spec.id] = t; });
       });
       return out;
     }
@@ -2331,7 +2342,7 @@
         const {floor, above: aboveFloor} = rawFloorVerdict(g);
         const tie = g.tie_mass || {max_tie_share: 0, max_tie_value: 0};
         const series = reliabilitySeries(g, strategy);
-        const tables = auditTables(g, strategy);
+        const tables = auditTables(g, strategy, index);
         const binsDomId = "calib-bins-table-" + Number(index || 0);
         const legend = svgLegend([
           ...series.map(s => ({name: s.name, cls: s.cls, shape: s.shape, dashed: s.dashed})),
@@ -3299,7 +3310,8 @@
     // A group's two tables, keyed by table id (the view, the table and the group key, so a sort or
     // filter survives a refetch). The percent and verdict columns are the page's text over the
     // served numbers, which are the export.
-    function slicesGroupTables(g, minN, fdrq) {
+    function slicesGroupTables(g, minN, fdrq, index = 0) {
+      const context = tableGroupContext(g, index);
       const key = JSON.stringify([g.question_id, g.model_served, g.primitive]);
       const groupCols = [
         {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
@@ -3320,7 +3332,7 @@
       }));
       return {
         answerability: {
-          spec: {id: "slices:answerability:" + key, caption: "Answerability by slice", file: `slices-answerability-${file}`, columns: [
+          spec: {id: "slices:answerability:" + key, context, caption: "Answerability by slice", file: `slices-answerability-${file}`, columns: [
             ...groupCols,
             {key: "slice", name: "Slice", kind: "text"},
             {key: "n", name: "n", kind: "num", digits: 0},
@@ -3337,7 +3349,7 @@
           rows: answerability,
         },
         errors: {
-          spec: {id: "slices:errors:" + key, caption: "Error slices (Benjamini-Hochberg, " + fdrText(fdrq) + ")", file: `slices-errors-${file}`, columns: [
+          spec: {id: "slices:errors:" + key, context, caption: "Error slices (Benjamini-Hochberg, " + fdrText(fdrq) + ")", file: `slices-errors-${file}`, columns: [
             ...groupCols,
             {key: "feature", name: "Feature", kind: "text"},
             {key: "slice_n", name: "Slice n", kind: "num", digits: 0},
@@ -3380,7 +3392,7 @@
       const out = {};
       const add = t => { out[t.spec.id] = t; };
       const s = (d && d.slices) || {};
-      (s.groups || []).forEach(g => Object.values(slicesGroupTables(g, s.min_n, d.fdrq)).forEach(add));
+      (s.groups || []).forEach((g, index) => Object.values(slicesGroupTables(g, s.min_n, d.fdrq, index)).forEach(add));
       if (rankingDrawn(d && d.labels)) add(flagsTable(d.labels));
       return out;
     }
@@ -3405,7 +3417,7 @@
     // `o.index` makes the DOM ids of the card unique within the view.
     function sliceCardHtml(g, o) {
       const slices = g.answerability || [], errors = g.error_slices || [];
-      const tables = slicesGroupTables(g, o.minN, o.fdrq);
+      const tables = slicesGroupTables(g, o.minN, o.fdrq, o.index);
       const ids = {answerability: "slices-answerability-table-" + Number(o.index || 0), errors: "slices-errors-table-" + Number(o.index || 0)};
       const forest = chartFigure({
         legend: svgLegend([
@@ -3960,10 +3972,14 @@
       });
     }
 
-    function driftBinsTable(q, h) {
+    function driftQuestionContext(q, index) {
+      return "question " + (index + 1) + ": " + q.question_id;
+    }
+
+    function driftBinsTable(q, h, context) {
       const ident = {question_id: q.question_id, primitive: q.primitive};
       return {
-        spec: {id: "drift:bins:" + q.question_id, caption: "Score bins, reference and current", file: "drift-bins-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:bins:" + q.question_id, context, caption: "Score bins, reference and current", file: "drift-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
           {key: "bin", name: "Bin", kind: "num", digits: 0},
@@ -3980,7 +3996,7 @@
     }
 
     // Reference against current for every per-side statistic the report serves.
-    function driftMetricsTable(q) {
+    function driftMetricsTable(q, context) {
       const qr = q.quantiles_ref || {}, qc = q.quantiles_cur || {}, lr = q.latency_ref || {}, lc = q.latency_cur || {};
       const diff = (a, b) => typeof a === "number" && typeof b === "number" ? b - a : null;
       const row = (metric, ref, cur, digits, change) => ({question_id: q.question_id, metric, ref, cur, digits,
@@ -3999,7 +4015,7 @@
         row("latency mean (ms)", lr.mean_ms, lc.mean_ms, 2),
       ];
       return {
-        spec: {id: "drift:metrics:" + q.question_id, caption: "Reference and current", file: "drift-metrics-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:metrics:" + q.question_id, context, caption: "Reference and current", file: "drift-metrics-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "metric", name: "Statistic", kind: "text"},
           {key: "ref", name: "Reference", kind: "num", digitsKey: "digits"},
@@ -4018,9 +4034,10 @@
       const out = {};
       const add = t => { out[t.spec.id] = t; };
       add(driftQuestionsTable(report));
-      (report.questions || []).forEach(q => {
-        add(driftBinsTable(q, driftHistFor(hist, q.question_id)));
-        add(driftMetricsTable(q));
+      (report.questions || []).forEach((q, index) => {
+        const context = driftQuestionContext(q, index);
+        add(driftBinsTable(q, driftHistFor(hist, q.question_id), context));
+        add(driftMetricsTable(q, context));
       });
       return out;
     }
@@ -4123,7 +4140,8 @@
         const psiP = (q.psi_p_value === null || q.psi_p_value === undefined) ? 'N/A' : q.psi_p_value.toFixed(3);
         const h = hist === undefined || hist === null ? undefined : driftHistFor(hist, q.question_id);
         const ids = {bins: "drift-bins-table-" + index, metrics: "drift-metrics-table-" + index};
-        const bins = driftBinsTable(q, h || null), metrics = driftMetricsTable(q);
+        const context = driftQuestionContext(q, dq ? all.indexOf(q) : index);
+        const bins = driftBinsTable(q, h || null, context), metrics = driftMetricsTable(q, context);
         const charts = h === undefined ? `<div class="sub">Distribution not loaded.</div>` : driftChartsHtml(q, h, ids);
         return `
           <div class="card">

@@ -402,6 +402,48 @@ def _escaped_once(text: str) -> str:
 
 
 @needs_node
+@pytest.mark.parametrize("view", ["calib", "slices", "drift"])
+def test_card_table_names_distinguish_cards_and_survive_a_filter(payloads, view) -> None:
+    if view == "drift":
+        data = copy.deepcopy(payloads["drift"]["/api/drift/histograms"])
+        questions = data["report"]["questions"]
+        # These IDs sound the same when accessible-name whitespace is collapsed.
+        questions[:] = [dict(questions[0], question_id=qid) for qid in ("q a", "q  a")]
+        contexts = ["question 1: q a", "question 2: q  a"]
+        captions = ["Score bins, reference and current", "Reference and current"]
+        render = 'renderDrift(d.report, "", driftOpts(d))'
+    else:
+        if view == "calib":
+            data = copy.deepcopy(payloads["audit-noul"]["/api/audit"])
+            groups = data["groups"]
+            captions = ["Reliability bins", "Metrics with bootstrap 95% CIs"]
+            render = "renderCalib(d)"
+        else:
+            data = {"slices": copy.deepcopy(payloads["slices"]["/api/slices"]), "fdrq": 0.2}
+            groups = data["slices"]["groups"]
+            captions = ["Answerability by slice", "Error slices (Benjamini-Hochberg, q ≤ 0.20)"]
+            render = "renderSlices(d)"
+        # Two different group keys have the same text when joined.
+        groups[:] = [dict(groups[0], question_id=q, model_served=m, primitive="noul")
+                     for q, m in [("a · b", "<c>"), ("a", "b · <c>")]]
+        contexts = [f"group {n}: a · b · &lt;c&gt; · noul" for n in (1, 2)]
+
+    html, refreshed = _node(f"""
+const d = {json.dumps(data)}, STATE = {{view: {json.dumps(view)}}}, viewData = {{[STATE.view]: d}}, TSTATE = {{}};
+{_all_functions()}
+const bodies = Object.values(currentTables()).map(t => tableBodyHtml(t.spec, t.rows, {{q: "missing"}}));
+process.stdout.write(JSON.stringify([{render}, bodies.join("")]));
+""")
+    for caption in captions:
+        assert html.count(f'<span class="tk-title">{caption}</span>') == 2
+        for context in contexts:
+            name = f"{caption} for {context}"
+            assert html.count(f'<table aria-label="{name}">') == refreshed.count(f'<table aria-label="{name}">') == 1
+            for control in ("Filter rows", "CSV", "JSON"):
+                assert html.count(f'aria-label="{control}: {name}"') == 1
+
+
+@needs_node
 @pytest.mark.parametrize("case", ["criterion", "inverse-wording"])
 def test_one_hostile_value_reaches_its_own_cell_escaped_once(payloads, case) -> None:
     # The two values the page once wrote by hand (a criterion name, which is a mapping key, and a

@@ -156,3 +156,24 @@ def test_web_simulator_refuses_a_non_finite_or_negative_cost(ws, param: str, val
     client = TestClient(create_app(workspace_dir=Path(ws["records"]).parent))
     assert client.get(f"/api/simulate-policy?{param}={value}").status_code == 422
     assert client.get(f"/api/simulate-policy?{param}=0").status_code == 200
+
+
+@pytest.mark.parametrize("param", ["cost_s1", "cost_sys2"])
+def test_web_simulator_bounds_cost_at_one_million(ws, param: str) -> None:
+    from fastapi.testclient import TestClient
+
+    from s1ops.web.app import create_app
+
+    client = TestClient(create_app(workspace_dir=Path(ws["records"]).parent))
+    ok = client.get(f"/api/simulate-policy?{param}=1e6")
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["threshold_curve"]
+    assert all(math.isfinite(p["cost_per_1k_usd"]) for p in body["threshold_curve"])
+    assert math.isfinite(body["active_band"]["cost_usd"])
+    assert all(math.isfinite(b["cost_usd"]) for b in body["pareto_frontier"])
+
+    for over in (repr(math.nextafter(1e6, math.inf)), "1e7", "1e308"):
+        refused = client.get(f"/api/simulate-policy?{param}={over}")
+        assert refused.status_code == 422
+        assert any(param in err.get("loc", ()) for err in refused.json()["detail"])

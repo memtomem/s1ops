@@ -60,6 +60,7 @@ s1ops/
     s1ops/
       __init__.py
       contracts/
+        _validation.py                 # JSON/NaN-Inf/Pydantic 검증 유틸리티
         questions.py                   # Noul/Choice/Score 모델, question_id, /v1/decisions 변환
         records.py                     # jev-record/1 & s1-record/1 엄격 파서 및 그룹핑
         schemas.py                     # PolicyEntry (s1-policy/1) 및 policy_sha256
@@ -77,17 +78,22 @@ s1ops/
         judge.py                       # 루브릭 심사자 합의도 (exact, within-1, quadratic κ, bias)
       improve/
         calibrate.py                   # Temperature / Platt / Isotonic 피팅 및 Out-of-Sample 적용
+        checkpoints.py                 # 체크포인트별 manifest·학습 기록·레코드·정책 요약 (`s1-checkpoints/1`)
         policy.py                      # Tie-safe 임계값, Clopper-Pearson 상한, Escalation Band 파레토 튜너
         slices.py                      # Wilson CI 답변 가능성 진단 및 Fisher + BH-FDR 오류 슬라이스 마이닝
-        labelaudit.py                  # 온도 보정 불일치 랭킹, 컨트롤 암 포함 블라인드 시트, Wilson Lift
+        labelaudit.py                  # 온도 보정 불일치 랭킹, 컨트롤 암 포함 블라인드 시트, Wilson Lift, patch/pull
+        trainrun.py                    # 완료된 학습 실행 기록 (`s1-trainrun/1`, `s1 trainset record`)
+        trainset.py                    # 학습 집합 manifest 내보내기 및 누출 거부 (`s1-training-manifest/1`)
       bridges/
         langfuse.py                    # safe-v1 Langfuse Dataset Run / Score / Annotation Queue 익스포터
         openinference.py               # safe-v1 OpenInference / Arize Phoenix JSONL 스팬 익스포터
       monitor/
+        backends.py                    # HttpSystemOneBackend (typesafe-sdk) & OpenAIDecisionsBackend (openai)
         drift.py                       # 확률 분포 PSI, Jensen-Shannon 드리프트 및 무통보 model_served 교체 감지
         runner.py                      # Ledger(reserve->settle) 연동 예산 안전 프로브/배치 실행기 (`safe-v1`)
       runtime/
         gate.py                        # 서브 밀리초 DecisionGate (사후 보정 적용 + 임계값/밴드 라우팅 + 해시 검증)
+        routing.py                     # gate, drift, 익스포터가 공유하는 단일 `route` / `policy_distribution` 규칙
       web/
         app.py                         # FastAPI 로컬 워크벤치 서버 (127.0.0.1 전용, `/api/drift` 포함)
         projects.py                    # `s1 web --db`: 레지스트리의 프로젝트를 `/p/<id>/`로 제공 (요청마다 `create_app`, loopback 전용; 레지스트리 라우트에서만 추가·이름 변경·제거)
@@ -95,7 +101,7 @@ s1ops/
       demo.py                          # 시드 고정 데모 워크스페이스 생성기 (`s1 demo`, 카나리 드리프트 포함)
       registry.py                      # 프로젝트 레지스트리 (`s1 project`): slug·이름·워크스페이스 경로를 담는 SQLite 파일
       cli.py                           # 단일 CLI 진입점 (`s1` / `s1ops`)
-  tests/                               # 100% 오프라인 단위·통합 테스트 스위트 (19 tests)
+  tests/                               # 100% 오프라인 단위·통합 테스트 스위트 (90개 테스트 파일, 3,400+ 오프라인 테스트)
 ```
 
 ---

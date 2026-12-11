@@ -43,6 +43,8 @@ LLMOps platforms such as **Langfuse**, **Arize Phoenix** and **LangSmith** are b
 
 **A rating is a judgment.** "How many stars did this reviewer give?" with levels `"1 star: very negative"` .. `"5 stars: very positive"` gets `JL012` (counting) and `JL031` (numeric levels), which are written for quantities the model would have to count. Suppress them on that question with `"x-s1-lint": {"ignore": ["JL012", "JL031"]}`; `question_id` does not change.
 
+**Lint evidence tags.** `s1 lint check` and `s1 lint rules` attach short `evidence` citations (for example `R§3`, `R-arch 3`, `R-new 7`) naming sections of a research report from the prototype `s1ops` consolidated; that report is not shipped with `s1ops`. `s1 lint check --format json` emits `s1-lint-report/2`, which drops the unresolvable `evidence_url` field of `s1-lint-report/1` (`s1 lint rules` and `/api/lint` findings drop it too).
+
 **Core engine** (`import s1ops` / `import s1`):
 
 1. **Lint & Probe Runner** — rules `JL000`–`JL060`, budget-guarded probe runner, Noul/Choice twin and inverse coherence.

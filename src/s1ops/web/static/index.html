@@ -3636,7 +3636,7 @@
       const rows = (d.findings || []).map(f => ({
         rule: f.rule, rule_title: titles.has(f.rule) ? titles.get(f.rule) : null, severity: f.severity, rank: severityRank(f.severity),
         question_text: f.question === null || f.question === undefined ? "(file)" : f.question, question: f.question,
-        question_id: f.question_id, message: f.message, fix: f.fix, evidence: f.evidence, evidence_url: f.evidence_url,
+        question_id: f.question_id, message: f.message, fix: f.fix, evidence: f.evidence,
       }));
       return {
         spec: {id: "lint:findings", caption: "Findings", file: "lint-findings", columns: [
@@ -3649,7 +3649,6 @@
           {key: "message", name: "Message", kind: "text", wide: true},
           {key: "fix", name: "Fix", kind: "text", wide: true},
           {key: "evidence", name: "Evidence", kind: "text"},
-          {key: "evidence_url", name: "Evidence reference", kind: "text"},
         ]},
         rows,
       };
@@ -3821,7 +3820,7 @@
         .map(([key, cls]) => `<span class="badge ${cls}">${key} ${esc(fmtNum(c[key], 0))}</span>`).join(" · ");
       const table = t.rows.length
         ? `<div class="panel-block scroll-table">${tableHtml(t.spec, t.rows, tstate)}</div>
-          <div class="calib-note">Evidence names the section of the research report a rule rests on; the reference is that section's anchor in the report, which is not shipped with s1ops.</div>`
+          <div class="calib-note">Evidence names the section of the research report a rule rests on; that report is not shipped with s1ops.</div>`
         : `<div class="sub">No unsuppressed finding in this file.</div>`;
       return `
         <div class="card">

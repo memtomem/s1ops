@@ -376,7 +376,6 @@ def _cmd_lint(args: argparse.Namespace) -> int:
                 "severity": r.severity,
                 "fix": r.fix,
                 "evidence": r.evidence,
-                "evidence_url": r.evidence_url,
             }
             for r in RULES.values()
         ]

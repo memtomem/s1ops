@@ -68,6 +68,12 @@ def _assert_matches(hist: dict, report: dict) -> None:
         assert h["cur"]["n_answered"] == q["n_cur_answered"]
         assert sum(h["ref"]["counts"]) == q["n_ref_answered"] and sum(h["cur"]["counts"]) == q["n_cur_answered"]
         assert len(h["edges"]) == hist["bins"] + 1 and len(h["ref"]["counts"]) == hist["bins"]
+        for side, models_key in (("ref", "ref_models"), ("cur", "cur_models")):
+            by_model = h[f"{side}_by_model"]
+            assert [m["model_served"] for m in by_model] == q[models_key]
+            assert sum(m["n_answered"] for m in by_model) == h[side]["n_answered"]
+            assert [sum(m["counts"][i] for m in by_model) for i in range(hist["bins"])] == h[side]["counts"]
+            assert all("psi" not in m and len(m["counts"]) == hist["bins"] for m in by_model)
 
 
 @pytest.mark.parametrize("primitive", ["noul", "choice", "score"])
@@ -83,12 +89,39 @@ def test_the_histograms_reproduce_the_reports_psi(tmp_path, primitive, use_calib
 
 
 def test_the_demo_canary_and_the_categorical_records(ws) -> None:
-    _assert_matches(score_histograms(ws["records"], ws["records_canary"]), audit_drift(ws["records"], ws["records_canary"]))
+    demo_hist = score_histograms(ws["records"], ws["records_canary"])
+    _assert_matches(demo_hist, audit_drift(ws["records"], ws["records_canary"]))
+    demo_q = demo_hist["questions"][0]
+    assert [(m["model_served"], m["n_answered"]) for m in demo_q["ref_by_model"]] == [("jev-1.13.0", 160)]
+    assert [(m["model_served"], m["n_answered"]) for m in demo_q["cur_by_model"]] == [
+        ("jev-1.13.0", 80),
+        ("jev-1.14.0-rc1", 40),
+    ]
     recs = read_records(ws["records_categorical"], require_answer=True, use_calib=True)
     for use_calib in (False, True):
         hist = score_histograms(recs[::2], recs[1::2], use_calib=use_calib)
         _assert_matches(hist, audit_drift(recs[::2], recs[1::2], use_calib=use_calib))
         assert {q["primitive"] for q in hist["questions"]} == {"choice", "score"}
+
+
+@pytest.mark.parametrize("use_calib", [False, True])
+def test_per_model_histograms_split_both_sides_and_skip_failed_records(tmp_path, use_calib) -> None:
+    ref = _write(tmp_path / "ref.jsonl", [
+        _row("noul", 0, 0.15, served="m-b", fit="f1"),
+        _row("noul", 1, 0.25, served="m-a", fit="f1"),
+        _row("noul", 2, 0.85, served="m-a", fit="f1"),
+        _row("noul", 3, 0.50, served=None),
+    ])
+    cur = _write(tmp_path / "cur.jsonl", [
+        _row("noul", 4, 0.95, served="m-c", fit="f2"),
+        _row("noul", 5, 0.05, served="m-a", fit="f1"),
+        _row("noul", 6, 0.50, served=None),
+    ])
+    hist = score_histograms(ref, cur, use_calib=use_calib)
+    _assert_matches(hist, audit_drift(ref, cur, use_calib=use_calib))
+    q = hist["questions"][0]
+    assert [(m["model_served"], m["n_answered"]) for m in q["ref_by_model"]] == [("m-a", 2), ("m-b", 1)]
+    assert [(m["model_served"], m["n_answered"]) for m in q["cur_by_model"]] == [("m-a", 1), ("m-c", 1)]
 
 
 def test_counts_are_the_bins_of_the_primary_score(tmp_path) -> None:
@@ -114,6 +147,7 @@ def test_a_side_without_an_answered_record(tmp_path) -> None:
     q = score_histograms(ref, cur)["questions"][0]
     rq = audit_drift(ref, cur)["questions"][0]
     assert q["cur"] == {"n_answered": 0, "counts": [0] * 10}
+    assert q["cur_by_model"] == []
     assert q["psi"] == rq["psi"] == 0.0 and q["psi_terms"] is None
     assert sum(q["ref"]["counts"]) == 30
 

@@ -544,6 +544,20 @@ def audit_drift(
     }
 
 
+def _by_model_histograms(recs: Sequence[Record], bins: int) -> list[dict[str, Any]]:
+    by_model: dict[str, list[float]] = defaultdict(list)
+    for r in recs:
+        by_model[str(r.model_served)].append(_primary_score(r))
+    return [
+        {
+            "model_served": model,
+            "n_answered": len(scores),
+            "counts": [int(n) for n in _bin_counts(scores, bins)],
+        }
+        for model, scores in sorted(by_model.items())
+    ]
+
+
 def score_histograms(
     ref_records: str | Path | Iterable[Record],
     cur_records: str | Path | Iterable[Record],
@@ -558,15 +572,19 @@ def score_histograms(
 
     Each question's `psi` is the report's `psi` for the same arguments, and `psi_terms` are the
     per-bin terms of that sum, rounded one by one (so they need not add up to the rounded `psi`);
-    both are 0.0 / null when a side has no answered record.
+    both are 0.0 / null when a side has no answered record. `ref_by_model` and `cur_by_model`
+    partition each side's answered bin counts by `model_served` (sorted by model name), without
+    per-model PSI.
     """
     ref_by_q, cur_by_q, shared_qids = _prepared(ref_records, cur_records, use_calib)
     edges = [float(e) for e in np.linspace(0.0, 1.0, bins + 1)]
     questions: list[dict[str, Any]] = []
     for qid in shared_qids:
         prim = ref_by_q[qid][0].primitive
-        r_scores = [_primary_score(r) for r in ref_by_q[qid] if _answered(r)]
-        c_scores = [_primary_score(r) for r in cur_by_q[qid] if _answered(r)]
+        r_ok = [r for r in ref_by_q[qid] if _answered(r)]
+        c_ok = [r for r in cur_by_q[qid] if _answered(r)]
+        r_scores = [_primary_score(r) for r in r_ok]
+        c_scores = [_primary_score(r) for r in c_ok]
         r_counts, c_counts = _bin_counts(r_scores, bins), _bin_counts(c_scores, bins)
         if r_scores and c_scores:
             full = _psi_terms(r_counts, len(r_scores), c_counts, len(c_scores))
@@ -581,6 +599,8 @@ def score_histograms(
             "edges": edges,
             "ref": {"n_answered": len(r_scores), "counts": [int(n) for n in r_counts]},
             "cur": {"n_answered": len(c_scores), "counts": [int(n) for n in c_counts]},
+            "ref_by_model": _by_model_histograms(r_ok, bins),
+            "cur_by_model": _by_model_histograms(c_ok, bins),
             "psi": value,
             "psi_terms": terms,
         })

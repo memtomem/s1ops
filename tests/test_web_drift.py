@@ -17,7 +17,7 @@ from s1ops.contracts.records import read_records
 from s1ops.demo import generate_workspace
 from s1ops.web.app import create_app
 from tests.test_drift_histograms import _row, _write
-from tests.test_web_harness import _mutated
+from tests.test_web_harness import ESCAPED, HOSTILE, _mutated
 from tests.test_web_render import _all_functions, _node, _strip_table_regions
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
@@ -346,3 +346,82 @@ def test_only_a_chosen_cards_heading_can_take_the_focus(payloads) -> None:
     assert "tabindex" not in _strip_table_regions(_render(d))
     one = _render(d, qid)
     assert one.count('tabindex="-1"') == 1 and '<h3 tabindex="-1">Drift Monitor:' in one
+
+
+# --- per-model distribution split (#166) -----------------------------------------------------------
+
+
+@needs_node
+def test_demo_canary_splits_current_distribution_by_served_model(payloads) -> None:
+    d = payloads["noul"]
+    q = d["report"]["questions"][0]
+    h = d["histograms"]["questions"][0]
+    card = _cards(_render(d))[0]
+    # Current has 2 served models (jev-1.13.0 and jev-1.14.0-rc1), reference has 1.
+    svg = _svg(card, "Current score distribution by served model of")
+    assert "Reference score distribution by served model of" not in card
+    assert "jev-1.13.0 (n=80)" in svg and "jev-1.14.0-rc1 (n=40)" in svg
+    # Each current model lane draws pooled reference bars (ser-1) beside that model's bars (ser-2).
+    ref_nonzero = sum(1 for c in h["ref"]["counts"] if c > 0)
+    cur_nonzero = sum(sum(1 for c in m["counts"] if c > 0) for m in h["cur_by_model"])
+    assert len(re.findall(r'<rect class="bar ser-1"', svg)) == 2 * ref_nonzero
+    assert len(re.findall(r'<rect class="bar ser-2"', svg)) == cur_nonzero
+    assert "jev-1.14.0-rc1 (current), bin" in html_lib.unescape(svg)
+    assert "reference (pooled), bin" in html_lib.unescape(svg)
+    # The chart links to drift:model-bins:<qid>, which holds 2 models x 10 bins with no per-model PSI.
+    target = re.search(r'aria-details="([^"]+)"', svg).group(1)
+    assert f'data-table="drift:model-bins:{q["question_id"]}" id="{target}"' in card
+    assert "tabindex" not in _strip_table_regions(card)
+    out = _js(f"""(() => {{
+      const t = driftTables({json.dumps(d)}, {{}})["drift:model-bins:" + {json.dumps(q["question_id"])}];
+      return {{rows: t.rows, csvHead: toCsv(t.spec, t.rows).split("\\r\\n")[0]}};
+    }})()""")
+    assert len(out["rows"]) == 20
+    assert {r["side"] for r in out["rows"]} == {"current"}
+    assert [r["count"] for r in out["rows"] if r["model_served"] == "jev-1.13.0"] == h["cur_by_model"][0]["counts"]
+    assert [r["count"] for r in out["rows"] if r["model_served"] == "jev-1.14.0-rc1"] == h["cur_by_model"][1]["counts"]
+    assert out["csvHead"] == "question_id,primitive,side,model_served,n_answered,bin,lo,hi,count,share"
+
+
+@needs_node
+@pytest.mark.parametrize("case", ["categorical", "empty"])
+def test_single_model_sides_omit_the_per_model_split(payloads, case) -> None:
+    d = payloads[case]
+    html = _render(d)
+    assert "by served model" not in html
+    keys = _js(f"Object.keys(driftTables({json.dumps(d)}, {{}}))")
+    assert not any(k.startswith("drift:model-bins:") for k in keys)
+
+
+@needs_node
+def test_both_sides_split_and_hostile_model_names_are_escaped(payloads) -> None:
+    d = json.loads(json.dumps(payloads["noul"]))
+    q = d["report"]["questions"][0]
+    h = d["histograms"]["questions"][0]
+    h["ref_by_model"] = [
+        {"model_served": HOSTILE, "n_answered": 60, "counts": [6] * 10},
+        {"model_served": "ref-b", "n_answered": 100, "counts": [10] * 10},
+    ]
+    h["cur_by_model"][0]["model_served"] = HOSTILE
+    card = _cards(_render(d))[0]
+    assert "<img" not in card and ESCAPED in card
+    cur_svg = _svg(card, "Current score distribution by served model of")
+    ref_svg = _svg(card, "Reference score distribution by served model of")
+    assert "<img" not in cur_svg and "<img" not in ref_svg
+    assert ESCAPED in cur_svg and ESCAPED in ref_svg
+    rows = _js(f'driftTables({json.dumps(d)}, {{}})["drift:model-bins:" + {json.dumps(q["question_id"])}].rows')
+    assert len(rows) == 40
+    assert {r["side"] for r in rows} == {"reference", "current"}
+
+
+@needs_node
+def test_current_split_with_empty_reference_draws_current_models_only(payloads) -> None:
+    d = json.loads(json.dumps(payloads["noul"]))
+    d["report"]["questions"][0]["n_ref_answered"] = 0
+    h = d["histograms"]["questions"][0]
+    h["ref"] = {"n_answered": 0, "counts": [0] * 10}
+    h["ref_by_model"] = []
+    svg = _svg(_cards(_render(d))[0], "Current score distribution by served model of")
+    assert '<rect class="bar ser-1"' not in svg
+    assert '<rect class="bar ser-2"' in svg
+    assert "NaN" not in svg and "Infinity" not in svg

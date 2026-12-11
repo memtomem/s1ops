@@ -4779,6 +4779,67 @@
       };
     }
 
+    // Per-model histogram entries for one side ("ref" or "cur") of a question's histogram.
+    function driftModelGroups(h, sideKey) {
+      const key = sideKey === "ref" ? "ref_by_model" : "cur_by_model";
+      return h && Array.isArray(h[key]) ? h[key].filter(m => m && typeof m === "object") : [];
+    }
+
+    // Whether either side mixes more than one model_served, so a per-model split adds information
+    // beyond the pooled overlay.
+    function hasDriftModelSplit(h) {
+      return driftModelGroups(h, "cur").length > 1 || driftModelGroups(h, "ref").length > 1;
+    }
+
+    // One row per (side, model_served, bin) for each side that has more than one served model.
+    function driftModelBinRows(h) {
+      if (!h) return [];
+      const edges = Array.isArray(h.edges) ? h.edges : [];
+      const rows = [];
+      [["ref", "reference"], ["cur", "current"]].forEach(([sideKey, sideName]) => {
+        const models = driftModelGroups(h, sideKey);
+        if (models.length <= 1) return;
+        models.forEach(m => {
+          const counts = Array.isArray(m.counts) ? m.counts : [];
+          const n = typeof m.n_answered === "number" ? m.n_answered : null;
+          edges.slice(0, -1).forEach((lo, i) => {
+            const count = typeof counts[i] === "number" ? counts[i] : null;
+            rows.push({
+              side: sideName,
+              model_served: m.model_served,
+              n_answered: n,
+              bin: i + 1,
+              lo,
+              hi: edges[i + 1],
+              closed: i === edges.length - 2,
+              count,
+              share: n !== null && n > 0 && count !== null ? count / n : null,
+            });
+          });
+        });
+      });
+      return rows;
+    }
+
+    function driftModelBinsTable(q, h, context) {
+      const ident = {question_id: q.question_id, primitive: q.primitive};
+      return {
+        spec: {id: "drift:model-bins:" + q.question_id, context, caption: "Score bins by served model", file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
+          {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
+          {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
+          {key: "side", name: "Side", kind: "text"},
+          {key: "model_served", name: "Model served", kind: "text"},
+          {key: "n_answered", name: "Answered", kind: "num", digits: 0},
+          {key: "bin", name: "Bin", kind: "num", digits: 0},
+          {key: "lo", name: "Lo", kind: "num", digits: 1},
+          {key: "hi", name: "Hi", kind: "num", digits: 1},
+          {key: "count", name: "Count", kind: "num", digits: 0},
+          {key: "share", name: "Share", kind: "num", digits: 3},
+        ]},
+        rows: driftModelBinRows(h).map(r => ({...ident, ...r})),
+      };
+    }
+
     // Every table the drift view can show, by id, for what it holds.
     function driftTables(d, opts) {
       const report = d && d.report ? d.report : {};
@@ -4788,7 +4849,9 @@
       add(driftQuestionsTable(report));
       (report.questions || []).forEach((q, index) => {
         const context = driftQuestionContext(q, index);
-        add(driftBinsTable(q, driftHistFor(hist, q.question_id), context));
+        const h = driftHistFor(hist, q.question_id);
+        add(driftBinsTable(q, h, context));
+        if (hasDriftModelSplit(h)) add(driftModelBinsTable(q, h, context));
         add(driftMetricsTable(q, context));
       });
       return out;
@@ -4848,6 +4911,111 @@
         desc: "The 10th to 90th percentile of each side's scores as a bar, the median as a tick and the mean as a diamond."}, body);
     }
 
+    function driftModelBinTip(label, lo, hi, closed, count, n, share) {
+      const range = `[${String(lo)}, ${String(hi)}${closed ? "]" : ")"}`;
+      return `${label}, bin ${range}\n${fmtNum(count, 0)} of ${fmtNum(n, 0)} answered (${fmtNum(share === null ? NaN : share * 100, 1)}%)`;
+    }
+
+    // Stacked shared-scale histogram lanes, one per model_served for a split side ("cur" or "ref").
+    // For current models, when the reference side has answered records, pooled reference bars sit
+    // on the left half of each bin so a shifted model stands out directly against reference.
+    function driftModelHistogramHtml(q, h, sideKey, details) {
+      const allModels = driftModelGroups(h, sideKey);
+      const models = allModels.slice(0, laneLimit());
+      const edges = Array.isArray(h.edges) ? h.edges : [];
+      const refCounts = h.ref && Array.isArray(h.ref.counts) ? h.ref.counts : [];
+      const refN = h.ref && typeof h.ref.n_answered === "number" ? h.ref.n_answered : 0;
+      const compareRef = sideKey === "cur" && refN > 0;
+      const shares = [];
+      if (compareRef) refCounts.forEach(c => { if (typeof c === "number" && c > 0) shares.push(c / refN); });
+      models.forEach(m => {
+        const n = typeof m.n_answered === "number" ? m.n_answered : 0;
+        if (!(n > 0)) return;
+        (m.counts || []).forEach(c => { if (typeof c === "number" && c > 0) shares.push(c / n); });
+      });
+      const top = niceMax(Math.max(0.05, ...shares), 5);
+      const yDigits = tickDigits([0, top]);
+      const W = 460, ml = 52, mr = 14, mt = 20, laneH = 68, laneGap = 28, mb = 36;
+      const H = mt + models.length * laneH + Math.max(0, models.length - 1) * laneGap + mb;
+      const x = scaleLinear(0, 1, ml, W - mr);
+      const xTicks = niceTicks(0, 1, 5);
+      const noul = q.primitive === "noul";
+      const sideLabel = sideKey === "cur" ? "current" : "reference";
+      const cls = sideKey === "cur" ? "ser-2" : "ser-1";
+      let body = "";
+      models.forEach((m, li) => {
+        const laneTop = mt + li * (laneH + laneGap);
+        const laneBottom = laneTop + laneH;
+        const y = scaleLinear(0, top, laneBottom, laneTop);
+        const n = typeof m.n_answered === "number" ? m.n_answered : 0;
+        body += `<text class="axis-name" x="${px(ml)}" y="${px(laneTop - 5)}">${esc(laneName(m.model_served, 42))} (n=${esc(fmtNum(n, 0))})</text>`;
+        xTicks.forEach(t => {
+          const tx = px(x(t));
+          body += `<line class="grid" x1="${tx}" y1="${px(laneTop)}" x2="${tx}" y2="${px(laneBottom)}" />`;
+        });
+        body += `<line class="grid" x1="${px(ml)}" y1="${px(laneTop)}" x2="${px(W - mr)}" y2="${px(laneTop)}" />`;
+        body += `<line class="axis" x1="${px(ml)}" y1="${px(laneBottom)}" x2="${px(W - mr)}" y2="${px(laneBottom)}" />`;
+        body += `<line class="axis" x1="${px(ml)}" y1="${px(laneTop)}" x2="${px(ml)}" y2="${px(laneBottom)}" />`;
+        body += `<text x="${px(ml - 6)}" y="${px(laneTop + 3)}" text-anchor="end">${esc(fmtNum(top, yDigits))}</text>`;
+        body += `<text x="${px(ml - 6)}" y="${px(laneBottom + 3)}" text-anchor="end">${esc(fmtNum(0, yDigits))}</text>`;
+        if (compareRef) {
+          const refBars = [];
+          edges.slice(0, -1).forEach((lo, i) => {
+            const c = refCounts[i];
+            if (!(c > 0)) return;
+            const hi = edges[i + 1], mid = (finite(lo) + finite(hi)) / 2, share = c / refN;
+            refBars.push({x0: x(finite(lo)), x1: x(mid), y0: y(0), y1: y(share),
+              tip: driftModelBinTip("reference (pooled)", lo, hi, i === edges.length - 2, c, refN, share)});
+          });
+          body += svgBars(refBars, "ser-1");
+        }
+        if (n > 0) {
+          const mBars = [];
+          const counts = Array.isArray(m.counts) ? m.counts : [];
+          edges.slice(0, -1).forEach((lo, i) => {
+            const c = counts[i];
+            if (!(c > 0)) return;
+            const hi = edges[i + 1], mid = (finite(lo) + finite(hi)) / 2, share = c / n;
+            mBars.push({x0: x(compareRef ? mid : finite(lo)), x1: x(finite(hi)), y0: y(0), y1: y(share),
+              tip: driftModelBinTip(m.model_served + " (" + sideLabel + ")", lo, hi, i === edges.length - 2, c, n, share)});
+          });
+          body += svgBars(mBars, cls);
+        }
+      });
+      const axisY = H - mb;
+      xTicks.forEach(t => {
+        const tx = px(x(t));
+        body += `<text x="${tx}" y="${px(axisY + 14)}" text-anchor="middle">${esc(fmtNum(t, 1))}</text>`;
+      });
+      body += `<text class="axis-name" x="${px((ml + W - mr) / 2)}" y="${px(H - 4)}" text-anchor="middle">${esc(noul ? "p (true)" : "top-class probability")}</text>`;
+      const titlePrefix = sideKey === "cur" ? "Current score distribution by served model of " : "Reference score distribution by served model of ";
+      return svgFrame({w: W, h: H, details, title: titlePrefix + q.question_id,
+        desc: `Per-model ${sideLabel} score distribution across ${Math.max(0, edges.length - 1)} equal-width bins on a shared y-scale; pooled PSI and status remain on the question summary.`}, body);
+    }
+
+    // Per-model breakdown figures, drawn only when a side holds more than one model_served.
+    function driftModelChartsHtml(q, h, ids) {
+      if (!hasDriftModelSplit(h)) return "";
+      const figs = [];
+      const curModels = driftModelGroups(h, "cur");
+      const refModels = driftModelGroups(h, "ref");
+      const refN = h.ref && typeof h.ref.n_answered === "number" ? h.ref.n_answered : 0;
+      if (curModels.length > 1) {
+        const legend = svgLegend(refN > 0
+          ? [{name: "reference (pooled, left)", cls: "ser-1", shape: "square", noLine: true},
+             {name: "served model (current, right)", cls: "ser-2", shape: "square", noLine: true}]
+          : [{name: "served model (current)", cls: "ser-2", shape: "square", noLine: true}]);
+        figs.push(`<div>${chartFigure({legend, svg: driftModelHistogramHtml(q, h, "cur", ids.modelBins),
+          caption: `Current window split across ${curModels.length} served models on one shared y-scale${refN > 0 ? ", each beside the pooled reference distribution" : ""}.${laneLimitNote(curModels.length, "models")} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.`})}</div>`);
+      }
+      if (refModels.length > 1) {
+        const legend = svgLegend([{name: "served model (reference)", cls: "ser-1", shape: "square", noLine: true}]);
+        figs.push(`<div>${chartFigure({legend, svg: driftModelHistogramHtml(q, h, "ref", ids.modelBins),
+          caption: `Reference window split across ${refModels.length} served models on one shared y-scale.${laneLimitNote(refModels.length, "models")} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.`})}</div>`);
+      }
+      return figs.length > 1 ? `<div class="panel-block grid-2">${figs.join("")}</div>` : `<div class="panel-block">${figs[0]}</div>`;
+    }
+
     // The distribution section of a question's card: both charts, or why there are none.
     function driftChartsHtml(q, h, ids) {
       if (!h) return `<div class="sub">No distribution for this question in the response.</div>`;
@@ -4891,10 +5059,14 @@
           + (q.notes || []).map(n => `<div class="sub" style="margin:4px 0;">${esc(n)}</div>`).join('');
         const psiP = (q.psi_p_value === null || q.psi_p_value === undefined) ? 'N/A' : q.psi_p_value.toFixed(3);
         const h = hist === undefined || hist === null ? undefined : driftHistFor(hist, q.question_id);
-        const ids = {bins: "drift-bins-table-" + index, metrics: "drift-metrics-table-" + index};
+        const ids = {bins: "drift-bins-table-" + index, metrics: "drift-metrics-table-" + index, modelBins: "drift-model-bins-table-" + index};
         const context = driftQuestionContext(q, dq ? all.indexOf(q) : index);
         const bins = driftBinsTable(q, h || null, context), metrics = driftMetricsTable(q, context);
+        const modelSplit = h && hasDriftModelSplit(h);
+        const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;
         const charts = h === undefined ? `<div class="sub">Distribution not loaded.</div>` : driftChartsHtml(q, h, ids);
+        const modelCharts = h ? driftModelChartsHtml(q, h, ids) : "";
+        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
             <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
@@ -4926,7 +5098,9 @@
               </div>
             </div>
             <div class="panel-block">${charts}</div>
+            ${modelCharts}
             <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins}, bins.rows, tstate)}</div>
+            ${modelTableHtml}
             <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics}, metrics.rows, tstate)}</div>
           </div>
         `;

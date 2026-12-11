@@ -1709,6 +1709,12 @@
       return 6;
     }
 
+    // With no group chosen, more labeled groups than this are listed in Slices instead of rendering
+    // two charts and two tables per group.
+    function slicesListLimit() {
+      return 12;
+    }
+
     // A number from the hash: finite and clamped to [min, max], else the default.
     function hashNumber(raw, fallback, min, max) {
       if (raw === null || raw === "") return fallback;
@@ -1799,15 +1805,28 @@
       return resolved.status === "none" || resolved.status === "ok";
     }
 
+    // Shared mode decision for views that list labeled groups instead of loading every group at
+    // once when no group is chosen and the workspace has more groups than `limit`.
+    function groupListMode(resolved, groups, groupsState, limit, normal) {
+      if (resolved.status !== "none") return normal;
+      if (groupsState === "loading") return "wait";
+      if (groupsState !== "ok") return "error";
+      return (groups || []).length > limit ? "list" : normal;
+    }
+
     // What the calibration view does: "audit" (request /api/audit), "list" (no group chosen and
     // more labeled groups than auditListLimit(): list them, request nothing), "wait" (no group
     // chosen and the groups still loading) or "error" (no group chosen and the groups failed to
     // load: a transient failure must not turn into bootstrapping every group).
     function auditMode(resolved, groups, groupsState) {
-      if (resolved.status !== "none") return "audit";
-      if (groupsState === "loading") return "wait";
-      if (groupsState !== "ok") return "error";
-      return (groups || []).length > auditListLimit() ? "list" : "audit";
+      return groupListMode(resolved, groups, groupsState, auditListLimit(), "audit");
+    }
+
+    // What the slices view does: "slices" (request /api/slices and /api/labelaudit), "list" (no
+    // group chosen and more labeled groups than slicesListLimit(): list them and request only
+    // /api/labelaudit), "wait" (groups still loading) or "error" (groups failed to load).
+    function slicesMode(resolved, groups, groupsState) {
+      return groupListMode(resolved, groups, groupsState, slicesListLimit(), "slices");
     }
 
     function auditModeHtml(mode, error) {
@@ -1815,6 +1834,13 @@
         return `<div class="card state-card"><strong>Waiting for the labeled groups.</strong> With more than ${auditListLimit()} groups this view lists them instead of bootstrapping every one.</div>`;
       }
       return `<div class="card state-card"><strong>The labeled groups could not be loaded</strong> (${esc(error)}), so this view does not know whether auditing every group is a small request, and requests nothing. Refresh to retry.</div>`;
+    }
+
+    function slicesModeHtml(mode, error) {
+      if (mode === "wait") {
+        return `<div class="card state-card"><strong>Waiting for the labeled groups.</strong> With more than ${slicesListLimit()} groups this view lists them instead of rendering every group's charts and tables.</div>`;
+      }
+      return `<div class="card state-card"><strong>The labeled groups could not be loaded</strong> (${esc(error)}), so this view does not know whether rendering every group is small, and requests nothing. Refresh to retry.</div>`;
     }
 
     function groupParams(st, resolved) {
@@ -2972,18 +2998,31 @@
       };
     }
 
-    // The labeled groups, listed when there are too many to bootstrap at once.
-    function groupListTable(groups) {
+    // The labeled groups, listed when there are too many to audit or render at once.
+    function groupListTable(groups, view = "calib") {
+      const slices = view === "slices";
       return {
-        spec: {id: "calib:groups", caption: "Labeled groups", file: "calibration-groups", columns: [
-          {key: "question_id", name: "Question ID", kind: "text"},
-          {key: "model_served", name: "Model served", kind: "text"},
-          {key: "primitive", name: "Primitive", kind: "text"},
-          {key: "n", name: "Labeled records", kind: "num", digits: 0},
-          {key: "open", name: "Open", kind: "button", act: "open-group", text: "Audit this group",
-            data: {qid: "question_id", model: "model_served", prim: "primitive"}},
-        ]},
-        rows: groups.map(g => ({question_id: g.question_id, model_served: g.model_served, primitive: g.primitive, n: g.n})),
+        spec: {
+          id: slices ? "slices:groups" : "calib:groups",
+          caption: "Labeled groups",
+          file: slices ? "slices-groups" : "calibration-groups",
+          columns: [
+            {key: "question_id", name: "Question ID", kind: "text"},
+            {key: "model_served", name: "Model served", kind: "text"},
+            {key: "primitive", name: "Primitive", kind: "text"},
+            {key: "n", name: "Labeled records", kind: "num", digits: 0},
+            {key: "open", name: "Open", kind: "button", act: "open-group", text: slices ? "Inspect this group" : "Audit this group",
+              labelKey: "label", data: {qid: "question_id", model: "model_served", prim: "primitive", view: "view"}},
+          ],
+        },
+        rows: groups.map(g => ({
+          question_id: g.question_id,
+          model_served: g.model_served,
+          primitive: g.primitive,
+          n: g.n,
+          view: slices ? "slices" : "calib",
+          label: [g.question_id, g.model_served, g.primitive].join(" · "),
+        })),
       };
     }
 
@@ -3835,16 +3874,23 @@
     // error card (`slicesError` / `labelsError`, its report null), and the other report is shown.
     async function loadSlicesAndLabels(ctx = {}) {
       const params = ctx.params || {};
-      const [slices, labels] = await Promise.allSettled([
-        fetchJson(apiUrl("/api/slices", {...params, fdr_q: ctx.fdrq})),
-        fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk})),
-      ]);
+      const list = ctx.mode === "list";
+      let slices = null, labels;
+      if (list) {
+        [labels] = await Promise.allSettled([fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk}))]);
+      } else {
+        [slices, labels] = await Promise.allSettled([
+          fetchJson(apiUrl("/api/slices", {...params, fdr_q: ctx.fdrq})),
+          fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk})),
+        ]);
+      }
       if (isStale(ctx)) return;
       const d = {
-        slices: slices.status === "fulfilled" ? slices.value : null,
+        slices: slices && slices.status === "fulfilled" ? slices.value : null,
         labels: labels.status === "fulfilled" ? labels.value : null,
-        slicesError: slices.status === "rejected" ? settledError(slices.reason) : null,
+        slicesError: slices && slices.status === "rejected" ? settledError(slices.reason) : null,
         labelsError: labels.status === "rejected" ? settledError(labels.reason) : null,
+        list: list ? (ctx.groups || []) : null,
         fdrq: ctx.fdrq,
         topk: ctx.topk,
         grouped: Boolean(params.question_id),
@@ -4082,8 +4128,12 @@
     function slicesTables(d) {
       const out = {};
       const add = t => { out[t.spec.id] = t; };
-      const s = (d && d.slices) || {};
-      (s.groups || []).forEach((g, index) => Object.values(slicesGroupTables(g, s.min_n, d.fdrq, index)).forEach(add));
+      if (d && d.list) {
+        add(groupListTable(d.list, "slices"));
+      } else {
+        const s = (d && d.slices) || {};
+        (s.groups || []).forEach((g, index) => Object.values(slicesGroupTables(g, s.min_n, d.fdrq, index)).forEach(add));
+      }
       if (rankingDrawn(d && d.labels)) add(flagsTable(d.labels));
       return out;
     }
@@ -4176,13 +4226,24 @@
 
     function renderSlices(d, opts) {
       const tstate = (opts && opts.tstate) || {};
-      const s = d.slices || {};
-      const groups = s.groups || [];
-      const cards = groups.map((g, index) => sliceCardHtml(g, {minN: s.min_n, dist: s.distribution, fdrq: d.fdrq, tstate, index})).join("");
+      let slicePart;
+      if (d.list) {
+        const t = groupListTable(d.list, "slices");
+        slicePart = `
+          <div class="card">
+            <h3>${d.list.length} labeled groups</h3>
+            <div class="sub">More than ${slicesListLimit()} groups: each group renders two charts and two tables, so none is loaded until you choose one, here or in the group filter. The FDR setting applies once a group is chosen.</div>
+            <div class="panel-block scroll-table">${tableHtml(t.spec, t.rows, tstate)}</div>
+          </div>`;
+      } else if (d.slicesError) {
+        slicePart = errorHtml(d.slicesError, "Answerability and error slices");
+      } else {
+        const s = d.slices || {};
+        const groups = s.groups || [];
+        const cards = groups.map((g, index) => sliceCardHtml(g, {minN: s.min_n, dist: s.distribution, fdrq: d.fdrq, tstate, index})).join("");
+        slicePart = groups.length ? cards : '<div class="card">No labeled groups found in workspace.</div>';
+      }
       // Each report or its own error card: neither reads the other's files.
-      const slicePart = d.slicesError
-        ? errorHtml(d.slicesError, "Answerability and error slices")
-        : (groups.length ? cards : '<div class="card">No labeled groups found in workspace.</div>');
       const labelPart = d.labelsError ? errorHtml(d.labelsError, "Blind Label Audit") : labelAuditCardHtml(d, tstate);
       return slicePart + labelPart;
     }
@@ -5747,7 +5808,10 @@
         const mode = auditMode(resolved, GROUPS, groupsState);
         extra = [st.nboot, mode, mode === "list" ? GROUPS : null];
       }
-      if (view === "slices") extra = [st.fdrq, st.topk];
+      if (view === "slices") {
+        const mode = slicesMode(resolved, GROUPS, groupsState);
+        extra = [mode === "list" ? null : st.fdrq, st.topk, mode, mode === "list" ? GROUPS : null];
+      }
       return JSON.stringify([params, extra, generation]);
     }
 
@@ -5879,11 +5943,13 @@
         el.innerHTML = groupBlockedHtml(resolved);
         return;
       }
-      const mode = view === "calib" ? auditMode(resolved, GROUPS, groupsState) : "";
+      const mode = view === "calib" ? auditMode(resolved, GROUPS, groupsState)
+        : view === "slices" ? slicesMode(resolved, GROUPS, groupsState)
+        : "";
       if (mode === "wait" || mode === "error") {
         el.removeAttribute("aria-busy");
         writeViewStatus(view, mode === "wait" ? "Waiting for groups" : "Failed to load groups");
-        el.innerHTML = auditModeHtml(mode, groupsError);
+        el.innerHTML = view === "slices" ? slicesModeHtml(mode, groupsError) : auditModeHtml(mode, groupsError);
         return;
       }
       const ctx = {
@@ -6171,9 +6237,11 @@
     }
 
     // The button pressed is replaced by the view it opens, so focus goes to that view's tab.
-    function openGroup(qid, model, prim) {
-      commit({...STATE, view: "calib", qid, model, prim, dq: qid, cq: qid}, "push");
-      document.getElementById("nav-calib").focus();
+    function openGroup(qid, model, prim, view) {
+      const target = viewNames().includes(view) ? view : "calib";
+      commit({...STATE, view: target, qid, model, prim, dq: qid, cq: qid}, "push");
+      const tab = document.getElementById("nav-" + target);
+      if (tab) tab.focus();
     }
 
     function navKey(ev) {
@@ -6242,7 +6310,7 @@
       const el = ev.target.closest("[data-act]");
       if (!el) return;
       if (el.dataset.act === "skip-main") skipToMain();
-      if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim);
+      if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();

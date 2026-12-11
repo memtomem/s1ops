@@ -18,7 +18,7 @@ from s1ops.demo import generate_workspace
 from s1ops.improve.calibrate import load_fits
 from s1ops.improve.labelaudit import rank_with_skips
 from s1ops.web.app import SLICE_MIN_SUPPORT, STATIC_DIR, create_app
-from tests.test_web_harness import _mutated
+from tests.test_web_harness import ESCAPED, HOSTILE, _mutated
 from tests.test_web_render import _all_functions, _node
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
@@ -967,3 +967,136 @@ def test_hidden_view_completion_restores_its_own_status_on_return(client) -> Non
   out.wait = el("loaded-at").textContent;
 """, _view(client))
     assert out == {"hidden": "Loading Lint…", "cached": True, "requests": 0, "wait": "Slices: Loading the labeled groups…"}
+
+
+# --- group list mode when many groups are present ----------------------------------------------------
+
+
+GROUPS13 = [{"question_id": f"q-{i}", "model_served": "m", "primitive": "noul", "n": 20 + i} for i in range(13)]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    "resolved, groups, state, mode",
+    [
+        ("none", GROUPS13, "ok", "list"),
+        ("none", GROUPS13[:12], "ok", "slices"),
+        ("none", [], "loading", "wait"),
+        ("none", [], "error", "error"),
+        ("ok", GROUPS13, "ok", "slices"),
+    ],
+)
+def test_slices_mode(resolved, groups, state, mode) -> None:
+    assert _js(f"slicesMode({{status: {json.dumps(resolved)}}}, {json.dumps(groups)}, {json.dumps(state)})") == mode
+
+
+@needs_node
+def test_more_than_twelve_groups_are_listed_with_label_ranking_and_no_slices_request(client) -> None:
+    d = _view(client)
+    out = _shell_run("""
+  runView("slices");
+  out.urls = pending.map(p => p.url);
+  pending.splice(0).forEach(p => p.resolve(payload.labels));
+  await tick(); await tick();
+  out.html = shown();
+  out.tables = Object.fromEntries(Object.entries(currentTables()).map(([k, t]) => [k, t.rows.length]));
+  out.csv = toCsv(currentTables()["slices:groups"].spec, currentTables()["slices:groups"].rows).split("\\r\\n")[0];
+  // Changing fdrq in list mode keeps the signature (does not re-fetch /api/labelaudit).
+  const sig0 = viewSig("slices", STATE);
+  STATE = {...STATE, fdrq: 0.2};
+  out.fdrqSameSig = viewSig("slices", STATE) === sig0;
+  runView("slices");
+  out.afterFdrqReqs = pending.length;
+  // Changing topk in list mode re-fetches /api/labelaudit only.
+  STATE = {...STATE, topk: 30};
+  runView("slices");
+  out.afterTopkUrls = pending.map(p => p.url);
+  // If /api/labelaudit fails in list mode, the group list stays and the status reports partial load.
+  pending.splice(0).forEach(p => p.reject(Object.assign(new Error("fits broken"), {status: 400})));
+  await tick(); await tick();
+  out.partialStatus = el("loaded-at").textContent;
+  out.partialHtml = shown();
+  out.partialTables = Object.keys(currentTables());
+  // The list signature follows the groups themselves.
+  const before = viewSig("slices", STATE);
+  GROUPS = GROUPS.map((g, i) => i === 5 ? {...g, model_served: "m2"} : g);
+  out.groupsChangedSig = viewSig("slices", STATE) !== before;
+""", d, groups=GROUPS13)
+    assert out["urls"] == ["/api/labelaudit?top_k=15"]
+    html = out["html"]
+    assert "<h3>13 labeled groups</h3>" in html
+    assert html.count('data-act="open-group"') == 13
+    assert 'data-qid="q-12" data-model="m" data-prim="noul" data-view="slices" aria-label="Inspect this group: q-12 · m · noul">Inspect this group</button>' in html
+    assert '<div class="panel-block scroll-table">' in html
+    assert html.index("<h3>13 labeled groups</h3>") < html.index("<h3>Blind Label Audit: disagreement candidates")
+    assert out["tables"] == {"slices:groups": 13, "slices:flags": len(d["labels"]["top_flags"])}
+    assert out["csv"] == "question_id,model_served,primitive,n"
+    assert out["fdrqSameSig"] is True and out["afterFdrqReqs"] == 0
+    assert out["afterTopkUrls"] == ["/api/labelaudit?top_k=30"]
+    assert out["partialStatus"] == "Partially loaded Slices. Failed to load Label audit: fits broken"
+    assert "<h3>13 labeled groups</h3>" in out["partialHtml"] and "<h3>Blind Label Audit</h3>" in out["partialHtml"]
+    assert out["partialTables"] == ["slices:groups"]
+    assert out["groupsChangedSig"] is True
+
+
+@needs_node
+def test_slices_waits_for_groups_and_stops_on_groups_error(client) -> None:
+    d = _view(client)
+    out = _shell_run(f"""
+  groupsState = "loading";
+  runView("slices");
+  out.wait = [pending.length, el("loaded-at").textContent, shown()];
+  groupsState = "error";
+  groupsError = {json.dumps(HOSTILE)};
+  runView("slices");
+  out.err = [pending.length, el("loaded-at").textContent, shown()];
+""", d)
+    assert out["wait"][:2] == [0, "Waiting for groups"]
+    assert "Waiting for the labeled groups." in out["wait"][2] and "More than 12" not in out["wait"][2] and "more than 12" in out["wait"][2]
+    assert out["err"][:2] == [0, "Failed to load groups"]
+    assert "<img" not in out["err"][2] and ESCAPED in out["err"][2]
+
+
+@needs_node
+def test_slices_group_list_escapes_hostile_identifiers_and_opens_target_view(client) -> None:
+    hostile_groups = [dict(g, question_id=HOSTILE if i == 0 else g["question_id"], model_served=HOSTILE if i == 1 else g["model_served"])
+                      for i, g in enumerate(GROUPS13)]
+    d = _view(client)
+    out = _shell_run("""
+  runView("slices");
+  pending.splice(0).forEach(p => p.resolve(payload.labels));
+  await tick(); await tick();
+  out.html = shown();
+""", d, groups=hostile_groups)
+    assert "<img" not in out["html"] and ESCAPED in out["html"]
+
+    # Delegated click listener opens slices for data-view="slices", and falls back to calib otherwise.
+    script = HTML[HTML.index("<script>"):HTML.index("</script>")]
+    listener = re.search(r'document\.addEventListener\("click", ev => \{.*?\n    \}\);', script, re.S).group(0)
+    clicks = _node(f"""
+let STATE;
+const handlers = {{}}, focused = [], committed = [];
+const document = {{
+  addEventListener: (type, fn) => {{ handlers[type] = fn; }},
+  getElementById: id => ({{focus: () => focused.push(id)}}),
+}};
+{_all_functions()}
+STATE = {{...defaultState(), view: "slices"}};
+commit = (next, mode) => committed.push([next.view, next.qid, next.model, next.prim, next.dq, next.cq, mode]);
+{listener}
+for (const view of ["slices", "calib", undefined, "bogus"]) {{
+  const ds = {{act: "open-group", qid: "q-1", model: "m-1", prim: "noul"}};
+  if (view !== undefined) ds.view = view;
+  handlers.click({{target: {{closest: () => ({{dataset: ds}})}}}});
+}}
+process.stdout.write(JSON.stringify({{committed, focused}}));
+""")
+    assert clicks == {
+        "committed": [
+            ["slices", "q-1", "m-1", "noul", "q-1", "q-1", "push"],
+            ["calib", "q-1", "m-1", "noul", "q-1", "q-1", "push"],
+            ["calib", "q-1", "m-1", "noul", "q-1", "q-1", "push"],
+            ["calib", "q-1", "m-1", "noul", "q-1", "q-1", "push"],
+        ],
+        "focused": ["nav-slices", "nav-calib", "nav-calib", "nav-calib"],
+    }

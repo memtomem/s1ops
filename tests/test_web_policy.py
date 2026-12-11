@@ -796,3 +796,84 @@ process.stdout.write(JSON.stringify({{afterLink, afterSlide}}));
     out = _node(js)
     assert out["afterLink"] == {"ready": False, "lo": "0.4", "hi": "0.6", "lblLo": "0.40", "lblHi": "0.60", "urls": 0}
     assert out["afterSlide"] == {"ready": False, "kept": True, "lo": "0.8", "hi": "0.8", "lblLo": "0.80", "lblHi": "0.80", "urls": 0}
+
+
+@needs_node
+def test_apply_recommended_band_button_respects_active_and_slider_bounds(payloads) -> None:
+    d = payloads["noul"]
+    rec = d["recommended_band_under_35pct_esc"]
+    assert 0.05 <= rec["lo"] <= 0.90 and 0.10 <= rec["hi"] <= 0.95
+    # Distinct recommended band within slider bounds gets a one-click apply button.
+    html = _view(d)["html"]
+    assert f'data-act="policy-apply-band" data-lo="{rec["lo"]}" data-hi="{rec["hi"]}">Apply recommended band</button>' in html
+    assert "Active in simulator" not in html
+    # When active matches recommended, show the active badge instead of the button.
+    same = {**d, "active_band": rec}
+    same_html = _view(same)["html"]
+    assert "Active in simulator" in same_html and 'data-act="policy-apply-band"' not in same_html
+    # Outside the sliders' representable range (0.0 or 1.0), omit the button so it never silently clamps.
+    for lo, hi in ((0.0, 0.3), (0.3, 1.0)):
+        oob = {**d, "recommended_band_under_35pct_esc": {**rec, "lo": lo, "hi": hi, "band": f"[{lo}, {hi})"}}
+        assert 'data-act="policy-apply-band"' not in _view(oob)["html"]
+
+
+@needs_node
+def test_apply_policy_band_updates_sliders_and_refreshes_in_place() -> None:
+    js = f"""
+{TYPING}
+let viewSeq = {{}};
+const calls = [];
+const fetchJson = async url => {{ calls.push(url); return {{}}; }};
+const box = el("policy-container");
+box.setAttribute = () => {{}};
+box.removeAttribute = () => {{}};
+{_all_functions()}
+STATE = {{...defaultState(), view: "policy"}};
+applyPolicyInputs(STATE);
+applyPolicyBand("0.1", "0.3");
+const afterValid = {{
+  lo: STATE.lo, hi: STATE.hi,
+  inpLo: el("inp-tau-low").value, inpHi: el("inp-tau-high").value,
+  lblLo: el("lbl-tau-low").textContent, lblHi: el("lbl-tau-high").textContent,
+  calls: calls.length,
+}};
+applyPolicyBand("NaN", "0.5");
+process.stdout.write(JSON.stringify({{afterValid, afterInvalidCalls: calls.length}}));
+"""
+    out = _node(js)
+    assert out["afterValid"] == {"lo": 0.1, "hi": 0.3, "inpLo": "0.1", "inpHi": "0.3", "lblLo": "0.10", "lblHi": "0.30", "calls": 1}
+    assert out["afterInvalidCalls"] == 1
+
+
+@needs_node
+def test_apply_policy_band_moves_focus_to_band_slider_before_success_or_error(payloads) -> None:
+    rec = payloads["noul"]["recommended_band_under_35pct_esc"]
+    settled = {**payloads["noul"], "active_band": rec}
+    js = f"""
+{TYPING}
+let viewSeq = {{}};
+const focused = [];
+el("inp-tau-low").focus = () => focused.push("inp-tau-low");
+const box = el("policy-container");
+box.setAttribute = () => {{}};
+box.removeAttribute = () => {{}};
+const pending = [];
+const fetchJson = url => new Promise((resolve, reject) => pending.push({{resolve, reject}}));
+const tick = () => new Promise(r => setTimeout(r, 0));
+{_all_functions()}
+(async () => {{
+  STATE = {{...defaultState(), view: "policy"}};
+  applyPolicyInputs(STATE);
+  applyPolicyBand({json.dumps(rec["lo"])}, {json.dumps(rec["hi"])});
+  const onSend = focused.slice();
+  pending.shift().resolve({json.dumps(settled)});
+  await tick(); await tick();
+  const afterSuccess = focused.slice();
+  applyPolicyBand("0.2", "0.7");
+  pending.shift().reject(Object.assign(new Error("boom"), {{status: 400}}));
+  await tick(); await tick();
+  process.stdout.write(JSON.stringify({{onSend, afterSuccess, afterError: focused.slice(), errShown: box.innerHTML.includes("ERROR</span> boom")}}));
+}})();
+"""
+    out = _node(js)
+    assert out == {"onSend": ["inp-tau-low"], "afterSuccess": ["inp-tau-low"], "afterError": ["inp-tau-low", "inp-tau-low"], "errShown": True}

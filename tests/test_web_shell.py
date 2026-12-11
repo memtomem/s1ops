@@ -430,3 +430,49 @@ def test_a_slider_is_named_without_its_live_value() -> None:
     for ident in ("inp-tau-low", "inp-tau-high"):
         assert f'<label for="{ident}"' not in html
         assert re.search(rf'<input type="range" id="{ident}" aria-label="band_(?:lo|hi) \([^"]+\)"', html)
+
+
+@needs_node
+def test_skip_button_focuses_main_without_changing_hash_or_state() -> None:
+    assert '<button type="button" class="skip-link" data-act="skip-main">Skip to main content</button>' in HTML
+    assert '<main id="main-content" tabindex="-1">' in HTML
+    assert 'href="#main-content"' not in HTML
+    script = HTML[HTML.index("<script>"):HTML.index("</script>")]
+    listener = re.search(r'document\.addEventListener\("click", ev => \{.*?\n    \}\);', script, re.S).group(0)
+    js = f"""
+let STATE;
+const location = {{hash: "#/policy?lo=0.3&hi=0.6", pathname: "/", search: ""}};
+const focused = [];
+const handlers = {{}};
+const document = {{
+  addEventListener: (type, fn) => {{ handlers[type] = fn; }},
+  getElementById: id => ({{focus: () => focused.push(id)}}),
+}};
+{_all_functions()}
+STATE = parseHash(location.hash);
+const before = {{hash: location.hash, state: {{...STATE}}}};
+{listener}
+handlers.click({{target: {{closest: () => ({{dataset: {{act: "skip-main"}}}})}}}});
+process.stdout.write(JSON.stringify({{focused, hashUnchanged: location.hash === before.hash, stateUnchanged: JSON.stringify(STATE) === JSON.stringify(before.state)}}));
+"""
+    assert _node(js) == {"focused": ["main-content"], "hashUnchanged": True, "stateUnchanged": True}
+
+
+def test_loaded_at_status_region_stays_rendered_when_empty() -> None:
+    css = HTML[HTML.index("<style>"):HTML.index("</style>")]
+    rules = re.findall(r"[^{}]*[.#]loaded-at[^{}]*\{[^}]*\}", css)
+    assert rules and not any("display" in r or "visibility" in r for r in rules), rules
+
+
+@needs_node
+def test_hide_tip_clears_tooltip_and_crosshair_safely() -> None:
+    with_cross = _js(
+        "(() => { hideTip(); return {hidden: tip.hidden, cross: cross.vis, cleared: hoverCross === null}; })()",
+        prelude='const tip = {hidden: false}; const cross = {vis: "visible", setAttribute(k, v) { this.vis = v; }}; let hoverCross = cross; const document = {getElementById: () => tip};',
+    )
+    assert with_cross == {"hidden": True, "cross": "hidden", "cleared": True}
+    without_cross = _js(
+        "(() => { hideTip(); return tip.hidden; })()",
+        prelude="const tip = {hidden: false}; const document = {getElementById: () => tip};",
+    )
+    assert without_cross is True

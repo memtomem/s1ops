@@ -1,6 +1,6 @@
 # `s1ops` 후속 확장 계획서 (Phase 4 & Ecosystem Integration Plan)
 
-> **현재 상태 요약 (`v0.14.0` + `origin/main` `20ecf99`)**
+> **현재 상태 요약 (`v0.15.0`)**
 > - **완료된 범위 (Phase 1 ~ Phase 4 대부분)**:
 >   - 벤더 중립 계약(`questions.py`, `records.py`, `schemas.py`) 및 예산 안전 원장(`ledger/journal.py`)
 >   - 정적 문항 린터(`JL000`–`JL060`) 및 Noul/Choice Twin · Inverse 프로브 일관성 감사(`lint/`)

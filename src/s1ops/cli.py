@@ -103,6 +103,7 @@ from s1ops.monitor.drift import audit_drift
 from s1ops.monitor.backends import HttpSystemOneBackend, OpenAIDecisionsBackend
 from s1ops.monitor.runner import (
     DeterministicMockBackend,
+    check_backend_states,
     check_labels,
     check_questions,
     check_reservation,
@@ -300,13 +301,29 @@ def _read_text(path: Path) -> str:
         raise CliError(f"{path}: not valid UTF-8: {e}") from None
 
 
-def _decode_json(text: str, where: str) -> Any:
+def _no_duplicate_keys(where: str):
+    """`object_pairs_hook` rejecting duplicate object keys without quoting any key name
+    (`safe-v1`: a nested object in a states file may hold raw item `state`)."""
+
+    def hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in out:
+                raise CliError(f"{where}: duplicate object key")
+            out[key] = value
+        return out
+
+    return hook
+
+
+def _decode_json(text: str, where: str, *, reject_duplicate_keys: bool = False) -> Any:
     """The JSON value in `text`; a failure is one error line starting with `where` (a path, or a path
     and line). Besides a syntax error, the decoder refuses an integer past Python's digit limit with a
     plain `ValueError` and overflows the stack on deep nesting, which would otherwise escape as a
     message without the file or as a traceback (`read_json_file`'s wording for both)."""
+    hook = _no_duplicate_keys(where) if reject_duplicate_keys else None
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=hook)
     except ValueError as e:  # JSONDecodeError, or the integer-digit limit
         raise CliError(f"{where}: not valid JSON: {e}") from None
     except RecursionError:
@@ -317,7 +334,7 @@ def _read_json(path: Path) -> Any:
     return _decode_json(_read_text(path), str(path))
 
 
-def _load_jsonl_dicts(path: Path) -> list[dict[str, Any]]:
+def _load_jsonl_dicts(path: Path, *, reject_duplicate_keys: bool = False) -> list[dict[str, Any]]:
     """Read a JSONL file, or a JSON array of objects; every row must be an object."""
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
     if not text.strip():
@@ -328,7 +345,7 @@ def _load_jsonl_dicts(path: Path) -> list[dict[str, Any]]:
         if bad:
             line = text.count("\n", 0, bad.start()) + 1
             raise CliError(f"{path}: line {line}: not valid UTF-8")
-        rows = _decode_json(text, str(path))
+        rows = _decode_json(text, str(path), reject_duplicate_keys=reject_duplicate_keys)
         if not isinstance(rows, list):
             raise CliError(f"{path}: expected a JSON array of objects")
         for i, row in enumerate(rows):
@@ -343,7 +360,7 @@ def _load_jsonl_dicts(path: Path) -> list[dict[str, Any]]:
             continue
         if UNDECODABLE.search(line):
             raise CliError(f"{path}: line {n}: not valid UTF-8")
-        row = _decode_json(line, f"{path}: line {n}")
+        row = _decode_json(line, f"{path}: line {n}", reject_duplicate_keys=reject_duplicate_keys)
         if not isinstance(row, dict):
             raise CliError(f"{path}: line {n}: expected a JSON object")
         out.append(row)
@@ -833,7 +850,7 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
 
-    states_rows = _load_jsonl_dicts(Path(args.states))
+    states_rows = _load_jsonl_dicts(Path(args.states), reject_duplicate_keys=True)
     try:
         check_states(states_rows)
     except ValueError as e:
@@ -1404,7 +1421,7 @@ def _cmd_probe(args: argparse.Namespace) -> int:
     # None takes the backend's measured default inside run_batch; check an explicit value up front.
     check_reservation(args.worst_usd_per_token, args.reserve_overhead_tokens or 0.0)
 
-    states = _load_jsonl_dicts(Path(args.states))
+    states = _load_jsonl_dicts(Path(args.states), reject_duplicate_keys=True)
     if not states:
         # Before the backend, the ledger or the output is touched: a run that sends nothing would
         # leave an empty output that the next command refuses, one step away from the cause.
@@ -1427,6 +1444,10 @@ def _cmd_probe(args: argparse.Namespace) -> int:
             check_questions(tasks, backend)
         except ValueError as e:
             raise CliError(f"{args.questions}: {e}") from None
+        try:
+            check_backend_states(states, backend)
+        except ValueError as e:
+            raise CliError(f"{args.states}: {e}") from None
         with Ledger(ledger_path, cap_usd=args.cap_usd) as ledger:
             others = [ledger_path, lock_path(ledger_path), Path(args.states), Path(args.questions)]
             with _open_output_apart(out_path, others) as fh:

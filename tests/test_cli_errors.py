@@ -324,7 +324,7 @@ def test_integer_beyond_float_range_is_a_record_error(tmp_path: Path, capsys) ->
     [
         ({"item_id": "i1"}, "row 2 is missing 'item_id' or 'state'"),
         ({"state": "x"}, "row 2 is missing 'item_id' or 'state'"),
-        ({"item_id": "i1", "state": None}, "row 2: 'state' must be a string, got NoneType"),
+        ({"item_id": "i1", "state": None}, "row 2: 'state' must be a string, JSON object, or array, got NoneType"),
     ],
 )
 def test_probe_bad_states_row_is_one_line_before_ledger_or_output(tmp_path: Path, capsys, row, message) -> None:

@@ -193,6 +193,135 @@ def _row_surrogate_problem(row: object) -> str | None:
     return None
 
 
+StateValue = str | dict[str, Any] | list[Any]
+
+
+def inspect_json_state(
+    state: dict[str, Any] | list[Any],
+    *,
+    max_depth: int | None = None,
+    max_values: int | None = None,
+) -> tuple[int, int]:
+    """Validate a JSON object or array `state` iteratively and return `(max_depth, value_count)`.
+
+    Allows only pure JSON types (`None`, `bool`, `int`, finite `float`, `str`, `list`, and `dict`
+    with `str` keys; `tuple` is intentionally refused as non-JSON) with no lone surrogates and no
+    circular references. Shared non-circular references (DAGs) are accepted and counted per
+    occurrence in the serialized tree (unbounded unless `max_values` is given). Container depth
+    starts at 1 for the root object or array.
+    Messages name `'state'`, types, limits, or surrogate code points, never state content.
+    """
+    if not isinstance(state, (dict, list)):
+        raise ValueError(f"'state' must be a JSON object or array, got {type(state).__name__}")
+    # Explicit DFS enter/exit stack avoids Python's recursion limit while rejecting true cycles
+    # immediately and permitting shared non-circular DAG references.
+    active: set[int] = set()
+    stack: list[tuple[Any, int, bool]] = [(state, 0, False)]
+    deepest = 0
+    values = 0
+    while stack:
+        node, depth, exiting = stack.pop()
+        if exiting:
+            active.remove(id(node))
+            continue
+        values += 1
+        if max_values is not None and values > max_values:
+            raise ValueError(f"'state' exceeds the limit of {max_values} JSON values")
+        if node is None or isinstance(node, bool):
+            continue
+        if isinstance(node, int):
+            continue
+        if isinstance(node, float):
+            if not math.isfinite(node):
+                raise ValueError("'state' contains a non-finite number")
+            continue
+        if isinstance(node, str):
+            problem = surrogate_problem("'state'", node)
+            if problem is not None:
+                raise ValueError(problem)
+            continue
+        if isinstance(node, (dict, list)):
+            container_depth = depth + 1
+            if container_depth > deepest:
+                deepest = container_depth
+            if max_depth is not None and container_depth > max_depth:
+                raise ValueError(f"'state' exceeds the nesting limit of {max_depth} container levels")
+            nid = id(node)
+            if nid in active:
+                raise ValueError("'state' contains a circular reference")
+            active.add(nid)
+            stack.append((node, container_depth, True))
+            if isinstance(node, dict):
+                for key, val in node.items():
+                    if not isinstance(key, str):
+                        raise ValueError(f"'state' object keys must be strings, got {type(key).__name__}")
+                    problem = surrogate_problem("'state'", key)
+                    if problem is not None:
+                        raise ValueError(problem)
+                    stack.append((val, container_depth, False))
+            else:
+                for item in node:
+                    stack.append((item, container_depth, False))
+            continue
+        raise ValueError(f"'state' contains a non-JSON value of type {type(node).__name__}")
+    return deepest, values
+
+
+def canonical_state(
+    state: object,
+    *,
+    max_depth: int | None = None,
+    max_values: int | None = None,
+) -> str:
+    """Canonical text form of a `state` value (a string, JSON object, or JSON array).
+
+    - String states are validated for lone surrogates and returned unchanged.
+    - JSON objects (`dict`) and arrays (`list`) are validated with `inspect_json_state` and
+      serialized with `json.dumps(state, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+      allow_nan=False)` (Unicode code-point key order, no whitespace, UTF-8 text, Python
+      `float.__repr__` number formatting).
+
+    Never quotes or interpolates `state` content in any error message (`safe-v1`).
+    """
+    if isinstance(state, str):
+        problem = surrogate_problem("'state'", state)
+        if problem is not None:
+            raise ValueError(problem)
+        return state
+    if isinstance(state, (dict, list)):
+        inspect_json_state(state, max_depth=max_depth, max_values=max_values)
+        try:
+            return json.dumps(
+                state,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+        except RecursionError:
+            raise ValueError("'state' is nested too deeply") from None
+        except ValueError:
+            raise ValueError("'state' cannot be serialized as JSON") from None
+    raise ValueError(f"'state' must be a string, JSON object, or array, got {type(state).__name__}")
+
+
+def state_sha256(state: StateValue) -> str:
+    """Canonical SHA-256 hex digest of a state value.
+
+    - String state: SHA-256 of `state.encode("utf-8")` (unchanged from earlier versions).
+    - JSON object (`dict`) or array (`list`): SHA-256 of `canonical_state(state).encode("utf-8")`,
+      i.e., `json.dumps(state, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+      allow_nan=False).encode("utf-8")`. Follows Python's `json.dumps` rules (matching
+      `question_id` and `trainrun_id`, not RFC 8785 JCS): reproducing outside Python requires
+      preserving JSON int/float distinction, Unicode code-point key sort, and Python
+      `float.__repr__`.
+
+    Untagged (no type prefix): a string whose text equals the canonical JSON of an object or array
+    produces the same digest as that object or array (e.g., `'{"a":1}'` and `{"a": 1}`).
+    """
+    return hashlib.sha256(canonical_state(state).encode("utf-8")).hexdigest()
+
+
 def _state_sha256_problem(value: object) -> str | None:
     """Why `value` is not a record's `state_sha256`, else `None`: the field is absent or null, or holds
     the 64 lowercase hex characters `hashlib.sha256(...).hexdigest()` gives.

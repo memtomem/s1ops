@@ -30,7 +30,15 @@ from s1ops.contracts.questions import (
     ScoreQuestion,
     question_id,
 )
-from s1ops.contracts.records import ANSWER_KEYS, label_problem, read_row, surrogate_problem
+from s1ops.contracts.records import (
+    ANSWER_KEYS,
+    StateValue,
+    canonical_state,
+    label_problem,
+    read_row,
+    state_sha256,
+    surrogate_problem,
+)
 from s1ops.ledger.journal import BudgetExceeded, Ledger, LedgerUnusable, Reservation, token_bound
 from s1ops.lint.loader import parse_question
 from s1ops.lint.rules import RULES
@@ -75,11 +83,15 @@ class BackendError(RuntimeError):
 
 
 class Backend(Protocol):
-    """Protocol for System 1 execution backends (`/v1/systemone`, `/v1/decisions`, or mock)."""
+    """Protocol for System 1 execution backends (`/v1/systemone`, `/v1/decisions`, or mock).
+
+    Custom backends receive string states only unless they declare `accepts_json_state = True`.
+    Backends must not mutate a structured `state` in place.
+    """
 
     def infer(
         self,
-        state: str,
+        state: StateValue,
         question: QuestionModel,
         *,
         model_requested: str,
@@ -89,6 +101,8 @@ class Backend(Protocol):
 
 class DeterministicMockBackend:
     """100% offline deterministic System 1 backend for testing, dry-runs, and CI."""
+
+    accepts_json_state = True
 
     def __init__(
         self,
@@ -101,17 +115,18 @@ class DeterministicMockBackend:
 
     def infer(
         self,
-        state: str,
+        state: StateValue,
         question: QuestionModel,
         *,
         model_requested: str,
     ) -> BackendResponse:
+        state_text = canonical_state(state)
         qid = question_id(question)
-        seed_bytes = hashlib.sha256(f"{state}::{qid}".encode("utf-8")).digest()
+        seed_bytes = hashlib.sha256(f"{state_text}::{qid}".encode("utf-8")).digest()
         u = int.from_bytes(seed_bytes[:4], "big") / 0xFFFFFFFF
         p = round(0.05 + 0.90 * u, 6)
         served = self.served_model or model_requested
-        tokens = token_bound(state) + token_bound(json.dumps(question.wire_dict()))
+        tokens = token_bound(state_text) + token_bound(json.dumps(question.wire_dict()))
         cost = round(tokens * self.cost_per_token_usd, 8)
         latency = round(15.0 + 10.0 * u, 2)
 
@@ -190,14 +205,36 @@ def check_questions(work_questions: Sequence[ProbeTask | tuple[str, str, Questio
                 raise ValueError(f"question {name!r}{probe}: {e}") from None
 
 
-def check_states(states: Sequence[Any]) -> None:
+def check_backend_states(states: Sequence[Mapping[str, Any]], backend: Backend) -> None:
+    """Reject states `backend` cannot accept, before anything is reserved.
+
+    Custom backends receive string states only unless they set `accepts_json_state = True`.
+    A backend may also define `check_state(state)`, raising `ValueError` for a state its API
+    cannot take (never quoting state content).
+    """
+    accepts_json = bool(getattr(backend, "accepts_json_state", False))
+    check = getattr(backend, "check_state", None)
+    for i, row in enumerate(states, start=1):
+        state = row["state"]
+        if not isinstance(state, str) and not accepts_json:
+            raise ValueError(f"row {i}: 'state' must be a string for this backend, got {type(state).__name__}")
+        if check is not None:
+            try:
+                check(state)
+            except ValueError as e:
+                raise ValueError(f"row {i}: {e}") from None
+
+
+def check_states(states: Sequence[Any], backend: Backend | None = None) -> None:
     """Reject state rows `run_batch` cannot send, before anything is reserved.
 
-    Each row needs `item_id` (a string or integer) and `state` (a string: anything else would be sent
-    as its `str()`, such as the text "None"), and no two rows may be the same item as records key it,
-    `(row.get("dataset", "default"), str(item_id))` (an explicit `null` dataset stays `None`): both would be paid for, and every reader of the output
-    refuses an item that appears twice in a group. Messages name rows, fields and types, never a
-    state, since the state is raw text that must not leave the process.
+    Each row needs `item_id` (a string or integer) and `state` (a string, JSON object, or JSON
+    array — valid pure JSON with finite numbers, string dict keys, and no lone surrogates), and no
+    two rows may be the same item as records key it, `(row.get("dataset", "default"), str(item_id))`
+    (an explicit `null` dataset stays `None`): both would be paid for, and every reader of the
+    output refuses an item that appears twice in a group. When `backend` is given, also checks
+    `accepts_json_state` and any `backend.check_state(state)`. Messages name rows, fields, types,
+    limits, or surrogate code points, never state content, since `state` must not leave the process.
     """
     seen: dict[tuple[Any, str], int] = {}
     for i, row in enumerate(states, start=1):
@@ -208,8 +245,10 @@ def check_states(states: Sequence[Any]) -> None:
         item_id = row["item_id"]
         if isinstance(item_id, bool) or not isinstance(item_id, (str, int)) or item_id == "":
             raise ValueError(f"row {i}: 'item_id' must be a non-empty string or an integer, got {type(item_id).__name__}")
-        if not isinstance(row["state"], str):
-            raise ValueError(f"row {i}: 'state' must be a string, got {type(row['state']).__name__}")
+        try:
+            canonical_state(row["state"])
+        except ValueError as e:
+            raise ValueError(f"row {i}: {e}") from None
         dataset = row.get("dataset")
         if dataset is not None and (not isinstance(dataset, str) or not dataset):
             raise ValueError(f"row {i}: 'dataset' must be a non-empty string, got {type(dataset).__name__}")
@@ -225,6 +264,8 @@ def check_states(states: Sequence[Any]) -> None:
         if key in seen:
             raise ValueError(f"row {i} is the same item as row {seen[key]}: (dataset, item_id) = {key!r}")
         seen[key] = i
+    if backend is not None:
+        check_backend_states(states, backend)
 
 
 def _label_options(question: QuestionModel) -> Collection[Any]:
@@ -249,6 +290,16 @@ def check_labels(states: Sequence[Mapping[str, Any]], work_questions: Sequence[P
                 problem = label_problem(q.type, row.get("label"), _label_options(q))
                 if problem is not None:
                     raise ValueError(f"row {i}: question {name!r}: {problem}")
+
+
+def _check_state_tokens(value: object) -> float:
+    """Validate a custom backend's `state_token_bound` return value so NaN/negative values cannot
+    collapse reservations to the $1e-6 floor, without echoing arbitrary return objects."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"state_token_bound must return a finite number >= 0, got {type(value).__name__}")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"state_token_bound must return a finite number >= 0, got {value!r}")
+    return float(value)
 
 
 def check_reservation(worst_usd_per_token: float, reserve_overhead_tokens: float) -> None:
@@ -425,21 +476,36 @@ def run_batch(
     check_states(states)
     check_labels(states, work_questions)
     check_questions(work_questions, backend)
+    check_backend_states(states, backend)
     if reserve_overhead_tokens is None:
         reserve_overhead_tokens = getattr(backend, "reserve_overhead_tokens", 0.0)
     check_reservation(worst_usd_per_token, reserve_overhead_tokens)
 
+    state_token_bound = getattr(backend, "state_token_bound", None)
+    prepared: list[tuple[Mapping[str, Any], str, str, float]] = []
+    for i, item in enumerate(states, start=1):
+        state = item["state"]
+        state_canon = canonical_state(state)
+        state_sha = hashlib.sha256(state_canon.encode("utf-8")).hexdigest()
+        if state_token_bound is not None:
+            try:
+                state_tokens = _check_state_tokens(state_token_bound(state))
+            except ValueError as e:
+                raise ValueError(f"row {i}: {e}") from None
+        else:
+            state_tokens = token_bound(state_canon)
+        prepared.append((item, state_canon, state_sha, state_tokens))
+
     records_out: list[dict[str, Any]] = []
-    for item in states:
+    for item, _, state_sha, state_tokens in prepared:
         dataset = item.get("dataset", "default")
         item_id = str(item["item_id"])
-        state_text = str(item["state"])
-        state_sha = hashlib.sha256(state_text.encode("utf-8")).hexdigest()
+        state = item["state"]
 
         for base_name, role, q_model, inverse_source in work_questions:
             qid = question_id(q_model)
             q_wire = json.dumps(q_model.wire_dict())
-            est_tokens = token_bound(state_text) + token_bound(q_wire) + reserve_overhead_tokens
+            est_tokens = state_tokens + token_bound(q_wire) + reserve_overhead_tokens
             worst_usd = max(1e-6, round(est_tokens * worst_usd_per_token, 8))
             envelope: dict[str, Any] = {
                 "schema": "s1-record/1",
@@ -482,7 +548,7 @@ def run_batch(
                 try:
                     try:
                         resp = backend.infer(
-                            state_text,
+                            state,
                             q_model,
                             model_requested=model_requested,
                         )

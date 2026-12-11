@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         parse_record,
         read_records,
         select,
+        state_sha256,
     )
     from s1ops.contracts.schemas import (
         PolicyEntry,
@@ -103,6 +104,7 @@ _LAZY = {
     "parse_record": "s1ops.contracts.records",
     "read_records": "s1ops.contracts.records",
     "select": "s1ops.contracts.records",
+    "state_sha256": "s1ops.contracts.records",
     "PolicyEntry": "s1ops.contracts.schemas",
     "PolicyFingerprintError": "s1ops.contracts.schemas",
     "load_policies": "s1ops.contracts.schemas",
@@ -167,6 +169,7 @@ __all__ = [
     "parse_record",
     "read_records",
     "select",
+    "state_sha256",
     "PolicyEntry",
     "PolicyFingerprintError",
     "save_policies",

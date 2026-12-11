@@ -14,7 +14,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from s1ops.contracts._validation import pydantic_errors
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, ScoreQuestion, parse_wire_question
 from s1ops.contracts.questions import question_id as question_id_of
-from s1ops.contracts.records import Record, RecordError, label_problem, parse_record, probability_total, reparse, without_state
+from s1ops.contracts.records import (
+    Record,
+    RecordError,
+    StateValue,
+    canonical_state,
+    label_problem,
+    parse_record,
+    probability_total,
+    reparse,
+    without_state,
+)
 from s1ops.improve.calibrate import Fit, fit_for, refusal, transform
 from s1ops.improve.slices import wilson
 
@@ -304,9 +314,24 @@ def question_lines(question_id: str, question: QuestionModel | None) -> list[str
     return lines
 
 
+def _render_state(state: object, item: Identity) -> str:
+    """Render a state for a blind review sheet: strings verbatim, JSON objects/arrays as indented
+    UTF-8 JSON preserving input key order. Never quotes state content on error."""
+    try:
+        canonical_state(state)
+    except ValueError as e:
+        raise SheetInputError(f"item {item!r}: {e}", source="states") from None
+    if isinstance(state, str):
+        return state
+    try:
+        return json.dumps(state, indent=2, ensure_ascii=False, allow_nan=False)
+    except RecursionError:
+        raise SheetInputError(f"item {item!r}: 'state' is nested too deeply", source="states") from None
+
+
 def _render_sheet(
     ranked: Sequence[Flag],
-    text_of: Mapping[Identity, str],
+    text_of: Mapping[Identity, StateValue],
     k: int,
     control_k: int,
     options: Sequence[str],
@@ -361,13 +386,20 @@ def _render_sheet(
                 "score": f.score,
             }
         )
-        lines += [f"## {n}", "", quote(text_of[(f.dataset, f.item_id)]), "", "Answer: ", ""]
+        lines += [
+            f"## {n}",
+            "",
+            quote(_render_state(text_of[(f.dataset, f.item_id)], (f.dataset, f.item_id))),
+            "",
+            "Answer: ",
+            "",
+        ]
     return Sheet("\n".join(lines), key)
 
 
 def build_sheet(
     records: Sequence[Record],
-    text_of: Mapping[Identity, str],
+    text_of: Mapping[Identity, StateValue],
     k: int,
     control_k: int,
     *,
@@ -477,6 +509,9 @@ class SheetFormatError(ValueError):
 
 @dataclass(frozen=True)
 class SheetItem:
+    """One item on a parsed review sheet. `state` holds display text (verbatim for string states,
+    indented JSON in original key order for structured states), not a typed round-trip."""
+
     n: int
     state: str
     answer: str | None

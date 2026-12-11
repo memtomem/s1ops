@@ -266,8 +266,9 @@ class HttpSystemOneBackend:
     def check_state(self, state: StateValue) -> None:
         """Raise `ValueError` for a state `/v1/systemone` cannot take, before anything is reserved.
 
-        The 32 MiB check is a state-only upper bound (the full HTTP body also carries the question
-        and request envelope) and applies to both string and structured states.
+        The 32 MiB check is a lower bound on the HTTP request body (which also carries the question
+        and request envelope, so a state under 32 MiB may still be refused by the server) and
+        applies to both string and structured states.
         """
         canon = canonical_state(state, max_depth=_SYSTEMONE_MAX_DEPTH)
         if len(canon.encode("utf-8")) > _SYSTEMONE_MAX_BYTES:

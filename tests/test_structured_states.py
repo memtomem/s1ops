@@ -93,11 +93,11 @@ def test_canonical_state_and_sha256_pinned_vectors(name, value, expected_canon, 
     assert state_sha256(value) == expected_sha
 
 
-def test_state_sha256_is_key_order_independent_and_prefix_free() -> None:
+def test_state_sha256_is_key_order_independent_and_untagged() -> None:
     a = {"b": [{"y": 2, "x": 1}], "a": "ok"}
     b = {"a": "ok", "b": [{"x": 1, "y": 2}]}
     assert state_sha256(a) == state_sha256(b)
-    # Prefix-free rule: string '{"a":1}' and object {"a": 1} share a digest by design.
+    # Untagged (no type prefix): string '{"a":1}' and object {"a": 1} share a digest by design.
     assert state_sha256('{"a":1}') == state_sha256({"a": 1})
 
 

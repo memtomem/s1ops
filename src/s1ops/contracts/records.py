@@ -311,8 +311,13 @@ def state_sha256(state: StateValue) -> str:
     - String state: SHA-256 of `state.encode("utf-8")` (unchanged from earlier versions).
     - JSON object (`dict`) or array (`list`): SHA-256 of `canonical_state(state).encode("utf-8")`,
       i.e., `json.dumps(state, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-      allow_nan=False).encode("utf-8")`. Prefix-free, so string `'{"a":1}'` and object `{"a": 1}`
-      produce the same digest.
+      allow_nan=False).encode("utf-8")`. Follows Python's `json.dumps` rules (matching
+      `question_id` and `trainrun_id`, not RFC 8785 JCS): reproducing outside Python requires
+      preserving JSON int/float distinction, Unicode code-point key sort, and Python
+      `float.__repr__`.
+
+    Untagged (no type prefix): a string whose text equals the canonical JSON of an object or array
+    produces the same digest as that object or array (e.g., `'{"a":1}'` and `{"a": 1}`).
     """
     return hashlib.sha256(canonical_state(state).encode("utf-8")).hexdigest()
 

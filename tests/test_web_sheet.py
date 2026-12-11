@@ -784,3 +784,10 @@ def test_a_radio_names_its_option_by_position_so_any_option_text_survives() -> N
     assert out["answer"] == "a\u0000b"
     assert read_sheet(out["file"]).items[0].answer == "a\u0000b"
     assert out["bad"] == [None, None, None]
+
+
+@needs_node
+def test_review_shows_progress_bar_matching_answered_count(forms) -> None:
+    sheet = _served(forms["answered"])
+    html = _js("renderReview(sheet, {'3': 'False'}, 1)", prelude=f"const sheet = {json.dumps(sheet)};")
+    assert '<progress class="review-progress" aria-label="Review progress" value="3" max="12"></progress>' in html

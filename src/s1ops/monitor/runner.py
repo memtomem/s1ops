@@ -36,6 +36,7 @@ from s1ops.contracts.records import (
     canonical_state,
     label_problem,
     read_row,
+    short_repr,
     state_sha256,
     surrogate_problem,
 )
@@ -277,19 +278,71 @@ def _label_options(question: QuestionModel) -> Collection[Any]:
     return ()
 
 
-def check_labels(states: Sequence[Mapping[str, Any]], work_questions: Sequence[ProbeTask | tuple[str, str, QuestionModel]]) -> None:
-    """Reject a `label` the records it goes onto could not hold, before anything is reserved.
+def _row_questions(row: Mapping[str, Any], row_num: int, known_names: Collection[Any]) -> set[str] | None:
+    """The question names selected by `row["questions"]`, or `None` when absent/null (every question)."""
+    qlist = row.get("questions")
+    if qlist is None:
+        return None
+    if isinstance(qlist, (str, bytes, bytearray)) or not isinstance(qlist, Sequence):
+        raise ValueError(f"row {row_num}: 'questions' must be a list of question names, got {type(qlist).__name__}")
+    if not qlist:
+        raise ValueError(f"row {row_num}: 'questions' must not be empty")
+    selected: set[str] = set()
+    for qname in qlist:
+        if not isinstance(qname, str):
+            raise ValueError(f"row {row_num}: 'questions' entries must be strings, got {type(qname).__name__}")
+        if qname in selected:
+            raise ValueError(f"row {row_num}: duplicate question {short_repr(qname)} in 'questions'")
+        if qname not in known_names:
+            raise ValueError(f"row {row_num}: unknown question {short_repr(qname)} in 'questions'")
+        selected.add(qname)
+    return selected
 
-    Run after `check_states`. One `label` goes onto the record of every question in `LABELED_ROLES`, so it
-    has to suit each of them. Refused whether the call would have answered or not: the reader ignores a
-    label on a no-answer record, but a run should not start on a file that is wrong.
+
+def check_labels(states: Sequence[Mapping[str, Any]], work_questions: Sequence[ProbeTask | tuple[str, str, QuestionModel]]) -> None:
+    """Reject a row's `questions`, `label` or `labels` before anything is reserved.
+
+    Run after `check_states`. Each row may carry optional `"questions"` (a non-empty list of distinct
+    question-name strings present in `work_questions`) to restrict which questions it is sent with, and
+    either `"label"` (applied to every selected question in `LABELED_ROLES`) or `"labels"` (a mapping of
+    question-name strings to per-question labels), never both keys. Every label must suit the record of
+    the question it goes onto, whether the call would have answered or not: the reader ignores a label on
+    a no-answer record, but a run should not start on a file that is wrong.
     """
+    known_names = {name for name, *_ in work_questions}
+    labeled_tasks: list[tuple[Any, QuestionModel]] = []
+    labeled_by_name: dict[Any, list[QuestionModel]] = {}
+    for name, role, q, *_ in work_questions:
+        if role in LABELED_ROLES:
+            labeled_tasks.append((name, q))
+            labeled_by_name.setdefault(name, []).append(q)
+
     for i, row in enumerate(states, start=1):
-        for name, role, q, *_ in work_questions:
-            if role in LABELED_ROLES:
+        selected = _row_questions(row, i, known_names)
+        if "label" in row and "labels" in row:
+            raise ValueError(f"row {i}: carry 'label' or 'labels', not both")
+        raw_labels = row.get("labels")
+        if raw_labels is not None:
+            if not isinstance(raw_labels, Mapping):
+                raise ValueError(f"row {i}: 'labels' must be an object, got {type(raw_labels).__name__}")
+            for qname, val in raw_labels.items():
+                if not isinstance(qname, str):
+                    raise ValueError(f"row {i}: 'labels' keys must be strings, got {type(qname).__name__}")
+                if qname not in known_names:
+                    raise ValueError(f"row {i}: unknown question {short_repr(qname)} in 'labels'")
+                if selected is not None and qname not in selected:
+                    raise ValueError(f"row {i}: 'labels' names {short_repr(qname)}, which 'questions' leaves out")
+                for q in labeled_by_name.get(qname, ()):
+                    problem = label_problem(q.type, val, _label_options(q))
+                    if problem is not None:
+                        raise ValueError(f"row {i}: question {short_repr(qname)}: {problem}")
+        else:
+            for name, q in labeled_tasks:
+                if selected is not None and name not in selected:
+                    continue
                 problem = label_problem(q.type, row.get("label"), _label_options(q))
                 if problem is not None:
-                    raise ValueError(f"row {i}: question {name!r}: {problem}")
+                    raise ValueError(f"row {i}: question {short_repr(name)}: {problem}")
 
 
 def _check_state_tokens(value: object) -> float:
@@ -459,10 +512,11 @@ def run_batch(
     keeps what it already paid for. A measured cost above its reservation raises `LedgerUnusable` after
     that record is passed on.
 
-    Every record is one `read_records` takes: a `label` is checked before anything is reserved
-    (`check_labels`), and a response that would not read back is settled as the `invalid_response` a
-    shipped backend raises, not retried, and recorded with no answer. A `cost_usd` that is neither valid
-    nor `None` still raises from `Ledger.settle`.
+    Every record is one `read_records` takes: each row's `questions`, `label` and `labels` are checked
+    before anything is reserved (`check_labels`, where `questions` entries and `labels` keys are
+    question-name strings matching `questions`), and a response that would not read back is settled as
+    the `invalid_response` a shipped backend raises, not retried, and recorded with no answer. A
+    `cost_usd` that is neither valid nor `None` still raises from `Ledger.settle`.
 
     Never writes raw `state` into returned `s1-record/1` dicts or ledger metadata.
     """
@@ -502,7 +556,13 @@ def run_batch(
         item_id = str(item["item_id"])
         state = item["state"]
 
+        row_questions = item.get("questions")
+        selected = set(row_questions) if row_questions is not None else None
+        row_labels = item.get("labels")
+
         for base_name, role, q_model, inverse_source in work_questions:
+            if selected is not None and base_name not in selected:
+                continue
             qid = question_id(q_model)
             q_wire = json.dumps(q_model.wire_dict())
             est_tokens = state_tokens + token_bound(q_wire) + reserve_overhead_tokens
@@ -519,8 +579,11 @@ def run_batch(
             if item.get("split") is not None:
                 envelope["split"] = item["split"]
             tail: dict[str, Any] = {}
-            if "label" in item and role in LABELED_ROLES:
-                tail["label"] = item["label"]
+            if role in LABELED_ROLES:
+                if "label" in item:
+                    tail["label"] = item["label"]
+                elif row_labels is not None and base_name in row_labels:
+                    tail["label"] = row_labels[base_name]
             if probe_mode and role in ("noul", "twin", "inverse"):
                 tail["probe_role"] = role
                 tail["probe_question"] = base_name

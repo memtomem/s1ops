@@ -357,8 +357,15 @@ def test_every_string_a_probe_record_holds_has_a_check_before_or_after_the_call(
     _, probes, _ = _batch(tmp_path / "a", [{**state, "label": True}], {"q": NOUL}, probe_mode=True)
     _, choices, _ = _batch(tmp_path / "b", [{**state, "label": "a"}], {"c": CHOICE})
     _, failures, _ = _batch(tmp_path / "c", [{**state, "label": True}], {"q": NOUL}, probe_mode=True, fail=True)
+    _, multi, _ = _batch(
+        tmp_path / "d",
+        [{**state, "questions": ["q", "c"], "labels": {"q": True, "c": "a"}}],
+        {"q": NOUL, "c": CHOICE, "other": OTHER},
+        probe_mode=True,
+    )
     assert [r["model_served"] for r in failures] == [None] * 3
-    strings = {key for record in probes + choices + failures for key, value in record.items() if isinstance(value, str)}
+    assert len(multi) == 4
+    strings = {key for record in probes + choices + failures + multi for key, value in record.items() if isinstance(value, str)}
     assert strings == {
         "schema", "primitive", "probe_role", "probe_inverse",  # constants
         "state_sha256", "question_id",  # digests
@@ -368,6 +375,30 @@ def test_every_string_a_probe_record_holds_has_a_check_before_or_after_the_call(
         "label",  # check_labels: one of the question's options
         "model_served", "choice", "error_code",  # the backend's: read back before the record is kept
     }
+
+
+@pytest.mark.parametrize(
+    "state, message",
+    [
+        pytest.param(
+            {"item_id": "i", "state": "s", "labels": {"c": "a" + HIGH}},
+            f"row 1: question 'c': choice label {'a' + HIGH!r} is not one of the options ['a', 'b']",
+            id="labels-choice-value",
+        ),
+        pytest.param(
+            {"item_id": "i", "state": "s", "labels": {"c" + HIGH: "a"}},
+            f"row 1: unknown question {'c' + HIGH!r} in 'labels'",
+            id="labels-key",
+        ),
+        pytest.param(
+            {"item_id": "i", "state": "s", "questions": ["c" + HIGH]},
+            f"row 1: unknown question {'c' + HIGH!r} in 'questions'",
+            id="questions-entry",
+        ),
+    ],
+)
+def test_a_lone_surrogate_in_labels_or_questions_stops_the_run_before_any_call(tmp_path: Path, state: dict, message: str) -> None:
+    _refused(tmp_path, message, [state], {"c": CHOICE})
 
 
 def _probe_argv(tmp_path: Path, questions: dict, states: list[dict]) -> tuple[list[str], Path, Path, Path, Path]:

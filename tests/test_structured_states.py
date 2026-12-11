@@ -222,6 +222,42 @@ def test_custom_backend_with_opt_in_receives_structured_state_unchanged(tmp_path
     assert [r["state_sha256"] for r in recs] == [state_sha256(obj_state), state_sha256(arr_state)]
 
 
+@pytest.mark.parametrize(
+    "bad_bound",
+    [float("nan"), float("inf"), -1.0, True, SECRET],
+    ids=["nan", "inf", "negative", "bool", "str-secret"],
+)
+def test_custom_backend_invalid_state_token_bound_is_refused_before_reserving(tmp_path: Path, bad_bound) -> None:
+    class _BadBound(_JsonAwareBackend):
+        def state_token_bound(self, state):
+            return 10.0 if state == "ok" else bad_bound
+
+    backend = _BadBound()
+    journal = tmp_path / "journal.jsonl"
+    with Ledger(journal, cap_usd=1.0) as ledger:
+        with pytest.raises(ValueError, match=r"^row 2: state_token_bound must return a finite number >= 0") as caught:
+            run_batch(
+                [{"item_id": "a", "state": "ok"}, {"item_id": "b", "state": {"k": 1}}],
+                {"q": NOUL},
+                backend=backend,
+                ledger=ledger,
+                model_requested="m",
+            )
+    assert SECRET not in str(caught.value)
+    assert backend.seen == [] and not journal.exists()
+
+
+def test_run_batch_and_cli_check_questions_before_backend_states(tmp_path: Path) -> None:
+    handler, bodies = _openai_server(_openai_ok())
+    b = _openai_backend(handler)
+    bad_q = NoulQuestion(instructions="x", criteria={"true": "yes"})
+    journal = tmp_path / "journal.jsonl"
+    with Ledger(journal, cap_usd=1.0) as ledger:
+        with pytest.raises(ValueError, match="no criteria"):
+            run_batch([{"item_id": "i1", "state": ["scalar"]}], {"q": bad_q}, backend=b, ledger=ledger, model_requested="gpt-6-luna")
+    assert bodies == [] and not journal.exists()
+
+
 def test_mock_backend_handles_structured_states_and_keeps_string_output_unchanged(tmp_path: Path) -> None:
     mock = DeterministicMockBackend()
     # Regression: string states keep the exact same seed, hash, and prediction.

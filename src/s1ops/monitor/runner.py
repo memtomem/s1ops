@@ -292,6 +292,16 @@ def check_labels(states: Sequence[Mapping[str, Any]], work_questions: Sequence[P
                     raise ValueError(f"row {i}: question {name!r}: {problem}")
 
 
+def _check_state_tokens(value: object) -> float:
+    """Validate a custom backend's `state_token_bound` return value so NaN/negative values cannot
+    collapse reservations to the $1e-6 floor, without echoing arbitrary return objects."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"state_token_bound must return a finite number >= 0, got {type(value).__name__}")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"state_token_bound must return a finite number >= 0, got {value!r}")
+    return float(value)
+
+
 def check_reservation(worst_usd_per_token: float, reserve_overhead_tokens: float) -> None:
     """Reject reservation inputs that would collapse every reservation to the $1e-6 floor."""
     for name, value, low in (
@@ -463,22 +473,34 @@ def run_batch(
         raise ValueError(problem)
     work_questions = probe_tasks(questions, probe_mode=probe_mode)
 
-    check_states(states, backend)
+    check_states(states)
     check_labels(states, work_questions)
     check_questions(work_questions, backend)
+    check_backend_states(states, backend)
     if reserve_overhead_tokens is None:
         reserve_overhead_tokens = getattr(backend, "reserve_overhead_tokens", 0.0)
     check_reservation(worst_usd_per_token, reserve_overhead_tokens)
 
     state_token_bound = getattr(backend, "state_token_bound", None)
-    records_out: list[dict[str, Any]] = []
-    for item in states:
-        dataset = item.get("dataset", "default")
-        item_id = str(item["item_id"])
+    prepared: list[tuple[Mapping[str, Any], str, str, float]] = []
+    for i, item in enumerate(states, start=1):
         state = item["state"]
         state_canon = canonical_state(state)
         state_sha = hashlib.sha256(state_canon.encode("utf-8")).hexdigest()
-        state_tokens = state_token_bound(state) if state_token_bound is not None else token_bound(state_canon)
+        if state_token_bound is not None:
+            try:
+                state_tokens = _check_state_tokens(state_token_bound(state))
+            except ValueError as e:
+                raise ValueError(f"row {i}: {e}") from None
+        else:
+            state_tokens = token_bound(state_canon)
+        prepared.append((item, state_canon, state_sha, state_tokens))
+
+    records_out: list[dict[str, Any]] = []
+    for item, _, state_sha, state_tokens in prepared:
+        dataset = item.get("dataset", "default")
+        item_id = str(item["item_id"])
+        state = item["state"]
 
         for base_name, role, q_model, inverse_source in work_questions:
             qid = question_id(q_model)

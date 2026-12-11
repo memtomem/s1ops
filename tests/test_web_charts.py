@@ -19,7 +19,7 @@ from s1ops.eval.metrics import reliability, reliability_counts
 from s1ops.improve.slices import wilson
 from s1ops.web.app import create_app
 from tests.test_web_harness import ESCAPED, HOSTILE, _hostile, _mutated
-from tests.test_web_render import _all_functions, _declarations, _node
+from tests.test_web_render import _all_functions, _declarations, _node, _strip_table_regions
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
 
@@ -416,8 +416,9 @@ def test_each_chart_names_the_table_holding_its_values(payloads) -> None:
         assert html.count(f'"{target}"') == 2
         ids.append(target)
     assert len(ids) == len(set(ids)) == 2
-    # No mark takes focus: the table is the keyboard path.
-    assert "tabindex" not in html
+    # No mark takes focus: the table region is the keyboard path.
+    assert all("tabindex" not in svg for svg in re.findall(r'<svg class="chart".*?</svg>', html, re.S))
+    assert "tabindex" not in _strip_table_regions(html)
 
 
 UNRENDERABLE_STEPS = """

@@ -18,7 +18,7 @@ from s1ops.demo import generate_workspace
 from s1ops.web.app import create_app
 from tests.test_drift_histograms import _row, _write
 from tests.test_web_harness import _mutated
-from tests.test_web_render import _all_functions, _node
+from tests.test_web_render import _all_functions, _node, _strip_table_regions
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
 
@@ -343,6 +343,6 @@ def test_the_quantile_marks_sit_on_the_served_quantiles(payloads) -> None:
 def test_only_a_chosen_cards_heading_can_take_the_focus(payloads) -> None:
     d = payloads["categorical"]
     qid = d["report"]["questions"][0]["question_id"]
-    assert "tabindex" not in _render(d)
+    assert "tabindex" not in _strip_table_regions(_render(d))
     one = _render(d, qid)
     assert one.count('tabindex="-1"') == 1 and '<h3 tabindex="-1">Drift Monitor:' in one

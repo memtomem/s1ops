@@ -1165,6 +1165,11 @@
       background-size: 36px 100%, 36px 100%, 12px 100%, 12px 100%;
       background-attachment: local, local, scroll, scroll;
     }
+    .tk-body:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+      border-color: var(--focus);
+    }
     td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .tk th { white-space: nowrap; }
     /* A long identifier wraps inside its cell instead of pushing the other columns out of view. */
@@ -2243,7 +2248,7 @@
             <button type="button" class="tool" data-act="tk-csv" data-table="${id}" aria-label="CSV: ${name}">CSV</button>
             <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
           </div>
-          <div class="tk-body">${tableBodyHtml(spec, rows, st)}</div>
+          <div class="tk-body" role="region" aria-label="${name}" tabindex="0">${tableBodyHtml(spec, rows, st)}</div>
         </div>`;
     }
 

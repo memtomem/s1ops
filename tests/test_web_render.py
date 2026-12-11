@@ -45,6 +45,11 @@ def _all_functions(exclude: tuple[str, ...] = ("fetchJson",), script: str | None
     return "\n".join(src for name, src in _declarations(script) if name not in exclude)
 
 
+def _strip_table_regions(html: str) -> str:
+    """Remove the table kit's focusable scroll-region open tag before asserting no other tabindex."""
+    return re.sub(r'<div class="tk-body" role="region" aria-label="[^"]*" tabindex="0">', "", html)
+
+
 def _node(js: str) -> object:
     r = subprocess.run(["node", "-"], input=js, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr

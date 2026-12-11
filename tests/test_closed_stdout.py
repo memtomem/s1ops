@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -16,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import s1ops
-from s1ops.cli import console_main
+from s1ops.cli import _HELP_COLUMNS, _HelpFormatter, build_parser, console_main
 from s1ops.cli import main as cli_main
 from s1ops.demo import generate_workspace
 
@@ -237,32 +238,173 @@ def test_a_normal_run_prints_and_exits_0(ws, monkeypatch, capsys) -> None:
     assert capsys.readouterr().out.startswith("{")
 
 
-def test_main_as_a_library_leaves_stdout_alone(ws, monkeypatch) -> None:
-    """An embedding process keeps its stream: no flush, no touching its descriptor, and (Python 3.14's
-    argparse colors help by default, deciding by asking `sys.stdout`) no question about it to choose
-    a color."""
+class _Watching(io.StringIO):
+    """A host stream that fails the test if anything flushes it or queries its descriptor/TTY."""
 
-    class Watching(io.StringIO):
-        flushes = 0
+    def __init__(self) -> None:
+        super().__init__()
+        self.flushes = 0
 
-        def flush(self) -> None:
-            Watching.flushes += 1
+    def flush(self) -> None:
+        self.flushes += 1
 
-        def fileno(self) -> int:
-            raise AssertionError("main() must not reach for the descriptor")
+    def fileno(self) -> int:
+        raise AssertionError("main() must not reach for the descriptor")
 
-        def isatty(self) -> bool:
-            raise AssertionError("main() must not ask whether the stream is a terminal")
+    def isatty(self) -> bool:
+        raise AssertionError("main() must not ask whether the stream is a terminal")
 
-    # An environment in which 3.14 would ask: these settle the color without looking at the stream.
+
+def _watch_library_streams(monkeypatch) -> tuple[_Watching, _Watching]:
+    """Bind both `sys.stdout` and `sys.__stdout__` to watching streams in an environment where
+    argparse would otherwise probe them for color (3.14) and terminal width (all versions)."""
     monkeypatch.setenv("TERM", "xterm-256color")
-    for name in ("NO_COLOR", "FORCE_COLOR", "PYTHON_COLORS"):
+    for name in ("NO_COLOR", "FORCE_COLOR", "PYTHON_COLORS", "COLUMNS", "LINES"):
         monkeypatch.delenv(name, raising=False)
-    stream = Watching()
-    monkeypatch.setattr("sys.stdout", stream)
+    stdout = _Watching()
+    real_stdout = _Watching()
+    monkeypatch.setattr("sys.stdout", stdout)
+    monkeypatch.setattr("sys.__stdout__", real_stdout)
+    return stdout, real_stdout
+
+
+def test_main_as_a_library_leaves_stdout_alone(ws, monkeypatch) -> None:
+    """An embedding process keeps both `sys.stdout` and `sys.__stdout__`: no flush, no touching
+    either descriptor, no color probe on Python 3.14, and no terminal-width probe even when
+    `COLUMNS` and `LINES` are unset."""
+    stdout, real_stdout = _watch_library_streams(monkeypatch)
     assert cli_main(["audit", ws["records"]]) == 0
-    assert stream.getvalue().startswith("{")
-    assert Watching.flushes == 0
+    assert stdout.getvalue().startswith("{")
+    assert stdout.flushes == 0
+    assert real_stdout.flushes == 0
+
+
+def test_main_as_a_library_leaves_real_stdout_alone_on_help_and_errors(monkeypatch) -> None:
+    stdout, real_stdout = _watch_library_streams(monkeypatch)
+    stderr = io.StringIO()
+    monkeypatch.setattr("sys.stderr", stderr)
+
+    assert cli_main(["lint", "rules"]) == 0
+    assert json.loads(stdout.getvalue())
+
+    stdout.seek(0)
+    stdout.truncate(0)
+    with pytest.raises(SystemExit) as help_exit:
+        cli_main(["fit", "-h"])
+    assert help_exit.value.code == 0
+    help_text = stdout.getvalue()
+    assert "--method" in help_text
+    assert max(len(line) for line in help_text.splitlines()) <= 78
+
+    with pytest.raises(SystemExit) as err_exit:
+        cli_main(["fit", "--bogus"])
+    assert err_exit.value.code == 1
+    assert "s1:" in stderr.getvalue()
+
+    assert "s1ops:" in build_parser().format_help()
+    assert stdout.flushes == 0
+    assert real_stdout.flushes == 0
+
+
+def test_every_parser_uses_help_formatter() -> None:
+    wrong: list[str] = []
+
+    def walk(p: argparse.ArgumentParser, path: str) -> None:
+        if p.formatter_class is not _HelpFormatter:
+            wrong.append(f"{path}: {p.formatter_class!r}")
+        for action in p._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, sp in action.choices.items():
+                    walk(sp, f"{path} {name}".strip())
+
+    walk(build_parser(), "s1")
+    assert wrong == []
+
+
+def test_help_formatter_width_and_arguments(monkeypatch) -> None:
+    _watch_library_streams(monkeypatch)
+
+    assert _HelpFormatter("s1")._width == 78
+    assert _HelpFormatter("s1", width=None)._width == 78
+    assert _HelpFormatter("s1", 2, 24, None)._width == 78
+    assert _HelpFormatter("s1", width=64)._width == 64
+    assert _HelpFormatter("s1", 2, 24, 64)._width == 64
+
+    monkeypatch.setenv("COLUMNS", "120")
+    assert _HelpFormatter("s1")._width == 118
+    monkeypatch.setenv("COLUMNS", " 100 ")
+    assert _HelpFormatter("s1")._width == 98
+    for bad in ("0", "-5", "abc", ""):
+        monkeypatch.setenv("COLUMNS", bad)
+        assert _HelpFormatter("s1")._width == 78
+
+    if sys.version_info < (3, 14):
+        with pytest.raises(TypeError):
+            _HelpFormatter("s1", color=True)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="argparse HelpFormatter color parameter was added in 3.14")
+def test_help_formatter_color_arguments_on_314(monkeypatch) -> None:
+    _watch_library_streams(monkeypatch)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert _HelpFormatter("s1")._theme.prog == ""
+    assert _HelpFormatter("s1", color=True)._theme.prog != ""
+    pos = _HelpFormatter("s1", 2, 24, None, True)
+    assert pos._width == 78 and pos._theme.prog != ""
+
+
+def test_console_main_measures_terminal_width_and_resets(ws, monkeypatch) -> None:
+    for name in ("COLUMNS", "LINES"):
+        monkeypatch.delenv(name, raising=False)
+
+    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((60, 24)))
+    narrow_out = io.StringIO()
+    monkeypatch.setattr("sys.stdout", narrow_out)
+    assert _console(["fit", "-h"], monkeypatch) == 0
+    narrow_lines = narrow_out.getvalue().splitlines()
+    assert narrow_lines and max(len(line) for line in narrow_lines) <= 58
+
+    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((120, 24)))
+    wide_out = io.StringIO()
+    monkeypatch.setattr("sys.stdout", wide_out)
+    assert _console(["fit", "-h"], monkeypatch) == 0
+    wide_lines = wide_out.getvalue().splitlines()
+    assert 78 < max(len(line) for line in wide_lines) <= 118
+
+    # After `main()` raises SystemExit (`-h`), `_HELP_COLUMNS` must be reset for library calls.
+    assert _HELP_COLUMNS.get() is None
+    stdout, _ = _watch_library_streams(monkeypatch)
+    with pytest.raises(SystemExit) as exited:
+        cli_main(["fit", "-h"])
+    assert exited.value.code == 0
+    assert max(len(line) for line in stdout.getvalue().splitlines()) <= 78
+
+    # After `main()` returns normally (`audit`) and `console_main()` calls `sys.exit(...)`, `_HELP_COLUMNS` must also be reset.
+    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((120, 24)))
+    audit_out = io.StringIO()
+    monkeypatch.setattr("sys.stdout", audit_out)
+    assert _console(["audit", ws["records"]], monkeypatch) == 0
+    assert audit_out.getvalue().startswith("{")
+    assert _HELP_COLUMNS.get() is None
+
+    stdout2, _ = _watch_library_streams(monkeypatch)
+    with pytest.raises(SystemExit) as exited2:
+        cli_main(["fit", "-h"])
+    assert exited2.value.code == 0
+    assert max(len(line) for line in stdout2.getvalue().splitlines()) <= 78
+
+    # After `main()` raises a non-SystemExit exception (the `except BaseException` re-raise path), `_HELP_COLUMNS` must also be reset.
+    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((120, 24)))
+    monkeypatch.setattr("s1ops.cli.main", lambda argv=None: (_ for _ in ()).throw(RuntimeError("boom")))
+    with pytest.raises(RuntimeError, match="boom"):
+        console_main()
+    assert _HELP_COLUMNS.get() is None
+    monkeypatch.setattr("s1ops.cli.main", cli_main)
+    stdout3, _ = _watch_library_streams(monkeypatch)
+    with pytest.raises(SystemExit) as exited3:
+        cli_main(["fit", "-h"])
+    assert exited3.value.code == 0
+    assert max(len(line) for line in stdout3.getvalue().splitlines()) <= 78
 
 
 def test_main_as_a_library_does_not_repoint_a_descriptor_on_a_broken_pipe(ws) -> None:

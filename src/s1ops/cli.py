@@ -12,8 +12,10 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import stat
 import sys
+from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -141,11 +143,13 @@ def _fail(message: str, code: int = EXIT_ERROR) -> int:
 
 
 # Python 3.14's argparse colors help by default and decides by asking `sys.stdout` (`fileno()`,
-# `isatty()`), both when a parser is made and when a help formatter is. `main` is also a library
-# call, which must not ask its host's stream to choose a color, so color is off on the parsers and
-# the formatter. (argparse's width detection, `shutil.get_terminal_size()`, still asks
-# `sys.__stdout__` on every version.)
+# `isatty()`), both when a parser is made and when a help formatter is; on every version,
+# `HelpFormatter.__init__` also calls `shutil.get_terminal_size()`, which queries
+# `sys.__stdout__.fileno()` unless `COLUMNS` and `LINES` are set. `main` is also a library call,
+# so color is off and `_HelpFormatter` derives width from `COLUMNS` or 80 without probing either
+# stream; `console_main` measures the terminal once per invocation via `_HELP_COLUMNS`.
 _NO_COLOR: dict[str, bool] = {"color": False} if sys.version_info >= (3, 14) else {}
+_HELP_COLUMNS: ContextVar[int | None] = ContextVar("_HELP_COLUMNS", default=None)
 
 
 class _Parser(argparse.ArgumentParser):
@@ -1600,13 +1604,44 @@ def _cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
+def _help_width() -> int:
+    """Column budget for argparse help without querying `sys.__stdout__`: the width measured by
+    `console_main` when set, else positive `COLUMNS`, else 80, minus argparse's 2-column margin."""
+    columns = _HELP_COLUMNS.get()
+    if columns is None:
+        try:
+            columns = int(os.environ["COLUMNS"])
+        except (KeyError, ValueError):
+            columns = 0
+        if columns <= 0:
+            columns = 80
+    return columns - 2
+
+
 class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
     """Show `(default: ...)` only when the default says something; argparse passes this per subparser."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        prog: str,
+        indent_increment: int = 2,
+        max_help_position: int = 24,
+        width: int | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
         # Made before the parser's own color setting is applied to it (3.14): uncolored from the start,
         # unless a caller gives `color`, by keyword or as the fifth positional argument.
-        super().__init__(*args, **({**_NO_COLOR, **kwargs} if len(args) < 5 else kwargs))
+        if width is None:
+            width = _help_width()
+        super().__init__(
+            prog,
+            indent_increment,
+            max_help_position,
+            width,
+            *args,
+            **({**_NO_COLOR, **kwargs} if not args else kwargs),
+        )
 
     def _get_help_string(self, action: argparse.Action) -> str | None:
         if action.default in (None, False, argparse.SUPPRESS):
@@ -2109,14 +2144,18 @@ def _flushed(code: int) -> int:
 
 def console_main() -> None:
     """The `s1` and `s1ops` commands: `main`, plus what only a process's owner may do to its stdout."""
+    token = _HELP_COLUMNS.set(shutil.get_terminal_size().columns)
     try:
-        code = main()
-    except SystemExit as e:  # argparse: `-h`, `--version`, or a usage error
-        code = int(e.code or EXIT_OK)
-    except BaseException:  # a traceback is still exit 1, not 120
-        _flushed(EXIT_ERROR)
-        raise
-    sys.exit(_flushed(code))
+        try:
+            code = main()
+        except SystemExit as e:  # argparse: `-h`, `--version`, or a usage error
+            code = int(e.code or EXIT_OK)
+        except BaseException:  # a traceback is still exit 1, not 120
+            _flushed(EXIT_ERROR)
+            raise
+        sys.exit(_flushed(code))
+    finally:
+        _HELP_COLUMNS.reset(token)
 
 
 if __name__ == "__main__":

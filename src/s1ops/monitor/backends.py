@@ -24,11 +24,32 @@ from collections.abc import Mapping
 from typing import Any
 
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, ScoreQuestion, to_openai_decision
-from s1ops.contracts.records import MODEL_NAME, RecordError, parse_record
+from s1ops.contracts.records import MODEL_NAME, RecordError, StateValue, canonical_state, parse_record
+from s1ops.ledger.journal import token_bound
 from s1ops.monitor.runner import BackendError, BackendResponse
 
 RETRY_STATUSES = frozenset({408, 429, *range(500, 600)})
 _NAME = "q"
+
+# TypeSafe `/v1/systemone` documented structural and payload limits (docs.typesafe.ai: System One
+# request rules — at most 64 nested levels of objects/arrays, at most 32 MiB request body).
+# Whether the server counts the top-level container as level 1 has not been live-verified.
+_SYSTEMONE_MAX_DEPTH = 64
+_SYSTEMONE_MAX_BYTES = 32 * 1024 * 1024
+
+# OpenAI `/v1/decisions` `DecisionInputJSON` limits (openai/types/shared_params/decision_input_json.py:
+# "Limited to 32 container levels, 10,000 values, and 256 KiB of compact UTF-8 JSON").
+# Whether the server counts the root container in both levels and values has not been live-verified.
+_OPENAI_JSON_MAX_DEPTH = 32
+_OPENAI_JSON_MAX_VALUES = 10_000
+_OPENAI_JSON_MAX_BYTES = 256 * 1024
+_OPENAI_JSON_ENVELOPE = '[{"role":"user","type":"message","content":[{"type":"input_json","data":}]}]'
+
+
+def _pretty_json_tokens(state: dict[str, Any] | list[Any]) -> float:
+    """Conservative token bound over indented JSON for structured states whose server-side
+    rendering overhead has not been live-measured."""
+    return token_bound(json.dumps(state, indent=2, ensure_ascii=False, allow_nan=False))
 
 def _close_keeping_first_error(backend: Any, exc_type: object) -> None:
     """A `with backend:` block's own error wins over a `close()` that fails while it unwinds."""
@@ -196,6 +217,7 @@ class HttpSystemOneBackend:
     (output tokens are free). `transport` is an `httpx2` transport, for tests.
     """
 
+    accepts_json_state = True
     # Measured 2026-10-25 on jev-1.13.0: a short state billed up to 216 input tokens more than
     # `token_bound` estimated (about 236 extrapolated to an empty state); `run_batch` adds this to every
     # reservation. docs/NEXT_STEPS_PLAN.md Track 2 has the table.
@@ -241,13 +263,32 @@ class HttpSystemOneBackend:
     def __exit__(self, exc_type: object, *exc: object) -> None:
         _close_keeping_first_error(self, exc_type)
 
+    def check_state(self, state: StateValue) -> None:
+        """Raise `ValueError` for a state `/v1/systemone` cannot take, before anything is reserved.
+
+        The 32 MiB check is a state-only upper bound (the full HTTP body also carries the question
+        and request envelope) and applies to both string and structured states.
+        """
+        canon = canonical_state(state, max_depth=_SYSTEMONE_MAX_DEPTH)
+        if len(canon.encode("utf-8")) > _SYSTEMONE_MAX_BYTES:
+            raise ValueError(f"'state' exceeds the System One {_SYSTEMONE_MAX_BYTES // (1024 * 1024)} MiB payload limit")
+
+    def state_token_bound(self, state: StateValue) -> float:
+        """Estimate input tokens for `state`: strings as before, structured JSON conservatively
+        over indented text because live structured-state token billing has not been measured."""
+        return token_bound(state) if isinstance(state, str) else _pretty_json_tokens(state)
+
     def infer(
         self,
-        state: str,
+        state: StateValue,
         question: QuestionModel,
         *,
         model_requested: str,
     ) -> BackendResponse:
+        try:
+            self.check_state(state)
+        except ValueError:
+            raise BackendError("invalid_request", sent=False) from None
         sdk = self._sdk
         started = time.perf_counter()
         quiet = _IN_INFER.set(True)
@@ -389,6 +430,7 @@ class OpenAIDecisionsBackend:
     `http_client` is an `httpx2.Client`, for tests.
     """
 
+    accepts_json_state = True
     # Measured 2026-10-25 on gpt-6-luna: a short state billed up to 98 input tokens more than
     # `token_bound` estimated (about 118 extrapolated to an empty state); `run_batch` adds this to every
     # reservation. docs/NEXT_STEPS_PLAN.md Track 2 has the table.
@@ -427,6 +469,36 @@ class OpenAIDecisionsBackend:
         """Raise `ValueError` for a question `/v1/decisions` cannot take, before anything is reserved."""
         to_openai_decision(_NAME, question)
 
+    def check_state(self, state: StateValue) -> None:
+        """Raise `ValueError` for a state `/v1/decisions` cannot take, before anything is reserved.
+
+        Strings are sent directly as `input`. JSON objects and arrays of JSON objects (including
+        `[]`, which `DecisionInputJSON`'s `Iterable[Dict]` permits; not live-verified) are wrapped
+        in a user message `input_json` part, which OpenAI limits to 32 container levels, 10,000
+        values, and 256 KiB of compact UTF-8 JSON. Arrays containing non-object elements have no
+        `input_json` form and are refused.
+        """
+        if isinstance(state, str):
+            canonical_state(state)
+            return
+        if isinstance(state, list) and not all(isinstance(item, dict) for item in state):
+            raise ValueError("OpenAI Decisions input_json takes a JSON object or an array of JSON objects")
+        canon = canonical_state(
+            state,
+            max_depth=_OPENAI_JSON_MAX_DEPTH,
+            max_values=_OPENAI_JSON_MAX_VALUES,
+        )
+        if len(canon.encode("utf-8")) > _OPENAI_JSON_MAX_BYTES:
+            raise ValueError("'state' exceeds the OpenAI input_json limit of 256 KiB compact UTF-8 JSON")
+
+    def state_token_bound(self, state: StateValue) -> float:
+        """Estimate input tokens for `state`: strings as before, structured JSON conservatively
+        over indented text plus the `input_json` message envelope (live `input_json` billing has
+        not been measured)."""
+        if isinstance(state, str):
+            return token_bound(state)
+        return _pretty_json_tokens(state) + token_bound(_OPENAI_JSON_ENVELOPE)
+
     def close(self) -> None:
         self._client.close()
 
@@ -438,19 +510,28 @@ class OpenAIDecisionsBackend:
 
     def infer(
         self,
-        state: str,
+        state: StateValue,
         question: QuestionModel,
         *,
         model_requested: str,
     ) -> BackendResponse:
+        try:
+            self.check_state(state)
+        except ValueError:
+            raise BackendError("invalid_request", sent=False) from None
         sdk = self._sdk
         wire = to_openai_decision(_NAME, question)
+        wire_input: Any = (
+            state
+            if isinstance(state, str)
+            else [{"role": "user", "type": "message", "content": [{"type": "input_json", "data": state}]}]
+        )
         started = time.perf_counter()
         quiet = _IN_INFER.set(True)
         try:
             raw = self._client.decisions.with_raw_response.create(
                 model=model_requested,
-                input=state,
+                input=wire_input,
                 questions=[wire],
                 prompt_cache_options={"mode": "explicit"},
             )

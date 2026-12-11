@@ -209,8 +209,8 @@ class _NeverCalled:
     [
         ([{"item_id": "a", "state": "ok"}, {"item_id": "b"}], "row 2 is missing 'item_id' or 'state'"),
         ([{"state": "ok"}], "row 1 is missing 'item_id' or 'state'"),
-        ([{"item_id": "a", "state": None}], "row 1: 'state' must be a string, got NoneType"),
-        ([{"item_id": "a", "state": 987654321}], "row 1: 'state' must be a string, got int"),
+        ([{"item_id": "a", "state": None}], "row 1: 'state' must be a string, JSON object, or array, got NoneType"),
+        ([{"item_id": "a", "state": 987654321}], "row 1: 'state' must be a string, JSON object, or array, got int"),
         ([{"item_id": True, "state": "x"}], "row 1: 'item_id' must be a non-empty string or an integer, got bool"),
         ([{"item_id": "", "state": "x"}], "row 1: 'item_id' must be a non-empty string or an integer, got str"),
         ([{"item_id": "a", "state": "x", "dataset": 5}], "row 1: 'dataset' must be a non-empty string, got int"),

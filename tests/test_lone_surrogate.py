@@ -288,6 +288,20 @@ def test_a_states_row_after_a_good_one_stops_the_run_before_any_call(tmp_path: P
     _refused(tmp_path, f"row 2: '{field}' {WHY}", [GOOD, bad], {"q": NOUL}, probe_mode=probe_mode)
 
 
+@pytest.mark.parametrize(
+    "bad_state",
+    [
+        pytest.param("secret" + HIGH, id="string"),
+        pytest.param({"secret" + HIGH: 1}, id="object-key"),
+        pytest.param({"k": ["secret" + HIGH]}, id="nested-value"),
+    ],
+)
+@pytest.mark.parametrize("probe_mode", [False, True])
+def test_a_state_with_one_stops_the_run_before_any_call(tmp_path: Path, bad_state, probe_mode: bool) -> None:
+    bad = {"item_id": "second", "state": bad_state}
+    _refused(tmp_path, f"row 2: 'state' {WHY}", [GOOD, bad], {"q": NOUL}, probe_mode=probe_mode)
+
+
 @pytest.mark.parametrize("names", [("q", "b" + HIGH), ("b" + HIGH, "q")], ids=["after-a-good-one", "first"])
 @pytest.mark.parametrize("probe_mode", [False, True])
 def test_a_question_name_with_one_stops_the_run_before_any_call(tmp_path: Path, names: tuple[str, str], probe_mode: bool) -> None:

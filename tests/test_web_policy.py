@@ -799,6 +799,20 @@ process.stdout.write(JSON.stringify({{afterLink, afterSlide}}));
 
 
 @needs_node
+def test_band_slider_bounds_match_html_inputs() -> None:
+    from s1ops.web.app import STATIC_DIR
+
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    lo = re.search(r'<input type="range" id="inp-tau-low"[^>]*min="([^"]+)" max="([^"]+)"', html)
+    hi = re.search(r'<input type="range" id="inp-tau-high"[^>]*min="([^"]+)" max="([^"]+)"', html)
+    assert lo and hi
+    assert _js("bandSliderBounds()") == {
+        "loMin": float(lo.group(1)), "loMax": float(lo.group(2)),
+        "hiMin": float(hi.group(1)), "hiMax": float(hi.group(2)),
+    }
+
+
+@needs_node
 def test_apply_recommended_band_button_respects_active_and_slider_bounds(payloads) -> None:
     d = payloads["noul"]
     rec = d["recommended_band_under_35pct_esc"]

@@ -1177,7 +1177,7 @@
       font-size: 13px;
       line-height: 1.5;
     }
-    .tk[data-table="projects:all"] td.mono.wide {
+    .tk td.mono.keep-mono {
       font-family: var(--mono);
       font-size: 12.5px;
     }
@@ -1259,6 +1259,20 @@
       .card { padding: 16px; }
       input.tk-filter { width: 150px; }
     }
+    @media (forced-colors: active) {
+      .project-form input[type="text"]:focus,
+      select:focus,
+      input[type="number"]:focus,
+      input.tk-filter:focus {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+      }
+      .review-options input[type="radio"]:checked + label,
+      .review-strip button[aria-current="true"] {
+        outline: 2px solid Highlight;
+        outline-offset: 1px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1301,7 +1315,7 @@
         <button type="button" class="tool" id="btn-refresh">Refresh</button>
         <span class="loaded-at" id="loaded-at" role="status"></span>
       </div>
-  <main id="main-content" tabindex="-1">
+  <main id="main-content">
     <section id="tab-overview" class="tab-pane active" role="tabpanel" aria-labelledby="nav-overview">
       <div id="check-announcement" class="sr-only" role="status"></div>
       <div id="overview-status"></div>
@@ -1698,6 +1712,11 @@
       return Math.min(max, Math.max(min, v));
     }
 
+    // The band sliders' representable ranges, matching inp-tau-low and inp-tau-high min/max.
+    function bandSliderBounds() {
+      return {loMin: 0.05, loMax: 0.90, hiMin: 0.10, hiMax: 0.95};
+    }
+
     // A band end on the sliders' 0.05 step.
     function bandStep(v) {
       return Number((Math.round(v * 20) / 20).toFixed(2));
@@ -1716,8 +1735,9 @@
       st.dist = dist === "true" || dist === "false" ? dist : "";
       // The simulator's own input ranges and step, and a band whose ends do not cross (the server
       // sorts a crossed pair, so the labels would show another band than the one evaluated).
-      const lo = bandStep(hashNumber(params.get("lo"), st.lo, 0.05, 0.90));
-      const hi = bandStep(hashNumber(params.get("hi"), st.hi, 0.10, 0.95));
+      const bounds = bandSliderBounds();
+      const lo = bandStep(hashNumber(params.get("lo"), st.lo, bounds.loMin, bounds.loMax));
+      const hi = bandStep(hashNumber(params.get("hi"), st.hi, bounds.hiMin, bounds.hiMax));
       st.lo = Math.min(lo, hi);
       st.hi = Math.max(lo, hi);
       st.cs1 = hashNumber(params.get("cs1"), st.cs1, 0, 1e6);
@@ -2178,7 +2198,7 @@
         const label = c.labelKey ? ` aria-label="${esc(c.text + ": " + r[c.labelKey])}"` : "";
         return `<td><button type="button" class="tool" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
       }
-      return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}">${esc(cellText(c, r))}</td>`;
+      return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}${c.mono ? " keep-mono" : ""}">${esc(cellText(c, r))}</td>`;
     }
 
     // A per-card table keeps its visible caption short and includes the card in its accessible name.
@@ -3368,10 +3388,11 @@
         {name: "active band", cls: "ser-2", shape: "square", noLine: true},
         ...(rec ? [{name: "recommended band", cls: "ser-3", shape: "diamond", noLine: true}] : []),
       ]);
+      const bounds = bandSliderBounds();
       const recLo = rec ? finite(rec.lo) : NaN, recHi = rec ? finite(rec.hi) : NaN;
       const recAction = !rec ? ""
         : sameBand(rec, band) ? `<span class="badge badge-ok">Active in simulator</span>`
-        : (recLo >= 0.05 && recLo <= 0.90 && recHi >= 0.10 && recHi <= 0.95 && recLo <= recHi)
+        : (recLo >= bounds.loMin && recLo <= bounds.loMax && recHi >= bounds.hiMin && recHi <= bounds.hiMax && recLo <= recHi)
           ? `<button type="button" class="tool" data-act="policy-apply-band" data-lo="${Number(recLo)}" data-hi="${Number(recHi)}">Apply recommended band</button>`
           : "";
       const recHtml = rec
@@ -4876,7 +4897,7 @@
           {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", text: "Remove", labelKey: "slug", data: {id: "id"}},
           {key: "name", name: "Name", kind: "text"},
           {key: "slug", name: "Slug", kind: "text"},
-          {key: "workspace_path", name: "Workspace directory", kind: "text", wide: true},
+          {key: "workspace_path", name: "Workspace directory", kind: "text", wide: true, mono: true},
         ]},
         rows: Array.isArray(d.projects) ? d.projects : [],
       };
@@ -6108,10 +6129,15 @@
       return true;
     }
 
-    // Focus the main landmark without touching location.hash (which holds view state).
+    // Focus the main landmark without touching location.hash (which holds view state) or leaving
+    // <main> mouse-focusable for clicks that should fall back to document.body.
     function skipToMain() {
       const main = document.getElementById("main-content");
-      if (main && main.focus) main.focus();
+      if (!main || !main.focus) return;
+      const had = main.hasAttribute && main.hasAttribute("tabindex");
+      main.setAttribute("tabindex", "-1");
+      if (!had && main.addEventListener) main.addEventListener("blur", () => main.removeAttribute("tabindex"), {once: true});
+      main.focus();
     }
 
     // Set both band sliders to a valid recommended band, move focus to the updated slider (so the

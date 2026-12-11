@@ -353,58 +353,53 @@ def test_help_formatter_color_arguments_on_314(monkeypatch) -> None:
     assert pos._width == 78 and pos._theme.prog != ""
 
 
-def test_console_main_measures_terminal_width_and_resets(ws, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "cols, min_len, max_len",
+    [
+        pytest.param(60, 1, 58, id="narrow-60"),
+        pytest.param(120, 79, 118, id="wide-120"),
+    ],
+)
+def test_console_main_measures_terminal_width(monkeypatch, cols: int, min_len: int, max_len: int) -> None:
     for name in ("COLUMNS", "LINES"):
         monkeypatch.delenv(name, raising=False)
-
-    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((60, 24)))
-    narrow_out = io.StringIO()
-    monkeypatch.setattr("sys.stdout", narrow_out)
+    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((cols, 24)))
+    out = io.StringIO()
+    monkeypatch.setattr("sys.stdout", out)
     assert _console(["fit", "-h"], monkeypatch) == 0
-    narrow_lines = narrow_out.getvalue().splitlines()
-    assert narrow_lines and max(len(line) for line in narrow_lines) <= 58
+    lines = out.getvalue().splitlines()
+    assert lines
+    widest = max(len(line) for line in lines)
+    assert min_len <= widest <= max_len
 
+
+@pytest.mark.parametrize("exit_path", ["help-system-exit", "normal-return", "base-exception"])
+def test_console_main_resets_help_columns(ws, monkeypatch, exit_path: str) -> None:
+    for name in ("COLUMNS", "LINES"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((120, 24)))
-    wide_out = io.StringIO()
-    monkeypatch.setattr("sys.stdout", wide_out)
-    assert _console(["fit", "-h"], monkeypatch) == 0
-    wide_lines = wide_out.getvalue().splitlines()
-    assert 78 < max(len(line) for line in wide_lines) <= 118
 
-    # After `main()` raises SystemExit (`-h`), `_HELP_COLUMNS` must be reset for library calls.
+    if exit_path == "help-system-exit":
+        out = io.StringIO()
+        monkeypatch.setattr("sys.stdout", out)
+        assert _console(["fit", "-h"], monkeypatch) == 0
+    elif exit_path == "normal-return":
+        out = io.StringIO()
+        monkeypatch.setattr("sys.stdout", out)
+        assert _console(["audit", ws["records"]], monkeypatch) == 0
+        assert out.getvalue().startswith("{")
+    else:
+        monkeypatch.setattr("s1ops.cli.main", lambda argv=None: (_ for _ in ()).throw(RuntimeError("boom")))
+        with pytest.raises(RuntimeError, match="boom"):
+            console_main()
+        monkeypatch.setattr("s1ops.cli.main", cli_main)
+
     assert _HELP_COLUMNS.get() is None
     stdout, _ = _watch_library_streams(monkeypatch)
     with pytest.raises(SystemExit) as exited:
         cli_main(["fit", "-h"])
     assert exited.value.code == 0
     assert max(len(line) for line in stdout.getvalue().splitlines()) <= 78
-
-    # After `main()` returns normally (`audit`) and `console_main()` calls `sys.exit(...)`, `_HELP_COLUMNS` must also be reset.
-    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((120, 24)))
-    audit_out = io.StringIO()
-    monkeypatch.setattr("sys.stdout", audit_out)
-    assert _console(["audit", ws["records"]], monkeypatch) == 0
-    assert audit_out.getvalue().startswith("{")
-    assert _HELP_COLUMNS.get() is None
-
-    stdout2, _ = _watch_library_streams(monkeypatch)
-    with pytest.raises(SystemExit) as exited2:
-        cli_main(["fit", "-h"])
-    assert exited2.value.code == 0
-    assert max(len(line) for line in stdout2.getvalue().splitlines()) <= 78
-
-    # After `main()` raises a non-SystemExit exception (the `except BaseException` re-raise path), `_HELP_COLUMNS` must also be reset.
-    monkeypatch.setattr("s1ops.cli.shutil.get_terminal_size", lambda fallback=(80, 24): os.terminal_size((120, 24)))
-    monkeypatch.setattr("s1ops.cli.main", lambda argv=None: (_ for _ in ()).throw(RuntimeError("boom")))
-    with pytest.raises(RuntimeError, match="boom"):
-        console_main()
-    assert _HELP_COLUMNS.get() is None
-    monkeypatch.setattr("s1ops.cli.main", cli_main)
-    stdout3, _ = _watch_library_streams(monkeypatch)
-    with pytest.raises(SystemExit) as exited3:
-        cli_main(["fit", "-h"])
-    assert exited3.value.code == 0
-    assert max(len(line) for line in stdout3.getvalue().splitlines()) <= 78
 
 
 def test_main_as_a_library_does_not_repoint_a_descriptor_on_a_broken_pipe(ws) -> None:

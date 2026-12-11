@@ -273,7 +273,7 @@ def test_more_than_six_groups_are_listed_without_a_request() -> None:
     (html,) = _list(GROUPS7)
     assert "7 labeled groups" in html
     assert html.count('data-act="open-group"') == 7
-    assert 'data-qid="q-6" data-model="m" data-prim="noul"' in html
+    assert 'data-qid="q-6" data-model="m" data-prim="noul" data-view="calib" aria-label="Audit this group: q-6 · m · noul">Audit this group</button>' in html
 
 
 @needs_node

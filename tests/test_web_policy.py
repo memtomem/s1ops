@@ -23,7 +23,7 @@ from s1ops.improve.policy import grid as band_grid
 from s1ops.web.app import create_app
 from tests.test_categorical_ties import _rows, _write
 from tests.test_web_harness import _mutated
-from tests.test_web_render import _all_functions, _node
+from tests.test_web_render import _all_functions, _node, _strip_table_regions
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
 
@@ -392,7 +392,8 @@ def test_every_primitive_gets_the_curve_and_noul_the_bands(payloads, case, chart
     for svg in _charts(html):
         target = re.search(r'aria-details="([^"]+)"', svg).group(1)
         assert html.count(f' id="{target}"') == 1
-    assert "tabindex" not in html
+        assert "tabindex" not in svg
+    assert "tabindex" not in _strip_table_regions(html)
     g = payloads[case]["group"]
     key = json.dumps([g["question_id"], g["model_served"], g["primitive"]], separators=(",", ":"))
     assert out["tables"] == sorted(f"policy:{name}:{key}" for name in (("bands", "curve") if tables == 2 else ("curve",)))

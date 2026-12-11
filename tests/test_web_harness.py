@@ -438,6 +438,7 @@ process.stdout.write(JSON.stringify([{render}, bodies.join("")]));
         assert html.count(f'<span class="tk-title">{caption}</span>') == 2
         for context in contexts:
             name = f"{caption} for {context}"
+            assert html.count(f'<div class="tk-body" role="region" aria-label="{name}" tabindex="0">') == 1
             assert html.count(f'<table aria-label="{name}">') == refreshed.count(f'<table aria-label="{name}">') == 1
             for control in ("Filter rows", "CSV", "JSON"):
                 assert html.count(f'aria-label="{control}: {name}"') == 1

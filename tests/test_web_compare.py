@@ -21,7 +21,7 @@ from s1ops.eval.compare import compare_records
 from s1ops.web import app as web_app
 from s1ops.web.app import JUDGE_PASS_LEVEL, STATIC_DIR, create_app
 from tests.test_web_harness import _mutated
-from tests.test_web_render import _all_functions, _node
+from tests.test_web_render import _all_functions, _node, _strip_table_regions
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
 
@@ -499,7 +499,7 @@ def test_show_and_the_picker_open_a_question_with_a_history_entry() -> None:
 @needs_node
 def test_the_shown_cards_heading_takes_the_focus_below_the_filter_bar(demo) -> None:
     qid = demo["shadow"]["questions"][0]["question_id"]
-    assert '<h3 tabindex="-1">Shadow Comparison:' in _render(demo, cq=qid) and "tabindex" not in "".join(_cards(_render(demo)))
+    assert '<h3 tabindex="-1">Shadow Comparison:' in _render(demo, cq=qid) and "tabindex" not in _strip_table_regions("".join(_cards(_render(demo))))
     out = _js(
         "(() => { focusChosenCard('compare-container'); focusChosenCard('absent'); return calls; })()",
         prelude="""

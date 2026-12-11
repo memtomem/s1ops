@@ -5,10 +5,12 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import shutil
 
 import pytest
 
+from s1ops.web.app import STATIC_DIR
 from tests.test_web_harness import ESCAPED, HOSTILE
 from tests.test_web_render import _all_functions, _node
 
@@ -161,3 +163,23 @@ def test_the_export_buttons_are_named_for_their_table() -> None:
     # The visible text leads the name, and the caption is escaped in it.
     assert 'data-act="tk-csv" data-table="t" aria-label="CSV: Bins &lt;b&gt;">CSV</button>' in html
     assert 'data-act="tk-json" data-table="t" aria-label="JSON: Bins &lt;b&gt;">JSON</button>' in html
+
+
+def test_the_scroll_box_is_a_focusable_named_region_with_focus_ring() -> None:
+    spec = {
+        "id": "t",
+        "caption": 'Bins "q" <b>',
+        "context": "group 1: a · <c>",
+        "file": "f",
+        "columns": [{"key": "a", "name": "A", "kind": "num"}],
+    }
+    html = _js(f"tableHtml({json.dumps(spec)}, [{{a: 1}}], {{}})")
+    expected_name = "Bins &quot;q&quot; &lt;b&gt; for group 1: a · &lt;c&gt;"
+    assert f'<div class="tk-body" role="region" aria-label="{expected_name}" tabindex="0"><table ' in html
+    # Re-rendering the body on sort/filter updates only the inner table, not the region wrapper.
+    body = _js(f"tableBodyHtml({json.dumps(spec)}, [{{a: 1}}], {{sort: '', dir: 'asc', q: ''}})")
+    assert 'role="region"' not in body and "tabindex" not in body
+    # The focus ring rule is explicit on .tk-body:focus-visible and does not suppress outline.
+    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    m = re.search(r"\.tk-body:focus-visible\s*\{([^}]*)\}", page)
+    assert m is not None and "outline:" in m.group(1) and "outline: none" not in m.group(1)

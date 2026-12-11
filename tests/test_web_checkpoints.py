@@ -21,7 +21,7 @@ from s1ops.web.app import create_app
 from tests.test_checkpoints import build_workspace, policy_entry
 from tests.test_trainrun_shown import BASELINE, R1, R2
 from tests.test_web_harness import HOSTILE, _mutated
-from tests.test_web_render import _all_functions, _node
+from tests.test_web_render import _all_functions, _node, _strip_table_regions
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
 
@@ -131,7 +131,7 @@ def test_status_sorts_by_how_pressing_it_is(payloads) -> None:
 @needs_node
 def test_a_chosen_checkpoint_shows_its_card_under_the_whole_table(payloads) -> None:
     d = payloads["full"]
-    assert list(_cards(_render(d))) == [R1, R2, BASELINE] and "tabindex" not in _render(d)
+    assert list(_cards(_render(d))) == [R1, R2, BASELINE] and "tabindex" not in _strip_table_regions(_render(d))
     one = _render(d, R2)
     assert list(_cards(one)) == [R2] and one.count('data-act="checkpoint-show"') == 3
     assert f'<option value="{R2}" selected>{R2}</option>' in one and "All checkpoints (3)" in one

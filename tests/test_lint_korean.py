@@ -40,10 +40,10 @@ EXPECTED = {
     "dneg_ok_two_clauses": ["JL010", "JL060"],  # one negation per clause: no JL011
     "dneg_ok_cannot_login": ["JL060"],
     "count_flag_how_many": ["JL012", "JL060"],
-    "count_flag_how_many_times": ["JL012", "JL060"],
-    "count_flag_sum": ["JL012", "JL060"],
+    "count_miss_times": ["JL060"],  # 몇 번 is left out: a count, or a seat or window number
+    "count_miss_sum": ["JL060"],  # 합계 is left out: a request to add, or a document or a button
     "count_flag_at_least_n": ["JL012", "JL060"],
-    "count_flag_how_much_many": ["JL012", "JL014", "JL060"],
+    "count_flag_how_much_many": ["JL012", "JL014", "JL060"],  # 열 명 이상, not 얼마나 많은
     "count_ok_window_number": ["JL060"],
     "count_ok_integrated_account": ["JL060"],
     "count_ok_how_angry": ["JL060"],
@@ -60,7 +60,7 @@ EXPECTED = {
     "score_ok_levels_with_counts": ["JL060"],  # JL012 does not read a Score's level descriptions
     "mixed_english_first": ["JL010", "JL014"],
     "neg_flag_two_spaces": ["JL010", "JL060"],
-    "neg_flag_conditional": ["JL010", "JL060"],  # 본인이 아니면: a negative condition, not "A or B"
+    "neg_miss_conditional": ["JL060"],  # 아니면 is left out: a negative condition here, "or" as often
     "dneg_ok_answer_label": ["JL010", "JL060"],  # 아니오 is an answer label: one negation, no JL011
     "count_flag_total_n": ["JL012", "JL060"],
     "count_flag_grouped_digits": ["JL012", "JL060"],
@@ -71,6 +71,12 @@ EXPECTED = {
     "catch_flag_electric_guitar": ["JL023", "JL060"],
     "catch_flag_guitar_repair": ["JL023", "JL060"],
     "catch_flag_unknown_error": ["JL023", "JL060"],
+    "neg_ok_alternative": ["JL060"],  # 결제가 아니면 배송: "or"
+    "dneg_ok_alternative": ["JL010", "JL060"],  # 아닌 건 아니면: one negation, then "or"
+    "count_flag_decimal": ["JL012", "JL060"],
+    "count_ok_months": ["JL060"],  # 몇 개월: how many months, a duration
+    "count_ok_seat": ["JL060"],
+    "catch_flag_bare_eopseum": ["JL023", "JL060"],  # a bare 없음 ("none reported") is an answer of its own
 }
 
 MESSAGES = {
@@ -84,7 +90,8 @@ MESSAGES = {
     ("count_flag_at_least_n", "JL012"): '"3개 이상"',
     ("mixed_english_first", "JL010"): 'negation "not satisfied" in instructions',  # English first
     ("neg_flag_two_spaces", "JL010"): 'negation "요청하지  않" in instructions',
-    ("neg_flag_conditional", "JL010"): 'negation "아니면" in instructions',
+    ("dneg_flag_not_that_not", "JL011"): 'double negation "아닌 것은 아닙니"',
+    ("count_flag_decimal", "JL012"): '"1.5회 이상"',
     ("count_flag_total_n", "JL012"): '"3건 이상"',
     ("count_flag_grouped_digits", "JL012"): '"1,000개 이상"',
 }
@@ -200,6 +207,23 @@ def test_an_english_hit_in_any_text_wins_for_every_rule(tmp_path, question, expe
     path.write_text(json.dumps({"q": question}, ensure_ascii=False), encoding="utf-8")
     found = dict(_findings(path)["q"])
     assert {rule: found[rule] for rule in expected} == expected
+
+
+def test_a_number_is_quoted_whole_or_not_at_all() -> None:
+    assert [KO.counting(t) for t in ("1,000개 이상", "총12건 이상", "1.5회 이상", "1,0000개 이상", "v2.5회 이상")] == [
+        "1,000개 이상", "12건 이상", "1.5회 이상", None, "2.5회 이상",
+    ]  # fmt: skip
+
+
+def test_a_text_past_the_limit_gets_no_korean_check() -> None:
+    # Normalization can be quadratic on adversarial combining marks; question text is far shorter.
+    sentence = "고객이 환불을 요청하지 않았습니까?"
+    assert KO.negation(sentence) == "요청하지 않"
+    assert KO.negation(" " * (KO.MAX_TEXT - len(sentence)) + sentence) == "요청하지 않"
+    assert KO.negation(" " * (KO.MAX_TEXT - len(sentence) + 1) + sentence) is None
+    started = time.perf_counter()
+    KO.negation("가" + "\u0301\u0300" * KO.MAX_TEXT)
+    assert time.perf_counter() - started < 1.0
 
 
 @pytest.mark.parametrize("text", ["가" * 50_000, "1" * 50_000, "않" * 50_000, "지" * 50_000, "기타 " * 12_500])

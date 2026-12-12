@@ -28,7 +28,7 @@ combining marks, and a question's text is far shorter."""
 
 # Negation-shaped text that negates nothing: "whether or not", "not only ... but", "yes or no", and every
 # 아니면 ("A 아니면 B" is "A or B"; a negative condition, "본인이 아니면", is missed with it).
-_NOT_NEGATION = re.compile(r"뿐\s*(?:만\s*)?아니라|다름\s*아닌|지\s*아닌지|(?:인가|는가|은가)\s*아닌가|아니면|아니[요오]")
+_NOT_NEGATION = re.compile(r"뿐\s*(?:만\s*)?(?:이\s*)?아니라|다름\s*아닌|지\s*아닌지|(?:인가|는가|은가)\s*아닌가|아니면|아니[요오]")
 
 # No pattern starts with an open-ended repetition: each begins at a fixed syllable, after a lookbehind,
 # so a long run of text is scanned once. The match is widened to its word afterwards (`_word`).
@@ -37,13 +37,14 @@ _NEGATION = re.compile(
     rf"|(?<!{_H})아(?:닌|닙니|니었|니라|니고|니며|니다|니지|닐)"  # 아니다 and its forms
 )
 
-# The second negation is a whole form of 아니다, so 아니오 (an answer) and 아니면 (or) are not one.
-_COPULA_NEGATIVE = r"아(?:닙니|니다|닌가|니에요|니야|닐)"
+# The second negation is a whole form of 아니다, ending the word, so 아니오 (an answer), 아니면 (or) and the
+# first syllables of another word (아닐린) are not one.
+_COPULA_NEGATIVE = rf"아(?:닙니다|닙니까|니다|닌가요|닌가|니에요|니야|닐까)(?!{_H})"
 _DOUBLE_NEGATION = re.compile(
     r"지\s{0,3}않을\s{0,3}수(?:가|는|도)?\s{0,3}없"  # -지 않을 수 없다
     r"|없지(?:는|도|가)?\s{0,3}않"  # 없지 않다
     rf"|(?:아닌|않[은는]|없는)\s{{0,3}}(?:것|건|게)(?:은|이|도)?\s{{0,3}}{_COPULA_NEGATIVE}"  # 아닌 것은 아니다
-    r"|않으면\s{0,3}안\s{0,3}[되된됩돼될]"  # -지 않으면 안 되다
+    r"|않으면\s{0,3}안\s{0,3}(?:되(?=[다요나지는며고면어서]|\s|$|[?.!])|된다|됩니|돼|될)"  # -지 않으면 안 되다, not 안 되돌려
 )
 
 # A whole number, grouped digits or a decimal included, not a tail of one; 총 may come before it.

@@ -331,7 +331,7 @@ def _jl020_to_23(spec: QuestionSpec) -> Iterator[Hit]:
         yield "JL022", f"all {len(q.criteria)} options have no description"
     # Every label in English first, then in Korean, as the other rules order their checks.
     if len(q.criteria) >= 2 and not (
-        any(_is_catch_all(label) for label in q.criteria) or any(KO.catch_all(T.identifier_words(label)) for label in q.criteria)
+        any(_is_catch_all(label) for label in q.criteria) or any(len(label) <= KO.MAX_TEXT and KO.catch_all(T.identifier_words(label)) for label in q.criteria)
     ):
         yield "JL023", "no option for items that fit none of the labels"
 

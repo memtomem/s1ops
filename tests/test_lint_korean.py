@@ -90,7 +90,7 @@ MESSAGES = {
     ("count_flag_at_least_n", "JL012"): '"3개 이상"',
     ("mixed_english_first", "JL010"): 'negation "not satisfied" in instructions',  # English first
     ("neg_flag_two_spaces", "JL010"): 'negation "요청하지  않" in instructions',
-    ("dneg_flag_not_that_not", "JL011"): 'double negation "아닌 것은 아닙니"',
+    ("dneg_flag_not_that_not", "JL011"): 'double negation "아닌 것은 아닙니까"',
     ("count_flag_decimal", "JL012"): '"1.5회 이상"',
     ("count_flag_total_n", "JL012"): '"3건 이상"',
     ("count_flag_grouped_digits", "JL012"): '"1,000개 이상"',
@@ -209,6 +209,28 @@ def test_an_english_hit_in_any_text_wins_for_every_rule(tmp_path, question, expe
     assert {rule: found[rule] for rule in expected} == expected
 
 
+@pytest.mark.parametrize(
+    ("helper", "text", "expected"),
+    [
+        ("negation", "배송뿐만이 아니라 교환 절차도 묻습니까?", None),
+        ("double_negation", "염료가 아닌 건 아닐린 원액입니까?", None),
+        ("double_negation", "본인 인증을 하지 않으면 안 되돌려 주나요?", None),
+        ("double_negation", "본인 인증을 하지 않으면 안 되나요?", "않으면 안 되"),
+        ("double_negation", "환불 요청이 아닌 것은 아닙니까?", "아닌 것은 아닙니까"),
+    ],
+)
+def test_word_forms_round_three_raised(helper, text, expected) -> None:
+    assert getattr(KO, helper)(text) == expected
+
+
+def test_a_catch_all_label_past_the_limit_is_not_read(tmp_path) -> None:
+    path = tmp_path / "q.json"
+    label = " " * KO.MAX_TEXT + "기타"
+    q = {"type": "choice", "instructions": "어떤 유형입니까?", "criteria": {"결제": "결제", label: "그 밖의 문의"}}
+    path.write_text(json.dumps({"q": q}, ensure_ascii=False), encoding="utf-8")
+    assert "JL023" in dict(_findings(path)["q"])
+
+
 def test_a_number_is_quoted_whole_or_not_at_all() -> None:
     assert [KO.counting(t) for t in ("1,000개 이상", "총12건 이상", "1.5회 이상", "1,0000개 이상", "v2.5회 이상")] == [
         "1,000개 이상", "12건 이상", "1.5회 이상", None, "2.5회 이상",
@@ -226,12 +248,14 @@ def test_a_text_past_the_limit_gets_no_korean_check() -> None:
     assert time.perf_counter() - started < 1.0
 
 
-@pytest.mark.parametrize("text", ["가" * 50_000, "1" * 50_000, "않" * 50_000, "지" * 50_000, "기타 " * 12_500])
-def test_a_long_text_is_scanned_in_linear_time(text) -> None:
-    # A leading open-ended run made the scan quadratic: 20,000 characters took 2.5 s, so 50,000 take
-    # seconds, and still finish, which fails this bound instead of hanging. Linear, they take milliseconds.
+@pytest.mark.parametrize("pattern", ["_NOT_NEGATION", "_NEGATION", "_DOUBLE_NEGATION", "_COUNTING", "_CATCH_ALL"])
+@pytest.mark.parametrize("text", ["가" * 50_000, "1" * 50_000, "1," * 25_000, "않" * 50_000, "지 " * 25_000, "기타 " * 12_500])
+def test_each_pattern_scans_a_long_text_in_linear_time(pattern, text) -> None:
+    # The patterns themselves, past MAX_TEXT, which the public helpers would stop at: a leading open-ended
+    # run made a scan quadratic (20,000 characters took 2.5 s), so 50,000 then take seconds, and still
+    # finish, which fails this bound instead of hanging. Linear, they take milliseconds.
     started = time.perf_counter()
-    KO.negation(text), KO.double_negation(text), KO.counting(text), KO.catch_all(text)
+    getattr(KO, pattern).search(text)
     assert time.perf_counter() - started < 1.0
 
 

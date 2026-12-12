@@ -7,6 +7,7 @@ from typing import Literal
 
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, ScoreQuestion
 from s1ops.lint import text as T
+from s1ops.lint import text_ko as KO
 from s1ops.lint.loader import QuestionSpec
 
 Severity = Literal["error", "warning", "info"]
@@ -220,11 +221,19 @@ def _jl003(q, config) -> Iterator[Hit]:
 def _jl010(q, config) -> Iterator[Hit]:
     if not isinstance(q, NoulQuestion):
         return
-    for where, texts in (("instructions", _instructions(q)), ("criteria.true", _noul_side(q, "true"))):
+    places = (("instructions", _instructions(q)), ("criteria.true", _noul_side(q, "true")))
+    for where, texts in places:
         for t in texts:
             found = T.negations(t)
             if found:
                 yield "JL010", f"negation \"{T.negation_phrase(t, found[0])}\" in {where}"
+                return
+    # Korean only once no text holds an English one, so a question without Hangul is linted as before.
+    for where, texts in places:
+        for t in texts:
+            phrase = KO.negation(t)
+            if phrase:
+                yield "JL010", f"negation \"{phrase}\" in {where}"
                 return
 
 
@@ -238,11 +247,16 @@ def _jl011(q, config) -> Iterator[Hit]:
                 if len(found) >= 2:
                     yield "JL011", f"{len(found)} negations in one clause: {', '.join(found)}"
                     return
+    for t in _instructions(q) + _descriptions(q):
+        phrase = KO.double_negation(t)
+        if phrase:
+            yield "JL011", f"double negation \"{phrase}\""
+            return
 
 
 def _jl012(q, config) -> Iterator[Hit]:
     texts = _instructions(q) + ([] if isinstance(q, ScoreQuestion) else _descriptions(q))
-    match = _first(_COUNTING, texts)
+    match = _first(_COUNTING, texts) or next(filter(None, map(KO.counting, texts)), None)
     if match:
         yield "JL012", f"\"{match.strip()}\""
 
@@ -315,7 +329,10 @@ def _jl020_to_23(spec: QuestionSpec) -> Iterator[Hit]:
             yield "JL021", f"labels {labels} are the same after normalizing"
     if len(q.criteria) >= 2 and not any(list(T.strings(d)) and T.joined(d).strip() for d in q.criteria.values()):
         yield "JL022", f"all {len(q.criteria)} options have no description"
-    if len(q.criteria) >= 2 and not any(_is_catch_all(label) for label in q.criteria):
+    # Every label in English first, then in Korean, as the other rules order their checks.
+    if len(q.criteria) >= 2 and not (
+        any(_is_catch_all(label) for label in q.criteria) or any(len(label) <= KO.MAX_TEXT and KO.catch_all(T.identifier_words(label)) for label in q.criteria)
+    ):
         yield "JL023", "no option for items that fit none of the labels"
 
 

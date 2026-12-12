@@ -5,6 +5,7 @@ got before."""
 from __future__ import annotations
 
 import json
+import time
 import unicodedata
 from pathlib import Path
 
@@ -58,6 +59,18 @@ EXPECTED = {
     "catch_flag_guitarist": ["JL023", "JL060"],  # 기타리스트 holds 기타 (guitar), not "other"
     "score_ok_levels_with_counts": ["JL060"],  # JL012 does not read a Score's level descriptions
     "mixed_english_first": ["JL010", "JL014"],
+    "neg_flag_two_spaces": ["JL010", "JL060"],
+    "neg_flag_conditional": ["JL010", "JL060"],  # 본인이 아니면: a negative condition, not "A or B"
+    "dneg_ok_answer_label": ["JL010", "JL060"],  # 아니오 is an answer label: one negation, no JL011
+    "count_flag_total_n": ["JL012", "JL060"],
+    "count_flag_grouped_digits": ["JL012", "JL060"],
+    "count_ok_ordinal_spaced": ["JL060"],
+    "count_ok_ordinal_myeot": ["JL060"],
+    "count_ok_sum_sheet": ["JL060"],  # 합계표: a document
+    "count_ok_intensity": ["JL060"],  # 얼마나 많이 화가: how much, not how many
+    "catch_flag_electric_guitar": ["JL023", "JL060"],
+    "catch_flag_guitar_repair": ["JL023", "JL060"],
+    "catch_flag_unknown_error": ["JL023", "JL060"],
 }
 
 MESSAGES = {
@@ -70,6 +83,10 @@ MESSAGES = {
     ("count_flag_how_many", "JL012"): '"몇 개"',
     ("count_flag_at_least_n", "JL012"): '"3개 이상"',
     ("mixed_english_first", "JL010"): 'negation "not satisfied" in instructions',  # English first
+    ("neg_flag_two_spaces", "JL010"): 'negation "요청하지  않" in instructions',
+    ("neg_flag_conditional", "JL010"): 'negation "아니면" in instructions',
+    ("count_flag_total_n", "JL012"): '"3건 이상"',
+    ("count_flag_grouped_digits", "JL012"): '"1,000개 이상"',
 }
 
 
@@ -135,14 +152,63 @@ def test_an_english_hit_in_a_later_text_wins_over_a_korean_one_earlier(tmp_path)
     assert dict(_findings(path)["q"])["JL010"] == 'negation "not requested" in criteria.true'
 
 
+# The demo questions' findings as the release before the Korean branches gave them.
+DEMO_FINDINGS = [
+    ("support_intent", "JL023", "no option for items that fit none of the labels"),
+    ("bad_negation_compound", "JL010", 'negation "not unsafe" in instructions'),
+    ("bad_negation_compound", "JL011", "2 negations in one clause: not, unsafe"),
+    ("bad_negation_compound", "JL014", '"and does" joins two predicates'),
+    ("bad_hedge", "JL010", 'negation "without major" in instructions'),
+    ("bad_choice_yes_no", "JL023", "no option for items that fit none of the labels"),
+]
+
+
 def test_questions_without_hangul_lint_as_before(tmp_path, monkeypatch) -> None:
     ws = generate_workspace(tmp_path / "w")
-    with_korean = [(f.question, f.rule, f.message) for f in lint_path(ws["questions"]).findings]
+    assert [(f.question, f.rule, f.message) for f in lint_path(ws["questions"]).findings] == DEMO_FINDINGS
     for name in ("negation", "double_negation", "counting"):
         monkeypatch.setattr(KO, name, lambda text: None)
     monkeypatch.setattr(KO, "catch_all", lambda words: False)
-    assert [(f.question, f.rule, f.message) for f in lint_path(ws["questions"]).findings] == with_korean
-    assert len(with_korean) == 6
+    assert [(f.question, f.rule, f.message) for f in lint_path(ws["questions"]).findings] == DEMO_FINDINGS
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        # JL011: Korean double negation in the instructions, an English one in a later description.
+        (
+            {
+                "type": "noul",
+                "instructions": "고객이 화를 내지 않을 수 없는 상황입니까?",
+                "criteria": {"true": "The customer is not unhappy", "false": "Calm"},
+            },
+            {"JL011": "2 negations in one clause: not, unhappy"},
+        ),
+        # JL012: Korean counting in the instructions, English counting in a later description.
+        (
+            {
+                "type": "noul",
+                "instructions": "불만 사항이 몇 개 있습니까?",
+                "criteria": {"true": "At least three complaints", "false": "Fewer"},
+            },
+            {"JL012": '"at least three"'},
+        ),
+    ],
+)
+def test_an_english_hit_in_any_text_wins_for_every_rule(tmp_path, question, expected) -> None:
+    path = tmp_path / "q.json"
+    path.write_text(json.dumps({"q": question}, ensure_ascii=False), encoding="utf-8")
+    found = dict(_findings(path)["q"])
+    assert {rule: found[rule] for rule in expected} == expected
+
+
+@pytest.mark.parametrize("text", ["가" * 50_000, "1" * 50_000, "않" * 50_000, "지" * 50_000, "기타 " * 12_500])
+def test_a_long_text_is_scanned_in_linear_time(text) -> None:
+    # A leading open-ended run made the scan quadratic: 20,000 characters took 2.5 s, so 50,000 take
+    # seconds, and still finish, which fails this bound instead of hanging. Linear, they take milliseconds.
+    started = time.perf_counter()
+    KO.negation(text), KO.double_negation(text), KO.counting(text), KO.catch_all(text)
+    assert time.perf_counter() - started < 1.0
 
 
 @pytest.mark.parametrize(

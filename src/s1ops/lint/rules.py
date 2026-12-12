@@ -329,13 +329,16 @@ def _jl020_to_23(spec: QuestionSpec) -> Iterator[Hit]:
             yield "JL021", f"labels {labels} are the same after normalizing"
     if len(q.criteria) >= 2 and not any(list(T.strings(d)) and T.joined(d).strip() for d in q.criteria.values()):
         yield "JL022", f"all {len(q.criteria)} options have no description"
-    if len(q.criteria) >= 2 and not any(_is_catch_all(label) for label in q.criteria):
+    # Every label in English first, then in Korean, as the other rules order their checks.
+    if len(q.criteria) >= 2 and not (
+        any(_is_catch_all(label) for label in q.criteria) or any(KO.catch_all(T.identifier_words(label)) for label in q.criteria)
+    ):
         yield "JL023", "no option for items that fit none of the labels"
 
 
 def _is_catch_all(label: str) -> bool:
     words = T.identifier_words(label)
-    return bool(set(words.split()) & _CATCH_ALL_WORDS) or any(p in words for p in _CATCH_ALL_PHRASES) or KO.catch_all(words)
+    return bool(set(words.split()) & _CATCH_ALL_WORDS) or any(p in words for p in _CATCH_ALL_PHRASES)
 
 
 def _jl030_jl031(q, config) -> Iterator[Hit]:

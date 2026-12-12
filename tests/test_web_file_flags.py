@@ -4,6 +4,7 @@ defaults, such as the demo's choice and score files."""
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -105,9 +106,19 @@ def test_drift_reads_the_canary_and_policy_given(ws, served) -> None:
 
 def test_checkpoints_read_the_files_given(ws, served) -> None:
     assert cli_main(["web", "--workspace", str(ws["root"]), *_flags(ws)]) == 0
-    files = _client(served).get("/api/checkpoints").json()["display"]["files"]
+    report = _client(served).get("/api/checkpoints").json()
+    files = report["display"]["files"]
     assert files["records"] == [ws["records_categorical"], str(ws["root"] / "records_kev.jsonl"), ws["canary_categorical"]]
     assert files["policy"] == ws["policy_categorical"]
+    (served_model,) = [c for c in report["checkpoints"] if c["checkpoint"] == "jev-1.13.0"]
+    counts = sorted((Path(g["file"]).name, g["primitive"], g["n_records"]) for g in served_model["groups"])
+    assert counts == [
+        ("canary_categorical.jsonl", "choice", 75),
+        ("canary_categorical.jsonl", "score", 75),
+        ("records_categorical.jsonl", "choice", 150),
+        ("records_categorical.jsonl", "score", 150),
+    ]
+    assert sorted(p["primitive"] for p in served_model["policies"]) == ["choice", "score"]  # the categorical policy
 
 
 def test_without_flags_the_workspace_is_served_as_before(ws, served) -> None:
@@ -167,19 +178,31 @@ def test_create_app_refuses_a_path_a_response_cannot_hold(tmp_path, kwarg) -> No
     with pytest.raises(ValueError) as e:
         create_app(tmp_path, **{kwarg: str(tmp_path / "bad-\udcff.jsonl")})
     assert str(e.value) == f"{kwarg} holds a lone surrogate (U+DCFF), which is not a character (a file name that is not UTF-8)"
+    # No file name holds a NUL, and the first look at one would be a 500.
+    with pytest.raises(ValueError) as e:
+        create_app(tmp_path, **{kwarg: str(tmp_path / "bad\x00.jsonl")})
+    assert str(e.value) == f"{kwarg} holds a NUL character, which no file name can"
 
 
 def test_create_app_uses_a_given_path_even_when_it_is_missing(tmp_path) -> None:
-    # A workspace without policy.json or records_canary.jsonl falls back to examples/data; a path given does not.
+    # A workspace without policy.json or records_canary.jsonl falls back to examples/data, looked up on every
+    # request; a path given is used as it is.
     root = tmp_path / "w"
     generate_workspace(root)
     fallback = root / "examples" / "data"
     fallback.mkdir(parents=True)
     for name in ("policy.json", "records_canary.jsonl"):
-        (root / name).rename(fallback / name)
-    default = TestClient(create_app(root), **LOOPBACK).get("/api/overview").json()
+        shutil.copyfile(root / name, fallback / name)
+        (root / name).rename(root / f"{name}.later")
+    default_client = TestClient(create_app(root), **LOOPBACK)
+    default = default_client.get("/api/overview").json()
     assert default["files"]["policy"] == str(fallback / "policy.json")
     assert default["files"]["records_canary"] == str(fallback / "records_canary.jsonl")
+    for name in ("policy.json", "records_canary.jsonl"):
+        (root / f"{name}.later").rename(root / name)
+    again = default_client.get("/api/overview").json()
+    assert again["files"]["policy"] == str(root / "policy.json")
+    assert again["files"]["records_canary"] == str(root / "records_canary.jsonl")
 
     client = TestClient(
         create_app(root, policy_path=root / "none.json", canary_records_path=root / "none.jsonl"), **LOOPBACK

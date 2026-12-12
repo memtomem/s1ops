@@ -268,7 +268,13 @@ def create_app(
     for kwarg, path in named.items():
         # `s1 web`'s file flags: /api/overview and the Checkpoints view put the path in a response,
         # which cannot hold half a character.
-        problem = None if path is None else surrogate_problem(kwarg, os.fspath(path))
+        if path is None:
+            continue
+        text = os.fspath(path)
+        if "\x00" in text:
+            # `os.lstat` raises ValueError on one, which no request could answer but with a 500.
+            raise ValueError(f"{kwarg} holds a NUL character, which no file name can")
+        problem = surrogate_problem(kwarg, text)
         if problem:
             raise ValueError(f"{problem} (a file name that is not UTF-8)")
     base = Path(workspace_dir) if workspace_dir else Path.cwd()

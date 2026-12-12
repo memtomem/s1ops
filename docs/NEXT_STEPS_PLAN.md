@@ -138,7 +138,7 @@
     - in-sample은 exit 2(`--allow-in-sample`), class 불일치는 exit 1, fit이 있는 레코드는 저장된 `calib`을 교체하고 나머지는 유지. 리포트와 export 파일은 `s1 apply` 경로와 같으므로 `ROUTING_RULE`은 그대로
     - `s1 drift --fit`은 `--policy`나 `--calibrated`가 필요. SDK는 `fits=` 인자 대신 `apply_fits`를 조합
     - web은 제외(소유자 결정): `/api/drift`의 400 메시지로 따라 할 수 있고, `fits.json` 자동 적용은 읽기만 하던 화면이 저장된 `calib`을 바꾸는 일이 됨
-  - [x] **데모 choice/score 레코드** (#16): 별도 파일 `records_categorical_train.jsonl` / `records_categorical.jsonl`(choice `support_intent`, score `urgency` 각 150 + 150, `jev-1.13.0`)과 `fits_categorical.json` / `policy_categorical.json`. README walkthrough가 categorical fit → apply → audit → tune → `gate --probs` → export를 실제 정책으로 실행. `questions.json`에 score 질문 `urgency` 추가(`s1 probe` 호출 160건 증가). 별도 난수열이라 기존 noul 파일은 그대로(파일별 digest가 main과 같음). web workbench는 noul 파일만 읽음
+  - [x] **데모 choice/score 레코드** (#16): 별도 파일 `records_categorical_train.jsonl` / `records_categorical.jsonl`(choice `support_intent`, score `urgency` 각 150 + 150, `jev-1.13.0`)과 `fits_categorical.json` / `policy_categorical.json`. README walkthrough가 categorical fit → apply → audit → tune → `gate --probs` → export를 실제 정책으로 실행. `questions.json`에 score 질문 `urgency` 추가(`s1 probe` 호출 160건 증가). 별도 난수열이라 기존 noul 파일은 그대로(파일별 digest가 main과 같음). web workbench는 기본으로 noul 파일을 읽고, `s1 web --records --fit --policy`로 이 파일들을 엶
 
 ---
 

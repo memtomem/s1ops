@@ -179,6 +179,7 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
     "fit": ("fits file", "s1 fit"),
     "policy": ("policy file", "s1 policy tune"),
     "sheet": ("review sheet", "s1 labelaudit sheet"),
+    "canary": ("canary records file", None),
     "export": ("Langfuse export", "s1 export langfuse"),
     "scores": ("Langfuse scores file", None),
     "training_manifest": ("training manifest", "s1 trainset export"),
@@ -1578,6 +1579,10 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 SHEET_HOSTS = ("127.0.0.1", "localhost")
 
 
+WEB_FILE_FLAGS = ("records", "fit", "policy", "canary")
+"""`s1 web`'s flags that name one of the workspace's files, each also its dest and its `_INPUTS` key."""
+
+
 def _check_web_args(args: argparse.Namespace) -> None:
     """What `--db` does not go with; arguments only, no file is looked at."""
     if args.db is None:
@@ -1586,6 +1591,9 @@ def _check_web_args(args: argparse.Namespace) -> None:
         raise CliError("--db serves the projects of a registry, each from its own directory: it does not take --workspace")
     if args.sheet is not None:
         raise CliError("--db does not take --sheet: a review sheet is served with one workspace (`s1 web --workspace DIR --sheet PATH`)")
+    for flag in WEB_FILE_FLAGS:
+        if getattr(args, flag) is not None:
+            raise CliError(f"--db does not take --{flag}: a file given by name is served with one workspace (`s1 web --workspace DIR --{flag} PATH`)")
     if args.host not in SHEET_HOSTS:
         # The list holds absolute paths, and every request that is not this computer's is refused anyway.
         raise CliError(f"--db serves a registry's paths to this computer only: --host must be {' or '.join(SHEET_HOSTS)}, not {args.host!r}")
@@ -1619,7 +1627,18 @@ def _cmd_web(args: argparse.Namespace) -> int:
             raise CliError(f"--sheet serves state text to this computer only: --host must be {' or '.join(SHEET_HOSTS)}, not {args.host!r}")
         if not stat.S_ISREG(os.stat(args.sheet).st_mode):
             raise CliError(f"review sheet is not a regular file: {args.sheet} (the workbench reads it again on every request)")
-    app = create_app(workspace_dir=workspace, sheet_path=args.sheet)
+    for flag in WEB_FILE_FLAGS:
+        path = getattr(args, flag)
+        if path is not None and not stat.S_ISREG(os.stat(path).st_mode):
+            raise CliError(f"{_INPUTS[flag][0]} is not a regular file: {path} (the workbench reads it again on every request)")
+    app = create_app(
+        workspace_dir=workspace,
+        sheet_path=args.sheet,
+        records_path=args.records,
+        fits_path=args.fit,
+        policy_path=args.policy,
+        canary_records_path=args.canary,
+    )
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -2100,7 +2119,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="project registry made by `s1 project init`: serve every registered project under /p/<id>/ instead of one "
         "workspace, and a list that adds, renames and removes projects, to this computer only (--host 127.0.0.1 or "
-        "localhost); takes neither --workspace nor --sheet",
+        "localhost); takes neither --workspace, --sheet nor a file flag (--records, --fit, --policy, --canary)",
+    )
+    _relative = "relative to the current directory, not --workspace"
+    p_web.add_argument("--records", default=None, help=f"records file to serve instead of the workspace's records.jsonl ({_relative})")
+    p_web.add_argument("--fit", default=None, help=f"fits file to serve instead of the workspace's fits.json ({_relative})")
+    p_web.add_argument("--policy", default=None, help=f"policy file to serve instead of the workspace's policy.json ({_relative})")
+    p_web.add_argument(
+        "--canary",
+        default=None,
+        help=f"current records for the Drift view instead of the workspace's records_canary.jsonl ({_relative})",
     )
     p_web.set_defaults(func=_cmd_web)
 

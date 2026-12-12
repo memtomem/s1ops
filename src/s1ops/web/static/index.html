@@ -5091,7 +5091,7 @@
                 <span class="sub">p95 Latency: ${esc(fmtMs(q.latency_ref.p95_ms))} → ${esc(fmtMs(q.latency_cur.p95_ms))}</span>
               </div>
               <div>
-                <div class="sub">Escalation Rate under policy.json (Ref → Cur)</div>
+                <div class="sub">Escalation Rate under the policy file (Ref → Cur)</div>
                 <div class="kpi">${fmtRate(q.escalation_rate_ref)} → ${fmtRate(q.escalation_rate_cur)}</div>
                 <span class="sub">${q.escalation_rate_ref === null || q.escalation_rate_ref === undefined ? 'No policy for this group' : 'Share of answers the policy sends to System 2'}</span>
               </div>

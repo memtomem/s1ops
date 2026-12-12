@@ -35,7 +35,7 @@ from s1ops.contracts.records import (
     StateValue,
     canonical_state,
     label_problem,
-    read_row,
+    reads_back,
     short_repr,
     state_sha256,
     surrogate_problem,
@@ -376,13 +376,8 @@ def _settle_failure(ledger: Ledger, reservation: Reservation, error: BackendErro
 
 
 def _readable(record: Mapping[str, Any]) -> bool:
-    """Whether a reader would take `record` as `s1 probe` writes it. Over the dumped text, since the parser
-    does not look at `latency_ms` or other fields it does not read, and `NaN` only shows there."""
-    try:
-        read_row(json.dumps(record, sort_keys=True), 1, None)
-    except (TypeError, ValueError, RecursionError):
-        return False
-    return True
+    """Whether a reader would take `record` as `s1 probe` writes it (`records.reads_back`)."""
+    return reads_back(record)
 
 
 def _answered_record(envelope: Mapping[str, Any], resp: BackendResponse, primitive: str, tail: Mapping[str, Any]) -> dict[str, Any] | None:

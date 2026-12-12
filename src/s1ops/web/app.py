@@ -828,8 +828,13 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(e)) from None
         pol_file = _policy_file()
         record_files = [f for f in (rec_file, cmp_file, _canary_file()) if _present(f)]
-        # One entry per path: two of the workspace's record files may be one file.
-        records = {str(f): _load_or_400(f, read_records, f) for f in dict.fromkeys(record_files)}
+        # One entry per file, named by the first path to it: two of the record files may be one file, under
+        # one spelling or two (`--canary` relative to the current directory, the default under the workspace).
+        by_file: dict[tuple[int, int], Path] = {}
+        for f in record_files:
+            st = os.stat(f)
+            by_file.setdefault((st.st_dev, st.st_ino), f)
+        records = {str(f): _load_or_400(f, read_records, f) for f in by_file.values()}
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else []
         return {
             **checkpoints_report(manifests, runs, records, policies),

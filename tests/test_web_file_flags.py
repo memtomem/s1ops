@@ -121,6 +121,17 @@ def test_checkpoints_read_the_files_given(ws, served) -> None:
     assert sorted(p["primitive"] for p in served_model["policies"]) == ["choice", "score"]  # the categorical policy
 
 
+def test_checkpoints_count_a_file_named_twice_once(ws, served, monkeypatch) -> None:
+    # The workspace's own records.jsonl, named again by --canary under another spelling.
+    monkeypatch.chdir(ws["root"].parent)
+    alias = os.path.join(ws["root"].name, "records.jsonl")
+    assert cli_main(["web", "--workspace", str(ws["root"]), "--canary", alias]) == 0
+    report = _client(served).get("/api/checkpoints").json()
+    assert report["display"]["files"]["records"] == [str(ws["root"] / "records.jsonl"), str(ws["root"] / "records_kev.jsonl")]
+    (served_model,) = [c for c in report["checkpoints"] if c["checkpoint"] == "jev-1.13.0"]
+    assert served_model["n_records"] == len(read_records(ws["records"]))
+
+
 def test_without_flags_the_workspace_is_served_as_before(ws, served) -> None:
     assert cli_main(["web", "--workspace", str(ws["root"])]) == 0
     served_overview = _client(served).get("/api/overview").json()

@@ -1,0 +1,152 @@
+"""Korean branches of JL010, JL011, JL012 and JL023's catch-all (`lint/text_ko.py`): each example in
+`tests/data/korean_questions.json` gets exactly its findings, and a question without Hangul gets what it
+got before."""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+from pathlib import Path
+
+import pytest
+
+from s1ops.demo import generate_workspace
+from s1ops.lint import text_ko as KO
+from s1ops.lint.lint import lint_path
+
+EXAMPLES = Path(__file__).parent / "data" / "korean_questions.json"
+
+# Every finding of every example: `_flag` names a construction the rule is for, `_ok` one it must not take.
+EXPECTED = {
+    "neg_flag_refund_not_requested": ["JL010", "JL060"],
+    "neg_flag_no_space": ["JL010", "JL060"],
+    "neg_flag_could_not_login": ["JL010", "JL060"],
+    "neg_flag_is_not_payment": ["JL010", "JL060"],
+    "neg_flag_not_resolved": ["JL010", "JL060"],
+    "neg_flag_in_criteria_true": ["JL010", "JL050", "JL060"],
+    "neg_ok_inside_an": ["JL060"],
+    "neg_ok_nail_mot": ["JL060"],
+    "neg_ok_existential_eopda": ["JL060"],
+    "neg_ok_whether_or_not": ["JL060"],
+    "neg_ok_not_only": ["JL060"],
+    "neg_ok_or": ["JL060"],
+    "neg_ok_yes_no": ["JL060"],
+    "neg_ok_short_form_an": ["JL060"],
+    "dneg_flag_cannot_not": ["JL010", "JL011", "JL060"],
+    "dneg_flag_not_without": ["JL010", "JL011", "JL060"],
+    "dneg_flag_not_that_not": ["JL010", "JL011", "JL060"],
+    "dneg_flag_must": ["JL011", "JL060"],  # a choice: JL010 is for a Noul only
+    "dneg_ok_two_clauses": ["JL010", "JL060"],  # one negation per clause: no JL011
+    "dneg_ok_cannot_login": ["JL060"],
+    "count_flag_how_many": ["JL012", "JL060"],
+    "count_flag_how_many_times": ["JL012", "JL060"],
+    "count_flag_sum": ["JL012", "JL060"],
+    "count_flag_at_least_n": ["JL012", "JL060"],
+    "count_flag_how_much_many": ["JL012", "JL014", "JL060"],
+    "count_ok_window_number": ["JL060"],
+    "count_ok_integrated_account": ["JL060"],
+    "count_ok_how_angry": ["JL060"],
+    "count_ok_ordinal": ["JL060"],
+    "catch_ok_gita": ["JL060"],
+    "catch_ok_gita_inquiry": ["JL060"],
+    "catch_ok_haedang_eopseum": ["JL060"],
+    "catch_ok_geu_oe": ["JL060"],
+    "catch_ok_moreum": ["JL060"],
+    "catch_ok_al_su_eopseum": ["JL060"],
+    "catch_flag_none": ["JL023", "JL060"],
+    "catch_flag_munje_eopseum": ["JL023", "JL060"],  # "no problem" is an answer, not a catch-all
+    "catch_flag_guitarist": ["JL023", "JL060"],  # 기타리스트 holds 기타 (guitar), not "other"
+    "score_ok_levels_with_counts": ["JL060"],  # JL012 does not read a Score's level descriptions
+    "mixed_english_first": ["JL010", "JL014"],
+}
+
+MESSAGES = {
+    ("neg_flag_refund_not_requested", "JL010"): 'negation "요청하지 않" in instructions',
+    ("neg_flag_no_space", "JL010"): 'negation "하지않" in instructions',
+    ("neg_flag_is_not_payment", "JL010"): 'negation "아닙니까" in instructions',
+    ("neg_flag_in_criteria_true", "JL010"): 'negation "확인되지 않" in criteria.true',
+    ("dneg_flag_cannot_not", "JL011"): 'double negation "지 않을 수 없"',
+    ("dneg_flag_must", "JL011"): 'double negation "않으면 안 되"',
+    ("count_flag_how_many", "JL012"): '"몇 개"',
+    ("count_flag_at_least_n", "JL012"): '"3개 이상"',
+    ("mixed_english_first", "JL010"): 'negation "not satisfied" in instructions',  # English first
+}
+
+
+def _findings(path) -> dict[str, list[tuple[str, str]]]:
+    by: dict[str, list[tuple[str, str]]] = {}
+    for f in lint_path(path).findings:
+        by.setdefault(f.question, []).append((f.rule, f.message))
+    return by
+
+
+def test_each_example_gets_exactly_its_findings() -> None:
+    names = list(json.loads(EXAMPLES.read_text(encoding="utf-8")))
+    assert names == list(EXPECTED)
+    found = _findings(EXAMPLES)
+    assert {n: sorted(rule for rule, _ in found.get(n, [])) for n in names} == EXPECTED
+
+
+def test_the_korean_messages_quote_what_matched() -> None:
+    found = _findings(EXAMPLES)
+    assert {key: dict(found[key[0]])[key[1]] for key in MESSAGES} == MESSAGES
+
+
+def test_decomposed_hangul_gets_the_same_korean_findings(tmp_path) -> None:
+    doc = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    nfd = tmp_path / "nfd.json"
+    nfd.write_text(json.dumps(_nfd(doc), ensure_ascii=False), encoding="utf-8")
+    targeted = {"JL010", "JL011", "JL012", "JL023"}
+    composed, decomposed = _findings(EXAMPLES), _findings(nfd)
+    for name in doc:
+        # Only the Korean rules: JL060 counts letters, and decomposed Hangul has more of them.
+        assert sorted(r for r, _ in decomposed.get(name, []) if r in targeted) == sorted(
+            r for r, _ in composed.get(name, []) if r in targeted
+        ), name
+
+
+def _nfd(node):
+    if isinstance(node, str):
+        return unicodedata.normalize("NFD", node)
+    if isinstance(node, dict):
+        return {_nfd(k): _nfd(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_nfd(v) for v in node]
+    return node
+
+
+def test_a_korean_finding_is_suppressed_by_its_rule_id(tmp_path) -> None:
+    path = tmp_path / "q.json"
+    q = {"type": "noul", "instructions": "고객이 환불을 요청하지 않았습니까?", "x-s1-lint": {"ignore": ["JL010"]}}
+    path.write_text(json.dumps({"q": q}, ensure_ascii=False), encoding="utf-8")
+    result = lint_path(path)
+    assert [f.rule for f in result.findings] == ["JL060"]
+    assert [f.rule for f in result.suppressed] == ["JL010"]
+
+
+def test_an_english_hit_in_a_later_text_wins_over_a_korean_one_earlier(tmp_path) -> None:
+    path = tmp_path / "q.json"
+    q = {
+        "type": "noul",
+        "instructions": "고객이 환불을 요청하지 않았습니까?",
+        "criteria": {"true": "The refund was not requested", "false": "A refund was requested"},
+    }
+    path.write_text(json.dumps({"q": q}, ensure_ascii=False), encoding="utf-8")
+    assert dict(_findings(path)["q"])["JL010"] == 'negation "not requested" in criteria.true'
+
+
+def test_questions_without_hangul_lint_as_before(tmp_path, monkeypatch) -> None:
+    ws = generate_workspace(tmp_path / "w")
+    with_korean = [(f.question, f.rule, f.message) for f in lint_path(ws["questions"]).findings]
+    for name in ("negation", "double_negation", "counting"):
+        monkeypatch.setattr(KO, name, lambda text: None)
+    monkeypatch.setattr(KO, "catch_all", lambda words: False)
+    assert [(f.question, f.rule, f.message) for f in lint_path(ws["questions"]).findings] == with_korean
+    assert len(with_korean) == 6
+
+
+@pytest.mark.parametrize(
+    "text", ["Is the customer not satisfied?", "How many items?", "none of the above", "plain text"]
+)
+def test_no_korean_pattern_matches_text_without_hangul(text) -> None:
+    assert (KO.negation(text), KO.double_negation(text), KO.counting(text), KO.catch_all(text)) == (None, None, None, False)

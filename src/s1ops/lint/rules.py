@@ -7,6 +7,7 @@ from typing import Literal
 
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, ScoreQuestion
 from s1ops.lint import text as T
+from s1ops.lint import text_ko as KO
 from s1ops.lint.loader import QuestionSpec
 
 Severity = Literal["error", "warning", "info"]
@@ -220,11 +221,19 @@ def _jl003(q, config) -> Iterator[Hit]:
 def _jl010(q, config) -> Iterator[Hit]:
     if not isinstance(q, NoulQuestion):
         return
-    for where, texts in (("instructions", _instructions(q)), ("criteria.true", _noul_side(q, "true"))):
+    places = (("instructions", _instructions(q)), ("criteria.true", _noul_side(q, "true")))
+    for where, texts in places:
         for t in texts:
             found = T.negations(t)
             if found:
                 yield "JL010", f"negation \"{T.negation_phrase(t, found[0])}\" in {where}"
+                return
+    # Korean only once no text holds an English one, so a question without Hangul is linted as before.
+    for where, texts in places:
+        for t in texts:
+            phrase = KO.negation(t)
+            if phrase:
+                yield "JL010", f"negation \"{phrase}\" in {where}"
                 return
 
 
@@ -238,11 +247,16 @@ def _jl011(q, config) -> Iterator[Hit]:
                 if len(found) >= 2:
                     yield "JL011", f"{len(found)} negations in one clause: {', '.join(found)}"
                     return
+    for t in _instructions(q) + _descriptions(q):
+        phrase = KO.double_negation(t)
+        if phrase:
+            yield "JL011", f"double negation \"{phrase}\""
+            return
 
 
 def _jl012(q, config) -> Iterator[Hit]:
     texts = _instructions(q) + ([] if isinstance(q, ScoreQuestion) else _descriptions(q))
-    match = _first(_COUNTING, texts)
+    match = _first(_COUNTING, texts) or next(filter(None, map(KO.counting, texts)), None)
     if match:
         yield "JL012", f"\"{match.strip()}\""
 
@@ -321,7 +335,7 @@ def _jl020_to_23(spec: QuestionSpec) -> Iterator[Hit]:
 
 def _is_catch_all(label: str) -> bool:
     words = T.identifier_words(label)
-    return bool(set(words.split()) & _CATCH_ALL_WORDS) or any(p in words for p in _CATCH_ALL_PHRASES)
+    return bool(set(words.split()) & _CATCH_ALL_WORDS) or any(p in words for p in _CATCH_ALL_PHRASES) or KO.catch_all(words)
 
 
 def _jl030_jl031(q, config) -> Iterator[Hit]:

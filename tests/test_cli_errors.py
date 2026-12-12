@@ -268,7 +268,7 @@ def test_lint_check_missing_file_still_reports_json(tmp_path: Path, capsys) -> N
     assert cli_main(["lint", "check", str(tmp_path / "missing.json"), "--format", "json"]) == 1
     out, _ = capsys.readouterr()
     report = json.loads(out)
-    assert report["schema"] == "s1-lint-report/1"
+    assert report["schema"] == "s1-lint-report/2"
     assert [f["rule"] for f in report["findings"]] == ["JL000"]
 
 

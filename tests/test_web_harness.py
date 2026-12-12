@@ -191,7 +191,7 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     lint_file_level = copy.deepcopy(lint)
     lint_file_level["findings"].append({
         "rule": "JL000", "severity": "error", "question": None, "question_id": None,
-        "message": "m", "fix": "f", "evidence": None, "evidence_url": None,
+        "message": "m", "fix": "f", "evidence": None,
     })
     # Two checkpoints with manifests, run records, step metrics and trained items; the second's
     # manifest is exported again and its policy names the first's run, so every note is rendered.

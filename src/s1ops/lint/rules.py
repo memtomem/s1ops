@@ -13,7 +13,6 @@ Severity = Literal["error", "warning", "info"]
 
 MAX_CHOICE_OPTIONS = 255
 SCORE_LEVELS = (2, 10)
-_ANCHORS = {"R§3": "r3", "R§6": "r6", "R§8": "r8", "R§11": "r11", "R-arch 3": "ra", "R-new 7": "rn"}
 
 
 @dataclass(frozen=True)
@@ -23,10 +22,6 @@ class Rule:
     title: str
     fix: str
     evidence: str | None
-
-    @property
-    def evidence_url(self) -> str | None:
-        return None if self.evidence is None else f"REPORT.md#{_ANCHORS[self.evidence]}"
 
 
 RULES: dict[str, Rule] = {

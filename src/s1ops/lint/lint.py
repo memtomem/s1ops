@@ -20,7 +20,6 @@ class Finding:
     message: str
     fix: str
     evidence: str | None
-    evidence_url: str | None
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -42,7 +41,7 @@ class LintResult:
 
     def as_dict(self) -> dict:
         return {
-            "schema": "s1-lint-report/1",
+            "schema": "s1-lint-report/2",
             "file": self.path,
             "counts": self.counts(),
             "findings": [f.as_dict() for f in self.findings],
@@ -52,7 +51,7 @@ class LintResult:
 
 def _finding(rule_id: str, question: str | None, qid: str | None, message: str) -> Finding:
     rule = RULES[rule_id]
-    return Finding(rule_id, rule.severity, question, qid, message, rule.fix, rule.evidence, rule.evidence_url)
+    return Finding(rule_id, rule.severity, question, qid, message, rule.fix, rule.evidence)
 
 
 def lint(
@@ -110,7 +109,7 @@ def format_text(result: LintResult) -> str:
         lines.append(f"  {f.rule} {f.severity:<7} {RULES[f.rule].title}: {f.message}")
         lines.append(f"      fix: {f.fix}")
         if f.evidence:
-            lines.append(f"      evidence: {f.evidence} {f.evidence_url}")
+            lines.append(f"      evidence: {f.evidence}")
     c = result.counts()
     lines.append(
         f"{result.path}: {c['error']} error(s), {c['warning']} warning(s), {c['info']} info, {c['suppressed']} suppressed"

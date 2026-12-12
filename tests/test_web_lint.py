@@ -22,7 +22,7 @@ from tests.test_web_render import _all_functions, _node
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
 
 HTML = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-FINDING_KEYS = ["rule", "severity", "question", "question_id", "message", "fix", "evidence", "evidence_url"]
+FINDING_KEYS = ["rule", "severity", "question", "question_id", "message", "fix", "evidence"]
 POINT_KEYS = ["dataset", "item_id", "p_noul", "p_twin_yes", "twin_gap", "p_inverse", "inverse_sum"]
 
 
@@ -182,12 +182,12 @@ def test_the_counters_are_the_served_counts_not_a_count_of_the_rows(demo) -> Non
 def test_a_finding_shows_its_rules_title_its_evidence_and_where_it_is(demo, tmp_path) -> None:
     card = _sections(_render(demo))["findings"]
     table = _table(card, "Findings")
-    assert _head(table) == ["Rule", "Rule title", "Severity", "Question", "Question ID", "Message", "Fix", "Evidence", "Evidence reference"]
+    assert _head(table) == ["Rule", "Rule title", "Severity", "Question", "Question ID", "Message", "Fix", "Evidence"]
     first = demo["findings"][0]
     row = _cells(table)[0]
     assert row == [first["rule"], RULES[first["rule"]].title, first["severity"], first["question"], first["question_id"],
-                   first["message"].replace('"', "&quot;"), first["fix"].replace('"', "&quot;"), first["evidence"], first["evidence_url"]]
-    assert "<a" not in card and "which is not shipped with s1ops" in card  # a reference, never a link
+                   first["message"].replace('"', "&quot;"), first["fix"].replace('"', "&quot;"), first["evidence"]]
+    assert "<a" not in card and "not shipped with s1ops" in card and "REPORT.md" not in card  # a citation, never a link
     # A file-level finding (a file that does not parse) has no question; a rule the catalog lacks has no title.
     broken = _lint(tmp_path / "broken", questions="not json")
     (finding,) = broken["findings"]
@@ -195,11 +195,11 @@ def test_a_finding_shows_its_rules_title_its_evidence_and_where_it_is(demo, tmp_
     odd = copy.deepcopy(broken)
     odd["findings"].append({**finding, "rule": "JL999", "question": "q"})
     rows = _cells(_table(_sections(_render(odd))["findings"], "Findings"))
-    assert (rows[0][1], rows[0][3], rows[0][7:]) == (RULES["JL000"].title, "(file)", ["", ""])
+    assert (rows[0][1], rows[0][3], rows[0][7:]) == (RULES["JL000"].title, "(file)", [""])
     assert (rows[1][0], rows[1][1], rows[1][3]) == ("JL999", "", "q")
     titled = _js('viewRows(lintTables(d)["lint:findings"].spec, lintTables(d)["lint:findings"].rows, {sort: "rule_title", dir: "asc", q: ""}).map(r => r.rule)', prelude=f"const d = {json.dumps(odd)};")
     assert titled == ["JL000", "JL999"]  # a finding without a title sorts last
-    # The export is each finding as served: its eight keys, the null question, no title and no rank.
+    # The export is each finding as served: its seven keys, the null question, no title and no rank.
     out = _js('[JSON.parse(toJsonRows(lintTables(d)["lint:findings"].spec, lintTables(d)["lint:findings"].rows)), toCsv(lintTables(d)["lint:findings"].spec, lintTables(d)["lint:findings"].rows).split("\\r\\n")[0]]',
               prelude=f"const d = {json.dumps(odd)};")
     assert out[0] == odd["findings"] and [list(r) for r in out[0]] == [FINDING_KEYS] * 2 and out[1] == ",".join(FINDING_KEYS)
@@ -426,7 +426,7 @@ def test_a_prose_column_keeps_a_readable_width(demo) -> None:
     # The findings' and the catalog's sentences are such columns; identifiers and numbers are not.
     table = _table(_sections(_render(demo))["findings"], "Findings")
     first = re.findall(r'<td class="([^"]*)">', table.split("<tbody>")[1].split("</tr>")[0])
-    assert first == ["mono", "mono wide", "mono", "mono", "mono", "mono wide", "mono wide", "mono", "mono"]
+    assert first == ["mono", "mono wide", "mono", "mono", "mono", "mono wide", "mono wide", "mono"]
 
 
 # --- what the shell keeps -----------------------------------------------------------------------------

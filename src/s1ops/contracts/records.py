@@ -608,12 +608,17 @@ def _read_line(
     return _parse_record(row, n, sum_tol=sum_tol, require_answer=require_answer, use_calib=use_calib, path=path)
 
 
+def _read_back(row: Mapping[str, Any]) -> Record:
+    """`row` as `read_records` reads it once a writer dumps it (`json.dumps(row, sort_keys=True)`)."""
+    return read_row(json.dumps(row, sort_keys=True), 1, None)
+
+
 def reads_back(row: Mapping[str, Any]) -> bool:
     """Whether `read_records` would take `row` as a writer dumps it (`json.dumps(row, sort_keys=True)`).
     Over the dumped text, since the parser does not look at `latency_ms` or other fields it does not
     read, and `NaN` shows only there. `s1 probe` and `build_record` check every row they make with it."""
     try:
-        read_row(json.dumps(row, sort_keys=True), 1, None)
+        _read_back(row)
     except (TypeError, ValueError, RecursionError):
         return False
     return True
@@ -623,6 +628,29 @@ ERROR_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")
 """A failed call's `error_code` as `build_record` takes it: a code, never a server's text."""
 
 _ABSENT: Any = object()
+
+
+class RecordBuildError(RecordError):
+    """`build_record`'s refusal: a `RecordError` (so a `ValueError`) without a line, since no file was read."""
+
+    def __init__(self, reason: str) -> None:
+        ValueError.__init__(self, f"cannot build a record: {reason}")
+        self.line = None
+        self.reason = reason
+        self.path = None
+
+
+def _kind(value: object) -> str:
+    """A refused value described without showing it: a caller's field may hold state text."""
+    if value is None or isinstance(value, bool):
+        return repr(value)
+    if isinstance(value, (str, bytes, list, tuple, dict)):
+        return f"{type(value).__name__} of length {len(value)}"
+    return type(value).__name__
+
+
+def _plain_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 _state_digest = state_sha256  # `build_record` takes a keyword of the same name
 
 
@@ -667,39 +695,85 @@ def build_record(
     exporters copy.
 
     The row is checked as every reader checks it (`parse_record` on the row and `read_row` on its
-    dumped line) before it is returned; anything they would refuse is a `ValueError` here, and its
-    message never shows `state`. `MODEL_NAME` is stricter than the reader, which takes any non-empty
+    dumped line) before it is returned; anything they would refuse is a `RecordBuildError` here (a
+    `RecordError`, so a `ValueError`). A refusal names the field and the type of a malformed value, never
+    the value, so it never shows `state`; once every field has its shape, a reader's reason may quote a
+    number, an option name or a label. `MODEL_NAME` is stricter than the reader, which takes any non-empty
     string: a shipped backend holds a server's model name to it, and so does this.
     """
-    def refuse(reason: str) -> ValueError:
-        return ValueError(f"cannot build a record: {reason}")
+    def refuse(reason: str) -> RecordBuildError:
+        return RecordBuildError(reason)
 
+    # Shapes first, each refusal naming a field and a type, never a value: a caller's malformed field may
+    # hold anything, state included, and checked here nothing nested reaches the walk below.
     if primitive not in PRIMITIVES:
-        raise refuse(f"primitive must be one of {PRIMITIVES}, got {short_repr(primitive)}")
+        raise refuse(f"primitive must be one of {PRIMITIVES}, got {_kind(primitive)}")
+    for name, value, optional in (
+        ("item_id", item_id, False),
+        ("question_id", question_id, False),
+        ("model_requested", model_requested, False),
+        ("dataset", dataset, True),
+        ("split", split, True),
+        ("state_sha256", state_sha256, True),
+    ):
+        if not (isinstance(value, str) or (optional and value is None)):
+            raise refuse(f"{name} must be a string{' or None' if optional else ''}, got {_kind(value)}")
     if state is not None and state_sha256 is not None:
         raise refuse("give state or state_sha256, not both")
     if model_served is None:
         if answer is not None:
             raise refuse("a failed call (model_served None) has no answer")
         if not isinstance(error_code, str) or not ERROR_CODE.fullmatch(error_code):
-            raise refuse(f"a failed call (model_served None) needs an error_code such as 'timeout', got {short_repr(error_code)}")
+            # A server's text may echo the request, state included: the value is not shown.
+            raise refuse(f"a failed call (model_served None) needs an error_code such as 'timeout' ({ERROR_CODE.pattern}), got {_kind(error_code)}")
         if latency_ms is not None:
             raise refuse("a failed call (model_served None) has no latency_ms")
-        if label is not _ABSENT and label is not None:
-            problem = _label_type_problem(primitive, label)
-            if problem is not None:
-                raise refuse(problem)
     else:
         if not isinstance(model_served, str) or not MODEL_NAME.fullmatch(model_served):
-            raise refuse(f"model_served must be a model name ({MODEL_NAME.pattern}), got {short_repr(model_served)}")
+            raise refuse(f"model_served must be a model name ({MODEL_NAME.pattern}), got {_kind(model_served)}")
         if error_code is not None:
             raise refuse("an answered call has no error_code")
         if not isinstance(answer, Mapping):
-            raise refuse(f"an answered call needs an answer mapping, got {type(answer).__name__}")
+            raise refuse(f"an answered call needs an answer mapping, got {_kind(answer)}")
+    if label is not _ABSENT and label is not None and not (
+        isinstance(label, (bool, str)) or (isinstance(label, int) and not isinstance(label, bool))
+    ):
+        raise refuse(f"label must be a boolean, a string or an integer, got {_kind(label)}")
+    if model_served is None and label is not _ABSENT and label is not None:
+        problem = _label_type_problem(primitive, label)
+        if problem is not None:
+            raise refuse(problem)
     if latency_ms is not None:
         number = isinstance(latency_ms, (int, float)) and not isinstance(latency_ms, bool)
-        if not number or not math.isfinite(latency_ms) or latency_ms < 0:
-            raise refuse(f"latency_ms must be a finite number >= 0, got {short_repr(latency_ms)}")
+        try:
+            ok = number and math.isfinite(float(latency_ms)) and latency_ms >= 0
+        except OverflowError:
+            ok = False
+        if not ok:
+            raise refuse(f"latency_ms must be a finite number >= 0, got {_kind(latency_ms)}")
+
+    fields: list[tuple[str, Any]] = []
+    if model_served is not None:
+        # In the answer's own order, as `run_batch` keeps it, under this module's key strings: nothing of the
+        # caller's mapping becomes a field name.
+        own = {key: key for key in ANSWER_KEYS[primitive]}
+        for given, value in answer.items():
+            key = own.get(given) if isinstance(given, str) else None
+            if key is None:
+                continue
+            if key == "probabilities":
+                if not isinstance(value, Mapping):
+                    raise refuse(f"probabilities must be a mapping, got {_kind(value)}")
+                bad = next((k for k, v in value.items() if type(k) is not str or not _plain_number(v)), _ABSENT)
+                if bad is not _ABSENT:
+                    raise refuse("probabilities must map strings to numbers")
+                value = dict(value)
+            elif key == "choice":
+                if not isinstance(value, str):
+                    raise refuse(f"choice must be a string, got {_kind(value)}")
+            elif not _plain_number(value):
+                raise refuse(f"{key} must be a number, got {_kind(value)}")
+            fields.append((key, value))
 
     row: dict[str, Any] = {"schema": "s1-record/1", "dataset": dataset, "item_id": item_id}
     try:
@@ -718,17 +792,7 @@ def build_record(
     else:
         if latency_ms is not None:
             row["latency_ms"] = latency_ms
-        for key in ANSWER_KEYS[primitive]:
-            # Under this module's own key strings: nothing of the caller's mapping becomes a field name.
-            if key not in answer:
-                continue
-            value = answer[key]
-            if key == "probabilities" and isinstance(value, Mapping):
-                not_str = next((k for k in value if type(k) is not str), None)
-                if not_str is not None:
-                    raise refuse(f"probabilities keys must be strings, got {short_repr(not_str)}")
-                value = dict(value)
-            row[key] = value
+        row.update(fields)
     if label is not _ABSENT:
         row["label"] = label
 
@@ -736,9 +800,10 @@ def build_record(
     if problem is not None:
         raise refuse(problem)
     try:
-        # The row as returned (an SDK caller's `parse_record`), then as written (`read_records`).
+        # The row as returned (an SDK caller's `parse_record`), then as written (`read_records`). Every field
+        # is a string, a number or a flat mapping of numbers here, so a reason quotes no container.
         parse_record(row)
-        read_row(json.dumps(row, sort_keys=True), 1, None)
+        _read_back(row)
     except RecordError as e:
         raise refuse(e.reason) from None
     except (TypeError, ValueError, RecursionError) as e:

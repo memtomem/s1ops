@@ -3,6 +3,7 @@ checks it, and equal to the row `s1 probe` writes for the same call."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 from pathlib import Path
@@ -13,6 +14,8 @@ import s1
 from s1ops.contracts.questions import question_id
 from s1ops.contracts.records import (
     ANSWER_KEYS,
+    RecordBuildError,
+    RecordError,
     build_record,
     parse_record,
     read_records,
@@ -97,7 +100,7 @@ def test_answer_fields_are_written_under_the_module_own_key_strings() -> None:
 
     row = _answered("noul", answer={Key("p"): 0.8})
     assert [type(k) for k in row] == [str] * len(row)
-    with pytest.raises(ValueError, match="probabilities keys must be strings"):
+    with pytest.raises(ValueError, match="probabilities must map strings to numbers"):
         _answered("score", answer={"score": 2, "probabilities": {0: 0.1, 1: 0.2, 2: 0.7}, "confidence": 0.7})
 
 
@@ -140,18 +143,21 @@ def test_the_builder_is_exported_from_s1_and_s1ops() -> None:
     [
         ({"state": "x", "state_sha256": "a" * 64}, "give state or state_sha256, not both"),
         ({"state_sha256": "A" * 64}, "state_sha256"),
-        ({"latency_ms": math.nan}, "latency_ms must be a finite number >= 0, got nan"),
-        ({"latency_ms": -1}, "latency_ms must be a finite number >= 0, got -1"),
+        ({"latency_ms": math.nan}, "latency_ms must be a finite number >= 0, got float"),
+        ({"latency_ms": -1}, "latency_ms must be a finite number >= 0, got int"),
         ({"latency_ms": True}, "latency_ms must be a finite number >= 0, got True"),
-        ({"latency_ms": {"state": "text"}}, "latency_ms must be a finite number >= 0"),
+        ({"latency_ms": 10**400}, "latency_ms must be a finite number >= 0, got int"),
+        ({"latency_ms": {"state": "text"}}, "latency_ms must be a finite number >= 0, got dict of length 1"),
         ({"answer": {"p": 1.5}}, "p"),
         ({"answer": {}}, "missing answer keys ['p']"),
-        ({"answer": None}, "an answered call needs an answer mapping, got NoneType"),
+        ({"answer": None}, "an answered call needs an answer mapping, got None"),
         ({"error_code": "timeout"}, "an answered call has no error_code"),
         ({"label": "true"}, "noul label must be a JSON boolean"),
         ({"model_served": "jev 1"}, "model_served must be a model name"),
         ({"model_served": ""}, "model_served must be a model name"),
-        ({"item_id": 7}, "item_id must be a non-empty string, got 7"),
+        ({"item_id": 7}, "item_id must be a string, got int"),
+        ({"item_id": ""}, "item_id must be a non-empty string"),
+        ({"answer": {"p": "0.5"}}, "p must be a number, got str of length 3"),
         ({"primitive": "rank", "answer": {"p": 0.5}}, "primitive must be one of"),
         ({"state": 3}, "'state' must be a string, JSON object, or array, got int"),
     ],
@@ -190,6 +196,52 @@ def test_a_state_the_hash_cannot_take_is_refused_without_showing_it() -> None:
     assert "private" not in str(e.value)
 
 
+PRIVATE = "PRIVATE_TICKET_TEXT"
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"latency_ms": {"state": PRIVATE}},
+        {"answer": {"p": {"state": PRIVATE}}},
+        {"answer": {"p": [PRIVATE]}},
+        {"label": {"state": PRIVATE}},
+        {"item_id": [PRIVATE]},
+        {"split": {"x": PRIVATE}},
+        {"model_served": PRIVATE + " v1"},
+        {"state": {"bad": float("nan"), "text": PRIVATE}},
+    ],
+)
+def test_a_refusal_never_shows_what_a_field_held(over) -> None:
+    with pytest.raises(ValueError) as e:
+        _answered("noul", **over)
+    assert PRIVATE not in str(e.value)
+
+
+def test_a_failed_call_error_code_that_is_text_is_not_shown() -> None:
+    with pytest.raises(ValueError) as e:
+        build_record(
+            item_id="t1", question_id=QID, primitive="noul", model_requested="jev-1", model_served=None,
+            error_code=f"server echoed: {PRIVATE}",
+        )  # fmt: skip
+    assert PRIVATE not in str(e.value)
+
+
+def test_a_field_holding_itself_is_refused_at_once() -> None:
+    loop: list = []
+    loop.append(loop)
+    for over in ({"answer": {"p": loop}}, {"label": loop}, {"split": loop}, {"latency_ms": loop}):
+        with pytest.raises(ValueError):
+            _answered("noul", **over)
+
+
+def test_a_refusal_is_a_record_error_without_a_line() -> None:
+    with pytest.raises(RecordError) as e:
+        _answered("noul", answer={"p": 2})
+    assert isinstance(e.value, RecordBuildError) and e.value.line is None
+    assert str(e.value) == "cannot build a record: p must be in [0, 1], got 2.0"
+
+
 def test_the_model_name_rule_is_stricter_than_the_reader() -> None:
     # The reader takes any non-empty model name; the builder holds it to MODEL_NAME, as the shipped backends do.
     row = dict(_answered("noul"), model_served="jev 1")
@@ -201,8 +253,8 @@ def test_the_model_name_rule_is_stricter_than_the_reader() -> None:
     ("over", "reason"),
     [
         ({"answer": {"p": 0.5}}, "a failed call (model_served None) has no answer"),
-        ({}, "a failed call (model_served None) needs an error_code such as 'timeout', got None"),
-        ({"error_code": "server said: no"}, "needs an error_code such as 'timeout'"),
+        ({}, "a failed call (model_served None) needs an error_code such as 'timeout'"),
+        ({"error_code": "server said: no"}, "got str of length 15"),
         ({"error_code": "timeout", "latency_ms": 3.0}, "a failed call (model_served None) has no latency_ms"),
         ({"error_code": "timeout", "label": 1}, "noul label must be a JSON boolean, got 1"),
     ],
@@ -237,17 +289,20 @@ class Recording:
 
     accepts_json_state = True
 
-    def __init__(self, fail: frozenset[str] = frozenset()) -> None:
+    def __init__(self, fail: frozenset[tuple[str, str]] = frozenset()) -> None:
         self.mock = DeterministicMockBackend()
         self.fail = fail
         self.seen: dict[tuple[str, str], object] = {}
 
     def infer(self, state, question, *, model_requested):
         qid = question_id(question)
-        if qid in self.fail:
+        key = (json.dumps(state, sort_keys=True), qid)
+        if key in self.fail:
             raise BackendError("timeout", sent=True)
         resp = self.mock.infer(state, question, model_requested=model_requested)
-        self.seen[(json.dumps(state, sort_keys=True), qid)] = resp
+        # A backend's own key order, which `run_batch` keeps and `build_record` must too.
+        resp = dataclasses.replace(resp, answer=dict(reversed(list(resp.answer.items()))))
+        self.seen[key] = resp
         return resp
 
 
@@ -258,7 +313,7 @@ def test_the_row_equals_the_one_s1_probe_writes(tmp_path: Path) -> None:
         {"dataset": "tickets", "item_id": "a2", "state": {"body": "slow app", "tags": ["x"]}, "label": None},
         {"dataset": "tickets", "item_id": "a3", "state": "hello", "questions": ["topic", "urgency"], "labels": {"urgency": 2}},
     ]
-    backend = Recording(fail=frozenset({qids["urgency"]}))
+    backend = Recording(fail=frozenset({(json.dumps("refund please"), qids["urgency"]), (json.dumps("hello"), qids["topic"])}))
     with Ledger(tmp_path / "journal.jsonl", cap_usd=1.0) as ledger:
         written = run_batch(states, QUESTIONS, backend=backend, ledger=ledger, model_requested="m-1")
     assert len(written) == 8  # 3 + 3 + the third row's 2
@@ -289,8 +344,9 @@ def test_the_row_equals_the_one_s1_probe_writes(tmp_path: Path) -> None:
             rebuilt.append(
                 build_record(**common, model_served=resp.model_served, answer=resp.answer, latency_ms=resp.latency_ms)
             )
-    # What `s1 probe` writes is the sorted dump; equal dicts give equal lines.
     assert rebuilt == written
+    assert [list(r) for r in rebuilt] == [list(r) for r in written]  # key order too
     assert [json.dumps(r, sort_keys=True) for r in rebuilt] == [json.dumps(r, sort_keys=True) for r in written]
-    assert [r["model_served"] is None for r in written].count(True) == 3  # every urgency call failed
-    assert {k for r in written if r["model_served"] is not None for k in r} >= set(ANSWER_KEYS["choice"])
+    answered = {(r["primitive"], r["model_served"] is not None) for r in written}
+    assert answered == {(p, ok) for p in ("noul", "choice", "score") for ok in (True, False)} - {("noul", False)}
+    assert {k for r in written if r["model_served"] is not None for k in r} >= set(ANSWER_KEYS["score"])

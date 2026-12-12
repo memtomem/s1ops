@@ -306,13 +306,13 @@ s1 audit my_records.jsonl
 | `model_served` | yes | the model name the server reported: a letter or digit, then letters, digits and `._:/@+-`, 128 characters at most; `None` for a failed call |
 | `answer` | answered calls | noul `{"p": ...}`; choice `{"choice", "probabilities", "confidence"}`; score `{"score", "probabilities", "confidence"}` with string level keys (`"0"`, `"1"`, ...). Other keys are dropped |
 | `error_code` | failed calls | a code such as `timeout` or `http_503`, never a server's text; a failed call has no answer and no `latency_ms` |
-| `dataset` | no | defaults to `"default"`; `(dataset, item_id)` is an item's identity |
+| `dataset` | no | defaults to `"default"`; `None` writes JSON `null`; `(dataset, item_id)` is an item's identity |
 | `split`, `label`, `latency_ms` | no | written when given; `label` is a boolean, a choice option or a score level; `latency_ms` a finite number >= 0 (not a boolean) |
-| `state` or `state_sha256` | no | the item's text (or JSON) is hashed with `s1.state_sha256` and dropped; or give the hash |
+| `state` or `state_sha256` | no | the item's text (or JSON) is hashed with `s1.state_sha256` and dropped; or give the hash, 64 lowercase hexadecimal characters |
 
 The builder writes no `calib`: `s1 apply` adds it, from a `fits.json`.
 
-Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordBuildError`, a `ValueError`); the message names the field and the type of a malformed value, never the value, so it never shows `state`. `model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model. To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.
+Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordBuildError`, a `ValueError`). A refusal never shows `state` (it is only hashed), an `error_code`, or what a malformed field holds; otherwise it is the reader's own sentence, which may quote a choice, a label or a probability key you passed. `model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model. To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.
 
 ---
 

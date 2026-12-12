@@ -35,7 +35,7 @@ ANSWERS = {
 LABELS = {"noul": True, "choice": "billing", "score": 2}
 
 
-def _answered(primitive: str, **over):
+def _answered(primitive, **over):
     return build_record(
         **{
             "item_id": "t1",
@@ -218,6 +218,56 @@ def test_a_refusal_never_shows_what_a_field_held(over) -> None:
     assert PRIVATE not in str(e.value)
 
 
+def test_a_refusal_may_quote_a_scalar_the_caller_passed_but_never_state() -> None:
+    # The promise is narrower than "no value": a choice or label passed is the reader's own sentence.
+    with pytest.raises(ValueError) as e:
+        _answered(
+            "choice",
+            answer={"choice": "TICKET", "probabilities": {"billing": 1.0}, "confidence": 1.0},
+            state=PRIVATE,
+        )
+    assert "'TICKET'" in str(e.value) and PRIVATE not in str(e.value)
+
+
+def test_odd_inputs_are_refusals_not_crashes() -> None:
+    np = pytest.importorskip("numpy")
+    for primitive in (np.array(["noul"]), np.array(["noul", "choice"]), ["noul"]):
+        with pytest.raises(RecordBuildError):
+            build_record(
+                item_id="t1", question_id=QID, primitive=primitive, model_requested="jev-1",
+                model_served="jev-1.13.0", answer={"p": 0.5},
+            )  # fmt: skip
+
+
+def test_a_probability_key_that_subclasses_str_is_written_as_str() -> None:
+    np = pytest.importorskip("numpy")
+    row = _answered("score", answer={"score": 2, "probabilities": {np.str_("0"): 0.3, np.str_("2"): 0.7}, "confidence": 0.7})
+    assert [type(k) for k in row["probabilities"]] == [str, str]
+
+
+def test_a_probability_mapping_is_read_once() -> None:
+    from collections.abc import Mapping
+
+    class Shifty(Mapping):
+        reads = 0
+
+        def __getitem__(self, key):
+            Shifty.reads += 1
+            return 1.0 if Shifty.reads == 1 else 5.0  # what a second read would copy
+
+        def __iter__(self):
+            return iter(["yes"])
+
+        def __len__(self):
+            return 1
+
+        def items(self):
+            return [("yes", self["yes"])]
+
+    row = _answered("choice", answer={"choice": "yes", "probabilities": Shifty(), "confidence": 1.0})
+    assert row["probabilities"] == {"yes": 1.0}
+
+
 def test_a_failed_call_error_code_that_is_text_is_not_shown() -> None:
     with pytest.raises(ValueError) as e:
         build_record(
@@ -313,7 +363,13 @@ def test_the_row_equals_the_one_s1_probe_writes(tmp_path: Path) -> None:
         {"dataset": "tickets", "item_id": "a2", "state": {"body": "slow app", "tags": ["x"]}, "label": None},
         {"dataset": "tickets", "item_id": "a3", "state": "hello", "questions": ["topic", "urgency"], "labels": {"urgency": 2}},
     ]
-    backend = Recording(fail=frozenset({(json.dumps("refund please"), qids["urgency"]), (json.dumps("hello"), qids["topic"])}))
+    backend = Recording(
+        fail=frozenset({
+            (json.dumps("refund please"), qids["urgency"]),
+            (json.dumps("refund please"), qids["topic"]),  # labeled for this item: the failed row keeps it
+            (json.dumps("hello"), qids["topic"]),
+        })
+    )
     with Ledger(tmp_path / "journal.jsonl", cap_usd=1.0) as ledger:
         written = run_batch(states, QUESTIONS, backend=backend, ledger=ledger, model_requested="m-1")
     assert len(written) == 8  # 3 + 3 + the third row's 2
@@ -346,6 +402,8 @@ def test_the_row_equals_the_one_s1_probe_writes(tmp_path: Path) -> None:
             )
     assert rebuilt == written
     assert [list(r) for r in rebuilt] == [list(r) for r in written]  # key order too
+    (failed_labeled,) = [r for r in written if r["model_served"] is None and "label" in r and r["label"] is not None]
+    assert (failed_labeled["item_id"], failed_labeled["label"], list(failed_labeled)[-1]) == ("7", "billing", "label")
     assert [json.dumps(r, sort_keys=True) for r in rebuilt] == [json.dumps(r, sort_keys=True) for r in written]
     answered = {(r["primitive"], r["model_served"] is not None) for r in written}
     assert answered == {(p, ok) for p in ("noul", "choice", "score") for ok in (True, False)} - {("noul", False)}

@@ -651,6 +651,8 @@ def _kind(value: object) -> str:
 
 def _plain_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 _state_digest = state_sha256  # `build_record` takes a keyword of the same name
 
 
@@ -696,9 +698,10 @@ def build_record(
 
     The row is checked as every reader checks it (`parse_record` on the row and `read_row` on its
     dumped line) before it is returned; anything they would refuse is a `RecordBuildError` here (a
-    `RecordError`, so a `ValueError`). A refusal names the field and the type of a malformed value, never
-    the value, so it never shows `state`; once every field has its shape, a reader's reason may quote a
-    number, an option name or a label. `MODEL_NAME` is stricter than the reader, which takes any non-empty
+    `RecordError`, so a `ValueError`). A refusal never shows `state`, which is only hashed, nor an
+    `error_code` or a malformed field's contents (it names the field and the value's type). Once every
+    field has its shape, the reason is the reader's own sentence, as `read_records` prints it for a
+    file, and may quote what the caller passed in a scalar field: a choice, a label, a probability key. `MODEL_NAME` is stricter than the reader, which takes any non-empty
     string: a shipped backend holds a server's model name to it, and so does this.
     """
     def refuse(reason: str) -> RecordBuildError:
@@ -706,7 +709,7 @@ def build_record(
 
     # Shapes first, each refusal naming a field and a type, never a value: a caller's malformed field may
     # hold anything, state included, and checked here nothing nested reaches the walk below.
-    if primitive not in PRIMITIVES:
+    if not isinstance(primitive, str) or primitive not in PRIMITIVES:
         raise refuse(f"primitive must be one of {PRIMITIVES}, got {_kind(primitive)}")
     for name, value, optional in (
         ("item_id", item_id, False),
@@ -764,10 +767,14 @@ def build_record(
             if key == "probabilities":
                 if not isinstance(value, Mapping):
                     raise refuse(f"probabilities must be a mapping, got {_kind(value)}")
-                bad = next((k for k, v in value.items() if type(k) is not str or not _plain_number(v)), _ABSENT)
-                if bad is not _ABSENT:
-                    raise refuse("probabilities must map strings to numbers")
-                value = dict(value)
+                # One read of each key and value, copied as it is checked: a mapping read twice could
+                # answer otherwise the second time.
+                copied: dict[str, Any] = {}
+                for k, v in value.items():
+                    if not isinstance(k, str) or not _plain_number(v):
+                        raise refuse("probabilities must map strings to numbers")
+                    copied[str(k)] = v
+                value = copied
             elif key == "choice":
                 if not isinstance(value, str):
                     raise refuse(f"choice must be a string, got {_kind(value)}")

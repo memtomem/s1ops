@@ -5578,9 +5578,9 @@
       return path === null || path === undefined ? "" : String(path).split(/[\\/]/).pop();
     }
 
-    // An item as text: "dataset / item_id", or the item id alone without a dataset; "" for none.
+    // An item as text: "dataset / item_id", or the item id alone without a dataset; null for none.
     function itemText(item) {
-      if (!Array.isArray(item)) return "";
+      if (!Array.isArray(item)) return null;
       return (item[0] === null || item[0] === undefined ? "" : String(item[0]) + " / ") + String(item[1]);
     }
 
@@ -5746,7 +5746,7 @@
       const names = {true: "the run recorded here", false: "another run"};
       const rows = (c.policies || []).map(p => ({
         checkpoint: c.checkpoint, question_id: p.question_id, primitive: p.primitive, trainrun_id: p.trainrun_id,
-        names: typeof p.run_matches === "boolean" ? names[p.run_matches] : "", run_matches: p.run_matches,
+        names: typeof p.run_matches === "boolean" ? names[p.run_matches] : null, run_matches: p.run_matches,
       }));
       return {
         spec: {id: "checkpoints:policies:" + c.checkpoint, caption: "Policies for this model", file: "checkpoint-policies-" + fileSafe(c.checkpoint), columns: [

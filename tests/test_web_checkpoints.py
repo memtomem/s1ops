@@ -281,13 +281,13 @@ def test_the_tables_hold_the_record_as_served(payloads) -> None:
     steps = tables[f"checkpoints:steps:{R1}"]
     assert [{k: r[k] for k in ("step", "loss", "lr")} for r in steps] == rec["steps"]
     groups = tables[f"checkpoints:groups:{R1}"]
-    assert [(r["file"], r["n_records"], r["n_trained_hits"], r["first_trained_text"]) for r in groups] == [("records.jsonl", 6, 0, ""), ("records_kev.jsonl", 3, 2, "d / t0")]
+    assert [(r["file"], r["n_records"], r["n_trained_hits"], r["first_trained_text"]) for r in groups] == [("records.jsonl", 6, 0, None), ("records_kev.jsonl", 3, 2, "d / t0")]
     assert [(r["first_trained_dataset"], r["first_trained_item_id"]) for r in groups] == [(None, None), ("d", "t0")]
     assert groups[0]["path"] == c["groups"][0]["file"]
     (m,) = tables[f"checkpoints:manifests:{R1}"]
     assert (m["file"], m["sha256"], m["n_rows"]) == ("training_manifest.json", c["manifests"][0]["sha256"], 3)
     policies = {name: tables[f"checkpoints:policies:{name}"][0] for name in (R1, R2, BASELINE)}
-    assert [policies[n]["names"] for n in (R1, R2, BASELINE)] == ["the run recorded here", "another run", ""]
+    assert [policies[n]["names"] for n in (R1, R2, BASELINE)] == ["the run recorded here", "another run", None]
 
 
 @needs_node
@@ -317,7 +317,7 @@ def test_a_metric_named_as_an_identifying_column_keeps_its_own_values(payloads) 
 @needs_node
 def test_small_helpers() -> None:
     assert _js('[baseName("/a/b/c.json"), baseName("c:\\\\x\\\\y.json"), baseName(null), baseName("plain")]') == ["c.json", "y.json", "", "plain"]
-    assert _js('[itemText(["d", "t0"]), itemText([null, "t0"]), itemText(null)]') == ["d / t0", "t0", ""]
+    assert _js('[itemText(["d", "t0"]), itemText([null, "t0"]), itemText(null)]') == ["d / t0", "t0", None]
     assert _js("[niceDomain(0.02, 1), niceDomain(2e-4, 2e-4), niceDomain(-3, -3), niceDomain(0, 0), niceDomain(NaN, 1), niceDomain(3, 97)]") == [
         [0, 1], [0, 4e-4], [-6, 0], [0, 1], [0, 1], [0, 100]]
     assert _js("[extent([3, -1, 2]), extent([5]), extent(Array.from({length: 200000}, (_, i) => i))]") == [[-1, 3], [5, 5], [0, 199999]]
@@ -545,6 +545,52 @@ def test_exports_hold_served_values_not_the_pages_words(payloads) -> None:
     assert "first_trained_text" in out["shown"] and "first_trained_dataset" not in out["shown"]
     assert out["policies"] == [{"checkpoint": R1, "question_id": c["policies"][0]["question_id"], "primitive": "noul",
                                 "trainrun_id": c["run"]["trainrun_id"], "run_matches": True}]
+
+
+@needs_node
+@pytest.mark.parametrize("case", ["groups-first_trained_text", "policies-names"])
+def test_missing_checkpoint_cells_sort_last_and_render_blank(payloads, case: str) -> None:
+    if case == "groups-first_trained_text":
+        c = _by_name(payloads["full"])[R1]
+        out = _js(
+            "(() => { const t = checkpointGroupsTable(c);"
+            " const col = t.spec.columns.find(x => x.key === 'first_trained_text');"
+            " const asc = sortRows(t.spec, t.rows, 'first_trained_text', 'asc').map(r => r.file);"
+            " const desc = sortRows(t.spec, t.rows, 'first_trained_text', 'desc').map(r => r.file);"
+            " const blank = cellText(col, t.rows.find(r => r.file === 'records.jsonl'));"
+            " const exported = JSON.parse(toJsonRows(t.spec, t.rows));"
+            " const csvHead = toCsv(t.spec, t.rows).split('\\r\\n')[0];"
+            " return {asc, desc, blank, hasKey: 'first_trained_text' in exported[0], csvHead}; })()",
+            prelude=f"const c = {json.dumps(c)};",
+        )
+        assert out["asc"] == ["records_kev.jsonl", "records.jsonl"]
+        assert out["desc"] == ["records_kev.jsonl", "records.jsonl"]
+        assert out["blank"] == ""
+        assert out["hasKey"] is False and "first_trained_text" not in out["csvHead"]
+    else:
+        c = {
+            "checkpoint": R1,
+            "policies": [
+                {"question_id": "q_none", "primitive": "noul", "trainrun_id": None, "run_matches": None},
+                {"question_id": "q_same", "primitive": "noul", "trainrun_id": "tr-1", "run_matches": True},
+                {"question_id": "q_other", "primitive": "noul", "trainrun_id": "tr-0", "run_matches": False},
+            ],
+        }
+        out = _js(
+            "(() => { const t = checkpointPoliciesTable(c);"
+            " const col = t.spec.columns.find(x => x.key === 'names');"
+            " const asc = sortRows(t.spec, t.rows, 'names', 'asc').map(r => r.question_id);"
+            " const desc = sortRows(t.spec, t.rows, 'names', 'desc').map(r => r.question_id);"
+            " const blank = cellText(col, t.rows.find(r => r.question_id === 'q_none'));"
+            " const exported = JSON.parse(toJsonRows(t.spec, t.rows));"
+            " const csvHead = toCsv(t.spec, t.rows).split('\\r\\n')[0];"
+            " return {asc, desc, blank, hasKey: 'names' in exported[0], csvHead}; })()",
+            prelude=f"const c = {json.dumps(c)};",
+        )
+        assert out["asc"] == ["q_other", "q_same", "q_none"]
+        assert out["desc"] == ["q_same", "q_other", "q_none"]
+        assert out["blank"] == ""
+        assert out["hasKey"] is False and "names" not in out["csvHead"]
 
 
 def test_the_view_has_its_tab_and_pane() -> None:

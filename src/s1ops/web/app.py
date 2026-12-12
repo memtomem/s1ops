@@ -32,7 +32,7 @@ from starlette.requests import HTTPConnection
 
 from s1ops import __version__
 from s1ops.contracts._validation import UNDECODABLE
-from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, select
+from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, select, surrogate_problem
 from s1ops.contracts.schemas import load_policies
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import CompareInputError, compare_records
@@ -248,16 +248,35 @@ def create_app(
     probe_records_path: str | Path | None = None,
     features_path: str | Path | None = None,
     judge_path: str | Path | None = None,
+    policy_path: str | Path | None = None,
+    canary_records_path: str | Path | None = None,
     training_manifest_paths: Sequence[str | Path] | None = None,
     training_run_paths: Sequence[str | Path] | None = None,
     sheet_path: str | Path | None = None,
 ) -> FastAPI:
     """Create the s1ops FastAPI application bound to a local workspace.
 
+    Each `*_path` replaces one of the workspace's file names (`records_path` for `records.jsonl`,
+    `policy_path` for `policy.json`, `canary_records_path` for `records_canary.jsonl`, ...); a path
+    given is used as it is, never looked for under the workspace or `examples/data`.
+
     `sheet_path` is a review sheet from `s1 labelaudit sheet` for the Review view; it is never looked
     for in the workspace, since the sheet holds state text. `GET /api/sheet` answers only loopback
     requests (`loopback_request_allowed`), but the address the app is served on is the caller's: `s1 web
     --sheet` refuses any but 127.0.0.1 and localhost."""
+    named = {"records_path": records_path, "fits_path": fits_path, "policy_path": policy_path, "canary_records_path": canary_records_path}
+    for kwarg, path in named.items():
+        # `s1 web`'s file flags: /api/overview and the Checkpoints view put the path in a response,
+        # which cannot hold half a character.
+        if path is None:
+            continue
+        text = os.fspath(path)
+        if "\x00" in text:
+            # `os.lstat` raises ValueError on one, which no request could answer but with a 500.
+            raise ValueError(f"{kwarg} holds a NUL character, which no file name can")
+        problem = surrogate_problem(kwarg, text)
+        if problem:
+            raise ValueError(f"{problem} (a file name that is not UTF-8)")
     base = Path(workspace_dir) if workspace_dir else Path.cwd()
     if not base.is_dir():
         raise FileNotFoundError(f"workspace directory not found: {base}")
@@ -279,6 +298,14 @@ def create_app(
     probe_file = _resolve(probe_records_path, "probe_records.jsonl")
     feat_file = _resolve(features_path, "features.jsonl")
     judge_file = _resolve(judge_path, "judge_grades.jsonl")
+
+    def _policy_file() -> Path:
+        # Per request, as before: a policy.json written since the server started is read on Refresh.
+        return _resolve(policy_path, "policy.json")
+
+    def _canary_file() -> Path:
+        return _resolve(canary_records_path, "records_canary.jsonl")
+
     sheet_file = Path(sheet_path) if sheet_path is not None else None
 
     def _matching(explicit: Sequence[str | Path] | None, pattern: str) -> list[Path]:
@@ -359,8 +386,8 @@ def create_app(
             "probe_records": probe_file,
             "features": feat_file,
             "judge_grades": judge_file,
-            "records_canary": _resolve(None, "records_canary.jsonl"),
-            "policy": _resolve(None, "policy.json"),
+            "records_canary": _canary_file(),
+            "policy": _policy_file(),
         }
         groups_map: dict[GroupKey, int] = {}
         calibrated_count = 0
@@ -736,8 +763,8 @@ def create_app(
     def _drift_inputs() -> tuple[list[Record], list[Record], Any, Path] | None:
         """Both record files and the policies, read as the drift report needs them, and the
         canary's path (errors name it); None when either record file is missing."""
-        canary_file = _resolve(None, "records_canary.jsonl")
-        pol_file = _resolve(None, "policy.json")
+        canary_file = _canary_file()
+        pol_file = _policy_file()
         if not _present(rec_file) or not _present(canary_file):
             return None
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
@@ -799,10 +826,15 @@ def create_app(
             runs = runs_by_checkpoint(loaded, [run.checkpoint for run in loaded], "the workspace")
         except TrainRunError as e:
             raise HTTPException(status_code=400, detail=str(e)) from None
-        pol_file = _resolve(None, "policy.json")
-        record_files = [f for f in (rec_file, cmp_file, _resolve(None, "records_canary.jsonl")) if _present(f)]
-        # One entry per path: two of the workspace's record files may be one file.
-        records = {str(f): _load_or_400(f, read_records, f) for f in dict.fromkeys(record_files)}
+        pol_file = _policy_file()
+        record_files = [f for f in (rec_file, cmp_file, _canary_file()) if _present(f)]
+        # One entry per file, named by the first path to it: two of the record files may be one file, under
+        # one spelling or two (`--canary` relative to the current directory, the default under the workspace).
+        by_file: dict[tuple[int, int], Path] = {}
+        for f in record_files:
+            st = os.stat(f)
+            by_file.setdefault((st.st_dev, st.st_ino), f)
+        records = {str(f): _load_or_400(f, read_records, f) for f in by_file.values()}
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else []
         return {
             **checkpoints_report(manifests, runs, records, policies),

@@ -1224,6 +1224,9 @@
     }
     /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
     .card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    /* A card's buttons that open its group in the other views. */
+    .group-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 12px; }
+    .group-links .sub { margin-right: 2px; }
     /* The simulator's tune command: wrapped anywhere, since a path or a model name has no spaces. */
     pre.cmd {
       margin: 8px 0;
@@ -1717,6 +1720,41 @@
         review: {loader: loadReview, container: "review-container", group: false, note: "the review sheet asks one question; no group applies"},
         projects: {loader: loadProjects, container: "projects-container", group: false, note: "a project is a workspace; a group belongs to one"},
       };
+    }
+
+    // The views a group opens in, by name, in step order: the three the group filter applies to, and
+    // Compare and Drift, which open the group's question.
+    function groupLinkViews() {
+      return [["calib", "Calibration"], ["policy", "Simulator"], ["slices", "Slices"], ["compare", "Compare"], ["drift", "Drift"]];
+    }
+
+    // Buttons that open a group in the other views (`open-group`: the group filter and both
+    // questions follow it). Each is named by its view and the group, so a card's buttons are told
+    // apart from another card's.
+    function groupLinksHtml(g, here) {
+      const key = [g.question_id, g.model_served, g.primitive];
+      if (key.some(v => typeof v !== "string" || !v)) return "";
+      const name = key.join(" · ");
+      const buttons = groupLinkViews().filter(([view]) => view !== here).map(([view, text]) =>
+        `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}" data-view="${view}" aria-label="${esc(text + ": " + name)}">${text}</button>`);
+      return `<div class="group-links" role="group" aria-label="${esc("Open " + name + " in another view")}"><span class="sub">Open in</span>${buttons.join("")}</div>`;
+    }
+
+    // The same for a drift question, which pools its models: the group views only when the report
+    // names the same one model on both sides (the question's one group; a side without an answered
+    // record names none, and a model only one side names may have no group in the other's file), and
+    // otherwise Compare alone, which opens the question and sets no group.
+    function driftLinksHtml(q) {
+      const side = v => Array.isArray(v) ? v : [];
+      const ref = side(q.ref_models), cur = side(q.cur_models);
+      if (ref.length === 1 && cur.length === 1 && ref[0] === cur[0]) {
+        const links = groupLinksHtml({question_id: q.question_id, model_served: ref[0], primitive: q.primitive}, "drift");
+        if (links) return links;
+      }
+      if (typeof q.question_id !== "string" || !q.question_id) return "";
+      const count = n => n + (n === 1 ? " model" : " models");
+      return `<div class="group-links" role="group" aria-label="${esc("Open " + q.question_id + " in another view")}"><span class="sub">${esc(`Reference records name ${count(ref.length)} and current records ${count(cur.length)}, so this question is no one group: open it in`)}</span>` +
+        `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc("Compare: " + q.question_id)}">Compare</button></div>`;
     }
 
     function defaultState() {
@@ -3252,6 +3290,7 @@
               <span class="badge badge-info">${esc(g.model_served)}</span> ·
               <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
             </h3>
+            ${groupLinksHtml(g, "calib")}
             ${warnings}
             <div class="grid-2 calib-top">
               <div>${chartFigure({legend, svg: reliabilityChartHtml(g, series, strategy, binsDomId),
@@ -3826,6 +3865,7 @@
         document.getElementById("policy-container").innerHTML = `
           <div class="card">
             <h3>Error-Budget Threshold on ${esc(d.group.question_id)} (${esc(d.group.model_served)}, ${esc(d.group.primitive)})</h3>
+            ${groupLinksHtml(d.group, "policy")}
             ${distLine}
             <div class="sub">${d.band_supported ? 'No band result for this group.' : 'Escalation bands are noul-only; this group routes by an error-budget threshold on its top probability.'}</div>
             <div class="grid-3">${thresholdHtml}</div>
@@ -3845,6 +3885,7 @@
       document.getElementById("policy-container").innerHTML = `
         <div class="card">
           <h3>Active Escalation Band ${esc(b.band)} on ${esc(d.group.question_id)} (${esc(d.group.model_served)})</h3>
+          ${groupLinksHtml(d.group, "policy")}
           ${distLine}
           <div class="band-bar">
             <div class="band-seg band-auto" style="width:${autoPct}%">System 1 Auto (${autoPct}%)</div>
@@ -4473,6 +4514,7 @@
             <span class="badge badge-info">${esc(g.model_served)}</span> ·
             <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
           </h3>
+          ${groupLinksHtml(g, "slices")}
           <div class="sub">Predictions from ${esc(o.dist || 'unknown')} probabilities. Answerable: n ≥ ${Number(o.minN)} and the accuracy CI's lower end above the null CI's upper end.</div>
           <div class="sub" style="margin:6px 0 12px">${slices.length} ${slices.length === 1 ? "slice" : "slices"}: ${answerabilitySummaryHtml(slices, o.minN)}</div>
           <div class="grid-2">
@@ -5359,6 +5401,7 @@
             <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
               · <span class="badge ${badgeCls}">${esc(q.status)}</span>
             </h3>
+            ${driftLinksHtml(q)}
             <div style="margin-bottom:12px;">${alertsHtml}</div>
             <div class="grid-4">
               <div>
@@ -6775,6 +6818,15 @@
       if (tab) tab.focus();
     }
 
+    // A question that is no one group (drift pools its models) opens in Compare or Drift alone: the
+    // view's question changes, the group filter does not.
+    function openQuestion(qid, view) {
+      if (!qid || !["compare", "drift"].includes(view)) return;
+      commit({...STATE, view, ...(view === "compare" ? {cq: qid} : {dq: qid})}, "push");
+      const tab = document.getElementById("nav-" + view);
+      if (tab) tab.focus();
+    }
+
     function navKey(ev) {
       const tabs = Array.from(document.querySelectorAll("nav.views [role=tab]"));
       const i = tabs.indexOf(document.activeElement);
@@ -6843,6 +6895,7 @@
       if (!el) return;
       if (el.dataset.act === "skip-main") skipToMain();
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
+      if (el.dataset.act === "open-question") openQuestion(el.dataset.qid, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
       if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);

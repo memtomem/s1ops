@@ -463,6 +463,7 @@
             <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
               · <span class="badge ${badgeCls}">${esc(q.status)}</span>
             </h3>
+            ${driftLinksHtml(q)}
             <div style="margin-bottom:12px;">${alertsHtml}</div>
             <div class="grid-4">
               <div>

@@ -17,6 +17,9 @@
     }
     /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
     .card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    /* A card's buttons that open its group in the other views. */
+    .group-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 12px; }
+    .group-links .sub { margin-right: 2px; }
     /* The simulator's tune command: wrapped anywhere, since a path or a model name has no spaces. */
     pre.cmd {
       margin: 8px 0;

@@ -478,6 +478,15 @@
       if (tab) tab.focus();
     }
 
+    // A question that is no one group (drift pools its models) opens in Compare or Drift alone: the
+    // view's question changes, the group filter does not.
+    function openQuestion(qid, view) {
+      if (!qid || !["compare", "drift"].includes(view)) return;
+      commit({...STATE, view, ...(view === "compare" ? {cq: qid} : {dq: qid})}, "push");
+      const tab = document.getElementById("nav-" + view);
+      if (tab) tab.focus();
+    }
+
     function navKey(ev) {
       const tabs = Array.from(document.querySelectorAll("nav.views [role=tab]"));
       const i = tabs.indexOf(document.activeElement);
@@ -546,6 +555,7 @@
       if (!el) return;
       if (el.dataset.act === "skip-main") skipToMain();
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
+      if (el.dataset.act === "open-question") openQuestion(el.dataset.qid, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
       if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);

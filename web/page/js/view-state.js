@@ -25,6 +25,41 @@
       };
     }
 
+    // The views a group opens in, by name, in step order: the three the group filter applies to, and
+    // Compare and Drift, which open the group's question.
+    function groupLinkViews() {
+      return [["calib", "Calibration"], ["policy", "Simulator"], ["slices", "Slices"], ["compare", "Compare"], ["drift", "Drift"]];
+    }
+
+    // Buttons that open a group in the other views (`open-group`: the group filter and both
+    // questions follow it). Each is named by its view and the group, so a card's buttons are told
+    // apart from another card's.
+    function groupLinksHtml(g, here) {
+      const key = [g.question_id, g.model_served, g.primitive];
+      if (key.some(v => typeof v !== "string" || !v)) return "";
+      const name = key.join(" · ");
+      const buttons = groupLinkViews().filter(([view]) => view !== here).map(([view, text]) =>
+        `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}" data-view="${view}" aria-label="${esc(text + ": " + name)}">${text}</button>`);
+      return `<div class="group-links" role="group" aria-label="${esc("Open " + name + " in another view")}"><span class="sub">Open in</span>${buttons.join("")}</div>`;
+    }
+
+    // The same for a drift question, which pools its models: the group views only when the report
+    // names the same one model on both sides (the question's one group; a side without an answered
+    // record names none, and a model only one side names may have no group in the other's file), and
+    // otherwise Compare alone, which opens the question and sets no group.
+    function driftLinksHtml(q) {
+      const side = v => Array.isArray(v) ? v : [];
+      const ref = side(q.ref_models), cur = side(q.cur_models);
+      if (ref.length === 1 && cur.length === 1 && ref[0] === cur[0]) {
+        const links = groupLinksHtml({question_id: q.question_id, model_served: ref[0], primitive: q.primitive}, "drift");
+        if (links) return links;
+      }
+      if (typeof q.question_id !== "string" || !q.question_id) return "";
+      const count = n => n + (n === 1 ? " model" : " models");
+      return `<div class="group-links" role="group" aria-label="${esc("Open " + q.question_id + " in another view")}"><span class="sub">${esc(`Reference records name ${count(ref.length)} and current records ${count(cur.length)}, so this question is no one group: open it in`)}</span>` +
+        `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc("Compare: " + q.question_id)}">Compare</button></div>`;
+    }
+
     function defaultState() {
       return {view: "overview", qid: "", model: "", prim: "", dq: "", cq: "", ck: "", dist: "", lo: 0.25, hi: 0.75, cs1: 0.00004, cs2: 0.004, budget: 0.10, nboot: 200, cbins: "mass", fdrq: 0.1, topk: 15, item: 1};
     }

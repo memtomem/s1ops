@@ -186,6 +186,36 @@ def test_the_copied_tune_command_writes_the_simulated_band(page, own_workbench) 
     assert _js_errors(page) == [] and page.failed_responses == []
 
 
+def test_a_group_card_opens_its_group_in_another_view(page, workbench: str) -> None:
+    page.goto(f"{workbench}/#calib")
+    _settled(page, CONTAINER["calib"])
+    button = page.locator('#calib-container .group-links button[data-view="policy"]').first
+    qid, model, prim = (button.get_attribute(f"data-{k}") for k in ("qid", "model", "prim"))
+    button.click()
+    _settled(page, CONTAINER["policy"])
+    # The Simulator's tab has the focus, its group is the card's, and the address says so.
+    assert page.evaluate("() => document.activeElement.id") == "nav-policy"
+    picked = page.evaluate("() => { const g = GROUPS[parseInt(document.getElementById('inp-group').value, 10)]; return [g.question_id, g.model_served, g.primitive]; }")
+    assert picked == [qid, model, prim]
+    assert page.evaluate("() => location.hash").startswith("#/policy?")
+    # Back returns to the calibration view.
+    page.go_back()
+    _settled(page, CONTAINER["calib"])
+    assert _js_errors(page) == []
+
+
+def test_a_drift_question_of_two_models_opens_compare(page, workbench: str) -> None:
+    page.goto(f"{workbench}/#drift")
+    _settled(page, CONTAINER["drift"])
+    button = page.locator('#drift-container [data-act="open-question"]').first
+    qid = button.get_attribute("data-qid")
+    button.click()
+    _settled(page, CONTAINER["compare"])
+    assert page.evaluate("() => document.activeElement.id") == "nav-compare"
+    assert f"cq={qid}" in page.evaluate("() => decodeURIComponent(location.hash)")
+    assert _js_errors(page) == []
+
+
 def test_a_promotion_report_is_shown_under_its_checkpoint(page, workbench: str) -> None:
     page.goto(f"{workbench}/#checkpoints")
     _settled(page, CONTAINER["checkpoints"])

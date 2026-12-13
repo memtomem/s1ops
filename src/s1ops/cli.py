@@ -68,6 +68,7 @@ from s1ops.improve.policy import (
     tuned_fit_sha256,
     tuned_rows,
 )
+from s1ops.improve.promotion import PROMOTION_SCHEMA
 from s1ops.improve.slices import FeatureKey, mine_error_slices, parse_feature_rows, slice_inputs_by_group, slice_report
 from s1ops.improve.trainrun import (
     TrainRuns,
@@ -1086,7 +1087,7 @@ def _cmd_promote(args: argparse.Namespace) -> int:
     )  # fmt: skip
 
     report: dict[str, Any] = {
-        "schema": "s1-promotion/1",
+        "schema": PROMOTION_SCHEMA,
         "checkpoint": candidate,
         "current_models": sorted(current_models),
         "replaceable": all(q["replaceable"] for q in compared["questions"]),

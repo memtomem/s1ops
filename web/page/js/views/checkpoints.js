@@ -44,6 +44,7 @@
           checkpoint: c.checkpoint, status: st.text, rank: st.rank, n_records: c.n_records, n_trained: c.n_trained, n_trained_hits: c.n_trained_hits,
           manifests: (c.manifests || []).length, trainrun_id: c.run ? c.run.trainrun_id : null, parent: rec.parent ? rec.parent.checkpoint : null,
           steps: Array.isArray(rec.steps) ? rec.steps.length : null, policies: (c.policies || []).length,
+          promotions: (c.promotions || []).length,
         };
       });
       return {
@@ -59,6 +60,7 @@
           {key: "parent", name: "Started from", kind: "text"},
           {key: "steps", name: "Steps", kind: "num", digits: 0},
           {key: "policies", name: "Policies", kind: "num", digits: 0},
+          {key: "promotions", name: "Promotion reports", kind: "num", digits: 0},
         ]},
         rows,
       };
@@ -198,13 +200,53 @@
       };
     }
 
+    // The `s1 promote` reports for this checkpoint, one row each. Every verdict and count is the
+    // report's own; the page only counts the questions the report marked replaceable.
+    function checkpointPromotionsTable(c) {
+      const names = {true: "the run recorded here", false: "another run"};
+      const rows = (c.promotions || []).map(p => {
+        const questions = Array.isArray(p.questions) ? p.questions : [];
+        const drift = p.drift && typeof p.drift === "object" ? p.drift : {};
+        return {
+          checkpoint: c.checkpoint, file: baseName(p.path), path: p.path,
+          verdict: typeof p.replaceable === "boolean" ? (p.replaceable ? "Replaceable" : "Not replaceable") : null, replaceable: p.replaceable,
+          current_models: Array.isArray(p.current_models) ? p.current_models.map(String).join(", ") : null,
+          n_questions: questions.length, n_replaceable: questions.filter(q => q && q.replaceable === true).length,
+          shared_pairs: p.shared_pairs, drift_critical: drift.critical ?? null, drift_warn: drift.warn ?? null,
+          n_fits: p.n_fits, n_policies: p.n_policies, trainrun_id: p.trainrun_id,
+          names: typeof p.run_matches === "boolean" ? names[p.run_matches] : null, run_matches: p.run_matches,
+        };
+      });
+      return {
+        spec: {id: "checkpoints:promotions:" + c.checkpoint, caption: "Promotion reports (s1 promote) for this model", file: "checkpoint-promotions-" + fileSafe(c.checkpoint), columns: [
+          {key: "checkpoint", name: "checkpoint", kind: "text", exportOnly: true},
+          {key: "file", name: "Report", kind: "text"},
+          {key: "path", name: "path", kind: "text", exportOnly: true},
+          {key: "verdict", name: "Verdict", kind: "text", showOnly: true},
+          {key: "replaceable", name: "replaceable", kind: "text", exportOnly: true},
+          {key: "current_models", name: "Compared with", kind: "text"},
+          {key: "n_replaceable", name: "Questions replaceable", kind: "num", digits: 0},
+          {key: "n_questions", name: "Questions compared", kind: "num", digits: 0},
+          {key: "shared_pairs", name: "Shared items", kind: "num", digits: 0},
+          {key: "drift_critical", name: "Drift critical", kind: "num", digits: 0},
+          {key: "drift_warn", name: "Drift warn", kind: "num", digits: 0},
+          {key: "n_fits", name: "Fits written", kind: "num", digits: 0},
+          {key: "n_policies", name: "Policies written", kind: "num", digits: 0},
+          {key: "trainrun_id", name: "Training run it names", kind: "text"},
+          {key: "names", name: "Which is", kind: "text", showOnly: true},
+          {key: "run_matches", name: "run_matches", kind: "text", exportOnly: true},
+        ]},
+        rows,
+      };
+    }
+
     // Every table the checkpoint view can show, by id, for what it holds.
     function checkpointTables(d) {
       const out = {};
       const add = t => { out[t.spec.id] = t; };
       add(checkpointsTable(d || {}));
       (d && Array.isArray(d.checkpoints) ? d.checkpoints : []).forEach(c => {
-        [checkpointGroupsTable, checkpointManifestsTable, checkpointRunTable, checkpointStepsTable, checkpointPoliciesTable].forEach(build => add(build(c)));
+        [checkpointGroupsTable, checkpointManifestsTable, checkpointRunTable, checkpointStepsTable, checkpointPoliciesTable, checkpointPromotionsTable].forEach(build => add(build(c)));
       });
       return out;
     }
@@ -288,7 +330,8 @@
     }
 
     // What the served facts of a checkpoint mean, most pressing first. Every yes or no is the
-    // response's (`n_trained_hits`, `manifest_loaded`, `parent_loaded`, `run_matches`).
+    // response's (`n_trained_hits`, `manifest_loaded`, `parent_loaded`, `run_matches`, a promotion
+    // report's `replaceable`).
     // A checkpoint's notes, each {cls, name, html}: the card prints them, the overview counts their
     // classes with checkpointStatus'.
     function checkpointNotes(c) {
@@ -316,6 +359,12 @@
       (c.policies || []).filter(p => p.run_matches === false).forEach(p => {
         warn("badge-err", "POLICY NAMES ANOTHER RUN", `The policy for ${esc(p.question_id)} names ${esc(p.trainrun_id)}, and the record here is ${esc(c.run ? c.run.trainrun_id : "")}: two sets of weights under one name. <code>s1 export langfuse --policy</code> refuses the pair.`);
       });
+      (c.promotions || []).filter(p => p.run_matches === false).forEach(p => {
+        warn("badge-err", "PROMOTION NAMES ANOTHER RUN", `The promotion report ${esc(baseName(p.path))} was run with the record of ${esc(p.trainrun_id)}, while the record here is ${esc(c.run ? c.run.trainrun_id : "")}: it checked other weights under this name.`);
+      });
+      (c.promotions || []).filter(p => p.replaceable === false).forEach(p => {
+        warn("badge-warn", "NOT REPLACEABLE", `The promotion report ${esc(baseName(p.path))} says the candidate is not replaceable: <code>s1 compare</code> did not find every question replaceable against ${esc((p.current_models || []).map(String).join(", "))}. The Promotion reports table counts the questions.`);
+      });
       return notes;
     }
 
@@ -341,6 +390,7 @@
       const tables = [checkpointGroupsTable(c), checkpointManifestsTable(c)];
       if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps});
       if ((c.policies || []).length) tables.push(checkpointPoliciesTable(c));
+      if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c));
       return `
           <div class="card">
             <h3${chosen ? ' tabindex="-1"' : ''}>Checkpoint: <span class="badge badge-info">${esc(c.checkpoint)}</span>
@@ -374,14 +424,14 @@
       const display = d.display || {};
       const patterns = display.patterns || {};
       const files = display.files || {};
-      const reads = `<code>${esc(patterns.training_manifests)}</code> (written by <code>s1 trainset export</code>) and <code>${esc(patterns.training_runs)}</code> (<code>s1 trainset record</code>)`;
+      const reads = `<code>${esc(patterns.training_manifests)}</code> (written by <code>s1 trainset export</code>), <code>${esc(patterns.training_runs)}</code> (<code>s1 trainset record</code>) and <code>${esc(patterns.promotions)}</code> (<code>s1 promote</code>)`;
       if (!all.length) {
         return `<div class="card state-card"><strong>No checkpoint in this workspace.</strong> No record names a served model, and the workspace folder holds no ${reads}.</div>`;
       }
       const tstate = (opts && opts.tstate) || {};
       const sm = d.summary || {};
-      const read = [...(files.records || []), ...(files.training_manifests || []), ...(files.training_runs || []), files.policy].filter(Boolean).map(baseName);
-      const summary = `<div class="sub" style="margin:0 0 12px">${Number(sm.n_checkpoints)} names · ${Number(sm.n_manifests)} training manifests · ${Number(sm.n_training_runs)} training-run records. Read: ${esc(read.join(", "))}.</div>`;
+      const read = [...(files.records || []), ...(files.training_manifests || []), ...(files.training_runs || []), files.policy, ...(files.promotions || [])].filter(Boolean).map(baseName);
+      const summary = `<div class="sub" style="margin:0 0 12px">${Number(sm.n_checkpoints)} names · ${Number(sm.n_manifests)} training manifests · ${Number(sm.n_training_runs)} training-run records · ${Number(sm.n_promotions ?? 0)} promotion reports. Read: ${esc(read.join(", "))}.</div>`;
       const none = Number(sm.n_manifests) + Number(sm.n_training_runs) > 0 ? "" :
         `<div class="card state-card"><strong>No training manifest or training-run record found.</strong> This view reads ${reads} in the workspace folder. The names below are the models that answered its records; what they trained on is unknown here.</div>`;
       const picker = pickerHtml("checkpoint-pick", "Checkpoint", all.map(c => c.checkpoint), ck, "All checkpoints");

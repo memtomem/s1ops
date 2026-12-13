@@ -25,6 +25,7 @@ from s1ops.improve.trainrun import load_trainrun
 from s1ops.web.app import STATIC_DIR, create_app
 from s1ops.web.projects import create_projects_app
 from tests.test_checkpoints import build_workspace, policy_entry
+from tests.test_promotion import promotion_doc
 from tests.test_web_render import DECLARATION, _all_functions, _declarations, _node, _script
 
 HTML = (STATIC_DIR / "index.html").read_text()
@@ -201,6 +202,11 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     r2_manifest = ck / "training_manifest-r2.json"
     r2_manifest.write_text(r2_manifest.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     (ck / "trainrun-r2.json").rename(root / "trainrun-r2.json")
+    # An `s1 promote` report for the second, not replaceable and run with the first's record, so
+    # both of its notes and its table are rendered.
+    (ck / "promotion-r2").mkdir()
+    (ck / "promotion-r2" / "promotion.json").write_text(json.dumps(promotion_doc(
+        "tickets-r2", replaceable=False, trainrun_id=load_trainrun(ck / "trainrun.json").trainrun_id)), encoding="utf-8")
     checkpoints = get(TestClient(create_app(workspace_dir=ck, training_run_paths=[root / "trainrun-r2.json"])), "/api/checkpoints")
     # The review sheet README's walkthrough writes, read by a loopback client (the route refuses the
     # test client's own address and Host).
@@ -375,6 +381,9 @@ def _mutated(old: str, new: str) -> str:
         pytest.param("checkpoints", "${selected}>${esc(name)}</option>", "${selected}>${name}</option>", id="checkpoint-picker"),
         pytest.param("checkpoints", 'text-anchor="middle">${esc(ax.yName)}</text>', 'text-anchor="middle">${ax.yName}</text>', id="checkpoint-metric-name"),
         pytest.param("checkpoints", "names ${esc(p.trainrun_id)}, and", "names ${p.trainrun_id}, and", id="checkpoint-policy-run"),
+        pytest.param("checkpoints", "the record of ${esc(p.trainrun_id)}, while", "the record of ${p.trainrun_id}, while", id="checkpoint-promotion-run"),
+        pytest.param("checkpoints", "replaceable against ${esc((p.current_models || []).map(String).join(\", \"))}",
+                     "replaceable against ${(p.current_models || []).map(String).join(\", \")}", id="checkpoint-promotion-current"),
         pytest.param("checkpoints-demo", "${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>", id="checkpoint-table-cell"),
         # The review view: an item's state text, the sheet's header and file name, an option's label
         # (a radio names its option by position), and the shown answer (only in a sheet that has one).

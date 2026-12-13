@@ -21,7 +21,7 @@ from s1ops.demo import generate_workspace
 from s1ops.improve.checkpoints import checkpoints_report
 from s1ops.improve.trainrun import load_trainrun, runs_by_checkpoint
 from s1ops.improve.trainset import ManifestError, TrainedItemError, check_not_trained, load_manifest, load_manifest_hashed, trained_hits
-from s1ops.web.app import MANIFEST_PATTERN, TRAINRUN_PATTERN, create_app
+from s1ops.web.app import MANIFEST_PATTERN, PROMOTION_DIR_PATTERN, PROMOTION_PATTERN, TRAINRUN_PATTERN, create_app
 from tests.test_trainrun_shown import BASELINE, QID, R1, R2, SECRET, _row, _spread, _write
 
 LABEL = "LABEL-ONLY-THE-RECORDS-HOLD"
@@ -97,14 +97,18 @@ def _refused(root: Path) -> TestClient:
 def test_every_name_is_listed_trained_checkpoints_first(ws: Path) -> None:
     d = _get(ws)
     assert [c["checkpoint"] for c in d["checkpoints"]] == [R1, R2, BASELINE]
-    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 2, "n_training_runs": 2}
+    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 2, "n_training_runs": 2, "n_promotions": 0}
     assert d["schema"] == "s1-checkpoints/1"
     files = d["display"]["files"]
     assert [Path(f).name for f in files["training_manifests"]] == ["training_manifest-r2.json", "training_manifest.json"]
     assert [Path(f).name for f in files["training_runs"]] == ["trainrun-r2.json", "trainrun.json"]
     assert [Path(f).name for f in files["records"]] == ["records.jsonl", "records_kev.jsonl"]
     assert files["policy"] is None
-    assert d["display"]["patterns"] == {"training_manifests": MANIFEST_PATTERN, "training_runs": TRAINRUN_PATTERN}
+    assert d["display"]["patterns"] == {
+        "training_manifests": MANIFEST_PATTERN,
+        "training_runs": TRAINRUN_PATTERN,
+        "promotions": f"{PROMOTION_PATTERN}, {PROMOTION_DIR_PATTERN}/promotion.json",
+    }
 
 
 def test_a_model_without_a_manifest_has_unknown_counts_not_zero(ws: Path) -> None:
@@ -118,7 +122,7 @@ def test_a_model_without_a_manifest_has_unknown_counts_not_zero(ws: Path) -> Non
 def test_the_demo_workspace_lists_its_models(tmp_path: Path) -> None:
     generate_workspace(tmp_path / "w")
     d = _get(tmp_path / "w")
-    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 0, "n_training_runs": 0}
+    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 0, "n_training_runs": 0, "n_promotions": 0}
     assert all(c["n_trained"] is None and c["run"] is None for c in d["checkpoints"])
     # The canary's silent upgrade is a name of its own.
     assert {c["checkpoint"] for c in d["checkpoints"]} == {"jev-1.13.0", "jev-1.14.0-rc1", "kev-1.0"}
@@ -282,7 +286,7 @@ def test_only_the_named_files_are_read(ws: Path) -> None:
     # Upper case, with no lower-case twin in the workspace: on a case-insensitive file system
     # `TRAINRUN.json` would be `trainrun.json` itself. The listing keeps the case it was written in.
     (ws / "TRAINRUN-old.json").write_text("not json")
-    assert _get(ws)["summary"] == {"n_checkpoints": 3, "n_manifests": 2, "n_training_runs": 2}
+    assert _get(ws)["summary"] == {"n_checkpoints": 3, "n_manifests": 2, "n_training_runs": 2, "n_promotions": 0}
 
 
 def test_a_file_written_after_the_server_started_shows(ws: Path, tmp_path: Path, capsys) -> None:
@@ -299,7 +303,7 @@ def test_paths_given_to_create_app_replace_the_search(ws: Path, tmp_path: Path) 
     os.rename(ws / "training_manifest-r2.json", elsewhere / "m.json")
     os.rename(ws / "trainrun-r2.json", elsewhere / "r.json")
     d = _get(ws, training_manifest_paths=[elsewhere / "m.json", elsewhere / "absent.json"], training_run_paths=[elsewhere / "r.json"])
-    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 1, "n_training_runs": 1}
+    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 1, "n_training_runs": 1, "n_promotions": 0}
     by = _by_name(d)
     assert by[R2]["run"] is not None and by[R1]["run"] is None and by[R1]["manifests"] == []
     assert d["display"]["files"]["training_manifests"] == [str(elsewhere / "m.json")]
@@ -311,7 +315,7 @@ def test_the_examples_folder_is_searched_when_the_workspace_has_none(ws: Path, t
     (root / "examples").mkdir(parents=True)
     os.rename(ws, root / "examples" / "data")
     d = _get(root)
-    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 2, "n_training_runs": 2}
+    assert d["summary"] == {"n_checkpoints": 3, "n_manifests": 2, "n_training_runs": 2, "n_promotions": 0}
     os.rename(root / "examples" / "data" / "trainrun.json", root / "trainrun.json")
     d = _get(root)
     assert d["display"]["files"]["training_runs"] == [str(root / "trainrun.json")] and d["summary"]["n_manifests"] == 2

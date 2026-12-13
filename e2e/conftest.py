@@ -7,7 +7,8 @@ Run from the repository root (outside pytest's testpaths, so the offline suite n
     (cd e2e && npm ci)                        # axe-core, injected from node_modules, never from a CDN
     uv run pytest e2e -p no:cacheprovider
 
-Screenshots of every view are written to e2e/artifacts/ for a person to look at; nothing compares them.
+Screenshots of every view are written to e2e/artifacts/ for a person to look at. test_visual.py compares
+each view with its reference in e2e/baseline/, on the E2E workflow's runner only (S1_E2E_VISUAL).
 """
 
 from __future__ import annotations

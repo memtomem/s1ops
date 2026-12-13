@@ -24,7 +24,7 @@ from s1ops import __version__
 from s1ops.bridges.langfuse import export_langfuse_file
 from s1ops.bridges.openinference import export_openinference_jsonl
 from s1ops.contracts._validation import UNDECODABLE
-from s1ops.contracts.records import Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
+from s1ops.contracts.records import MODEL_NAME, Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, load_policies, save_policies
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import compare_records
@@ -1367,7 +1367,12 @@ def _probe_backend(args: argparse.Namespace):
     if args.backend == "mock":
         if not args.model:
             raise CliError("--model must not be empty")
-        return DeterministicMockBackend(served_model=args.served_model or args.model)
+        served = args.served_model or args.model
+        if not MODEL_NAME.fullmatch(served):
+            # The mock reports this name, and a record holds only a model name.
+            flag = "--served-model" if args.served_model else "--model"
+            raise CliError(f"{flag} must be a model name for --backend mock (letters, digits and ._:/@+-, starting with a letter or digit, at most 128 characters)")
+        return DeterministicMockBackend(served_model=served)
     if args.served_model is not None:
         raise CliError("--served-model applies only to --backend mock")
     if not args.model:

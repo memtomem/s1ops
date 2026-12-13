@@ -112,10 +112,11 @@ class Backend(Protocol):
     it cannot send; `run_batch(fan_out=True)` uses them.
 
     A backend is trusted with the contents of what it returns. `run_batch` copies only the answer keys
-    (`ANSWER_KEYS`) and a failure's `error_code`, and checks that a record holding them reads back, but
-    it does not compare an answer's options or levels with the question asked, nor tell a code from
-    text that looks like one. The shipped backends do both; a custom backend that puts `state` text into
-    an answer or a code writes it to the records.
+    (`ANSWER_KEYS`), `model_served`, `latency_ms` and a failure's `error_code`, holds the last three to
+    their shapes (`MODEL_NAME`, a finite number >= 0, `ERROR_CODE`; otherwise `invalid_response`) and
+    checks that a record holding them reads back, but it does not compare an answer's options or levels
+    with the question asked, nor tell a code from text that looks like one. The shipped backends do
+    both; a custom backend that puts `state` text into an answer or a code writes it to the records.
     """
 
     def infer(
@@ -432,8 +433,13 @@ def _readable(record: Mapping[str, Any]) -> bool:
 
 
 def _answered_record(envelope: Mapping[str, Any], resp: BackendResponse, primitive: str, tail: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The record of an answer, or `None` when no reader would take it. Only the answer keys are copied, so
-    nothing a backend returns can set `state`, an identity field or a `label`."""
+    """The record of an answer, or `None` when it cannot be one: a `model_served` that is not a model name
+    (`MODEL_NAME`, which `None` is not), a `latency_ms` that is not a finite number >= 0 (`build_record`'s
+    rules; the reader checks neither), or a record no reader would take. Only the answer keys are copied,
+    so nothing a backend returns can set `state`, an identity field or a `label`."""
+    model = resp.model_served
+    if not isinstance(model, str) or not MODEL_NAME.fullmatch(model) or not _latency_ok(resp.latency_ms):
+        return None
     if not isinstance(resp.answer, Mapping):
         return None
     answer = {key: value for key, value in resp.answer.items() if key in ANSWER_KEYS[primitive]}
@@ -533,9 +539,9 @@ def _fan_out_records(
     parts: Sequence[tuple[ProbeTask, dict[str, Any], dict[str, Any]]], result: object
 ) -> tuple[list[dict[str, Any]] | None, int]:
     """The records of one answered request and how many hold an answer, or `(None, 0)` when the response
-    as a whole cannot be used: not a `FanOutResult`, a model name no record could hold (`MODEL_NAME`, which
-    the records of one question asked alone are not held to), a `latency_ms` that is not a finite number
-    >= 0 (it is copied into every answer), or not one outcome per question asked."""
+    as a whole cannot be used: not a `FanOutResult`, a model name no record could hold (`MODEL_NAME`), a
+    `latency_ms` that is not a finite number >= 0 (both are the request's, so either voids every outcome,
+    a question's own failure included), or not one outcome per question asked."""
     if not isinstance(result, FanOutResult):
         return None, 0
     model = result.model_served
@@ -695,9 +701,11 @@ def run_batch(
 
     Every record is one `read_records` takes: each row's `questions`, `label` and `labels` are checked
     before anything is reserved (`check_labels`, where `questions` entries and `labels` keys are
-    question-name strings matching `questions`), and a response that would not read back is settled as
-    the `invalid_response` a shipped backend raises, not retried, and recorded with no answer. A
-    `cost_usd` that is neither valid nor `None` still raises from `Ledger.settle`.
+    question-name strings matching `questions`), and a response that would not read back, or whose
+    `model_served` is not a model name (`MODEL_NAME`) or whose `latency_ms` is not a finite number >= 0,
+    is settled as the `invalid_response` a shipped backend raises, not retried, and recorded with no
+    answer; a failure's `error_code` that is not a code (`ERROR_CODE`) is recorded as `invalid_response`.
+    A `cost_usd` that is neither valid nor `None` still raises from `Ledger.settle`.
 
     With `fan_out=True` each states row's selected questions go `backend.max_fan_out` at a time in one
     request (`backend.infer_many`), reserved, settled and retried as one: the reservation counts the
@@ -706,9 +714,9 @@ def run_batch(
     differently when it is asked beside others. It refuses `probe_mode`, since
     a twin or inverse asked beside its question would no longer be asked as written, and a backend that
     cannot fan out (`check_fan_out`), before anything is reserved. `on_attempt` is called after each
-    reservation, so a caller can count requests. A custom backend's `infer_many` is held to more than its
-    `infer`: the request's `model_served` must match `MODEL_NAME` and its `latency_ms` be a finite number
-    >= 0, and an `error_code` that is not a code (`ERROR_CODE`) is recorded as `invalid_response`.
+    reservation, so a caller can count requests. `infer_many` is held to the rules `infer` is, per request:
+    a `model_served` or `latency_ms` that breaks them voids every question of the request, a question's
+    own failure included.
 
     Never writes raw `state` into returned `s1-record/1` dicts or ledger metadata.
     """
@@ -854,9 +862,7 @@ def run_batch(
             if error is None:
                 rec = answered
             else:
-                rec = {**envelope, "model_served": None, "error_code": error.error_code, **tail}
-                if not _readable(rec):
-                    rec["error_code"] = "invalid_response"
+                rec = _failed_record(envelope, error.error_code, tail)
             records_out.append(rec)
             if on_record is not None:
                 on_record(rec)

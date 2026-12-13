@@ -318,6 +318,7 @@
             <span class="badge badge-info">${esc(g.model_served)}</span> ·
             <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
           </h3>
+          ${groupLinksHtml(g, "slices")}
           <div class="sub">Predictions from ${esc(o.dist || 'unknown')} probabilities. Answerable: n ≥ ${Number(o.minN)} and the accuracy CI's lower end above the null CI's upper end.</div>
           <div class="sub" style="margin:6px 0 12px">${slices.length} ${slices.length === 1 ? "slice" : "slices"}: ${answerabilitySummaryHtml(slices, o.minN)}</div>
           <div class="grid-2">

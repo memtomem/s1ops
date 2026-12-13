@@ -241,6 +241,7 @@
               <span class="badge badge-info">${esc(g.model_served)}</span> ·
               <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
             </h3>
+            ${groupLinksHtml(g, "calib")}
             ${warnings}
             <div class="grid-2 calib-top">
               <div>${chartFigure({legend, svg: reliabilityChartHtml(g, series, strategy, binsDomId),

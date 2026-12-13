@@ -536,6 +536,7 @@
         document.getElementById("policy-container").innerHTML = `
           <div class="card">
             <h3>Error-Budget Threshold on ${esc(d.group.question_id)} (${esc(d.group.model_served)}, ${esc(d.group.primitive)})</h3>
+            ${groupLinksHtml(d.group, "policy")}
             ${distLine}
             <div class="sub">${d.band_supported ? 'No band result for this group.' : 'Escalation bands are noul-only; this group routes by an error-budget threshold on its top probability.'}</div>
             <div class="grid-3">${thresholdHtml}</div>
@@ -555,6 +556,7 @@
       document.getElementById("policy-container").innerHTML = `
         <div class="card">
           <h3>Active Escalation Band ${esc(b.band)} on ${esc(d.group.question_id)} (${esc(d.group.model_served)})</h3>
+          ${groupLinksHtml(d.group, "policy")}
           ${distLine}
           <div class="band-bar">
             <div class="band-seg band-auto" style="width:${autoPct}%">System 1 Auto (${autoPct}%)</div>

@@ -20,7 +20,7 @@ import json
 import logging
 import math
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, ScoreQuestion, to_openai_decision
@@ -300,7 +300,7 @@ class HttpSystemOneBackend:
         *,
         model_requested: str,
     ) -> BackendResponse:
-        resp, latency_ms = self._send(state, {_NAME: question.wire_dict()}, model_requested)
+        resp, latency_ms = self._send(state, lambda: {_NAME: question.wire_dict()}, model_requested)
         usage_usd = self._usd(_tokens(resp.usage.input_tokens))
         try:
             if not isinstance(resp.model, str) or not MODEL_NAME.fullmatch(resp.model):
@@ -328,7 +328,7 @@ class HttpSystemOneBackend:
         whole response, so an answer it rejects fails the request; an answer it accepts that does not fit
         its question fails that question alone."""
         names = [f"{_NAME}{i}" for i in range(len(questions))]
-        resp, latency_ms = self._send(state, {n: q.wire_dict() for n, q in zip(names, questions)}, model_requested)
+        resp, latency_ms = self._send(state, lambda: {n: q.wire_dict() for n, q in zip(names, questions)}, model_requested)
         usage_usd = self._usd(_tokens(resp.usage.input_tokens))
         if not isinstance(resp.model, str) or not MODEL_NAME.fullmatch(resp.model):
             raise BackendError("invalid_response", sent=True, usage_usd=usage_usd)
@@ -342,8 +342,9 @@ class HttpSystemOneBackend:
                 outcomes.append(BackendError("invalid_response", sent=True))
         return FanOutResult(outcomes=tuple(outcomes), model_served=resp.model, cost_usd=usage_usd, latency_ms=latency_ms)
 
-    def _send(self, state: StateValue, questions: dict[str, Any], model_requested: str) -> tuple[Any, float]:
-        """`POST /v1/systemone` with every failure mapped to a `BackendError`; the response and its latency."""
+    def _send(self, state: StateValue, questions: Callable[[], dict[str, Any]], model_requested: str) -> tuple[Any, float]:
+        """`POST /v1/systemone` with every failure mapped to a `BackendError`; the response and its latency.
+        `questions` is built inside the timed, log-quieted call, where `infer` always built it."""
         try:
             self.check_state(state)
         except ValueError:
@@ -354,7 +355,7 @@ class HttpSystemOneBackend:
         try:
             resp = self._client.system_one(
                 state=state,
-                questions=questions,
+                questions=questions(),
                 model=model_requested,
             )
         # Subclasses first: a validation error is an API error, and a timeout is a connection error.

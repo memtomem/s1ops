@@ -322,9 +322,13 @@ def test_a_question_s_own_failure_is_not_retried_even_if_retryable(tmp_path: Pat
 
 def test_a_first_reservation_refused_keeps_no_record(tmp_path: Path) -> None:
     fan = Fan(result(P, C, S))
+    emitted: list[dict] = []
+    journal = tmp_path / "j.jsonl"
     with pytest.raises(BudgetExceeded):
-        _run(tmp_path, fan, cap_usd=1e-9)
-    assert fan.calls == []
+        with Ledger(journal, cap_usd=1e-9) as ledger:
+            run_batch([{"item_id": "i", "state": "s"}], {"a": NOUL}, backend=fan, ledger=ledger, model_requested="m",
+                      fan_out=True, on_record=emitted.append)
+    assert fan.calls == [] and emitted == [] and _events(journal) == []
 
 
 def test_a_refused_retry_records_the_paid_failure_then_stops(tmp_path: Path) -> None:
@@ -504,7 +508,7 @@ def test_openai_matches_answers_by_name_in_any_order(tmp_path: Path) -> None:
 
 def test_openai_a_refusal_or_a_missing_or_repeated_name_fails_that_question(tmp_path: Path) -> None:
     answers = [{"name": "q0", "type": "refusal"}, {"name": "q2", **PRED}, {"name": "q2", **PRED}, {"name": "q3", **PRED}]
-    records, events, _ = _run(tmp_path, _openai(Server(decisions(answers))), questions={f"x{i}": NOUL for i in range(4)} | {})
+    records, events, _ = _run(tmp_path, _openai(Server(decisions(answers))), questions={f"x{i}": NOUL for i in range(4)})
     assert [r.get("error_code") for r in records] == ["refusal", "invalid_response", "invalid_response", None]
     assert [e["outcome"] for e in events if e["event"] == "settle"] == ["measured"]
 
@@ -760,3 +764,43 @@ def test_cli_a_refused_retry_keeps_the_paid_failure_and_exits_1(files, capsys, m
     assert err.startswith("s1: ") and "3 records kept in" in err
     rows = [json.loads(line) for line in files["o"].read_text().splitlines()]
     assert [r["error_code"] for r in rows] == ["http_503"] * 3
+
+
+# --- review round 3 -------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["infer", "infer_many"])
+def test_systemone_builds_the_questions_inside_the_timed_quiet_call(many, monkeypatch) -> None:
+    seen = []
+    real = NoulQuestion.wire_dict
+
+    def wire_dict(self):
+        seen.append(backends_mod._IN_INFER.get())
+        return real(self)
+
+    monkeypatch.setattr(NoulQuestion, "wire_dict", wire_dict)
+    b = _systemone(Server(systemone({"q": TS_NOUL, "q0": TS_NOUL})))
+    q = NoulQuestion(instructions="Q?")
+    if many:
+        b.infer_many("s", [q], model_requested="m")
+    else:
+        b.infer("s", q, model_requested="m")
+    assert seen == [True]
+
+
+def test_systemone_a_server_echoing_the_state_into_an_answer_fails_that_question(tmp_path: Path) -> None:
+    echoed = {"type": "choice", "choice": RAW, "probabilities": {RAW: 1.0}, "confidence": 1.0}
+    server = Server(systemone({"q0": echoed, "q1": TS_NOUL}))
+    records, events, journal = _run(tmp_path, _systemone(server), questions={"a": CHOICE, "b": NOUL})
+    assert [r.get("error_code") for r in records] == ["invalid_response", None] and records[1]["p"] == 0.8
+    assert [e["outcome"] for e in events if e["event"] == "settle"] == ["measured"]
+    assert RAW not in json.dumps(records) and RAW not in journal.read_text()
+
+
+def test_openai_a_server_echoing_the_state_into_an_answer_fails_that_question(tmp_path: Path) -> None:
+    echoed = {"name": "q0", "type": "choice", "choice": RAW, "probabilities": [{"value": RAW, "probability": 1.0}], "confidence": 1.0}
+    server = Server(decisions([echoed, {"name": "q1", **PRED}, {"name": RAW, **PRED}]))
+    records, events, journal = _run(tmp_path, _openai(server), questions={"a": CHOICE, "b": NOUL})
+    assert [r.get("error_code") for r in records] == ["invalid_response", None] and records[1]["p"] == 0.3
+    assert [e["outcome"] for e in events if e["event"] == "settle"] == ["measured"]
+    assert RAW not in json.dumps(records) and RAW not in journal.read_text()

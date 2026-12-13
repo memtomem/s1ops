@@ -569,6 +569,15 @@ def _backoff_s(attempt: int, initial: float, maximum: float) -> float:
     return min(maximum, initial * 2**attempt)
 
 
+def _retry_wait(error: BackendError, attempt: int, initial: float, maximum: float, max_retry_after: float) -> float | None:
+    """Seconds to wait before retrying after `error`, or `None` when the server asked for longer than
+    `max_retry_after` (which ends the retries)."""
+    wait = error.retry_after_s
+    if wait is None:
+        return _backoff_s(attempt, initial, maximum)
+    return None if wait > max_retry_after else wait
+
+
 _KNOWN_RULES = frozenset(RULES)
 LABELED_ROLES = ("primary", "noul")
 """The probe roles a states row's `label` is copied to; a twin or inverse answers another wording."""
@@ -692,8 +701,9 @@ def run_batch(
 
     With `fan_out=True` each states row's selected questions go `backend.max_fan_out` at a time in one
     request (`backend.infer_many`), reserved, settled and retried as one: the reservation counts the
-    state and the overhead once, and the records are the ones asked alone would be, in the same order,
-    with the request's `model_served` and `latency_ms` on every answer. It refuses `probe_mode`, since
+    state and the overhead once, and the records have the fields and order the questions asked alone would
+    give, with the request's `model_served` and `latency_ms` on every answer; a server may answer a question
+    differently when it is asked beside others. It refuses `probe_mode`, since
     a twin or inverse asked beside its question would no longer be asked as written, and a backend that
     cannot fan out (`check_fan_out`), before anything is reserved. `on_attempt` is called after each
     reservation, so a caller can count requests. A custom backend's `infer_many` is held to more than its
@@ -835,10 +845,8 @@ def run_batch(
                     raise
                 if error is None or ledger.overrun or not error.retryable or attempt >= max_retries:
                     break
-                wait = error.retry_after_s
+                wait = _retry_wait(error, attempt, backoff_initial_s, backoff_max_s, max_retry_after_s)
                 if wait is None:
-                    wait = _backoff_s(attempt, backoff_initial_s, backoff_max_s)
-                elif wait > max_retry_after_s:
                     break
                 sleep(wait)
                 attempt += 1
@@ -947,10 +955,8 @@ def _run_fan_out_request(
             raise
         if not retry or ledger.overrun or not error.retryable or attempt >= max_retries:
             break
-        wait = error.retry_after_s
+        wait = _retry_wait(error, attempt, backoff_initial_s, backoff_max_s, max_retry_after_s)
         if wait is None:
-            wait = _backoff_s(attempt, backoff_initial_s, backoff_max_s)
-        elif wait > max_retry_after_s:
             break
         sleep(wait)
         attempt += 1

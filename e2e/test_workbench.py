@@ -153,3 +153,49 @@ def test_a_promotion_report_is_shown_under_its_checkpoint(page, workbench: str) 
     text = page.text_content("#checkpoints-container")
     assert "NOT REPLACEABLE" in text and "Not replaceable" in text
     assert _js_errors(page) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_chart_downloads_as_a_standalone_svg_and_png(page, workbench: str, scheme: str) -> None:
+    import struct
+    import xml.etree.ElementTree as ET
+
+    page.emulate_media(color_scheme=scheme)
+    page.goto(f"{workbench}/#policy")
+    _settled(page, CONTAINER["policy"])
+    fig = page.locator("#policy-container figure.viz").filter(has=page.locator(".legend")).first
+    svg = fig.locator("svg.chart")
+    before = svg.evaluate("el => el.outerHTML")
+    title = svg.evaluate("el => el.querySelector('title').textContent")
+    view_box = [float(v) for v in svg.get_attribute("viewBox").split()]
+    button = fig.locator("button[data-act=chart-svg]")
+    assert button.get_attribute("aria-label") == f"SVG: {title}"
+
+    with page.expect_download() as info:
+        button.click()
+    download = info.value
+    assert download.suggested_filename.endswith(".svg")
+    ARTIFACTS.mkdir(exist_ok=True)
+    download.save_as(ARTIFACTS / f"chart-{scheme}.svg")
+    text = Path(download.path()).read_text(encoding="utf-8")
+    root = ET.fromstring(text.split("\n", 1)[1])  # after the XML declaration
+    ns = "{http://www.w3.org/2000/svg}"
+    assert root.tag == f"{ns}svg"
+    assert root.find(f"{ns}title").text == title
+    # The page's classes and tokens stay on the page: the copy carries resolved colors only.
+    assert "class=" not in text and "var(--" not in text and "aria-details" not in text
+    w, h = float(root.get("width")), float(root.get("height"))
+    assert w == view_box[2] and h > view_box[3]  # the legend is drawn above the chart
+    assert root.find(f"{ns}rect").get("fill").startswith("rgb")
+    assert len(root.findall(f"{ns}text")) >= 1
+
+    with page.expect_download() as info:
+        fig.locator("button[data-act=chart-png]").click()
+    png = Path(info.value.path()).read_bytes()
+    info.value.save_as(ARTIFACTS / f"chart-{scheme}.png")
+    assert info.value.suggested_filename.endswith(".png")
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", png[16:24]) == (round(w * 2), round(h * 2))
+
+    assert svg.evaluate("el => el.outerHTML") == before
+    assert _js_errors(page) == []

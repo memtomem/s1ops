@@ -1108,6 +1108,7 @@
       /* A name without a space to break at still stays inside the box. */
       overflow-wrap: anywhere;
     }
+    .chart-tools { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 8px; }
     /* Table kit. */
     .tk { margin-top: 10px; }
     .tk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -2161,10 +2162,144 @@
       }).join("")}</div>`;
     }
 
-    // A chart with its legend and caption (the figure's last child). Its data table is rendered
-    // next to it and linked from the svg (svgFrame's `details`).
+    // A chart with its export buttons, legend and caption (the figure's last child). Its data table
+    // is rendered next to it and linked from the svg (svgFrame's `details`).
     function chartFigure(spec) {
-      return `<figure class="viz">${spec.legend || ""}${spec.svg}<figcaption class="sub">${esc(spec.caption)}</figcaption></figure>`;
+      return `<figure class="viz">${chartTools(spec.svg)}${spec.legend || ""}${spec.svg}<figcaption class="sub">${esc(spec.caption)}</figcaption></figure>`;
+    }
+
+    // A figure's two download buttons, named for its chart: the svg's title, which svgFrame writes
+    // first and has already escaped.
+    function chartTools(svg) {
+      const m = /<title>([^<]*)<\/title>/.exec(String(svg || ""));
+      const name = m && m[1] ? m[1] : "chart";
+      return `<div class="chart-tools"><button type="button" class="tool" data-act="chart-svg" aria-label="SVG: ${name}">SVG</button>` +
+        `<button type="button" class="tool" data-act="chart-png" aria-label="PNG: ${name}">PNG</button></div>`;
+    }
+
+    // The chart a figure holds as a standalone SVG document: `{text, w, h, title}`. The page's
+    // colors are CSS tokens that do not leave the page, so every element of a copy is given its
+    // computed style and loses its class; the legend is drawn above the chart, a background of the
+    // panel's color goes under both, and the hover targets are left out. The svg on the page is
+    // not changed.
+    function chartDocument(fig) {
+      const props = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity",
+        "stroke-linecap", "stroke-linejoin", "opacity", "font-family", "font-size", "font-weight", "visibility"];
+      const styled = el => {
+        const copy = el.cloneNode(true);
+        const from = [el, ...el.querySelectorAll("*")];
+        const to = [copy, ...copy.querySelectorAll("*")];
+        const drop = [];
+        from.forEach((src, i) => {
+          if (src.classList && src.classList.contains("hit")) drop.push(to[i]);
+          const cs = getComputedStyle(src);
+          to[i].setAttribute("style", props.map(p => `${p}:${cs.getPropertyValue(p)}`).join(";"));
+          to[i].removeAttribute("class");
+          to[i].removeAttribute("aria-details");
+          to[i].removeAttribute("aria-hidden");
+        });
+        drop.forEach(d => d.remove());
+        return copy;
+      };
+      const svg = fig.querySelector("svg.chart");
+      // The SVG namespace, read from the page's own svg (the page holds no address).
+      const NS = svg.namespaceURI;
+      const box = String(svg.getAttribute("viewBox") || "").trim().split(/\s+/).map(Number);
+      const w = box[2] > 0 ? box[2] : 540;
+      const h = box[3] > 0 ? box[3] : 300;
+      const titleEl = svg.querySelector("title");
+      const title = titleEl ? titleEl.textContent : "";
+      const legend = fig.querySelector(".legend");
+      const items = legend ? [...legend.querySelectorAll(".legend-item")] : [];
+      const lcs = legend ? getComputedStyle(legend) : null;
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (ctx && lcs) ctx.font = `${lcs.fontWeight} ${lcs.fontSize} ${lcs.fontFamily}`;
+      const lineH = 18;
+      let x = 0;
+      let y = 0;
+      const placed = items.map(it => {
+        const text = it.textContent.trim();
+        const tw = ctx ? ctx.measureText(text).width : text.length * 7;
+        const iw = 26 + 6 + tw + 16;
+        if (x > 0 && x + iw > w) {
+          x = 0;
+          y += lineH;
+        }
+        const at = {it, text, x, y};
+        x += iw;
+        return at;
+      });
+      const top = placed.length ? y + lineH + 8 : 0;
+      let bg = "";
+      for (let el = fig; el && !bg; el = el.parentElement) {
+        const c = getComputedStyle(el).backgroundColor;
+        if (c && c !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(c)) bg = c;
+      }
+      const root = document.createElementNS(NS, "svg");
+      root.setAttribute("xmlns", NS);
+      root.setAttribute("viewBox", `0 0 ${w} ${h + top}`);
+      root.setAttribute("width", String(w));
+      root.setAttribute("height", String(h + top));
+      const t = document.createElementNS(NS, "title");
+      t.textContent = title;
+      root.appendChild(t);
+      const rect = document.createElementNS(NS, "rect");
+      rect.setAttribute("width", "100%");
+      rect.setAttribute("height", "100%");
+      rect.setAttribute("fill", bg || "#ffffff");
+      root.appendChild(rect);
+      placed.forEach(p => {
+        const key = p.it.querySelector("svg");
+        if (key) {
+          const k = styled(key);
+          k.setAttribute("x", String(p.x));
+          k.setAttribute("y", String(p.y + 3));
+          root.appendChild(k);
+        }
+        const label = document.createElementNS(NS, "text");
+        label.setAttribute("x", String(p.x + 32));
+        label.setAttribute("y", String(p.y + 13));
+        label.setAttribute("style", `fill:${lcs.color};font-family:${lcs.fontFamily};font-size:${lcs.fontSize};font-weight:${lcs.fontWeight}`);
+        label.textContent = p.text;
+        root.appendChild(label);
+      });
+      const chart = styled(svg);
+      chart.setAttribute("x", "0");
+      chart.setAttribute("y", String(top));
+      chart.setAttribute("width", String(w));
+      chart.setAttribute("height", String(h));
+      root.appendChild(chart);
+      const text = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(root) + "\n";
+      return {text, w, h: h + top, title};
+    }
+
+    // Downloads the chart of the figure holding `button`: the document above, or a PNG of it drawn
+    // at twice its size.
+    function exportChart(button, kind) {
+      const fig = button.closest("figure.viz");
+      if (!fig || !fig.querySelector("svg.chart")) return;
+      const doc = chartDocument(fig);
+      const base = fileSafe(doc.title || "chart");
+      if (kind === "svg") {
+        downloadText(base + ".svg", doc.text, "image/svg+xml");
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([doc.text], {type: "image/svg+xml"}));
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(doc.w * 2);
+        canvas.height = Math.round(doc.h * 2);
+        const g = canvas.getContext("2d");
+        g.scale(2, 2);
+        g.drawImage(img, 0, 0, doc.w, doc.h);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(blob => {
+          if (blob) downloadBlob(base + ".png", blob);
+        }, "image/png");
+      };
+      img.onerror = () => URL.revokeObjectURL(url);
+      img.src = url;
     }
 
     // --- table kit ------------------------------------------------------------------------------
@@ -2337,7 +2472,11 @@
     }
 
     function downloadText(name, text, type) {
-      const url = URL.createObjectURL(new Blob([text], {type}));
+      downloadBlob(name, new Blob([text], {type}));
+    }
+
+    function downloadBlob(name, blob) {
+      const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = name;
@@ -6610,6 +6749,8 @@
       if (el.dataset.act === "tk-sort") sortTable(el.dataset.table, el.dataset.col);
       if (el.dataset.act === "tk-csv") exportTable(el.dataset.table, "csv");
       if (el.dataset.act === "tk-json") exportTable(el.dataset.table, "json");
+      if (el.dataset.act === "chart-svg") exportChart(el, "svg");
+      if (el.dataset.act === "chart-png") exportChart(el, "png");
     });
     document.addEventListener("change", ev => {
       const el = ev.target.closest("[data-act]");

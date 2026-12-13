@@ -168,7 +168,11 @@
     }
 
     function downloadText(name, text, type) {
-      const url = URL.createObjectURL(new Blob([text], {type}));
+      downloadBlob(name, new Blob([text], {type}));
+    }
+
+    function downloadBlob(name, blob) {
+      const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = name;

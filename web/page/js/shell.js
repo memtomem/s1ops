@@ -579,6 +579,8 @@
       if (el.dataset.act === "tk-sort") sortTable(el.dataset.table, el.dataset.col);
       if (el.dataset.act === "tk-csv") exportTable(el.dataset.table, "csv");
       if (el.dataset.act === "tk-json") exportTable(el.dataset.table, "json");
+      if (el.dataset.act === "chart-svg") exportChart(el, "svg");
+      if (el.dataset.act === "chart-png") exportChart(el, "png");
     });
     document.addEventListener("change", ev => {
       const el = ev.target.closest("[data-act]");

@@ -57,6 +57,7 @@ from s1ops.improve.policy import (
     tuned_fit_sha256,
     tuned_rows,
 )
+from s1ops.improve.promotion import load_promotion
 from s1ops.improve.slices import mine_error_slices, parse_feature_rows, slice_inputs_by_group, slice_report, wilson
 from s1ops.improve.trainrun import TrainRunError, load_trainrun, runs_by_checkpoint
 from s1ops.improve.trainset import load_manifest_hashed
@@ -83,6 +84,11 @@ MANIFEST_PATTERN = "training_manifest*.json"
 TRAINRUN_PATTERN = "trainrun*.json"
 """The workspace files the checkpoint view reads: README's `training_manifest.json` and `trainrun.json`,
 and, for more than one checkpoint, any name that starts and ends the same (`trainrun-tickets-r2.json`)."""
+PROMOTION_PATTERN = "promotion*.json"
+PROMOTION_DIR_PATTERN = "promotion*"
+"""The `s1 promote` reports the checkpoint view reads: a file named like `promotion.json` in the
+workspace folder, or the `promotion.json` that `s1 promote -o promotion/` (README's example) writes
+into a folder named like `promotion` (`promotion-tickets-r2/`)."""
 
 LOOPBACK_CLIENTS = ("127.0.0.1", "::1")
 _LOOPBACK_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::([0-9]{1,5}))?", re.ASCII | re.IGNORECASE)
@@ -252,6 +258,7 @@ def create_app(
     canary_records_path: str | Path | None = None,
     training_manifest_paths: Sequence[str | Path] | None = None,
     training_run_paths: Sequence[str | Path] | None = None,
+    promotion_paths: Sequence[str | Path] | None = None,
     sheet_path: str | Path | None = None,
 ) -> FastAPI:
     """Create the s1ops FastAPI application bound to a local workspace.
@@ -327,6 +334,35 @@ def create_app(
             found = [folder / n for n in names if _present(folder / n)]
             if found:
                 return found
+        return []
+
+    def _promotions(explicit: Sequence[str | Path] | None) -> list[Path]:
+        """The `s1 promote` reports there are to read, per request: the paths given, else the
+        workspace's files named like `promotion.json` and the `promotion.json` of each folder named
+        like `promotion` (sorted by path), else those of `examples/data`, as `_matching` looks."""
+        if explicit is not None:
+            return [Path(p) for p in explicit if _present(Path(p))]
+        for folder in (base, base / "examples" / "data"):
+            try:
+                names = sorted(n for n in os.listdir(folder) if fnmatch.fnmatchcase(n, PROMOTION_DIR_PATTERN))
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError as e:
+                raise HTTPException(status_code=400, detail=f"{folder}: cannot read: {e.strerror or e}") from None
+            if any(not n.isascii() and UNDECODABLE.search(n) for n in names):
+                raise HTTPException(status_code=400, detail=f"{folder}: a name matching {PROMOTION_DIR_PATTERN} is not UTF-8")
+            candidates = []
+            for n in names:
+                path = folder / n
+                if not _present(path):
+                    continue
+                if stat.S_ISDIR(os.stat(path).st_mode):
+                    if _present(path / "promotion.json"):
+                        candidates.append(path / "promotion.json")
+                elif fnmatch.fnmatchcase(n, PROMOTION_PATTERN):
+                    candidates.append(path)
+            if candidates:
+                return sorted(candidates, key=str)
         return []
 
     # No generated API pages: FastAPI's /docs and /redoc load scripts from a CDN, which would run on the
@@ -836,8 +872,10 @@ def create_app(
             by_file.setdefault((st.st_dev, st.st_ino), f)
         records = {str(f): _load_or_400(f, read_records, f) for f in by_file.values()}
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else []
+        promotion_files = _promotions(promotion_paths)
+        promotions = [_load_or_400(path, load_promotion, path) for path in promotion_files]
         return {
-            **checkpoints_report(manifests, runs, records, policies),
+            **checkpoints_report(manifests, runs, records, policies, promotions),
             # For the page only: what was read, and the names the workspace is searched for.
             "display": {
                 "files": {
@@ -845,8 +883,13 @@ def create_app(
                     "training_runs": [str(f) for f in run_files],
                     "records": list(records),
                     "policy": str(pol_file) if _present(pol_file) else None,
+                    "promotions": [str(f) for f in promotion_files],
                 },
-                "patterns": {"training_manifests": MANIFEST_PATTERN, "training_runs": TRAINRUN_PATTERN},
+                "patterns": {
+                    "training_manifests": MANIFEST_PATTERN,
+                    "training_runs": TRAINRUN_PATTERN,
+                    "promotions": f"{PROMOTION_PATTERN}, {PROMOTION_DIR_PATTERN}/promotion.json",
+                },
             },
         }
 

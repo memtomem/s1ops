@@ -12,6 +12,7 @@ Screenshots of every view are written to e2e/artifacts/ for a person to look at;
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import threading
@@ -26,10 +27,13 @@ from s1ops import registry
 from s1ops.demo import generate_workspace
 from s1ops.web.app import create_app
 from s1ops.web.projects import create_projects_app
+from tests.test_promotion import promotion_doc
 
 E2E = Path(__file__).resolve().parent
 AXE = E2E / "node_modules" / "axe-core" / "axe.min.js"
 ARTIFACTS = E2E / "artifacts"
+PROMOTED = "jev-1.14.0-rc1"
+"""The demo's candidate model, given an `s1 promote` report in the workspace."""
 
 playwright_api = pytest.importorskip("playwright.sync_api", reason="uv sync --group e2e installs playwright")
 
@@ -63,6 +67,10 @@ def _serve(app) -> Iterator[str]:
 def workspace(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("ws") / "demo"
     generate_workspace(root)
+    # An `s1 promote` report that found the candidate not replaceable, so the checkpoint view draws
+    # its table and its warning (and axe checks both).
+    (root / "promotion").mkdir()
+    (root / "promotion" / "promotion.json").write_text(json.dumps(promotion_doc(PROMOTED, replaceable=False)), encoding="utf-8")
     return root
 
 

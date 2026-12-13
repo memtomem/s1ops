@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 ARTIFACTS = Path(__file__).resolve().parent / "artifacts"
+PROMOTED = "jev-1.14.0-rc1"  # conftest.PROMOTED: the model the workspace has a promotion report for
 VIEWS = ["overview", "calib", "policy", "lint", "slices", "compare", "drift", "checkpoints", "review"]
 CONTAINER = {
     "overview": "overview-container", "calib": "calib-container", "policy": "policy-container",
@@ -108,27 +109,47 @@ def test_the_registry_list_and_a_project_page_load(page, registry_server: str, a
 
 
 def test_a_simulator_request_a_newer_one_replaced_is_aborted(page, workbench: str) -> None:
+    # Each request's signal, as the page passed it to fetch: whether the page aborted a request is
+    # read from its own signal (the browser's requestfailed event for an intercepted request that
+    # the page aborts is not reliably delivered).
+    page.add_init_script("""
+      window.__reads = [];
+      const pageFetch = window.fetch;
+      window.fetch = (url, init) => { window.__reads.push({url: String(url), signal: init && init.signal}); return pageFetch(url, init); };
+    """)
     page.goto(f"{workbench}/#policy")
     _settled(page, CONTAINER["policy"])
     held = []
-    failed = []
-    page.on("requestfailed", lambda r: failed.append((r.url, r.failure)))
-    # The first request after the settled view is held, never answered, so only the page can end it.
-    page.route("**/api/simulate-policy*", lambda route: held.append(route))
+
+    # The request for the first change is held, never answered, so only the page can end it; any
+    # other is let through. (Removing the route instead could let the held request go on.)
+    def hold(route) -> None:
+        if "error_budget=0.2" in route.request.url:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/simulate-policy*", hold)
     page.fill("#inp-err-budget", "0.2")
-    page.wait_for_function("() => document.getElementById('policy-container').getAttribute('aria-busy') === 'true'")
+    page.wait_for_function("() => window.__reads.some(r => r.url.includes('error_budget=0.2'))")
     for _ in range(100):
         if held:
             break
         page.wait_for_timeout(50)
     assert len(held) == 1 and "error_budget=0.2" in held[0].request.url
-    page.unroute("**/api/simulate-policy*")
     page.fill("#inp-err-budget", "0.15")
     page.wait_for_function("() => document.getElementById('loaded-at').textContent === 'Simulator updated'")
-    for _ in range(100):
-        if failed:
-            break
-        page.wait_for_timeout(50)
-    assert [url for url, _ in failed] == [held[0].request.url]
+    aborted = page.evaluate("() => window.__reads.filter(r => r.url.includes('/api/simulate-policy')).map(r => [r.url.split('error_budget=')[1], Boolean(r.signal && r.signal.aborted)])")
+    assert aborted[-2:] == [["0.2", True], ["0.15", False]], aborted
     assert "ERROR" not in page.text_content("#policy-container")
     assert page.failed_responses == [] and _js_errors(page) == []
+
+
+def test_a_promotion_report_is_shown_under_its_checkpoint(page, workbench: str) -> None:
+    page.goto(f"{workbench}/#checkpoints")
+    _settled(page, CONTAINER["checkpoints"])
+    page.select_option("#checkpoints-container select[data-act=checkpoint-pick]", PROMOTED)
+    page.wait_for_function("() => document.querySelector('#checkpoints-container table[aria-label^=\"Promotion reports\"]') !== null")
+    text = page.text_content("#checkpoints-container")
+    assert "NOT REPLACEABLE" in text and "Not replaceable" in text
+    assert _js_errors(page) == []

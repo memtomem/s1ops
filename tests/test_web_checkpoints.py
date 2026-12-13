@@ -271,7 +271,7 @@ def test_the_tables_hold_the_record_as_served(payloads) -> None:
     c = _by_name(d)[R1]
     rec = c["run"]["record"]
     tables = _js(f"Object.fromEntries(Object.entries(checkpointTables({json.dumps(d)})).map(([k, t]) => [k, t.rows]))")
-    assert set(tables) == {"checkpoints:all"} | {f"checkpoints:{kind}:{name}" for kind in ("groups", "manifests", "run", "steps", "policies") for name in (R1, R2, BASELINE)}
+    assert set(tables) == {"checkpoints:all"} | {f"checkpoints:{kind}:{name}" for kind in ("groups", "manifests", "run", "steps", "policies", "promotions") for name in (R1, R2, BASELINE)}
     run = tables[f"checkpoints:run:{R1}"]
     assert {(r["section"], r["name"]): r["value"] for r in run if r["section"] == "trainer setting"} == {("trainer setting", k): v for k, v in rec["trainer"].items()}
     assert [r["value"] for r in run if r["section"] == "weights file (SHA-256)"] == list(rec["weights_sha256"].values())
@@ -402,7 +402,8 @@ def test_a_chosen_name_the_picker_does_not_hold_has_its_own_entry(payloads) -> N
 def test_a_workspace_without_training_files_names_what_is_read(payloads) -> None:
     demo = _render(payloads["demo"])
     assert "No training manifest or training-run record found." in demo
-    assert "<code>training_manifest*.json</code> (written by <code>s1 trainset export</code>) and <code>trainrun*.json</code> (<code>s1 trainset record</code>)" in demo
+    assert ("<code>training_manifest*.json</code> (written by <code>s1 trainset export</code>), <code>trainrun*.json</code> (<code>s1 trainset record</code>) "
+            "and <code>promotion*.json, promotion*/promotion.json</code> (<code>s1 promote</code>)") in demo
     assert set(_cards(demo)) == {"jev-1.13.0", "jev-1.14.0-rc1", "kev-1.0"} and "<svg" not in demo
     empty = _render(payloads["empty"])
     assert "No checkpoint in this workspace." in empty and "trainrun*.json" in empty and "<table" not in empty
@@ -412,7 +413,7 @@ def test_a_workspace_without_training_files_names_what_is_read(payloads) -> None
 @needs_node
 def test_the_summary_names_the_files_read(payloads) -> None:
     html = _render(payloads["full"])
-    assert ("3 names · 2 training manifests · 2 training-run records. Read: records.jsonl, records_kev.jsonl, "
+    assert ("3 names · 2 training manifests · 2 training-run records · 0 promotion reports. Read: records.jsonl, records_kev.jsonl, "
             "training_manifest-r2.json, training_manifest.json, trainrun-r2.json, trainrun.json, policy.json.") in html
 
 
@@ -468,7 +469,7 @@ RERENDER_STEPS = """
 @needs_node
 def test_a_checkpoint_chosen_after_loading_keeps_its_tables(payloads) -> None:
     out = _shell_run(RERENDER_STEPS, payloads["full"])
-    assert out == {"url": "/api/checkpoints", "first": 3, "requests": 0, "chosen": 1, "back": 1, "steps": [0, 10, 20, 30, 40], "tables": 16}
+    assert out == {"url": "/api/checkpoints", "first": 3, "requests": 0, "chosen": 1, "back": 1, "steps": [0, 10, 20, 30, 40], "tables": 19}
 
 
 FAIL_STEPS = """
@@ -525,7 +526,7 @@ def test_the_table_sorts_filters_and_exports_what_it_shows(payloads) -> None:
     )
     assert out["names"] == [R1, R2]
     # The status is the page's wording of the counts: shown, sorted and filtered, never exported.
-    assert out["csv"] == "checkpoint,n_records,n_trained_hits,n_trained,manifests,trainrun_id,parent,steps,policies"
+    assert out["csv"] == "checkpoint,n_records,n_trained_hits,n_trained,manifests,trainrun_id,parent,steps,policies,promotions"
     assert out["json"]["trainrun_id"] == _by_name(d)[R1]["run"]["trainrun_id"] and "show" not in out["json"] and "status" not in out["json"]
     held = _js("(() => { const t = checkpointsTable(d); return filterRows(t.spec, t.rows, 'unknown').map(r => r.checkpoint); })()", prelude=f"const d = {json.dumps(d)};")
     assert held == [BASELINE]

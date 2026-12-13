@@ -1,5 +1,6 @@
 """What a workspace knows about each checkpoint: its manifests, its training-run record, the records
-it answered and how many of them are on items it trained on, and the policies tuned for it.
+it answered and how many of them are on items it trained on, the policies tuned for it, and the
+reports `s1 promote` wrote for it.
 
 Read-only, for the workbench's checkpoint view (`GET /api/checkpoints`): it refuses nothing and
 starts no training. A checkpoint is a name: `model_served` in records, `checkpoint` in a manifest or
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from s1ops.contracts.records import ItemKey, Record
 from s1ops.contracts.schemas import PolicyEntry
+from s1ops.improve.promotion import Promotion
 from s1ops.improve.trainrun import TrainRuns
 from s1ops.improve.trainset import TrainingManifest, trained_hits
 
@@ -46,6 +48,7 @@ def checkpoints_report(
     runs: TrainRuns,
     records: Mapping[str, Sequence[Record]],
     policies: Sequence[PolicyEntry] = (),
+    promotions: Sequence[Promotion] = (),
 ) -> dict:
     """One entry per checkpoint name the inputs hold.
 
@@ -56,6 +59,8 @@ def checkpoints_report(
     records follows, with no manifest: what it trained on is unknown here, so its counts of trained
     items are `None`, never 0. `n_trained_hits` counts distinct `(dataset, item_id)`, per group and
     per checkpoint, so a checkpoint's count is not the sum of its groups' and never exceeds `n_trained`.
+    `promotions` are `s1 promote` reports, listed under their checkpoint in the order given; a
+    checkpoint named only by a report is listed with the ones a manifest or a run names.
     """
     by_checkpoint: dict[str, list[tuple[TrainingManifest, str]]] = {}
     for manifest, sha256 in manifests:
@@ -73,7 +78,10 @@ def checkpoints_report(
                 continue
             groups.setdefault(r.model_served, {}).setdefault((source, r.question_id, r.primitive), []).append(r.item)
 
-    named = sorted(set(by_checkpoint) | set(runs))
+    promoted: dict[str, list[Promotion]] = {}
+    for p in promotions:
+        promoted.setdefault(p.checkpoint, []).append(p)
+    named = sorted(set(by_checkpoint) | set(runs) | set(promoted))
     names = named + sorted(set(groups) - set(named))
     out = []
     for name in names:
@@ -122,6 +130,23 @@ def checkpoints_report(
             for p in policies
             if p.model_served == name
         ]
+        promotion_rows = [
+            {
+                "path": p.path,
+                "current_models": list(p.current_models),
+                "replaceable": p.replaceable,
+                "trainrun_id": p.trainrun_id,
+                # Whether the report names this checkpoint's recorded run; None when either is absent.
+                "run_matches": None if run is None or p.trainrun_id is None else p.trainrun_id == run.trainrun_id,
+                "shared_pairs": p.shared_pairs,
+                "questions": [dict(q) for q in p.questions],
+                "drift": dict(p.drift),
+                "n_fits": p.n_fits,
+                "n_policies": p.n_policies,
+                "output": dict(p.output),
+            }
+            for p in promoted.get(name, [])
+        ]
         out.append(
             {
                 "checkpoint": name,
@@ -132,6 +157,7 @@ def checkpoints_report(
                 "run": run_row,
                 "groups": group_rows,
                 "policies": policy_rows,
+                "promotions": promotion_rows,
             }
         )
     return {
@@ -140,6 +166,7 @@ def checkpoints_report(
             "n_checkpoints": len(out),
             "n_manifests": len(manifests),
             "n_training_runs": len(runs),
+            "n_promotions": len(promotions),
         },
         "checkpoints": out,
     }

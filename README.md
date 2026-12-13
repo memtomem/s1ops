@@ -483,7 +483,7 @@ python scripts/build_page.py           # write index.html from web/page/
 python scripts/build_page.py --check   # compare only
 ```
 
-The web workbench also has browser tests in `e2e/` (each view loads without script errors, the nav walks every tab by keyboard, and axe-core finds no serious accessibility issue in the light or dark theme, but one known finding, the light theme's badge contrast, listed in `e2e/test_workbench.py::KNOWN`). They need Playwright and axe-core, which the offline suite does not install, and run in their own CI workflow (`.github/workflows/e2e.yml`), which a release does not wait for:
+The web workbench also has browser tests in `e2e/` (each view loads without script errors, the nav walks every tab by keyboard, and axe-core finds no serious accessibility issue in the light or dark theme). They need Playwright and axe-core, which the offline suite does not install, and run in their own CI workflow (`.github/workflows/e2e.yml`), which a release does not wait for:
 
 ```bash
 uv sync --all-extras --group e2e

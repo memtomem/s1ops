@@ -34,27 +34,29 @@ ARTIFACTS = E2E / "artifacts"
 playwright_api = pytest.importorskip("playwright.sync_api", reason="uv sync --group e2e installs playwright")
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _serve(app) -> Iterator[str]:
-    port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
+    # The socket is bound here and handed to uvicorn, so no other process can take the port between
+    # choosing it and serving on it.
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 15
-    while not server.started:
-        if time.monotonic() > deadline:
-            raise RuntimeError("the workbench did not start")
-        time.sleep(0.05)
     try:
+        deadline = time.monotonic() + 15
+        while not server.started:
+            if not thread.is_alive():
+                raise RuntimeError("the workbench server stopped before it started")
+            if time.monotonic() > deadline:
+                raise RuntimeError("the workbench did not start within 15 s")
+            time.sleep(0.05)
         yield f"http://127.0.0.1:{port}"
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+        sock.close()
 
 
 @pytest.fixture(scope="session")
@@ -93,9 +95,13 @@ def page(browser) -> Iterator[object]:
     context = browser.new_context(viewport={"width": 1400, "height": 900})
     pg = context.new_page()
     errors: list[str] = []
+    failed: list[str] = []
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
     pg.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+    # Every response the page got with an error status, but the favicon the page does not have.
+    pg.on("response", lambda r: failed.append(f"{r.status} {r.url}") if r.status >= 400 and not r.url.endswith("/favicon.ico") else None)
     pg.js_errors = errors
+    pg.failed_responses = failed
     try:
         yield pg
     finally:
@@ -105,5 +111,8 @@ def page(browser) -> Iterator[object]:
 @pytest.fixture(scope="session")
 def axe_source() -> str:
     if not AXE.is_file():
+        # CI sets S1_E2E_REQUIRE_AXE, so a missing install fails there instead of skipping.
+        if os.environ.get("S1_E2E_REQUIRE_AXE"):
+            pytest.fail(f"{AXE} is missing: run `npm ci` in e2e/")
         pytest.skip("run `npm ci` in e2e/ to install axe-core")
     return AXE.read_text(encoding="utf-8")

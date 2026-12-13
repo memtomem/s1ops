@@ -34,6 +34,8 @@ jobs:
         working-directory: e2e
         run: npm ci --no-audit --no-fund
       - name: Browser tests
+        env:
+          S1_E2E_REQUIRE_AXE: "1"
         run: uv run --locked pytest e2e -v -p no:cacheprovider
       - name: Screenshots of every view
         if: always()

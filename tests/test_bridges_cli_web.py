@@ -26,9 +26,7 @@ def test_bridges_safe_v1_and_currency_guard(tmp_path: Path) -> None:
     lf = build_langfuse_events(
         records[:10],
         run_name="test-run",
-        annotation_candidates=[
-            {"dataset": "d", "item_id": "i1", "question_id": "q1", "state": "SECRET_TEXT"}
-        ],
+        annotation_candidates=[{"dataset": "d", "item_id": "i1", "question_id": "q1"}],
     )
     assert lf["redaction"] == "safe-v1"
     serialized_lf = json.dumps(lf)

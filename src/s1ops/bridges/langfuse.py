@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+import math
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from s1ops.contracts.records import Record, reparse, score_level
+from s1ops.contracts.records import Record, reparse, score_level, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.trainrun import TrainRun, TrainRuns, TrainRunError, runs_by_checkpoint
 from s1ops.runtime.routing import ROUTING_RULE, policy_distribution, route
@@ -113,6 +114,47 @@ def _predict_info(
     }
 
 
+CANDIDATE_KEYS = ("dataset", "item_id", "question_id", "label", "predicted", "score")
+"""What an annotation candidate may hold: the fields of a `labelaudit` flag (`Flag.as_dict()`).
+`item_id` and `question_id` are required strings; every value is a scalar."""
+_CANDIDATE_REQUIRED = ("item_id", "question_id")
+
+
+def annotation_candidate(n: int, item: object) -> dict[str, Any]:
+    """The queue metadata of the `n`-th (1-based) annotation candidate, checked for `safe-v1`.
+
+    A candidate holds only `CANDIDATE_KEYS`, each a JSON scalar (`None`, a `bool`, an `int`, a
+    finite `float`, or a string without a lone surrogate), so no `state` or other text a caller
+    put in it, at any depth, reaches the export. Anything else is a `ValueError` naming the
+    candidate and the key or type, never a value."""
+    if not isinstance(item, Mapping):
+        raise ValueError(f"annotation candidate {n} must be a mapping, got {type(item).__name__}")
+    out: dict[str, Any] = {}
+    for key, value in item.items():
+        if not isinstance(key, str):
+            raise ValueError(f"annotation candidate {n} has a key of type {type(key).__name__}")
+        if key not in CANDIDATE_KEYS:
+            if surrogate_problem("key", key) is not None or not key.isprintable() or len(key) > 64:
+                raise ValueError(f"annotation candidate {n} has a key that is not one of {', '.join(CANDIDATE_KEYS)}")
+            raise ValueError(
+                f"annotation candidate {n} has key {key!r}, which is not one of {', '.join(CANDIDATE_KEYS)}"
+                + (" (safe-v1: a state is never exported)" if key == "state" else "")
+            )
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"annotation candidate {n}: {key} is not a finite number")
+        if value is not None and not isinstance(value, (str, bool, int, float)):
+            raise ValueError(f"annotation candidate {n}: {key} must be a scalar, got {type(value).__name__}")
+        if isinstance(value, str):
+            problem = surrogate_problem(f"annotation candidate {n}: {key}", value)
+            if problem is not None:
+                raise ValueError(problem)
+        out[key] = value
+    for key in _CANDIDATE_REQUIRED:
+        if not isinstance(out.get(key), str) or not out[key]:
+            raise ValueError(f"annotation candidate {n}: {key} must be a non-empty string")
+    return out
+
+
 def build_langfuse_events(
     records: list[Record],
     *,
@@ -128,11 +170,16 @@ def build_langfuse_events(
     payload then carries each record as written (`training_runs`, by checkpoint), and every
     observation such a checkpoint answered names its run (`metadata.trainrun_id`). Each is checked
     as a record file is, so it holds the fields of `s1-trainrun/1` and no other, such as `state`.
-    Without any, the payload has neither."""
+    Without any, the payload has neither.
+
+    `annotation_candidates` become annotation queue items, each checked by `annotation_candidate`
+    before anything is built: only `CANDIDATE_KEYS`, scalar values, so a `state` at any depth is
+    refused rather than dropped."""
     if redaction != "safe-v1":
         raise ValueError(
             f"Unsupported redaction profile {redaction!r}; s1ops enforces 'safe-v1' (body-free)"
         )
+    candidates = [annotation_candidate(n, item) for n, item in enumerate(annotation_candidates or (), start=1)]
     runs: TrainRuns = {}
     if training_runs:
         runs = runs_by_checkpoint(training_runs, [r.model_served for r in records], "the exported records")
@@ -244,19 +291,17 @@ def build_langfuse_events(
         )
 
     queue_items: list[dict[str, Any]] = []
-    if annotation_candidates:
-        for item in annotation_candidates:
-            safe_item = {k: v for k, v in item.items() if k != "state"}
-            queue_items.append(
-                {
-                    "queueName": f"{run_name}-labelaudit",
-                    "objectType": "OBSERVATION",
-                    "dataset": safe_item.get("dataset"),
-                    "item_id": safe_item.get("item_id"),
-                    "question_id": safe_item.get("question_id"),
-                    "metadata": safe_item,
-                }
-            )
+    for safe_item in candidates:
+        queue_items.append(
+            {
+                "queueName": f"{run_name}-labelaudit",
+                "objectType": "OBSERVATION",
+                "dataset": safe_item.get("dataset"),
+                "item_id": safe_item["item_id"],
+                "question_id": safe_item["question_id"],
+                "metadata": safe_item,
+            }
+        )
 
     payload: dict[str, Any] = {
         "schema": "s1-langfuse-export/1",

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.build_page import PAGE, SOURCES, BuildError, assemble, check, main
+from scripts.build_page import PAGE, SOURCES, BuildError, assemble, check, main, part_names
 
 
 def _sources(tmp_path: Path, parts: dict[str, bytes], manifest: str | None = None) -> Path:
@@ -30,8 +30,8 @@ def test_check_mode_exits_zero_on_the_committed_page(capsys: pytest.CaptureFixtu
 
 
 def test_every_part_is_listed_once_and_exists() -> None:
-    names = (SOURCES / "parts.txt").read_text(encoding="utf-8").split()
-    assert len(names) == len(set(names))
+    names = part_names(SOURCES / "parts.txt")
+    assert names and len(names) == len(set(names))
     assert all((SOURCES / n).is_file() for n in names)
 
 
@@ -55,13 +55,40 @@ def test_an_unlisted_file_is_refused(tmp_path: Path) -> None:
 
 def test_a_missing_or_repeated_or_escaping_part_is_refused(tmp_path: Path) -> None:
     root = _sources(tmp_path, {"a.css": b"x\n"}, manifest="a.css\nmissing.js\n")
-    with pytest.raises(BuildError, match="not a file"):
+    with pytest.raises(BuildError, match="not a regular file"):
         assemble(root)
     (root / "parts.txt").write_text("a.css\na.css\n")
     with pytest.raises(BuildError, match="listed twice"):
         assemble(root)
-    (root / "parts.txt").write_text("../a.css\n")
-    with pytest.raises(BuildError, match="inside"):
+    for name in ("../a.css", "./a.css", "/a.css", "sub//a.css", "sub\\a.css", "D:a.css", "a.css/"):
+        (root / "parts.txt").write_text(name + "\n")
+        with pytest.raises(BuildError, match="inside"):
+            assemble(root)
+
+
+def test_links_and_a_nested_manifest_name_are_not_parts_unless_listed(tmp_path: Path) -> None:
+    root = _sources(tmp_path, {"a.css": b"x\n"})
+    (root / "sub").mkdir()
+    (root / "sub" / "parts.txt").write_bytes(b"y\n")
+    with pytest.raises(BuildError, match="not in parts.txt: sub/parts.txt"):
+        assemble(root)
+    (root / "sub" / "parts.txt").unlink()
+    (root / "gone.js").symlink_to(tmp_path / "missing")
+    with pytest.raises(BuildError, match="not in parts.txt: gone.js"):
+        assemble(root)
+    (root / "gone.js").unlink()
+    outside = tmp_path / "outside.js"
+    outside.write_bytes(b"z\n")
+    (root / "out.js").symlink_to(outside)
+    (root / "parts.txt").write_text("a.css\nout.js\n")
+    with pytest.raises(BuildError, match="not a regular file"):
+        assemble(root)
+
+
+def test_a_manifest_that_is_not_utf8_is_a_build_error(tmp_path: Path) -> None:
+    root = _sources(tmp_path, {"a.css": b"x\n"})
+    (root / "parts.txt").write_bytes(b"a.css\n\xff\n")
+    with pytest.raises(BuildError, match="not UTF-8"):
         assemble(root)
 
 

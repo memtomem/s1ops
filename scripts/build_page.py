@@ -13,48 +13,63 @@ commit both. Standard library only.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "web" / "page"
-MANIFEST = SOURCES / "parts.txt"
+MANIFEST_NAME = "parts.txt"
 PAGE = ROOT / "src" / "s1ops" / "web" / "static" / "index.html"
+# A part's name: `/`-separated segments of letters, digits, `.`, `_` and `-`, none of them `.` or
+# `..`, so a name means one file under the sources on every platform (no `\`, drive or `./`).
+SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 
 
 class BuildError(Exception):
     pass
 
 
-def part_names(manifest: Path = MANIFEST) -> list[str]:
+def part_names(manifest: Path) -> list[str]:
     """The parts in page order: one relative path a line; blank lines and `#` comments are skipped."""
+    try:
+        text = manifest.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise BuildError(f"{manifest}: not UTF-8 ({e.reason} at byte {e.start})") from None
     names = []
-    for number, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), start=1):
+    for number, line in enumerate(text.splitlines(), start=1):
         name = line.strip()
         if not name or name.startswith("#"):
             continue
-        path = Path(name)
-        if path.is_absolute() or ".." in path.parts:
-            raise BuildError(f"{manifest}: line {number}: a part must be a path inside {manifest.parent}")
+        if not all(SEGMENT.fullmatch(s) and s not in (".", "..") for s in name.split("/")):
+            raise BuildError(f"{manifest}: line {number}: a part is a path inside {manifest.parent} "
+                             "of `/`-separated names (letters, digits, `.`, `_`, `-`)")
+        if name in names:
+            raise BuildError(f"{manifest}: line {number}: {name} is listed twice")
         names.append(name)
-    if len(set(names)) != len(names):
-        raise BuildError(f"{manifest}: a part is listed twice")
     return names
+
+
+def _files(sources: Path) -> set[str]:
+    """Every entry under the sources that is not a directory, links included, by its part name."""
+    found = set()
+    for p in sources.rglob("*"):
+        if p.is_symlink() or not p.is_dir():
+            found.add(p.relative_to(sources).as_posix())
+    return found - {MANIFEST_NAME}
 
 
 def assemble(sources: Path = SOURCES) -> bytes:
     """The page: every listed part's bytes, in order. Each part but the last ends with a newline."""
-    names = part_names(sources / "parts.txt")
-    listed = {Path(n) for n in names}
-    on_disk = {p.relative_to(sources) for p in sources.rglob("*") if p.is_file() and p.name != "parts.txt"}
-    unlisted = sorted(str(p) for p in on_disk - listed)
+    names = part_names(sources / MANIFEST_NAME)
+    unlisted = sorted(_files(sources) - set(names))
     if unlisted:
-        raise BuildError(f"{sources}: not in parts.txt: {', '.join(unlisted)}")
+        raise BuildError(f"{sources}: not in {MANIFEST_NAME}: {', '.join(unlisted)}")
     chunks = []
     for i, name in enumerate(names):
         path = sources / name
-        if not path.is_file():
-            raise BuildError(f"{path}: listed in parts.txt but not a file")
+        if path.is_symlink() or not path.is_file():
+            raise BuildError(f"{path}: listed in {MANIFEST_NAME} but not a regular file")
         data = path.read_bytes()
         if i + 1 < len(names) and not data.endswith(b"\n"):
             raise BuildError(f"{path}: must end with a newline")

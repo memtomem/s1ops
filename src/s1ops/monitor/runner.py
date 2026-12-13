@@ -110,6 +110,12 @@ class Backend(Protocol):
     questions, *, model_requested) -> FanOutResult` and `max_fan_out` (the most questions one request
     may carry), and may define `check_fan_out(state, questions)`, raising `ValueError` for a request
     it cannot send; `run_batch(fan_out=True)` uses them.
+
+    A backend is trusted with the contents of what it returns. `run_batch` copies only the answer keys
+    (`ANSWER_KEYS`) and a failure's `error_code`, and checks that a record holding them reads back, but
+    it does not compare an answer's options or levels with the question asked, nor tell a code from
+    text that looks like one. The shipped backends do both; a custom backend that puts `state` text into
+    an answer or a code writes it to the records.
     """
 
     def infer(

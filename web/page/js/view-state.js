@@ -268,7 +268,7 @@
         compare_records: {file: "records_kev.jsonl", views: "Compare (shadow)", producer: "s1 probe against the shadow model"},
         judge_grades: {file: "judge_grades.jsonl", views: "Compare (judge audit)", producer: "your judge and human grades"},
         records_canary: {file: "records_canary.jsonl", views: "Drift", producer: "s1 probe on current traffic"},
-        policy: {file: "policy.json", views: "Drift (escalation rate)", producer: "s1 policy tune"},
+        policy: {file: "policy.json", views: "Simulator (current policy), Drift (escalation rate), Checkpoints", producer: "s1 policy tune"},
       };
     }
 

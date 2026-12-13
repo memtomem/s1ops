@@ -174,6 +174,9 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     ws = generate_workspace(root / "w")
     client = TestClient(create_app(workspace_dir=root / "w"))
     cat = TestClient(create_app(workspace_dir=root / "w", records_path=ws["records_categorical"], fits_path=ws["fits_categorical"]))
+    # The demo's choice and score policies, so the simulator's current-policy table is drawn for them.
+    cat_policy = TestClient(create_app(workspace_dir=root / "w", records_path=ws["records_categorical"], fits_path=ws["fits_categorical"],
+                                       policy_path=ws["policy_categorical"]))
 
     def get(c: TestClient, url: str, **params) -> dict:
         r = c.get(url, params=params)
@@ -242,6 +245,7 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
         "policy-noul": {"/api/simulate-policy": get(client, "/api/simulate-policy")},
         "policy-choice": {"/api/simulate-policy": get(cat, "/api/simulate-policy", primitive="choice")},
         "policy-score": {"/api/simulate-policy": get(cat, "/api/simulate-policy", primitive="score")},
+        "policy-choice-current": {"/api/simulate-policy": get(cat_policy, "/api/simulate-policy", primitive="choice")},
         "lint": {"/api/lint": lint},
         "lint-filled": {"/api/lint": lint_filled},
         "lint-file-level": {"/api/lint": lint_file_level},
@@ -282,6 +286,7 @@ LOADERS = {
     "policy-noul": "loadPolicy",
     "policy-choice": "loadPolicy",
     "policy-score": "loadPolicy",
+    "policy-choice-current": "loadPolicy",
     "lint": "loadLint",
     "lint-filled": "loadLint",
     "lint-file-level": "loadLint",

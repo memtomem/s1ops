@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import threading
 import time
@@ -77,6 +78,15 @@ def workspace(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(scope="session")
 def workbench(workspace: Path) -> Iterator[str]:
     yield from _serve(create_app(workspace_dir=workspace))
+
+
+@pytest.fixture()
+def own_workbench(workspace: Path, tmp_path: Path) -> Iterator[tuple[str, Path]]:
+    """A workbench over a copy of the workspace, for a test that writes files into it."""
+    root = tmp_path / "demo"
+    shutil.copytree(workspace, root)
+    for url in _serve(create_app(workspace_dir=root)):
+        yield url, root
 
 
 @pytest.fixture(scope="session")

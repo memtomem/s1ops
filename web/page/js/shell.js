@@ -547,6 +547,7 @@
       if (el.dataset.act === "skip-main") skipToMain();
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
+      if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();
       if (el.dataset.act === "project-open") {

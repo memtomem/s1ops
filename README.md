@@ -498,6 +498,8 @@ uv run playwright install chromium        # or S1_E2E_CHANNEL=chrome with Chrome
 uv run pytest e2e
 ```
 
+That workflow also compares each view, in both themes, with a reference picture in `e2e/baseline/` (`e2e/test_visual.py`; the time a view loaded and the workspace's temporary folder are covered first). A picture depends on the fonts and browser that drew it, so the references are taken on that workflow's Linux runner and compared only there (`S1_E2E_VISUAL`); a local run skips them. After a change to how the page looks, run the E2E workflow by hand on the branch with `update_baseline` checked, download its `e2e-baseline` artifact, and commit its files into `e2e/baseline/`.
+
 ---
 
 ## License

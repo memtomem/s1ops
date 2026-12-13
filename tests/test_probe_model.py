@@ -109,6 +109,25 @@ def test_mock_refuses_an_empty_model_before_anything_exists(tmp_path, capsys, gi
     assert not ledger.parent.exists()  # so no journal, `.lock` or output either
 
 
+@pytest.mark.parametrize(
+    "given, flag",
+    [(("--model", "local model"), "--model"), (("--model", "m", "--served-model=-x"), "--served-model")],
+    ids=["model", "served-model"],
+)
+def test_mock_refuses_a_name_no_record_could_hold_before_anything_exists(tmp_path, capsys, given, flag) -> None:
+    rc, _, ledger = _probe(tmp_path, *given)
+    assert rc == 1
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith(f"s1: {flag} must be a model name for --backend mock")
+    assert not ledger.parent.exists()
+
+
+def test_mock_takes_a_served_name_for_a_requested_name_no_record_could_hold(tmp_path, capsys) -> None:
+    rc, out, _ = _probe(tmp_path, "--model", "local model", "--served-model", "kev-1.1")
+    assert rc == 0
+    assert _models(out) == [("local model", "kev-1.1")]
+
+
 @pytest.mark.parametrize("value", ["", None, 7, b"m"], ids=["empty", "none", "int", "bytes"])
 def test_run_batch_refuses_a_name_read_records_would_refuse(tmp_path, value) -> None:
     class NeverCalled(DeterministicMockBackend):

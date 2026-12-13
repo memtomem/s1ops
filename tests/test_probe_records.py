@@ -274,10 +274,84 @@ def test_a_failure_record_keeps_a_code_the_reader_takes(tmp_path: Path) -> None:
     assert records[0]["error_code"] == "timeout"
 
 
-def test_an_integer_code_is_left_as_the_reader_takes_it(tmp_path: Path) -> None:
-    records, _ = _run(tmp_path, Custom(error=BackendError(7, sent=None)))
-    assert records[0]["error_code"] == 7
-    read_row(json.dumps(records[0], sort_keys=True), 1, None)
+CODE_64 = "a" + "b._:-" * 12 + "ccc"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [7, "", "has space", RAW, CODE_64 + "x", "timeout\n", "time\ud800out"],
+    ids=["int", "empty", "space", "raw-state", "65-chars", "trailing-newline", "lone-surrogate"],
+)
+def test_a_code_that_is_not_a_code_is_recorded_as_invalid_response(tmp_path: Path, code) -> None:
+    records, journal = _run(tmp_path, Custom(error=BackendError(code, sent=True, usage_usd=COST)))
+    assert (records[0]["model_served"], records[0]["error_code"]) == (None, "invalid_response")
+    assert RAW not in json.dumps(records)
+    assert [(e["outcome"], e["usd"]) for e in journal if e["event"] == "settle"] == [("measured", COST)]
+
+
+@pytest.mark.parametrize("code", ["timeout", CODE_64], ids=["timeout", "64-chars"])
+def test_a_code_is_recorded_as_given(tmp_path: Path, code) -> None:
+    assert len(CODE_64) == 64
+    records, _ = _run(tmp_path, Custom(error=BackendError(code, sent=None)))
+    assert records[0]["error_code"] == code
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param({"latency_ms": -1.0}, id="latency-negative"),
+        pytest.param({"latency_ms": True}, id="latency-bool"),
+        pytest.param({"latency_ms": "5"}, id="latency-str"),
+        pytest.param({"latency_ms": None}, id="latency-none"),
+        pytest.param({"latency_ms": 10**400}, id="latency-past-float"),
+        pytest.param({"model_served": None}, id="served-none"),
+        pytest.param({"model_served": RAW}, id="served-raw-state"),
+        pytest.param({"model_served": "-lead"}, id="served-leading-dash"),
+        pytest.param({"model_served": "m" * 129}, id="served-129-chars"),
+    ],
+)
+def test_a_model_or_latency_build_record_refuses_is_recorded_as_invalid_response(tmp_path: Path, response: dict) -> None:
+    backend = Custom(**response)
+    records, journal = _run(tmp_path, backend, max_retries=2)
+    assert backend.calls == 1
+    assert [(r["model_served"], r["error_code"]) for r in records] == [(None, "invalid_response")]
+    assert "latency_ms" not in records[0] and "p" not in records[0] and RAW not in json.dumps(records)
+    settled = [e for e in journal if e["event"] == "settle"]
+    assert [(e["outcome"], e["usd"]) for e in settled] == [("measured", COST)]
+    assert "model_served" not in settled[0]
+
+
+@pytest.mark.parametrize("response", [{"latency_ms": -1.0}, {"model_served": None}], ids=["latency", "served"])
+def test_a_refused_model_or_latency_without_a_cost_is_charged_its_reservation(tmp_path: Path, response: dict) -> None:
+    backend = Custom(cost_usd=None, **response)
+    records, journal = _run(tmp_path, backend, max_retries=2)
+    assert backend.calls == 1 and records[0]["error_code"] == "invalid_response"
+    settled = [e for e in journal if e["event"] == "settle"]
+    reserved = [e for e in journal if e["event"] == "reserve"]
+    assert [(e["outcome"], e["usd"]) for e in settled] == [("unknown", reserved[0]["worst_usd"])]
+
+
+@pytest.mark.parametrize("response", [{"latency_ms": -1.0}, {"model_served": None}], ids=["latency", "served"])
+def test_a_refused_model_or_latency_with_a_cost_the_ledger_refuses_stops_the_run(tmp_path: Path, response: dict) -> None:
+    seen: list[dict] = []
+    with pytest.raises(ValueError, match="^usd must be a finite non-negative number$"):
+        _run(tmp_path, Custom(cost_usd=math.nan, **response), on_record=seen.append)
+    assert seen == []
+    events = [json.loads(line)["event"] for line in (tmp_path / "journal.jsonl").read_text().splitlines()]
+    assert events == ["reserve"]
+
+
+@pytest.mark.parametrize("latency", [0, 0.0, -0.0], ids=["int-zero", "zero", "negative-zero"])
+def test_a_zero_latency_is_kept(tmp_path: Path, latency) -> None:
+    records, _ = _run(tmp_path, Custom(latency_ms=latency))
+    assert records[0]["latency_ms"] == 0 and type(records[0]["latency_ms"]) is type(latency) and "error_code" not in records[0]
+
+
+@pytest.mark.parametrize("name", ["jev-1.14.0", "jaredpalmer/kev-0.8b", "m" * 128])
+def test_a_model_name_is_kept(tmp_path: Path, name: str) -> None:
+    records, journal = _run(tmp_path, Custom(model_served=name))
+    assert records[0]["model_served"] == name and records[0]["p"] == 0.6
+    assert [e.get("model_served") for e in journal if e["event"] == "settle"] == [name]
 
 
 def test_an_overrun_on_an_unreadable_response_records_it_and_then_stops(tmp_path: Path) -> None:

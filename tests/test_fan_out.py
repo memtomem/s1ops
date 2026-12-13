@@ -634,6 +634,48 @@ def test_a_latency_that_is_not_a_number_fails_every_question(tmp_path: Path, lat
     assert [e["outcome"] for e in events if e["event"] == "settle"] == ["measured"]
 
 
+@pytest.mark.parametrize("bad", [{"latency": -1.0}, {"model": RAW}], ids=["latency", "served"])
+def test_a_bad_request_field_voids_a_question_s_own_failure_too(tmp_path: Path, bad) -> None:
+    fan = Fan(result(P, BackendError("refusal", sent=True), S, **bad))
+    records, events, journal = _run(tmp_path, fan, max_retries=2)
+    assert fan.calls == [3]
+    assert [r["error_code"] for r in records] == ["invalid_response"] * 3
+    settled = [e for e in events if e["event"] == "settle"]
+    assert [e["outcome"] for e in settled] == ["measured"] and "model_served" not in settled[0]
+    assert RAW not in journal.read_text()
+
+
+class Alone:
+    """One question at a time, with a response or an error given."""
+
+    def __init__(self, reply) -> None:
+        self.reply = reply
+
+    def infer(self, state, question, *, model_requested):
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return runner.BackendResponse(**self.reply)
+
+
+@pytest.mark.parametrize(
+    "alone, together",
+    [
+        ({"model_served": RAW, "answer": P, "cost_usd": 1e-7, "latency_ms": 3.0}, result(P, model=RAW)),
+        ({"model_served": "m-1", "answer": P, "cost_usd": 1e-7, "latency_ms": -1.0}, result(P, latency=-1.0)),
+        (BackendError(RAW, sent=True, usage_usd=1e-7), result(BackendError(RAW, sent=True))),
+        (BackendError(7, sent=True, usage_usd=1e-7), result(BackendError(7, sent=True))),
+    ],
+    ids=["served", "latency", "code-text", "code-int"],
+)
+def test_asked_alone_and_together_record_a_bad_field_alike(tmp_path: Path, alone, together) -> None:
+    states, questions = [{"item_id": "i", "state": "s"}], {"a": NOUL}
+    with Ledger(tmp_path / "one.jsonl", cap_usd=1.0) as ledger:
+        single = run_batch(states, questions, backend=Alone(alone), ledger=ledger, model_requested="m")
+    packed, _, _ = _run(tmp_path, Fan(together), states=states, questions=questions, name="many.jsonl")
+    assert single == packed
+    assert single[0]["error_code"] == "invalid_response"
+
+
 @pytest.mark.parametrize("fan_out", [False, True])
 @pytest.mark.parametrize("exc", [RuntimeError("hook"), KeyboardInterrupt()], ids=["error", "interrupt"])
 def test_an_attempt_hook_that_raises_leaves_no_reservation_open(tmp_path: Path, fan_out, exc) -> None:

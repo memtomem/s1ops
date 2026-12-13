@@ -544,13 +544,18 @@ def create_app(
         if use_calib is None:
             tuned = tuned_rows(records)[chosen_grp.key]
             use_calib = any(has_calib(r.raw, chosen_grp.primitive) for r in tuned)
+        group_fit = None
         if use_calib:
             # What `s1 policy tune --use-calib` refuses: a record tuned on its raw distribution, or a
             # group calibrated through more than one fit.
             try:
-                tuned_fit_sha256(chosen_grp, tuned_rows(records)[chosen_grp.key])
+                group_fit = tuned_fit_sha256(chosen_grp, tuned_rows(records)[chosen_grp.key])
             except CalibInputError as e:
                 raise HTTPException(status_code=400, detail=f"{rec_file.name}: {e}") from None
+        # The policy file the workbench reads, as the drift and checkpoint views do: a malformed one
+        # is a 400 naming it, a missing one leaves `current_policy` null.
+        pol_file = _policy_file()
+        policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
 
         # The threshold counts what an `error_budget` policy routes, as `s1 policy tune` tunes it
         # (`--noul-routing threshold` for noul; a choice or score tie at the top escalates).
@@ -594,6 +599,24 @@ def create_app(
                 "swept_bands": None,
             },
         }
+        current = None
+        if policies is not None:
+            entry = next((e for e in policies if (e.question_id, e.model_served, e.primitive) == chosen_grp.key), None)
+            current = {
+                "file": pol_file.name,
+                "policy": entry.to_dict() if entry is not None else None,
+                # Whether the policy routes the distribution simulated here: the same choice of raw
+                # or calibrated, and, for a policy that names its fit, that fit (what the gate and
+                # the reports require of a record).
+                "same_distribution": None
+                if entry is None
+                else entry.calibrated == use_calib and (not entry.calibrated or entry.fit_sha256 is None or entry.fit_sha256 == group_fit),
+                "group_fit_sha256": group_fit,
+                # The policy's own band under this response's costs (noul band policies routing this
+                # distribution only), counted as `active_band` is.
+                "band": None,
+            }
+        out["current_policy"] = current
         if chosen_grp.primitive != "noul":
             # An escalation band is a noul rule (`policy tune` compiles none for choice or score):
             # binarizing a choice or score label here would report metrics of no policy.
@@ -621,6 +644,10 @@ def create_app(
         swept = sweep(dev_records, band_grid(0.10), prices)
         recommended = choose(swept, metric="f1", max_escalation_rate=0.35)
         out["active_band"] = active_res.as_row() if active_res else None
+        cur = current["policy"] if current is not None else None
+        if cur is not None and current["same_distribution"] and cur["mode"] == "escalation_band":
+            cur_res = evaluate_band(dev_records, Band(cur["band_lo"], cur["band_hi"]), prices)
+            current["band"] = cur_res.as_row() if cur_res else None
         out["recommended_band_under_35pct_esc"] = recommended.as_row() if recommended else None
         out["pareto_frontier"] = [r.as_row() for r in pareto(swept, metric="f1")]
         out["display"]["swept_bands"] = [r.as_row() for r in swept]

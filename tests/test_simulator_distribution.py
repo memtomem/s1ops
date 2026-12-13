@@ -57,7 +57,12 @@ def test_explicit_raw_on_calibrated_records_equals_the_same_records_without_cali
     calibrated = _get(Path(demo["records"]))
     assert calibrated.json()["distribution"] == "calibrated"
     raw = _get(Path(demo["records"]), use_calib=False)
-    assert raw.status_code == 200 and raw.json() == _get(stripped).json()
+    assert raw.status_code == 200
+    # The demo's policy.json is calibrated, so it is named and not compared; the stripped workspace has none.
+    without = {k: v for k, v in raw.json().items() if k != "current_policy"}
+    assert without == {k: v for k, v in _get(stripped).json().items() if k != "current_policy"}
+    assert raw.json()["current_policy"]["same_distribution"] is False and raw.json()["current_policy"]["band"] is None
+    assert _get(stripped).json()["current_policy"] is None
     assert raw.json()["threshold_curve"] != calibrated.json()["threshold_curve"]
 
 

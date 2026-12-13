@@ -823,12 +823,13 @@ def test_apply_recommended_band_button_respects_active_and_slider_bounds(payload
     assert f'data-act="policy-apply-band" data-lo="{rec["lo"]}" data-hi="{rec["hi"]}">Apply recommended band</button>' in html
     assert "Active in simulator" not in html
     # When active matches recommended, show the active badge instead of the button.
-    same = {**d, "active_band": rec}
+    # (Without the current policy, whose band has a button of its own.)
+    same = {**d, "active_band": rec, "current_policy": None}
     same_html = _view(same)["html"]
     assert "Active in simulator" in same_html and 'data-act="policy-apply-band"' not in same_html
     # Outside the sliders' representable range (0.0 or 1.0), omit the button so it never silently clamps.
     for lo, hi in ((0.0, 0.3), (0.3, 1.0)):
-        oob = {**d, "recommended_band_under_35pct_esc": {**rec, "lo": lo, "hi": hi, "band": f"[{lo}, {hi})"}}
+        oob = {**d, "recommended_band_under_35pct_esc": {**rec, "lo": lo, "hi": hi, "band": f"[{lo}, {hi})"}, "current_policy": None}
         assert 'data-act="policy-apply-band"' not in _view(oob)["html"]
 
 

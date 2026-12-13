@@ -363,6 +363,81 @@
           <div class="panel-block scroll-table">${tableHtml(tables.bands.spec, tables.bands.rows, tstate)}</div>`;
     }
 
+    // A served difference with its sign; "N/A" when either side is not a number.
+    function fmtChange(a, b, digits) {
+      const v = finite(a) - finite(b);
+      return Number.isFinite(v) ? (v > 0 ? "+" : v < 0 ? "\u2212" : "\u00b1") + Math.abs(v).toFixed(digits) : "N/A";
+    }
+
+    // Whether the band sliders can show this band: inside their ranges and on their 0.05 step.
+    function bandOnSliders(lo, hi) {
+      const b = bandSliderBounds();
+      return typeof lo === "number" && typeof hi === "number" && lo <= hi &&
+        lo >= b.loMin && lo <= b.loMax && hi >= b.hiMin && hi <= b.hiMax && bandStep(lo) === lo && bandStep(hi) === hi;
+    }
+
+    // The policy the workbench's policy file holds for the simulated group, beside the simulation
+    // (`current_policy`). The page words the served facts: whether the policy routes the simulated
+    // distribution is the server's `same_distribution`, and the band's numbers are its `band`, counted
+    // as the active band is; the only arithmetic here is the change between the two served rows.
+    function currentPolicyHtml(d) {
+      const cp = d.current_policy;
+      const head = `<h3 class="section-head">Current Policy</h3>`;
+      if (!cp || typeof cp !== "object") {
+        return `${head}<div class="sub">No policy file was read, so there is no current policy to compare with.</div>`;
+      }
+      const p = cp.policy;
+      if (!p || typeof p !== "object") {
+        return `${head}<div class="sub">${esc(cp.file)} has no policy for this group.</div>`;
+      }
+      const fitOf = sha => (sha ? ` (fit ${esc(sha)})` : "");
+      const facts = `<div class="sub">${esc(cp.file)}: mode ${esc(p.mode)}, policy_sha256 <code>${esc(p.policy_sha256)}</code>, tuned on ${p.calibrated ? "calibrated" : "raw"} probabilities${p.calibrated ? fitOf(p.fit_sha256) : ""}.</div>`;
+      if (cp.same_distribution !== true) {
+        return `${head}${facts}
+            <div><span class="badge badge-warn">Not compared</span> This simulation is on ${esc(d.distribution || "unknown")} probabilities${d.distribution === "calibrated" ? fitOf(cp.group_fit_sha256) : ""}, which the policy does not route, so its numbers are not set beside the simulator's.</div>`;
+      }
+      if (p.mode !== "escalation_band") {
+        const t = d.tuned_threshold || {};
+        return `${head}${facts}
+            <table class="facts">
+              <thead><tr><td></td><th scope="col">Current policy</th><th scope="col">Simulator</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Threshold</th><td class="mono num">${esc(fmtNum(p.threshold, 4))}</td><td class="mono num">${esc(fmtNum(t.threshold, 4))}</td></tr>
+                <tr><th scope="row">Error budget</th><td class="mono num">${esc(fmtNum(p.error_budget, 2))}</td><td class="mono num">${esc(fmtNum(t.error_budget, 2))}</td></tr>
+              </tbody>
+            </table>
+            <div class="sub">The policy routes by its threshold (mode error_budget); the simulator's is the one tuned for the budget set above.</div>`;
+      }
+      const cutoff = typeof p.band_lo === "number" && p.band_lo === p.band_hi;
+      const what = cutoff
+        ? `One cutoff at ${esc(fmtNum(p.band_lo, 4))} (as <code>--max-false-pass</code> writes it): it passes p &ge; ${esc(fmtNum(p.band_lo, 4))} and escalates nothing.`
+        : `Band [${esc(fmtNum(p.band_lo, 4))}, ${esc(fmtNum(p.band_hi, 4))}): escalates p in it.`;
+      const sliders = bandOnSliders(p.band_lo, p.band_hi)
+        ? `<button type="button" class="tool" data-act="policy-apply-band" data-lo="${Number(p.band_lo)}" data-hi="${Number(p.band_hi)}">Set the sliders to the current band</button>`
+        : `<div class="sub">The sliders cannot show this band: they cover lo 0.05 to 0.90 and hi 0.10 to 0.95 in steps of 0.05.</div>`;
+      const cur = cp.band, act = d.active_band;
+      if (!cur || typeof cur !== "object" || !act || typeof act !== "object") {
+        return `${head}${facts}<div class="sub">${what}</div><div class="sub">No band result to compare.</div>${sliders}`;
+      }
+      const row = (name, key, digits, fmt) => `<tr><th scope="row">${name}</th><td class="mono num">${esc(fmt(cur[key]))}</td><td class="mono num">${esc(fmt(act[key]))}</td><td class="mono num">${esc(fmtChange(act[key], cur[key], digits))}</td></tr>`;
+      const num = digits => v => fmtNum(v, digits);
+      return `${head}${facts}
+            <div class="sub">${what}</div>
+            <table class="facts">
+              <thead><tr><td></td><th scope="col">Current policy</th><th scope="col">Active band</th><th scope="col">Change</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Band [lo, hi)</th><td class="mono">${esc(cur.band)}</td><td class="mono">${esc(act.band)}</td><td></td></tr>
+                ${row("Escalation rate", "escalation_rate", 3, num(3))}
+                ${row("Escalated", "escalated", 0, num(0))}
+                ${row("Accuracy", "accuracy", 3, num(3))}
+                ${row("F1", "f1", 3, num(3))}
+                ${row("Batch cost ($)", "cost_usd", 4, num(4))}
+              </tbody>
+            </table>
+            <div class="sub">Both bands counted on this group's records at the costs set above; the change is the active band's value less the current policy's.</div>
+            ${sliders}`;
+    }
+
     // Each simulator request takes a number; a response (or error) for an older request is
     // dropped, so a slow answer for the previous group never overwrites the current one.
     let policySeq = 0;
@@ -427,6 +502,7 @@
             ${distLine}
             <div class="sub">${d.band_supported ? 'No band result for this group.' : 'Escalation bands are noul-only; this group routes by an error-budget threshold on its top probability.'}</div>
             <div class="grid-3">${thresholdHtml}</div>
+            ${currentPolicyHtml(d)}
             ${curveHtml}
           </div>
         `;
@@ -459,6 +535,7 @@
             </div>
             ${thresholdHtml}
           </div>
+          ${currentPolicyHtml(d)}
           ${policyBandHtml(d, tables, TSTATE)}
           ${curveHtml}
         </div>

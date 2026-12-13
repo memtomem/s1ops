@@ -1,0 +1,87 @@
+    /* Policy simulator. */
+    .policy-charts { align-items: start; }
+    .policy-rec {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .card h3.section-head {
+      margin-top: 24px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-subtle);
+    }
+    /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
+    .card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    table.facts {
+      width: 100%;
+      margin: 8px 0 10px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    table.facts th, table.facts td { padding: 8px 12px; }
+    table.facts td.num { text-align: right; }
+    table.facts tbody tr:last-child th,
+    table.facts tbody tr:last-child td { border-bottom: none; }
+    .scroll-table .tk-body { max-height: 430px; overflow: auto; }
+    .scroll-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: var(--panel-alt);
+      box-shadow: 0 1px 0 var(--border);
+    }
+    @media (max-width: 860px) {
+      header { flex-wrap: wrap; padding: 10px 16px; gap: 10px; }
+      .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content 1fr; }
+      nav.views {
+        position: static;
+        max-height: none;
+        min-height: 0;
+        flex-direction: row;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 8px 12px;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        gap: 4px;
+      }
+      nav.views button { white-space: nowrap; flex: none; padding: 7px 10px; }
+      nav.views button[aria-selected="true"] {
+        box-shadow: inset 0 -3px 0 var(--accent);
+      }
+      :root[data-scope="registry"] .layout { grid-template-rows: 1fr; }
+      nav.views .nav-section {
+        align-self: center;
+        margin: 0 4px 0 10px;
+        padding: 0 0 0 12px;
+        border-top: none;
+        border-left: 1px solid var(--border);
+        white-space: nowrap;
+      }
+      .filter-bar { padding: 8px 16px; }
+      .filter-bar.filter-off:has(#btn-clear-group[hidden]) :is(label[for="flt-group"], #flt-group) { display: none; }
+      .project-tools, .header-tools { max-width: 100%; }
+      main { padding: 16px 16px 40px; }
+      .card { padding: 16px; }
+      input.tk-filter { width: 150px; }
+    }
+    @media (forced-colors: active) {
+      .project-form input[type="text"]:focus,
+      select:focus,
+      input[type="number"]:focus,
+      input.tk-filter:focus {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+      }
+      .review-options input[type="radio"]:checked + label,
+      .review-strip button[aria-current="true"] {
+        outline: 2px solid Highlight;
+        outline-offset: 1px;
+      }
+    }

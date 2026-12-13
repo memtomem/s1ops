@@ -1,0 +1,201 @@
+  </style>
+</head>
+<body>
+  <button type="button" class="skip-link" data-act="skip-main">Skip to main content</button>
+  <header>
+    <div class="brand">
+      <span class="brand-badge">s1ops</span>
+      <h1>System 1 Typed Decision LLMOps Workbench</h1>
+      <span class="brand-beta">Beta</span>
+    </div>
+    <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
+    <div class="header-tools">
+      <div class="meta-bar" id="overview-meta">Loading workspace...</div>
+      <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark">Theme: system</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="views" role="tablist" aria-label="Workbench views" aria-orientation="vertical">
+      <button type="button" role="tab" id="nav-overview" data-view="overview" aria-controls="tab-overview" aria-selected="true" tabindex="0"><span class="nav-step">0</span>Overview</button>
+      <span class="nav-section" id="navsec-route" aria-hidden="true">Calibrate &amp; route</span>
+      <button type="button" role="tab" id="nav-calib" data-view="calib" aria-controls="tab-calib" aria-selected="false" tabindex="-1" aria-describedby="navsec-route"><span class="nav-step">1</span>Calibration &amp; Noise Floor</button>
+      <button type="button" role="tab" id="nav-policy" data-view="policy" aria-controls="tab-policy" aria-selected="false" tabindex="-1" aria-describedby="navsec-route"><span class="nav-step">2</span>Threshold &amp; Escalation Simulator</button>
+      <span class="nav-section" id="navsec-questions" aria-hidden="true">Questions &amp; labels</span>
+      <button type="button" role="tab" id="nav-lint" data-view="lint" aria-controls="tab-lint" aria-selected="false" tabindex="-1" aria-describedby="navsec-questions"><span class="nav-step">3</span>Question Lint &amp; Probe Coherence</button>
+      <button type="button" role="tab" id="nav-slices" data-view="slices" aria-controls="tab-slices" aria-selected="false" tabindex="-1" aria-describedby="navsec-questions"><span class="nav-step">4</span>Slices &amp; Blind Label Audit</button>
+      <span class="nav-section" id="navsec-models" aria-hidden="true">Models over time</span>
+      <button type="button" role="tab" id="nav-compare" data-view="compare" aria-controls="tab-compare" aria-selected="false" tabindex="-1" aria-describedby="navsec-models"><span class="nav-step">5</span>Shadow Compare &amp; Judge Audit</button>
+      <button type="button" role="tab" id="nav-drift" data-view="drift" aria-controls="tab-drift" aria-selected="false" tabindex="-1" aria-describedby="navsec-models"><span class="nav-step">6</span>Drift &amp; Canary Monitor</button>
+      <button type="button" role="tab" id="nav-checkpoints" data-view="checkpoints" aria-controls="tab-checkpoints" aria-selected="false" tabindex="-1" aria-describedby="navsec-models"><span class="nav-step">7</span>Checkpoints &amp; Training Runs</button>
+      <span class="nav-section" id="navsec-review" aria-hidden="true">Human review</span>
+      <button type="button" role="tab" id="nav-review" data-view="review" aria-controls="tab-review" aria-selected="false" tabindex="-1" aria-describedby="navsec-review"><span class="nav-step">8</span>Blind Sheet Review</button>
+    </nav>
+    <div class="content">
+      <div class="filter-bar" id="filter-bar">
+        <label for="flt-group">Group (question_id · model_served · primitive)</label>
+        <select id="flt-group" aria-describedby="flt-note"><option value="">All labeled groups</option></select>
+        <span class="filter-note" id="flt-note" aria-live="polite"></span>
+        <button type="button" class="tool" id="btn-clear-group" hidden>Clear group</button>
+        <button type="button" class="tool" id="btn-refresh">Refresh</button>
+        <span class="loaded-at" id="loaded-at" role="status"></span>
+      </div>
+  <main id="main-content">
+    <section id="tab-overview" class="tab-pane active" role="tabpanel" aria-labelledby="nav-overview">
+      <div id="check-announcement" class="sr-only" role="status"></div>
+      <div id="overview-status"></div>
+      <div id="overview-container">Loading overview...</div>
+    </section>
+
+    <section id="tab-calib" class="tab-pane" role="tabpanel" aria-labelledby="nav-calib">
+      <div class="controls">
+        <div class="control-group">
+          <label for="inp-nboot">Bootstrap resamples (n_boot, for the metric CIs)</label>
+          <select id="inp-nboot" data-act="calib-nboot">
+            <option value="100">100</option>
+            <option value="200" selected>200</option>
+            <option value="500">500</option>
+            <option value="1000">1000</option>
+            <option value="2000">2000</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label for="inp-cbins">Reliability bins (diagram and bin table)</label>
+          <select id="inp-cbins" data-act="calib-cbins">
+            <option value="mass" selected>Equal mass (10 quantile bins)</option>
+            <option value="width">Equal width (10 bins of 0.1)</option>
+          </select>
+        </div>
+      </div>
+      <div id="calib-container">Loading calibration audit...</div>
+    </section>
+
+    <section id="tab-policy" class="tab-pane" role="tabpanel" aria-labelledby="nav-policy">
+      <div class="controls">
+        <div class="control-group">
+          <label for="inp-group">Group (question_id · model_served · primitive)</label>
+          <select id="inp-group"><option value="">Default group (first noul, else first)</option></select>
+        </div>
+        <div class="control-group">
+          <label for="inp-dist">Probabilities</label>
+          <select id="inp-dist">
+            <option value="">Auto (calibrated when the group has calib)</option>
+            <option value="false">Raw</option>
+            <option value="true">Calibrated (s1 apply output)</option>
+          </select>
+        </div>
+        <div class="control-group band-control">
+          <label>band_lo (Auto-FALSE below): <span id="lbl-tau-low">0.25</span></label>
+          <input type="range" id="inp-tau-low" aria-label="band_lo (Auto-FALSE below)" min="0.05" max="0.90" step="0.05" value="0.25" />
+        </div>
+        <div class="control-group band-control">
+          <label>band_hi (Auto-TRUE at/above): <span id="lbl-tau-high">0.75</span></label>
+          <input type="range" id="inp-tau-high" aria-label="band_hi (Auto-TRUE at/above)" min="0.10" max="0.95" step="0.05" value="0.75" />
+        </div>
+        <div class="control-group">
+          <label for="inp-cost-s1">System 1 Cost ($/call)</label>
+          <input type="number" id="inp-cost-s1" value="0.00004" step="0.00001" min="0" />
+        </div>
+        <div class="control-group">
+          <label for="inp-cost-s2">System 2 Escalation Cost ($/call)</label>
+          <input type="number" id="inp-cost-s2" value="0.004" step="0.001" min="0.0001" />
+        </div>
+        <div class="control-group">
+          <label>Error budget (error rate among accepted answers)</label>
+          <input type="number" id="inp-err-budget" aria-label="Error budget (error rate among accepted answers)" value="0.10" step="0.02" min="0.01" max="0.50" />
+        </div>
+      </div>
+      <div id="policy-container">Loading policy simulation...</div>
+    </section>
+
+    <section id="tab-lint" class="tab-pane" role="tabpanel" aria-labelledby="nav-lint">
+      <div id="lint-container">Loading question lint and probe coherence...</div>
+    </section>
+
+    <section id="tab-slices" class="tab-pane" role="tabpanel" aria-labelledby="nav-slices">
+      <div class="controls">
+        <div class="control-group">
+          <label for="inp-fdrq">False discovery rate (q, for the error slices)</label>
+          <select id="inp-fdrq" data-act="slices-fdrq">
+            <option value="0.01">0.01</option>
+            <option value="0.05">0.05</option>
+            <option value="0.1" selected>0.10</option>
+            <option value="0.2">0.20</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label for="inp-topk">Label audit candidates (top_k)</label>
+          <select id="inp-topk" data-act="slices-topk">
+            <option value="15" selected>15</option>
+            <option value="30">30</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+      </div>
+      <div id="slices-container">Loading slice discovery and blind label audit...</div>
+    </section>
+
+    <section id="tab-compare" class="tab-pane" role="tabpanel" aria-labelledby="nav-compare">
+      <div id="compare-container">Loading multi-backend shadow comparison...</div>
+    </section>
+
+    <section id="tab-drift" class="tab-pane" role="tabpanel" aria-labelledby="nav-drift">
+      <div id="drift-container">Loading production canary drift monitor...</div>
+    </section>
+
+    <section id="tab-checkpoints" class="tab-pane" role="tabpanel" aria-labelledby="nav-checkpoints">
+      <div id="checkpoints-container">Loading checkpoints and training runs...</div>
+    </section>
+
+    <section id="tab-review" class="tab-pane" role="tabpanel" aria-labelledby="nav-review">
+      <div id="review-container">Loading the review sheet...</div>
+    </section>
+
+    <section id="tab-projects" class="tab-pane" aria-label="Projects">
+      <form id="form-project-add" class="card project-form" data-project-form="project-add" novalidate>
+        <h3>Add a project</h3>
+        <div class="project-fields">
+          <label for="inp-project-slug">Slug</label>
+          <input type="text" id="inp-project-slug" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <label for="inp-project-path">Workspace directory (absolute path on this computer)</label>
+          <input type="text" id="inp-project-path" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <label for="inp-project-name">Name (optional: the slug when empty)</label>
+          <input type="text" id="inp-project-name" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="project-actions"><button type="submit" class="tool project-submit">Add project</button></div>
+      </form>
+      <div id="projects-container">Loading the projects...</div>
+      <p id="projects-result" class="project-result" role="status" aria-label="Result of the last change" tabindex="0">No change sent yet: the registry's answer to one is written here.</p>
+      <dialog id="dlg-project-rename" class="project-dialog" aria-labelledby="dlg-project-rename-title" aria-describedby="dlg-project-rename-what">
+        <form class="project-form" data-project-form="project-rename" novalidate>
+          <h3 id="dlg-project-rename-title">Rename a project</h3>
+          <p id="dlg-project-rename-what"></p>
+          <div class="project-fields">
+            <label for="inp-project-rename">New name</label>
+            <input type="text" id="inp-project-rename" autocomplete="off" autocapitalize="none" spellcheck="false">
+          </div>
+          <div class="project-actions">
+            <button type="submit" class="tool project-submit">Rename</button>
+            <button type="button" class="tool" data-act="project-dialog-cancel">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="dlg-project-remove" class="project-dialog" aria-labelledby="dlg-project-remove-title" aria-describedby="dlg-project-remove-what">
+        <form class="project-form" data-project-form="project-remove" novalidate>
+          <h3 id="dlg-project-remove-title">Remove a project from the registry</h3>
+          <p id="dlg-project-remove-what"></p>
+          <div class="project-actions">
+            <button type="button" class="tool" data-act="project-dialog-cancel" autofocus>Cancel</button>
+            <button type="submit" class="tool project-submit">Remove the registration</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+  </main>
+    </div>
+  </div>
+  <div id="chart-tip" role="tooltip" hidden></div>
+
+
+  <script>

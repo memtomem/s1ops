@@ -1,0 +1,134 @@
+    /* Loading, empty and error states. */
+    .state-card {
+      border-style: dashed;
+      background: color-mix(in srgb, var(--panel) 65%, var(--panel-alt));
+      color: var(--muted);
+    }
+    .state-card strong { color: var(--text); }
+    .state-card code, .sub code, .calib-note code {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 1px 5px;
+      color: var(--text);
+    }
+    .skeleton {
+      height: 14px;
+      margin: 10px 0;
+      border-radius: 4px;
+      background: linear-gradient(90deg, var(--panel-alt), var(--border), var(--panel-alt));
+      background-size: 200% 100%;
+      animation: shimmer 1.4s ease-in-out infinite;
+    }
+    .skeleton.short { width: 40%; }
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .skeleton { animation: none; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .overview-grid .card {
+      margin-bottom: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 16px 18px;
+    }
+    .overview-grid .kpi { font-size: 26px; }
+    .check-panel {
+      padding: clamp(18px, 2.2vw, 26px);
+      border-top: 3px solid var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+    .check-head, .issue-row, .issue-actions { display: flex; align-items: center; gap: 12px; }
+    .check-head { justify-content: space-between; flex-wrap: wrap; }
+    .check-head h2 { font-size: clamp(19px, 1.9vw, 25px); letter-spacing: -0.025em; margin: 0; }
+    .check-head button {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+      font-weight: 600;
+      padding: 8px 16px;
+      min-height: 36px;
+    }
+    .check-head button:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+      color: var(--accent-text);
+    }
+    .check-progress { margin: 16px 0 20px; font-variant-numeric: tabular-nums; }
+    .check-progress progress,
+    progress.review-progress {
+      -webkit-appearance: none;
+      appearance: none;
+      display: block;
+      width: 100%;
+      height: 8px;
+      margin-bottom: 8px;
+      border: none;
+      border-radius: 999px;
+      background: var(--panel-alt);
+      overflow: hidden;
+      accent-color: var(--accent);
+    }
+    .check-progress progress::-webkit-progress-bar,
+    progress.review-progress::-webkit-progress-bar {
+      background: var(--panel-alt);
+      border-radius: 999px;
+    }
+    .check-progress progress::-webkit-progress-value,
+    progress.review-progress::-webkit-progress-value {
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 220ms ease;
+    }
+    .check-progress progress::-moz-progress-bar,
+    progress.review-progress::-moz-progress-bar {
+      background: var(--accent);
+      border-radius: 999px;
+    }
+    #overview-status .tk-title { display: none; }
+    #overview-status .tk-toolbar { justify-content: flex-end; }
+    .check-panel h3 { border-top: 1px solid var(--border-subtle); padding-top: 16px; }
+    .issue-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .issue-row {
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel-alt);
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .issue-row:has(.badge-err) { border-left-color: var(--err); }
+    .issue-row:has(.badge-warn) { border-left-color: var(--warn); }
+    .issue-row:has(.badge-info) { border-left-color: var(--accent); }
+    .issue-row:hover { background: var(--surface-hover); border-color: var(--border); }
+    .issue-row:has(.badge-err):hover { border-left-color: var(--err); }
+    .issue-row:has(.badge-warn):hover { border-left-color: var(--warn); }
+    .issue-info { flex: 1 1 250px; min-width: 0; overflow-wrap: anywhere; }
+    .issue-info strong { margin-right: 8px; font-weight: 650; }
+    .issue-info p { margin: 4px 0 0; }
+    .issue-actions { gap: 8px; }
+    .table-scroll {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background:
+        linear-gradient(90deg, var(--panel) 30%, transparent),
+        linear-gradient(90deg, transparent, var(--panel) 70%) 100% 0,
+        radial-gradient(farthest-side at 0 50%, var(--scroll-shade), transparent),
+        radial-gradient(farthest-side at 100% 50%, var(--scroll-shade), transparent) 100% 0;
+      background-repeat: no-repeat;
+      background-size: 36px 100%, 36px 100%, 12px 100%, 12px 100%;
+      background-attachment: local, local, scroll, scroll;
+    }
+    #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
+    a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }

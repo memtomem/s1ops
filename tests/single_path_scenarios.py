@@ -2,13 +2,15 @@
 
 The baseline was written by this module running against `src/` at f3faec1, before `fan_out` existed
 (`python -m tests.single_path_scenarios OUT` with that `src/` first on `PYTHONPATH`).
-`tests/test_fan_out.py` runs it against the current code and compares: records byte for byte, ledger
-events with only reservation ids (renumbered in order) and timestamps normalized.
+`tests/test_fan_out.py` runs it against the current code and compares the records and the ledger lines
+byte for byte, as written, after replacing only each line's reservation id (renumbered in order of first
+appearance) and timestamp value; a line without either is an error, not a pass.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -78,6 +80,10 @@ def _scenarios():
     )
 
 
+_ID = re.compile(r'"id": "([0-9a-f]{32})"')
+_TS = re.compile(r'"ts": [0-9.e+-]+')
+
+
 def run_all() -> dict:
     out = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -91,14 +97,14 @@ def run_all() -> dict:
                     run_batch(model_requested="m", ledger=ledger, on_record=records.append, sleep=lambda s: None, **kw)
                 except BudgetExceeded as e:
                     stopped = type(e).__name__
-            ids: dict[str, int] = {}
+            ids: dict[str, str] = {}
             events = []
             for line in journal.read_text().splitlines():
-                event = json.loads(line)
-                event.pop("ts", None)
-                if "id" in event:
-                    event["id"] = ids.setdefault(event["id"], len(ids))
-                events.append(json.dumps(event, sort_keys=True))
+                line, n_id = _ID.subn(lambda m: '"id": "%s"' % ids.setdefault(m.group(1), f"r{len(ids)}"), line)
+                line, n_ts = _TS.subn('"ts": 0', line)
+                if (n_id, n_ts) != (1, 1):
+                    raise AssertionError(f"{name}: a ledger line without exactly one id and one ts: {line}")
+                events.append(line)
             out[name] = {"records": [json.dumps(r, sort_keys=True) for r in records], "events": events, "stopped": stopped}
     return out
 

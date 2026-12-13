@@ -622,7 +622,7 @@ def test_a_code_that_is_not_a_code_never_reaches_a_record(tmp_path: Path, raised
     assert RAW not in json.dumps(records) and RAW not in journal.read_text()
 
 
-@pytest.mark.parametrize("latency", [RAW, {"state": RAW}, math.nan, -1.0, True, None])
+@pytest.mark.parametrize("latency", [RAW, {"state": RAW}, math.nan, -1.0, True, None, 10**400])
 def test_a_latency_that_is_not_a_number_fails_every_question(tmp_path: Path, latency) -> None:
     records, events, journal = _run(tmp_path, Fan(result(P, C, S, latency=latency)))
     assert [r["error_code"] for r in records] == ["invalid_response"] * 3

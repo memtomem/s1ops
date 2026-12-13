@@ -479,7 +479,12 @@ def _failed_record(envelope: Mapping[str, Any], error_code: object, tail: Mappin
 
 
 def _latency_ok(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:  # an int past the float range
+        return False
 
 
 def _row_tasks(item: Mapping[str, Any], work_questions: Sequence[ProbeTask]) -> list[ProbeTask]:
@@ -944,10 +949,8 @@ def _run_fan_out_request(
         sleep(wait)
         attempt += 1
 
-    if records is None:
-        # The first reservation of a retry was refused before anything was built: the last attempt's failure.
-        assert error is not None
-        records = [_failed_record(envelope, error.error_code, tail) for _, envelope, tail in parts]
+    # Every attempt builds its records before settling, and a refused retry keeps the last attempt's.
+    assert records is not None
     for rec in records:
         records_out.append(rec)
         if on_record is not None:

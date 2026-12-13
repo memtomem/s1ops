@@ -1,8 +1,8 @@
 {
  "budget_refused_retry": {
   "events": [
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 0.000454}",
-   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"measured\", \"usd\": 0.0003, \"v\": 1}"
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r0\", \"ts\": 0, \"worst_usd\": 0.000454, \"dataset\": \"default\", \"item_id\": \"i\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r0\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 0.0003}"
   ],
   "records": [
    "{\"dataset\": \"default\", \"error_code\": \"http_503\", \"item_id\": \"i\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"52c18dd0ed33ab63fbbcaa832ba8ffda790fe026843a158e48754aa501f98e83\"}"
@@ -11,18 +11,18 @@
  },
  "mock_expanded": {
   "events": [
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.4e-05}",
-   "{\"event\": \"settle\", \"id\": 0, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.2e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-9f263c34f92d381e\", \"v\": 1, \"worst_usd\": 0.000121}",
-   "{\"event\": \"settle\", \"id\": 1, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 6.05e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-6fa70b0863ecdec5\", \"v\": 1, \"worst_usd\": 8.2e-05}",
-   "{\"event\": \"settle\", \"id\": 2, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.1e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.3e-05}",
-   "{\"event\": \"settle\", \"id\": 3, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.15e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 4, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-9f263c34f92d381e\", \"v\": 1, \"worst_usd\": 0.00012}",
-   "{\"event\": \"settle\", \"id\": 4, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 6e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 5, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-6fa70b0863ecdec5\", \"v\": 1, \"worst_usd\": 8.1e-05}",
-   "{\"event\": \"settle\", \"id\": 5, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.05e-06, \"v\": 1}"
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r0\", \"ts\": 0, \"worst_usd\": 6.4e-05, \"dataset\": \"default\", \"item_id\": \"7\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r0\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 3.2e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r1\", \"ts\": 0, \"worst_usd\": 0.000121, \"dataset\": \"default\", \"item_id\": \"7\", \"question_id\": \"q-9f263c34f92d381e\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r1\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 6.05e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r2\", \"ts\": 0, \"worst_usd\": 8.2e-05, \"dataset\": \"default\", \"item_id\": \"7\", \"question_id\": \"q-6fa70b0863ecdec5\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r2\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 4.1e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r3\", \"ts\": 0, \"worst_usd\": 6.3e-05, \"dataset\": \"default\", \"item_id\": \"three\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r3\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 3.15e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r4\", \"ts\": 0, \"worst_usd\": 0.00012, \"dataset\": \"default\", \"item_id\": \"three\", \"question_id\": \"q-9f263c34f92d381e\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r4\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 6e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r5\", \"ts\": 0, \"worst_usd\": 8.1e-05, \"dataset\": \"default\", \"item_id\": \"three\", \"question_id\": \"q-6fa70b0863ecdec5\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r5\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 4.05e-06, \"model_served\": \"m\"}"
   ],
   "records": [
    "{\"dataset\": \"default\", \"item_id\": \"7\", \"label\": true, \"latency_ms\": 15.58, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.102527, \"primitive\": \"noul\", \"probe_question\": \"n\", \"probe_role\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
@@ -36,18 +36,18 @@
  },
  "mock_rows": {
   "events": [
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.4e-05}",
-   "{\"event\": \"settle\", \"id\": 0, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.2e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-324c73ad2211635c\", \"v\": 1, \"worst_usd\": 8.8e-05}",
-   "{\"event\": \"settle\", \"id\": 1, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.4e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-0b4a94de4862dc00\", \"v\": 1, \"worst_usd\": 9.2e-05}",
-   "{\"event\": \"settle\", \"id\": 2, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.6e-06, \"v\": 1}",
-   "{\"dataset\": \"d2\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"two\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.7e-05}",
-   "{\"event\": \"settle\", \"id\": 3, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.35e-06, \"v\": 1}",
-   "{\"dataset\": \"d2\", \"event\": \"reserve\", \"id\": 4, \"item_id\": \"two\", \"model_requested\": \"m\", \"question_id\": \"q-0b4a94de4862dc00\", \"v\": 1, \"worst_usd\": 9.5e-05}",
-   "{\"event\": \"settle\", \"id\": 4, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.75e-06, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 5, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.3e-05}",
-   "{\"event\": \"settle\", \"id\": 5, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.15e-06, \"v\": 1}"
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r0\", \"ts\": 0, \"worst_usd\": 6.4e-05, \"dataset\": \"default\", \"item_id\": \"7\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r0\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 3.2e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r1\", \"ts\": 0, \"worst_usd\": 8.8e-05, \"dataset\": \"default\", \"item_id\": \"7\", \"question_id\": \"q-324c73ad2211635c\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r1\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 4.4e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r2\", \"ts\": 0, \"worst_usd\": 9.2e-05, \"dataset\": \"default\", \"item_id\": \"7\", \"question_id\": \"q-0b4a94de4862dc00\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r2\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 4.6e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r3\", \"ts\": 0, \"worst_usd\": 6.7e-05, \"dataset\": \"d2\", \"item_id\": \"two\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r3\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 3.35e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r4\", \"ts\": 0, \"worst_usd\": 9.5e-05, \"dataset\": \"d2\", \"item_id\": \"two\", \"question_id\": \"q-0b4a94de4862dc00\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r4\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 4.75e-06, \"model_served\": \"m\"}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r5\", \"ts\": 0, \"worst_usd\": 6.3e-05, \"dataset\": \"default\", \"item_id\": \"three\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r5\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 3.15e-06, \"model_served\": \"m\"}"
   ],
   "records": [
    "{\"dataset\": \"default\", \"item_id\": \"7\", \"label\": true, \"latency_ms\": 15.58, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.102527, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
@@ -61,8 +61,8 @@
  },
  "overrun_stops": {
   "events": [
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 0.000454}",
-   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"measured\", \"usd\": 0.0006, \"v\": 1}"
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r0\", \"ts\": 0, \"worst_usd\": 0.000454, \"dataset\": \"default\", \"item_id\": \"i\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r0\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 0.0006}"
   ],
   "records": [
    "{\"dataset\": \"default\", \"error_code\": \"http_503\", \"item_id\": \"i\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"52c18dd0ed33ab63fbbcaa832ba8ffda790fe026843a158e48754aa501f98e83\"}"
@@ -71,14 +71,14 @@
  },
  "retries_exhausted": {
   "events": [
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 1, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"j\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 2, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"j\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 3, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}"
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r0\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"i\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r0\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 2e-07}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r1\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"i\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r1\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 2e-07}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r2\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"j\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r2\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 2e-07}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r3\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"j\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r3\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 2e-07}"
   ],
   "records": [
    "{\"dataset\": \"default\", \"error_code\": \"http_500\", \"item_id\": \"i\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}",
@@ -88,12 +88,12 @@
  },
  "retry_then_answer": {
   "events": [
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"unknown\", \"usd\": 5.5e-05, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 1, \"outcome\": \"unknown\", \"usd\": 5.5e-05, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 2, \"model_served\": \"m-1\", \"outcome\": \"measured\", \"usd\": 1e-07, \"v\": 1}"
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r0\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"i\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r0\", \"ts\": 0, \"outcome\": \"unknown\", \"usd\": 5.5e-05}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r1\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"i\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r1\", \"ts\": 0, \"outcome\": \"unknown\", \"usd\": 5.5e-05}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r2\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"i\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r2\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 1e-07, \"model_served\": \"m-1\"}"
   ],
   "records": [
    "{\"dataset\": \"default\", \"item_id\": \"i\", \"latency_ms\": 2.5, \"model_requested\": \"m\", \"model_served\": \"m-1\", \"p\": 0.6, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}"
@@ -102,14 +102,14 @@
  },
  "unsent_refusal_unreadable": {
   "events": [
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"a\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"unsent\", \"usd\": 0.0, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"b\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 1, \"outcome\": \"measured\", \"usd\": 3e-07, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"c\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 2, \"outcome\": \"measured\", \"usd\": 1e-07, \"v\": 1}",
-   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"d\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
-   "{\"event\": \"settle\", \"id\": 3, \"model_served\": \"m-1\", \"outcome\": \"measured\", \"usd\": 1e-07, \"v\": 1}"
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r0\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"a\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r0\", \"ts\": 0, \"outcome\": \"unsent\", \"usd\": 0.0}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r1\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"b\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r1\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 3e-07}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r2\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"c\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r2\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 1e-07}",
+   "{\"v\": 1, \"event\": \"reserve\", \"id\": \"r3\", \"ts\": 0, \"worst_usd\": 5.5e-05, \"dataset\": \"default\", \"item_id\": \"d\", \"question_id\": \"q-f9c1fa15b01565d6\", \"model_requested\": \"m\"}",
+   "{\"v\": 1, \"event\": \"settle\", \"id\": \"r3\", \"ts\": 0, \"outcome\": \"measured\", \"usd\": 1e-07, \"model_served\": \"m-1\"}"
   ],
   "records": [
    "{\"dataset\": \"default\", \"error_code\": \"invalid_request\", \"item_id\": \"a\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}",

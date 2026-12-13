@@ -518,6 +518,18 @@ def _check_policy_args(args: argparse.Namespace) -> None:
         raise CliError(f"--error-budget must be a number in [0, 1], got {args.error_budget!r}")
     if args.max_false_pass is not None and not (math.isfinite(args.max_false_pass) and 0.0 <= args.max_false_pass < 1.0):
         raise CliError(f"--max-false-pass must be a number in [0, 1), got {args.max_false_pass!r}")
+    if args.band is not None:
+        lo, hi = args.band
+        if not (math.isfinite(lo) and math.isfinite(hi) and 0.0 <= lo <= hi <= 1.0):
+            raise CliError(f"--band needs 0 <= LO <= HI <= 1, got {lo!r} {hi!r}")
+        if args.max_escalation is not None:
+            raise CliError("--max-escalation sizes the F1 band, which --band replaces; pass one of them")
+        if args.max_false_pass is not None:
+            raise CliError("--max-false-pass and --band each replace the F1 band; pass one of them")
+        if args.noul_routing == "threshold":
+            raise CliError("--noul-routing threshold and --band each replace the F1 band; pass one of them")
+        if not (args.question and args.model):
+            raise CliError("--band applies to one noul group; name it with --question and --model")
 
 
 def _cmd_policy(args: argparse.Namespace) -> int:
@@ -574,6 +586,13 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError("--max-false-pass applies to noul groups, and none is selected")
     if by_threshold and selected and not any(grp.primitive == "noul" for grp in selected):
         raise CliError("--noul-routing applies to noul groups, and none is selected")
+    if args.band is not None:
+        if not selected:
+            raise _no_groups(args, sel, args.records)
+        if len(selected) > 1:
+            raise CliError(f"--band applies to one group, and {args.question} ({args.model}) names {len(selected)} in {args.records}")
+        if selected[0].primitive != "noul":
+            raise CliError(f"--band applies to a noul group, and {args.question} ({args.model}) is {selected[0].primitive}")
     policies: list[PolicyEntry] = []
     for grp in selected:
         if false_pass is not None and grp.primitive == "noul":
@@ -596,7 +615,10 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
 
         band_lo = None
         band_hi = None
-        if grp.primitive == "noul" and not by_threshold:
+        if args.band is not None:
+            # The band given, in place of the F1 sweep; every other field as that path writes it.
+            band_lo, band_hi = args.band
+        elif grp.primitive == "noul" and not by_threshold:
             dev_recs = [
                 DevRecord(
                     id=item_id,
@@ -1810,6 +1832,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_pt.add_argument("--question", default=None, help=_H_QUESTION)
     p_pt.add_argument("--model", default=None, help=_H_MODEL)
     _add_tune_options(p_pt)
+    # Not a tune option: `s1 promote` tunes every group, and a band is one group's.
+    p_pt.add_argument(
+        "--band",
+        type=float,
+        nargs=2,
+        metavar=("LO", "HI"),
+        default=None,
+        help="write this escalation band (escalate when LO <= p < HI) for the one noul group --question and --model select, in place of the F1 band; 0 <= LO <= HI <= 1. Not with --max-escalation, --max-false-pass or --noul-routing threshold",
+    )
     p_pt.add_argument("--use-calib", action="store_true", help=_H_USE_CALIB)
     p_pt.add_argument("--training-manifest", action="append", help=_H_TRAINING_MANIFEST)
     p_pt.add_argument("--training-run", action="append", help=f"{_H_TRAINING_RUN}. policy.json records it too, on each policy whose model a record names; s1ops 0.11.1 and earlier refuse a policy file with that field")

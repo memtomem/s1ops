@@ -476,6 +476,13 @@ uv sync --all-extras
 uv run pytest -v
 ```
 
+The web workbench is one served file, `src/s1ops/web/static/index.html`, assembled from its parts in `web/page/` (CSS, markup, and one script file per view, in the order `web/page/parts.txt` lists them). Edit a part, then rebuild the page and commit both; `tests/test_web_page_build.py` fails when the two differ:
+
+```bash
+python scripts/build_page.py           # write index.html from web/page/
+python scripts/build_page.py --check   # compare only
+```
+
 ---
 
 ## License

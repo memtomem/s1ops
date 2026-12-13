@@ -64,3 +64,4 @@
       /* A name without a space to break at still stays inside the box. */
       overflow-wrap: anywhere;
     }
+    .chart-tools { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 8px; }

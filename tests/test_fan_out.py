@@ -309,10 +309,15 @@ def test_an_unsent_request_is_charged_nothing(tmp_path: Path) -> None:
     assert [(e["outcome"], e["usd"]) for e in events if e["event"] == "settle"] == [("unsent", 0.0)]
 
 
-def test_a_question_s_own_failure_is_not_retried(tmp_path: Path) -> None:
-    fan = Fan(result(P, BackendError("refusal", sent=True), C))
-    _run(tmp_path, fan, max_retries=3)
-    assert fan.calls == [3]
+def test_a_question_s_own_failure_is_not_retried_even_if_retryable(tmp_path: Path) -> None:
+    fan = Fan(result(P, BackendError("http_503", sent=True, retryable=True), C))
+    slept: list[float] = []
+    journal = tmp_path / "j.jsonl"
+    with Ledger(journal, cap_usd=1.0) as ledger:
+        records = run_batch([{"item_id": "i", "state": "s"}], {"a": NOUL, "b": NOUL, "c": CHOICE}, backend=fan, ledger=ledger,
+                            model_requested="m", fan_out=True, max_retries=3, sleep=slept.append)
+    assert fan.calls == [3] and slept == [] and [r.get("error_code") for r in records] == [None, "http_503", None]
+    assert [e["outcome"] for e in _events(journal) if e["event"] == "settle"] == ["measured"]
 
 
 def test_a_first_reservation_refused_keeps_no_record(tmp_path: Path) -> None:
@@ -595,3 +600,163 @@ def test_cli_an_overrun_keeps_the_records_already_written(files, capsys, monkeyp
     err = capsys.readouterr().err
     assert err.startswith("s1: ") and "3 records kept in" in err
     assert len(files["o"].read_text().splitlines()) == 3
+
+
+# --- review round 1 -------------------------------------------------------------------------------------------
+
+
+def test_asked_alone_records_and_ledger_events_equal_the_baseline_from_before_fan_out() -> None:
+    from tests.single_path_scenarios import run_all
+
+    baseline = json.loads((Path(__file__).parent / "data" / "single_path_baseline.json").read_text())
+    assert run_all() == baseline
+
+
+@pytest.mark.parametrize("raised", [False, True], ids=["outcome", "request"])
+def test_a_code_that_is_not_a_code_never_reaches_a_record(tmp_path: Path, raised) -> None:
+    error = BackendError(RAW, sent=True)
+    fan = Fan(error) if raised else Fan(result(P, error, S))
+    records, _, journal = _run(tmp_path, fan)
+    expected = ["invalid_response"] * 3 if raised else [None, "invalid_response", None]
+    assert [r.get("error_code") for r in records] == expected
+    assert RAW not in json.dumps(records) and RAW not in journal.read_text()
+
+
+@pytest.mark.parametrize("latency", [RAW, {"state": RAW}, math.nan, -1.0, True, None])
+def test_a_latency_that_is_not_a_number_fails_every_question(tmp_path: Path, latency) -> None:
+    records, events, journal = _run(tmp_path, Fan(result(P, C, S, latency=latency)))
+    assert [r["error_code"] for r in records] == ["invalid_response"] * 3
+    assert RAW not in json.dumps(records) and RAW not in journal.read_text()
+    assert [e["outcome"] for e in events if e["event"] == "settle"] == ["measured"]
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize("exc", [RuntimeError("hook"), KeyboardInterrupt()], ids=["error", "interrupt"])
+def test_an_attempt_hook_that_raises_leaves_no_reservation_open(tmp_path: Path, fan_out, exc) -> None:
+    fan = Fan(result(P, C))
+
+    def hook():
+        raise exc
+
+    class Alone:
+        calls = 0
+
+        def infer(self, state, question, *, model_requested):  # pragma: no cover - never reached
+            Alone.calls += 1
+
+    backend = fan if fan_out else Alone()
+    emitted: list[dict] = []
+    journal = tmp_path / "j.jsonl"
+    with pytest.raises(type(exc)):
+        with Ledger(journal, cap_usd=1.0) as ledger:
+            run_batch([{"item_id": "i", "state": "s"}], {"a": NOUL, "b": CHOICE}, backend=backend, ledger=ledger,
+                      model_requested="m", fan_out=fan_out, on_record=emitted.append, on_attempt=hook)
+    st = ledger_read(journal)
+    assert [e["outcome"] for e in st.settlements] == ["unknown"] and st.outstanding == []
+    assert emitted == [] and fan.calls == [] and Alone.calls == 0
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [BackendError("http_400", sent=True), result(P), result(P, C, S, P)],
+    ids=["raised", "short", "long"],
+)
+def test_interrupt_while_reading_back_a_failure_record_charges_the_reservation(tmp_path: Path, monkeypatch, reply) -> None:
+    real = runner._readable
+    seen = []
+
+    def readable(record):
+        seen.append(record)
+        if len(seen) == 2:
+            raise KeyboardInterrupt
+        return real(record)
+
+    monkeypatch.setattr(runner, "_readable", readable)
+    emitted: list[dict] = []
+    with pytest.raises(KeyboardInterrupt):
+        with Ledger(tmp_path / "j.jsonl", cap_usd=1.0) as ledger:
+            run_batch([{"item_id": "i", "state": "s"}], {"a": NOUL, "b": CHOICE, "c": SCORE}, backend=Fan(reply),
+                      ledger=ledger, model_requested="m", fan_out=True, on_record=emitted.append)
+    assert emitted == [] and [e["outcome"] for e in ledger_read(tmp_path / "j.jsonl").settlements] == ["unknown"]
+
+
+def test_openai_checks_the_state_before_converting_the_question() -> None:
+    b = _openai(Server(decisions([])))
+    bad_question = NoulQuestion(instructions="Q?", criteria={"true": "yes", "false": "no"})
+    for call in (lambda: b.infer([1], bad_question, model_requested="m"), lambda: b.infer_many([1], [bad_question], model_requested="m")):
+        with pytest.raises(BackendError) as info:
+            call()
+        assert info.value.error_code == "invalid_request" and info.value.sent is False
+
+
+def test_every_logger_that_speaks_during_a_fan_out_request_is_quieted(echo_url, caplog, monkeypatch) -> None:  # noqa: F811
+    from s1ops.monitor.backends import QUIET_LOGGERS
+    from tests.test_openai_backend import SECRET, _live_backends
+
+    questions = [NoulQuestion(instructions="Q?"), NoulQuestion(instructions="R?")]
+
+    def ask_all() -> None:
+        for b in _live_backends(echo_url):
+            try:
+                b.infer_many(SECRET, questions, model_requested="m")
+            except BackendError:
+                pass
+            finally:
+                b.close()
+
+    with caplog.at_level("DEBUG"):
+        ask_all()
+    assert SECRET not in caplog.text
+    caplog.clear()
+    monkeypatch.setattr(backends_mod._DropDuringInfer, "filter", lambda self, record: True)
+    with caplog.at_level("DEBUG"):
+        ask_all()
+    speakers = {r.name for r in caplog.records}
+    assert SECRET in caplog.text  # the positive control: unfiltered, a fan-out request does log the state
+    assert speakers <= set(QUIET_LOGGERS), sorted(speakers - set(QUIET_LOGGERS))
+
+
+def _flaky(*replies):
+    """Replace the mock's infer_many: raise or answer as queued, then answer."""
+    real = DeterministicMockBackend.infer_many
+    queue = list(replies)
+
+    def infer_many(self, state, questions, *, model_requested):
+        if queue:
+            reply = queue.pop(0)
+            if isinstance(reply, BaseException):
+                raise reply
+        return real(self, state, questions, model_requested=model_requested)
+
+    return infer_many
+
+
+def test_cli_counts_retries_and_unsent_attempts_of_this_run_only(files, capsys, monkeypatch) -> None:
+    assert _probe(files, "--no-expand-probes", "--fan-out") == 0  # an earlier run on the same ledger
+    capsys.readouterr()
+    monkeypatch.setattr(DeterministicMockBackend, "infer_many", _flaky(
+        BackendError("http_503", sent=True, retryable=True), BackendError("connect", sent=False, retryable=True)
+    ))
+    assert _probe(files, "--no-expand-probes", "--fan-out") == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["n_requests"] == 5 and summary["n_failed"] == 0 and summary["n_records"] == 6
+    settles = [e["outcome"] for e in _events(files["l"]) if e["event"] == "settle"]
+    assert settles[3:5] == ["unknown", "unsent"]
+
+
+def test_cli_retries_exhausted_keep_the_failure_records(files, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(DeterministicMockBackend, "infer_many", _flaky(*[BackendError("http_503", sent=True, retryable=True)] * 2))
+    assert _probe(files, "--no-expand-probes", "--fan-out", "--max-retries", "1") == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["n_requests"] == 4 and summary["n_failed"] == 3
+    rows = [json.loads(line) for line in files["o"].read_text().splitlines()]
+    assert [r.get("error_code") for r in rows] == ["http_503"] * 3 + [None] * 3
+
+
+def test_cli_a_refused_retry_keeps_the_paid_failure_and_exits_1(files, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(DeterministicMockBackend, "infer_many", _flaky(BackendError("http_503", sent=True, retryable=True, usage_usd=1e-4)))
+    assert _probe(files, "--no-expand-probes", "--fan-out", "--cap-usd", "3e-4") == 1
+    err = capsys.readouterr().err
+    assert err.startswith("s1: ") and "3 records kept in" in err
+    rows = [json.loads(line) for line in files["o"].read_text().splitlines()]
+    assert [r["error_code"] for r in rows] == ["http_503"] * 3

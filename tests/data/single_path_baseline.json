@@ -1,0 +1,122 @@
+{
+ "budget_refused_retry": {
+  "events": [
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 0.000454}",
+   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"measured\", \"usd\": 0.0003, \"v\": 1}"
+  ],
+  "records": [
+   "{\"dataset\": \"default\", \"error_code\": \"http_503\", \"item_id\": \"i\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"52c18dd0ed33ab63fbbcaa832ba8ffda790fe026843a158e48754aa501f98e83\"}"
+  ],
+  "stopped": "BudgetExceeded"
+ },
+ "mock_expanded": {
+  "events": [
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.4e-05}",
+   "{\"event\": \"settle\", \"id\": 0, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.2e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-9f263c34f92d381e\", \"v\": 1, \"worst_usd\": 0.000121}",
+   "{\"event\": \"settle\", \"id\": 1, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 6.05e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-6fa70b0863ecdec5\", \"v\": 1, \"worst_usd\": 8.2e-05}",
+   "{\"event\": \"settle\", \"id\": 2, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.1e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.3e-05}",
+   "{\"event\": \"settle\", \"id\": 3, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.15e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 4, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-9f263c34f92d381e\", \"v\": 1, \"worst_usd\": 0.00012}",
+   "{\"event\": \"settle\", \"id\": 4, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 6e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 5, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-6fa70b0863ecdec5\", \"v\": 1, \"worst_usd\": 8.1e-05}",
+   "{\"event\": \"settle\", \"id\": 5, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.05e-06, \"v\": 1}"
+  ],
+  "records": [
+   "{\"dataset\": \"default\", \"item_id\": \"7\", \"label\": true, \"latency_ms\": 15.58, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.102527, \"primitive\": \"noul\", \"probe_question\": \"n\", \"probe_role\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
+   "{\"choice\": \"yes\", \"confidence\": 0.663426, \"dataset\": \"default\", \"item_id\": \"7\", \"latency_ms\": 21.82, \"model_requested\": \"m\", \"model_served\": \"m\", \"primitive\": \"choice\", \"probabilities\": {\"no\": 0.336574, \"yes\": 0.663426}, \"probe_question\": \"n\", \"probe_role\": \"twin\", \"question_id\": \"q-9f263c34f92d381e\", \"schema\": \"s1-record/1\", \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
+   "{\"dataset\": \"default\", \"item_id\": \"7\", \"latency_ms\": 17.44, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.269773, \"primitive\": \"noul\", \"probe_inverse\": \"generated\", \"probe_question\": \"n\", \"probe_role\": \"inverse\", \"question_id\": \"q-6fa70b0863ecdec5\", \"schema\": \"s1-record/1\", \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
+   "{\"dataset\": \"default\", \"item_id\": \"three\", \"label\": false, \"latency_ms\": 24.57, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.911494, \"primitive\": \"noul\", \"probe_question\": \"n\", \"probe_role\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"b713f6d2a989e907c58516a7c8bb487792c8785ddbf367b80dc774bf33b85a85\"}",
+   "{\"choice\": \"no\", \"confidence\": 0.686625, \"dataset\": \"default\", \"item_id\": \"three\", \"latency_ms\": 17.93, \"model_requested\": \"m\", \"model_served\": \"m\", \"primitive\": \"choice\", \"probabilities\": {\"no\": 0.686625, \"yes\": 0.313375}, \"probe_question\": \"n\", \"probe_role\": \"twin\", \"question_id\": \"q-9f263c34f92d381e\", \"schema\": \"s1-record/1\", \"state_sha256\": \"b713f6d2a989e907c58516a7c8bb487792c8785ddbf367b80dc774bf33b85a85\"}",
+   "{\"dataset\": \"default\", \"item_id\": \"three\", \"latency_ms\": 15.64, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.107424, \"primitive\": \"noul\", \"probe_inverse\": \"generated\", \"probe_question\": \"n\", \"probe_role\": \"inverse\", \"question_id\": \"q-6fa70b0863ecdec5\", \"schema\": \"s1-record/1\", \"state_sha256\": \"b713f6d2a989e907c58516a7c8bb487792c8785ddbf367b80dc774bf33b85a85\"}"
+  ],
+  "stopped": null
+ },
+ "mock_rows": {
+  "events": [
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.4e-05}",
+   "{\"event\": \"settle\", \"id\": 0, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.2e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-324c73ad2211635c\", \"v\": 1, \"worst_usd\": 8.8e-05}",
+   "{\"event\": \"settle\", \"id\": 1, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.4e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"7\", \"model_requested\": \"m\", \"question_id\": \"q-0b4a94de4862dc00\", \"v\": 1, \"worst_usd\": 9.2e-05}",
+   "{\"event\": \"settle\", \"id\": 2, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.6e-06, \"v\": 1}",
+   "{\"dataset\": \"d2\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"two\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.7e-05}",
+   "{\"event\": \"settle\", \"id\": 3, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.35e-06, \"v\": 1}",
+   "{\"dataset\": \"d2\", \"event\": \"reserve\", \"id\": 4, \"item_id\": \"two\", \"model_requested\": \"m\", \"question_id\": \"q-0b4a94de4862dc00\", \"v\": 1, \"worst_usd\": 9.5e-05}",
+   "{\"event\": \"settle\", \"id\": 4, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 4.75e-06, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 5, \"item_id\": \"three\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 6.3e-05}",
+   "{\"event\": \"settle\", \"id\": 5, \"model_served\": \"m\", \"outcome\": \"measured\", \"usd\": 3.15e-06, \"v\": 1}"
+  ],
+  "records": [
+   "{\"dataset\": \"default\", \"item_id\": \"7\", \"label\": true, \"latency_ms\": 15.58, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.102527, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
+   "{\"choice\": \"b\", \"confidence\": 0.847222, \"dataset\": \"default\", \"item_id\": \"7\", \"label\": \"a\", \"latency_ms\": 16.28, \"model_requested\": \"m\", \"model_served\": \"m\", \"primitive\": \"choice\", \"probabilities\": {\"a\": 0.152778, \"b\": 0.847222}, \"question_id\": \"q-324c73ad2211635c\", \"schema\": \"s1-record/1\", \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
+   "{\"confidence\": 0.427203, \"dataset\": \"default\", \"item_id\": \"7\", \"latency_ms\": 20.24, \"model_requested\": \"m\", \"model_served\": \"m\", \"primitive\": \"score\", \"probabilities\": {\"0\": 0.427203, \"1\": 0.402299, \"2\": 0.170498}, \"question_id\": \"q-0b4a94de4862dc00\", \"schema\": \"s1-record/1\", \"score\": 0.743295, \"split\": \"test\", \"state_sha256\": \"c9ecf5e54c7b3f2640ecca21f96d4c3625a2b7935104f41c5ede29935a9e52c9\"}",
+   "{\"dataset\": \"d2\", \"item_id\": \"two\", \"latency_ms\": 18.6, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.373915, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"aaed336278a579fe8edd8fa742e2a333890a2f62b300045f4aa457a5d6dd112b\"}",
+   "{\"confidence\": 0.471698, \"dataset\": \"d2\", \"item_id\": \"two\", \"label\": 2, \"latency_ms\": 20.41, \"model_requested\": \"m\", \"model_served\": \"m\", \"primitive\": \"score\", \"probabilities\": {\"0\": 0.179245, \"1\": 0.349057, \"2\": 0.471698}, \"question_id\": \"q-0b4a94de4862dc00\", \"schema\": \"s1-record/1\", \"score\": 1.292453, \"state_sha256\": \"aaed336278a579fe8edd8fa742e2a333890a2f62b300045f4aa457a5d6dd112b\"}",
+   "{\"dataset\": \"default\", \"item_id\": \"three\", \"label\": false, \"latency_ms\": 24.57, \"model_requested\": \"m\", \"model_served\": \"m\", \"p\": 0.911494, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"b713f6d2a989e907c58516a7c8bb487792c8785ddbf367b80dc774bf33b85a85\"}"
+  ],
+  "stopped": null
+ },
+ "overrun_stops": {
+  "events": [
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 0.000454}",
+   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"measured\", \"usd\": 0.0006, \"v\": 1}"
+  ],
+  "records": [
+   "{\"dataset\": \"default\", \"error_code\": \"http_503\", \"item_id\": \"i\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"52c18dd0ed33ab63fbbcaa832ba8ffda790fe026843a158e48754aa501f98e83\"}"
+  ],
+  "stopped": "LedgerUnusable"
+ },
+ "retries_exhausted": {
+  "events": [
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 1, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"j\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 2, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"j\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 3, \"outcome\": \"measured\", \"usd\": 2e-07, \"v\": 1}"
+  ],
+  "records": [
+   "{\"dataset\": \"default\", \"error_code\": \"http_500\", \"item_id\": \"i\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}",
+   "{\"dataset\": \"default\", \"error_code\": \"http_500\", \"item_id\": \"j\", \"label\": true, \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70ec41402bf6273dd8\"}"
+  ],
+  "stopped": null
+ },
+ "retry_then_answer": {
+  "events": [
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"unknown\", \"usd\": 5.5e-05, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 1, \"outcome\": \"unknown\", \"usd\": 5.5e-05, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"i\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 2, \"model_served\": \"m-1\", \"outcome\": \"measured\", \"usd\": 1e-07, \"v\": 1}"
+  ],
+  "records": [
+   "{\"dataset\": \"default\", \"item_id\": \"i\", \"latency_ms\": 2.5, \"model_requested\": \"m\", \"model_served\": \"m-1\", \"p\": 0.6, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}"
+  ],
+  "stopped": null
+ },
+ "unsent_refusal_unreadable": {
+  "events": [
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 0, \"item_id\": \"a\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 0, \"outcome\": \"unsent\", \"usd\": 0.0, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 1, \"item_id\": \"b\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 1, \"outcome\": \"measured\", \"usd\": 3e-07, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 2, \"item_id\": \"c\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 2, \"outcome\": \"measured\", \"usd\": 1e-07, \"v\": 1}",
+   "{\"dataset\": \"default\", \"event\": \"reserve\", \"id\": 3, \"item_id\": \"d\", \"model_requested\": \"m\", \"question_id\": \"q-f9c1fa15b01565d6\", \"v\": 1, \"worst_usd\": 5.5e-05}",
+   "{\"event\": \"settle\", \"id\": 3, \"model_served\": \"m-1\", \"outcome\": \"measured\", \"usd\": 1e-07, \"v\": 1}"
+  ],
+  "records": [
+   "{\"dataset\": \"default\", \"error_code\": \"invalid_request\", \"item_id\": \"a\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}",
+   "{\"dataset\": \"default\", \"error_code\": \"refusal\", \"item_id\": \"b\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}",
+   "{\"dataset\": \"default\", \"error_code\": \"invalid_response\", \"item_id\": \"c\", \"model_requested\": \"m\", \"model_served\": null, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}",
+   "{\"dataset\": \"default\", \"item_id\": \"d\", \"latency_ms\": 2.5, \"model_requested\": \"m\", \"model_served\": \"m-1\", \"p\": 0.9, \"primitive\": \"noul\", \"question_id\": \"q-f9c1fa15b01565d6\", \"schema\": \"s1-record/1\", \"state_sha256\": \"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89\"}"
+  ],
+  "stopped": null
+ }
+}

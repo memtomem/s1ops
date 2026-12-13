@@ -210,7 +210,8 @@ def _typesafe_answer(question: QuestionModel, answer: Any, sdk: Any) -> dict[str
 
 
 class HttpSystemOneBackend:
-    """`POST {base_url}/v1/systemone`, one question per request, priced by billable input tokens.
+    """`POST {base_url}/v1/systemone`, one question per request (`infer`) or several (`infer_many`, up to
+    `max_fan_out`), priced by billable input tokens.
 
     `api_key`, `base_url` and `timeout` default to the SDK's (`TYPESAFE_API_KEY`, `TYPESAFE_BASE_URL`).
     The response carries token counts, not dollars: cost is `usage.input_tokens * usd_per_input_token`
@@ -467,7 +468,8 @@ def _openai_one(question: QuestionModel, answer: dict[str, Any]) -> dict[str, An
 
 
 class OpenAIDecisionsBackend:
-    """`POST {base_url}/v1/decisions`, one question per request, priced by billable input tokens.
+    """`POST {base_url}/v1/decisions`, one question per request (`infer`) or several (`infer_many`, up to
+    `max_fan_out`), priced by billable input tokens.
 
     `api_key`, `base_url` and `timeout` default to the SDK's (`OPENAI_API_KEY`, `OPENAI_BASE_URL`).
     Prompt caching is disabled (`prompt_cache_options={"mode": "explicit"}` with no breakpoints), so
@@ -564,6 +566,7 @@ class OpenAIDecisionsBackend:
         *,
         model_requested: str,
     ) -> BackendResponse:
+        self._check_sendable(state)
         body, latency_ms = self._send(state, [to_openai_decision(_NAME, question)], model_requested)
         usage_usd = self._usd(_openai_tokens(body))
         model = body.get("model") if isinstance(body, dict) else None
@@ -593,6 +596,7 @@ class OpenAIDecisionsBackend:
     ) -> FanOutResult:
         """One request for every question, named by position (`q0`, `q1`, ...) and matched back by name:
         a refusal, a missing or repeated name, or an answer that does not fit fails that question alone."""
+        self._check_sendable(state)
         names = [f"{_NAME}{i}" for i in range(len(questions))]
         body, latency_ms = self._send(
             state, [to_openai_decision(n, q) for n, q in zip(names, questions)], model_requested
@@ -621,12 +625,16 @@ class OpenAIDecisionsBackend:
                 outcomes.append(BackendError("invalid_response", sent=True))
         return FanOutResult(outcomes=tuple(outcomes), model_served=model, cost_usd=usage_usd, latency_ms=latency_ms)
 
-    def _send(self, state: StateValue, wires: list[Any], model_requested: str) -> tuple[Any, float]:
-        """`POST /v1/decisions` with every failure mapped to a `BackendError`; the decoded body and its latency."""
+    def _check_sendable(self, state: StateValue) -> None:
+        """The state is checked before any question is converted, as it always was."""
         try:
             self.check_state(state)
         except ValueError:
             raise BackendError("invalid_request", sent=False) from None
+
+    def _send(self, state: StateValue, wires: list[Any], model_requested: str) -> tuple[Any, float]:
+        """`POST /v1/decisions` (the state already checked) with every failure mapped to a `BackendError`;
+        the decoded body and its latency."""
         sdk = self._sdk
         wire_input: Any = (
             state

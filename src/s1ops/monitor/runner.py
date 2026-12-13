@@ -32,6 +32,7 @@ from s1ops.contracts.questions import (
 )
 from s1ops.contracts.records import (
     ANSWER_KEYS,
+    ERROR_CODE,
     MODEL_NAME,
     StateValue,
     canonical_state,
@@ -435,7 +436,7 @@ def _answered_record(envelope: Mapping[str, Any], resp: BackendResponse, primiti
 
 
 def _record_parts(
-    item: Mapping[str, Any], state_sha: str, task: ProbeTask, model_requested: str, probe_mode: bool
+    item: Mapping[str, Any], state_sha: str, task: ProbeTask, model_requested: str, probe_mode: bool, *, qid: str | None = None
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """A record's identity fields (`envelope`) and what follows the answer (`tail`: label, probe role)."""
     base_name, role, q_model, inverse_source = task
@@ -444,7 +445,7 @@ def _record_parts(
         "dataset": item.get("dataset", "default"),
         "item_id": str(item["item_id"]),
         "state_sha256": state_sha,
-        "question_id": question_id(q_model),
+        "question_id": qid if qid is not None else question_id(q_model),
         "primitive": q_model.type,
         "model_requested": model_requested,
     }
@@ -465,11 +466,20 @@ def _record_parts(
     return envelope, tail
 
 
-def _failed_record(envelope: Mapping[str, Any], error_code: str, tail: Mapping[str, Any]) -> dict[str, Any]:
+def _failed_record(envelope: Mapping[str, Any], error_code: object, tail: Mapping[str, Any]) -> dict[str, Any]:
+    """A failure record. A code that is not one (`ERROR_CODE`, the rule `build_record` holds to) is
+    `invalid_response`: the reader does not check `error_code`, and a backend's code could carry what a
+    server sent."""
+    if not isinstance(error_code, str) or not ERROR_CODE.fullmatch(error_code):
+        error_code = "invalid_response"
     rec = {**envelope, "model_served": None, "error_code": error_code, **tail}
     if not _readable(rec):
         rec["error_code"] = "invalid_response"
     return rec
+
+
+def _latency_ok(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
 
 
 def _row_tasks(item: Mapping[str, Any], work_questions: Sequence[ProbeTask]) -> list[ProbeTask]:
@@ -512,8 +522,9 @@ def _fan_out_records(
     parts: Sequence[tuple[ProbeTask, dict[str, Any], dict[str, Any]]], result: object
 ) -> tuple[list[dict[str, Any]] | None, int]:
     """The records of one answered request and how many hold an answer, or `(None, 0)` when the response
-    as a whole cannot be used: not a `FanOutResult`, a model name no record could hold, or not one outcome
-    per question asked."""
+    as a whole cannot be used: not a `FanOutResult`, a model name no record could hold (`MODEL_NAME`, which
+    the records of one question asked alone are not held to), a `latency_ms` that is not a finite number
+    >= 0 (it is copied into every answer), or not one outcome per question asked."""
     if not isinstance(result, FanOutResult):
         return None, 0
     model = result.model_served
@@ -521,6 +532,7 @@ def _fan_out_records(
     if (
         not isinstance(model, str)
         or not MODEL_NAME.fullmatch(model)
+        or not _latency_ok(result.latency_ms)
         or not isinstance(outcomes, (tuple, list))
         or len(outcomes) != len(parts)
     ):
@@ -673,7 +685,9 @@ def run_batch(
     with the request's `model_served` and `latency_ms` on every answer. It refuses `probe_mode`, since
     a twin or inverse asked beside its question would no longer be asked as written, and a backend that
     cannot fan out (`check_fan_out`), before anything is reserved. `on_attempt` is called after each
-    reservation, so a caller can count requests.
+    reservation, so a caller can count requests. A custom backend's `infer_many` is held to more than its
+    `infer`: the request's `model_served` must match `MODEL_NAME` and its `latency_ms` be a finite number
+    >= 0, and an `error_code` that is not a code (`ERROR_CODE`) is recorded as `invalid_response`.
 
     Never writes raw `state` into returned `s1-record/1` dicts or ledger metadata.
     """
@@ -743,7 +757,6 @@ def run_batch(
 
         row_questions = item.get("questions")
         selected = set(row_questions) if row_questions is not None else None
-        row_labels = item.get("labels")
 
         for base_name, role, q_model, inverse_source in work_questions:
             if selected is not None and base_name not in selected:
@@ -753,7 +766,7 @@ def run_batch(
             est_tokens = state_tokens + token_bound(q_wire) + reserve_overhead_tokens
             worst_usd = max(1e-6, round(est_tokens * worst_usd_per_token, 8))
             envelope, tail = _record_parts(
-                item, state_sha, ProbeTask(base_name, role, q_model, inverse_source), model_requested, probe_mode
+                item, state_sha, ProbeTask(base_name, role, q_model, inverse_source), model_requested, probe_mode, qid=qid
             )
 
             attempt = 0
@@ -773,10 +786,10 @@ def run_batch(
                     # A paid attempt already failed: record it before stopping.
                     refused = e
                     break
-                if on_attempt is not None:
-                    on_attempt()
                 settling = False
                 try:
+                    if on_attempt is not None:
+                        on_attempt()
                     try:
                         resp = backend.infer(
                             state,
@@ -891,11 +904,11 @@ def _run_fan_out_request(
             # A paid attempt already failed: record it before stopping.
             refused = e
             break
-        if on_attempt is not None:
-            on_attempt()
         settling = False
         records = None
         try:
+            if on_attempt is not None:
+                on_attempt()
             try:
                 result = backend.infer_many(state, questions, model_requested=model_requested)
                 error = None
@@ -908,6 +921,10 @@ def _run_fan_out_request(
                     error = BackendError("invalid_response", sent=True, usage_usd=getattr(result, "cost_usd", None))
                 else:
                     cost_usd, model_served = result.cost_usd, result.model_served
+            # A retry is decided by the request's error; the records of a failed request are built here, before settling.
+            retry = error is not None and records is None
+            if records is None:
+                records = [_failed_record(envelope, error.error_code, tail) for _, envelope, tail in parts]
             settling = True
             if error is None:
                 ledger.settle(reservation, cost_usd, outcome="measured", model_served=model_served)
@@ -917,7 +934,7 @@ def _run_fan_out_request(
             if not settling:
                 ledger.settle(reservation, outcome="unknown")
             raise
-        if error is None or records is not None or ledger.overrun or not error.retryable or attempt >= max_retries:
+        if not retry or ledger.overrun or not error.retryable or attempt >= max_retries:
             break
         wait = error.retry_after_s
         if wait is None:
@@ -928,6 +945,7 @@ def _run_fan_out_request(
         attempt += 1
 
     if records is None:
+        # The first reservation of a retry was refused before anything was built: the last attempt's failure.
         assert error is not None
         records = [_failed_record(envelope, error.error_code, tail) for _, envelope, tail in parts]
     for rec in records:

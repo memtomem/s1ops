@@ -1,0 +1,96 @@
+    /* Table kit. */
+    .tk { margin-top: 10px; }
+    .tk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+    /* A title can hold a question id or a probe group's name: it wraps instead of widening the card. */
+    .tk-toolbar .tk-title { font-size: 13.5px; font-weight: 650; margin-right: auto; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+    .tk-toolbar .tk-count {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      background: var(--panel-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+      padding: 2px 9px;
+    }
+    input.tk-filter {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 5px 10px;
+      min-height: 32px;
+      font-size: 12.5px;
+      min-width: 0;
+      width: 184px;
+      transition: border-color 140ms ease, box-shadow 140ms ease, width 160ms ease;
+    }
+    input.tk-filter:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+    input.tk-filter:not(:placeholder-shown) {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+    }
+    button.tk-sort {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: none;
+      border: none;
+      padding: 0;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      text-align: left;
+      transition: color 120ms ease;
+    }
+    button.tk-sort:hover { color: var(--text); }
+    th[aria-sort="ascending"] button.tk-sort,
+    th[aria-sort="descending"] button.tk-sort {
+      color: var(--accent);
+      font-weight: 700;
+    }
+    /* The containing block of its absolutely placed descendants (a button column's .sr-only
+       header), which would otherwise sit past the scrolled table and widen the page. */
+    .tk-body {
+      overflow-x: auto;
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background:
+        linear-gradient(90deg, var(--panel) 30%, transparent),
+        linear-gradient(90deg, transparent, var(--panel) 70%) 100% 0,
+        radial-gradient(farthest-side at 0 50%, var(--scroll-shade), transparent),
+        radial-gradient(farthest-side at 100% 50%, var(--scroll-shade), transparent) 100% 0;
+      background-repeat: no-repeat;
+      background-size: 36px 100%, 36px 100%, 12px 100%, 12px 100%;
+      background-attachment: local, local, scroll, scroll;
+    }
+    .tk-body:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+      border-color: var(--focus);
+    }
+    td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tk th { white-space: nowrap; }
+    /* A long identifier wraps inside its cell instead of pushing the other columns out of view. */
+    .tk td.mono:not(.num) { max-width: 44ch; overflow-wrap: break-word; }
+    /* A column of prose is not squeezed to a word a line: the table scrolls inside its card instead. */
+    .tk td.wide { min-width: 26ch; }
+    .tk td.mono.wide {
+      max-width: 52ch;
+      font-family: var(--font);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .tk td.mono.keep-mono {
+      font-family: var(--mono);
+      font-size: 12.5px;
+    }
+    .warn-row { margin: 0 0 8px; font-size: 13px; }
+    .panel-block { margin-top: 16px; }
+    .calib-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.55; }
+    .calib-top { align-items: start; }
+    .kpi-stack { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 0; }

@@ -476,6 +476,13 @@ uv sync --all-extras
 uv run pytest -v
 ```
 
+The web workbench is one served file, `src/s1ops/web/static/index.html`, assembled from its parts in `web/page/` (the stylesheets, the markup, the shared script files (core, view state, chart and table kits, shell) and one script file per view, in the order `web/page/parts.txt` lists them). Edit a part, then rebuild the page and commit both; `tests/test_web_page_build.py` fails when the two differ:
+
+```bash
+python scripts/build_page.py           # write index.html from web/page/
+python scripts/build_page.py --check   # compare only
+```
+
 The web workbench also has browser tests in `e2e/` (each view loads without script errors, the nav walks every tab by keyboard, and axe-core finds no serious accessibility issue in the light or dark theme, but one known finding, the light theme's badge contrast, listed in `e2e/test_workbench.py::KNOWN`). They need Playwright and axe-core, which the offline suite does not install, and run in their own CI workflow (`.github/workflows/e2e.yml`), which a release does not wait for:
 
 ```bash

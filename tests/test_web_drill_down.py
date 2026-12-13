@@ -74,12 +74,29 @@ def test_a_drift_question_of_one_model_opens_its_group() -> None:
 
 
 @needs_node
-@pytest.mark.parametrize("ref, cur", [(["a"], ["b"]), (["a", "b"], ["a"]), ([], [])])
+@pytest.mark.parametrize("ref, cur", [(["a"], ["b"]), (["a", "b"], ["a"]), ([], []), ([], ["m"]), (["m"], []), (["m"], ["m", "m2"])])
 def test_a_drift_question_of_another_count_of_models_opens_compare(ref, cur) -> None:
     q = {"question_id": "q-1", "primitive": "noul", "ref_models": ref, "cur_models": cur}
     html = _js(f"driftLinksHtml({json.dumps(q)})")
     assert _buttons(html) == [{"act": "open-question", "text": "Compare", "data-qid": "q-1", "data-view": "compare", "aria-label": "Compare: q-1"}]
-    assert f"{len(set(ref + cur))} models answered this question" in html
+    count = lambda n: f"{n} model" + ("" if n == 1 else "s")  # noqa: E731
+    assert f"Reference records name {count(len(ref))} and current records {count(len(cur))}, so this question is no one group" in html
+
+
+@needs_node
+@pytest.mark.parametrize("missing", ["primitive", "model"])
+def test_a_drift_question_of_one_model_without_its_whole_key_still_opens_compare(missing) -> None:
+    m = "" if missing == "model" else "m"
+    q = {"question_id": "q-1", "primitive": None if missing == "primitive" else "noul", "ref_models": [m], "cur_models": [m]}
+    buttons = _buttons(_js(f"driftLinksHtml({json.dumps(q)})"))
+    assert [(b["act"], b["data-view"]) for b in buttons] == [("open-question", "compare")]
+
+
+@needs_node
+def test_a_hostile_drift_question_of_two_models_is_escaped() -> None:
+    q = {"question_id": '"><img src=x>', "primitive": "noul", "ref_models": ["a"], "cur_models": ["b"]}
+    html = _js(f"driftLinksHtml({json.dumps(q)})")
+    assert "<img" not in html and html.count("&quot;&gt;&lt;img src=x&gt;") == 3
 
 
 # ---- in the views, over the demo's payloads ----

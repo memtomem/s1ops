@@ -1741,13 +1741,19 @@
     }
 
     // The same for a drift question, which pools its models: the group views only when the report
-    // names one model on both sides (the question's one group), and otherwise Compare alone, which
-    // opens the question and sets no group.
+    // names the same one model on both sides (the question's one group; a side without an answered
+    // record names none, and a model only one side names may have no group in the other's file), and
+    // otherwise Compare alone, which opens the question and sets no group.
     function driftLinksHtml(q) {
-      const models = Array.from(new Set([...(Array.isArray(q.ref_models) ? q.ref_models : []), ...(Array.isArray(q.cur_models) ? q.cur_models : [])]));
-      if (models.length === 1) return groupLinksHtml({question_id: q.question_id, model_served: models[0], primitive: q.primitive}, "drift");
+      const side = v => Array.isArray(v) ? v : [];
+      const ref = side(q.ref_models), cur = side(q.cur_models);
+      if (ref.length === 1 && cur.length === 1 && ref[0] === cur[0]) {
+        const links = groupLinksHtml({question_id: q.question_id, model_served: ref[0], primitive: q.primitive}, "drift");
+        if (links) return links;
+      }
       if (typeof q.question_id !== "string" || !q.question_id) return "";
-      return `<div class="group-links" role="group" aria-label="${esc("Open " + q.question_id + " in another view")}"><span class="sub">${models.length} models answered this question, so it is no one group: open it in</span>` +
+      const count = n => n + (n === 1 ? " model" : " models");
+      return `<div class="group-links" role="group" aria-label="${esc("Open " + q.question_id + " in another view")}"><span class="sub">${esc(`Reference records name ${count(ref.length)} and current records ${count(cur.length)}, so this question is no one group: open it in`)}</span>` +
         `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc("Compare: " + q.question_id)}">Compare</button></div>`;
     }
 

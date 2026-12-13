@@ -476,6 +476,15 @@ uv sync --all-extras
 uv run pytest -v
 ```
 
+The web workbench also has browser tests in `e2e/` (each view loads without script errors, the nav walks every tab by keyboard, and axe-core finds no serious accessibility issue in the light or dark theme). They need Playwright and axe-core, which the offline suite does not install, and run in their own CI workflow (`.github/workflows/e2e.yml`), which a release does not wait for:
+
+```bash
+uv sync --all-extras --group e2e
+uv run playwright install chromium        # or S1_E2E_CHANNEL=chrome with Chrome installed
+(cd e2e && npm ci)
+uv run pytest e2e
+```
+
 ---
 
 ## License

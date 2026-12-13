@@ -52,6 +52,11 @@ dev = [
     "pytest>=8.0",
     "httpx>=0.27",
 ]
+# Browser tests of the web workbench (e2e/, outside testpaths): `uv sync --group e2e`, then
+# `uv run playwright install chromium`. CI's test matrix does not install this group.
+e2e = [
+    "playwright>=1.49",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/s1ops", "src/s1"]

@@ -1,0 +1,44 @@
+name: E2E
+
+# Browser tests of the web workbench (e2e/). A separate workflow on purpose: release.yml calls
+# ci.yml, not this file, so a browser or screenshot problem never blocks a release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.12"
+      - name: Install (fails if uv.lock is stale)
+        run: uv sync --all-extras --group e2e --locked
+      - name: Install Chromium
+        run: uv run --locked playwright install --with-deps chromium
+      - name: Install axe-core (from e2e/package-lock.json)
+        working-directory: e2e
+        run: npm ci --no-audit --no-fund
+      - name: Browser tests
+        run: uv run --locked pytest e2e -v -p no:cacheprovider
+      - name: Screenshots of every view
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots
+          path: e2e/artifacts/
+          if-no-files-found: ignore

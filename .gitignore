@@ -23,3 +23,7 @@ examples/data/
 
 # dev-trio review logs
 .dev-trio/
+
+# browser tests: npm ci output and screenshots
+e2e/node_modules/
+e2e/artifacts/

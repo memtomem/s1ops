@@ -165,7 +165,7 @@
     }
 
     async function loadReview(ctx = {}) {
-      const d = await fetchJson("/api/sheet");
+      const d = await fetchJson("/api/sheet", ctx.signal);
       if (isStale(ctx)) return;
       const el = document.getElementById("review-container");
       if (!d || !d.sheet) {

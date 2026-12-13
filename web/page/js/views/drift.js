@@ -5,7 +5,7 @@
     // quantiles are the report's, the bins and PSI terms the histograms'.
 
     async function loadDrift(ctx = {}) {
-      const d = await fetchJson("/api/drift/histograms");
+      const d = await fetchJson("/api/drift/histograms", ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen: a payload the renderer throws on leaves nothing behind the
       // error card for a later re-render or table action to read.

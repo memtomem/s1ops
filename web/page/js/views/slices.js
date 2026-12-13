@@ -9,11 +9,11 @@
       const list = ctx.mode === "list";
       let slices = null, labels;
       if (list) {
-        [labels] = await Promise.allSettled([fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk}))]);
+        [labels] = await Promise.allSettled([fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk}), ctx.signal)]);
       } else {
         [slices, labels] = await Promise.allSettled([
-          fetchJson(apiUrl("/api/slices", {...params, fdr_q: ctx.fdrq})),
-          fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk})),
+          fetchJson(apiUrl("/api/slices", {...params, fdr_q: ctx.fdrq}), ctx.signal),
+          fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk}), ctx.signal),
         ]);
       }
       if (isStale(ctx)) return;

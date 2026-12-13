@@ -352,7 +352,7 @@
     }
 
     async function loadOverview(ctx = {}) {
-      const data = await fetchJson("/api/overview");
+      const data = await fetchJson("/api/overview", ctx.signal);
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
     }

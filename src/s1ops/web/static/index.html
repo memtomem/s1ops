@@ -1542,8 +1542,11 @@
       return err;
     }
 
-    async function fetchJson(url) {
-      const res = await fetch(requestUrl(url, location.pathname));
+    // A read. `signal` lets the shell drop a request a newer one has made pointless (a view asked
+    // again with other settings, or a Refresh): an aborted request rejects with an AbortError, and
+    // by then its view has moved on, so nothing shows it.
+    async function fetchJson(url, signal) {
+      const res = await fetch(requestUrl(url, location.pathname), {signal});
       if (!res.ok) throw await responseError(res);
       return res.json();
     }
@@ -1656,9 +1659,15 @@
     // Run a view's loader; a failure is shown unless a newer request for the view has started.
     function run(loader, containerId, ctx) {
       return loader(ctx).catch(err => {
+        if (isAborted(err)) return {aborted: true};
         if (!isStale(ctx)) showError(containerId, err);
         return {failure: String(err.message).split(/\r?\n/)[0]};
       });
+    }
+
+    // A request the page itself dropped (`AbortController`): not a failure, and never an error card.
+    function isAborted(err) {
+      return Boolean(err) && err.name === "AbortError";
     }
 
     function isStale(ctx) {
@@ -2512,7 +2521,7 @@
     }
 
     async function loadOverview(ctx = {}) {
-      const data = await fetchJson("/api/overview");
+      const data = await fetchJson("/api/overview", ctx.signal);
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
     }
@@ -2862,7 +2871,7 @@
         if (ctx.keep) ctx.keep(kept);
         return;
       }
-      const data = await fetchJson(apiUrl("/api/audit", {...(ctx.params || {}), n_boot: ctx.nboot}));
+      const data = await fetchJson(apiUrl("/api/audit", {...(ctx.params || {}), n_boot: ctx.nboot}), ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen: a payload the renderer throws on leaves nothing behind
       // the error card for a later re-render or table action to read.
@@ -3523,7 +3532,7 @@
       }
       let d;
       try {
-        d = await fetchJson(`/api/simulate-policy?${params}`);
+        d = await fetchJson(`/api/simulate-policy?${params}`, ctx.signal);
       } catch (err) {
         if (seq !== policySeq) return;
         throw err;
@@ -3619,7 +3628,7 @@
     // served `counts`, a rule's title is the catalog's entry for that id, and the probe rates are
     // the report's. No point is marked as a flip (the report serves rates, not a per-item verdict).
     async function loadLint(ctx = {}) {
-      const d = await fetchJson("/api/lint");
+      const d = await fetchJson("/api/lint", ctx.signal);
       if (isStale(ctx)) return;
       document.getElementById("lint-container").innerHTML = renderLint(d, ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);
@@ -3889,11 +3898,11 @@
       const list = ctx.mode === "list";
       let slices = null, labels;
       if (list) {
-        [labels] = await Promise.allSettled([fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk}))]);
+        [labels] = await Promise.allSettled([fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk}), ctx.signal)]);
       } else {
         [slices, labels] = await Promise.allSettled([
-          fetchJson(apiUrl("/api/slices", {...params, fdr_q: ctx.fdrq})),
-          fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk})),
+          fetchJson(apiUrl("/api/slices", {...params, fdr_q: ctx.fdrq}), ctx.signal),
+          fetchJson(apiUrl("/api/labelaudit", {...params, top_k: ctx.topk}), ctx.signal),
         ]);
       }
       if (isStale(ctx)) return;
@@ -4267,7 +4276,7 @@
     // rates and p-values are the report's. Its own arithmetic is counting those booleans and
     // reading a flip count back from the served rate.
     async function loadCompare(ctx = {}) {
-      const d = await fetchJson("/api/compare");
+      const d = await fetchJson("/api/compare", ctx.signal);
       if (isStale(ctx)) return;
       // The question in force now, not when the request started (Back may have changed it). Kept
       // only once it is on screen: a payload the renderer throws on leaves nothing behind.
@@ -4626,7 +4635,7 @@
     // quantiles are the report's, the bins and PSI terms the histograms'.
 
     async function loadDrift(ctx = {}) {
-      const d = await fetchJson("/api/drift/histograms");
+      const d = await fetchJson("/api/drift/histograms", ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen: a payload the renderer throws on leaves nothing behind the
       // error card for a later re-render or table action to read.
@@ -5176,7 +5185,7 @@
     }
 
     async function loadProjects(ctx = {}) {
-      const d = await fetchJson("/api/registry/projects");
+      const d = await fetchJson("/api/registry/projects", ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen, as every view's payload.
       document.getElementById("projects-container").innerHTML = renderProjects(d, ctx.opts ? ctx.opts() : {});
@@ -5483,7 +5492,7 @@
     }
 
     async function loadReview(ctx = {}) {
-      const d = await fetchJson("/api/sheet");
+      const d = await fetchJson("/api/sheet", ctx.signal);
       if (isStale(ctx)) return;
       const el = document.getElementById("review-container");
       if (!d || !d.sheet) {
@@ -5579,7 +5588,7 @@
     // every yes or no here is the server's; the page words them and draws the recorded step metrics.
 
     async function loadCheckpoints(ctx = {}) {
-      const d = await fetchJson("/api/checkpoints");
+      const d = await fetchJson("/api/checkpoints", ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen, as the drift view's payload.
       document.getElementById("checkpoints-container").innerHTML = renderCheckpoints(d, ctx.ck ? ctx.ck() : "", ctx.opts ? ctx.opts() : {});
@@ -5979,8 +5988,24 @@
     let loadedSig = {};
     let viewData = {};
     let generation = 0;
+
     // Each table's sort and filter, by table id (per browser tab, not in the link).
     let TSTATE = {};
+
+    // Per view, the controller of its request on the way: a newer request of the view, or a
+    // Refresh, aborts it, since its answer would be dropped anyway. Reads only: a change to the
+    // registry (`sendJson`) takes no signal, because once sent it cannot be taken back. A view left
+    // for another is not aborted: its answer is kept for the return. Held on the function, not in a
+    // top-level `let`, which the suites that load the page's functions alone do not declare.
+    function viewAborts() {
+      return viewAborts.held || (viewAborts.held = {});
+    }
+
+    function abortView(view) {
+      const held = viewAborts();
+      if (held[view]) held[view].abort();
+      delete held[view];
+    }
 
     function viewSig(view, st) {
       const def = viewDefs()[view];
@@ -6108,6 +6133,7 @@
       }
       loadedSig[view] = sig;
       const seq = (viewSeq[view] = (viewSeq[view] || 0) + 1);
+      abortView(view);
       // A Refresh outdates every request, a hidden view's too: one answering after it neither
       // keeps its payload, nor renders, nor sets the "Loaded" time.
       const gen = generation;
@@ -6155,6 +6181,7 @@
         opts: viewOpts,
         keep: d => { viewData[view] = d; },
         isCurrent: () => viewSeq[view] === seq && generation === gen,
+        signal: (viewAborts()[view] = new AbortController()).signal,
       };
       if (inPlace) {
         el.setAttribute("aria-busy", "true");
@@ -6163,8 +6190,10 @@
         writeViewStatus(view, "Loading " + name + "…");
       }
       run(def.loader, def.container, ctx).then(outcome => {
+        // An aborted request is always an outdated one, so this also drops it.
         if (viewSeq[view] !== seq || generation !== gen) return;
         document.getElementById(def.container).removeAttribute("aria-busy");
+        delete viewAborts()[view];
         if (inPlace && outcome?.failure !== undefined) delete viewData[view];
         const message = outcome?.failure !== undefined ? "Failed to load " + name + ": " + outcome.failure
           : outcome?.partial || (inPlace ? name + " updated" : "Loaded " + name + " at " + new Date().toLocaleTimeString());
@@ -6468,6 +6497,7 @@
     }
 
     function refresh() {
+      Object.keys(viewAborts()).forEach(abortView);
       generation += 1;
       policySeq += 1;
       loadedSig = {};

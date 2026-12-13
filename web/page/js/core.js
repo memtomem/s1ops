@@ -48,8 +48,11 @@
       return err;
     }
 
-    async function fetchJson(url) {
-      const res = await fetch(requestUrl(url, location.pathname));
+    // A read. `signal` lets the shell drop a request a newer one has made pointless (a view asked
+    // again with other settings, or a Refresh): an aborted request rejects with an AbortError, and
+    // by then its view has moved on, so nothing shows it.
+    async function fetchJson(url, signal) {
+      const res = await fetch(requestUrl(url, location.pathname), {signal});
       if (!res.ok) throw await responseError(res);
       return res.json();
     }
@@ -162,9 +165,15 @@
     // Run a view's loader; a failure is shown unless a newer request for the view has started.
     function run(loader, containerId, ctx) {
       return loader(ctx).catch(err => {
+        if (isAborted(err)) return {aborted: true};
         if (!isStale(ctx)) showError(containerId, err);
         return {failure: String(err.message).split(/\r?\n/)[0]};
       });
+    }
+
+    // A request the page itself dropped (`AbortController`): not a failure, and never an error card.
+    function isAborted(err) {
+      return Boolean(err) && err.name === "AbortError";
     }
 
     function isStale(ctx) {

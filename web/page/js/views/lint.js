@@ -3,7 +3,7 @@
     // served `counts`, a rule's title is the catalog's entry for that id, and the probe rates are
     // the report's. No point is marked as a flip (the report serves rates, not a per-item verdict).
     async function loadLint(ctx = {}) {
-      const d = await fetchJson("/api/lint");
+      const d = await fetchJson("/api/lint", ctx.signal);
       if (isStale(ctx)) return;
       document.getElementById("lint-container").innerHTML = renderLint(d, ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);

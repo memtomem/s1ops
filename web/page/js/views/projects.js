@@ -38,7 +38,7 @@
     }
 
     async function loadProjects(ctx = {}) {
-      const d = await fetchJson("/api/registry/projects");
+      const d = await fetchJson("/api/registry/projects", ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen, as every view's payload.
       document.getElementById("projects-container").innerHTML = renderProjects(d, ctx.opts ? ctx.opts() : {});

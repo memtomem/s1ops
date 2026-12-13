@@ -5,7 +5,7 @@
     // rates and p-values are the report's. Its own arithmetic is counting those booleans and
     // reading a flip count back from the served rate.
     async function loadCompare(ctx = {}) {
-      const d = await fetchJson("/api/compare");
+      const d = await fetchJson("/api/compare", ctx.signal);
       if (isStale(ctx)) return;
       // The question in force now, not when the request started (Back may have changed it). Kept
       // only once it is on screen: a payload the renderer throws on leaves nothing behind.

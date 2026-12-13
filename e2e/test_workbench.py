@@ -105,3 +105,30 @@ def test_the_registry_list_and_a_project_page_load(page, registry_server: str, a
     page.goto(f"{registry_server}/p/{project}/#calib")
     _settled(page, CONTAINER["calib"])
     assert _js_errors(page) == []
+
+
+def test_a_simulator_request_a_newer_one_replaced_is_aborted(page, workbench: str) -> None:
+    page.goto(f"{workbench}/#policy")
+    _settled(page, CONTAINER["policy"])
+    held = []
+    failed = []
+    page.on("requestfailed", lambda r: failed.append((r.url, r.failure)))
+    # The first request after the settled view is held, never answered, so only the page can end it.
+    page.route("**/api/simulate-policy*", lambda route: held.append(route))
+    page.fill("#inp-err-budget", "0.2")
+    page.wait_for_function("() => document.getElementById('policy-container').getAttribute('aria-busy') === 'true'")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert len(held) == 1 and "error_budget=0.2" in held[0].request.url
+    page.unroute("**/api/simulate-policy*")
+    page.fill("#inp-err-budget", "0.15")
+    page.wait_for_function("() => document.getElementById('loaded-at').textContent === 'Simulator updated'")
+    for _ in range(100):
+        if failed:
+            break
+        page.wait_for_timeout(50)
+    assert [url for url, _ in failed] == [held[0].request.url]
+    assert "ERROR" not in page.text_content("#policy-container")
+    assert page.failed_responses == [] and _js_errors(page) == []

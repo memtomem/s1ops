@@ -680,6 +680,6 @@ STALE_STEPS = """
 @needs_node
 def test_an_older_answer_never_replaces_a_newer_one(demo) -> None:
     assert _shell_run(STALE_STEPS, demo) == {"shown": True, "still": True, "kept": True, "afterRefresh": False}
-    functions = _mutated('      const d = await fetchJson("/api/compare");\n      if (isStale(ctx)) return;\n', '      const d = await fetchJson("/api/compare");\n')
+    functions = _mutated('      const d = await fetchJson("/api/compare", ctx.signal);\n      if (isStale(ctx)) return;\n', '      const d = await fetchJson("/api/compare", ctx.signal);\n')
     mutant = _shell_run(STALE_STEPS, demo, functions=functions)
     assert (mutant["still"], mutant["afterRefresh"]) == (False, True)

@@ -725,7 +725,7 @@ def test_only_the_review_requests_the_sheet_and_it_requests_nothing_else() -> No
     script = (Path(__file__).parent.parent / "src" / "s1ops" / "web" / "static" / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'["`]/api/sheet[^"`]*["`]', script) == ['"/api/sheet"']
     loader = script.split("    async function loadReview")[1].split("\n    }\n", 1)[0]
-    assert loader.count("fetchJson(") == 1 and 'fetchJson("/api/sheet")' in loader
+    assert loader.count("fetchJson(") == 1 and 'fetchJson("/api/sheet", ctx.signal)' in loader
 
 
 @needs_node

@@ -7,8 +7,24 @@
     let loadedSig = {};
     let viewData = {};
     let generation = 0;
+
     // Each table's sort and filter, by table id (per browser tab, not in the link).
     let TSTATE = {};
+
+    // Per view, the controller of its request on the way: a newer request of the view, or a
+    // Refresh, aborts it, since its answer would be dropped anyway. Reads only: a change to the
+    // registry (`sendJson`) takes no signal, because once sent it cannot be taken back. A view left
+    // for another is not aborted: its answer is kept for the return. Held on the function, not in a
+    // top-level `let`, which the suites that load the page's functions alone do not declare.
+    function viewAborts() {
+      return viewAborts.held || (viewAborts.held = {});
+    }
+
+    function abortView(view) {
+      const held = viewAborts();
+      if (held[view]) held[view].abort();
+      delete held[view];
+    }
 
     function viewSig(view, st) {
       const def = viewDefs()[view];
@@ -136,6 +152,7 @@
       }
       loadedSig[view] = sig;
       const seq = (viewSeq[view] = (viewSeq[view] || 0) + 1);
+      abortView(view);
       // A Refresh outdates every request, a hidden view's too: one answering after it neither
       // keeps its payload, nor renders, nor sets the "Loaded" time.
       const gen = generation;
@@ -183,6 +200,7 @@
         opts: viewOpts,
         keep: d => { viewData[view] = d; },
         isCurrent: () => viewSeq[view] === seq && generation === gen,
+        signal: (viewAborts()[view] = new AbortController()).signal,
       };
       if (inPlace) {
         el.setAttribute("aria-busy", "true");
@@ -191,8 +209,10 @@
         writeViewStatus(view, "Loading " + name + "…");
       }
       run(def.loader, def.container, ctx).then(outcome => {
+        // An aborted request is always an outdated one, so this also drops it.
         if (viewSeq[view] !== seq || generation !== gen) return;
         document.getElementById(def.container).removeAttribute("aria-busy");
+        delete viewAborts()[view];
         if (inPlace && outcome?.failure !== undefined) delete viewData[view];
         const message = outcome?.failure !== undefined ? "Failed to load " + name + ": " + outcome.failure
           : outcome?.partial || (inPlace ? name + " updated" : "Loaded " + name + " at " + new Date().toLocaleTimeString());
@@ -496,6 +516,7 @@
     }
 
     function refresh() {
+      Object.keys(viewAborts()).forEach(abortView);
       generation += 1;
       policySeq += 1;
       loadedSig = {};

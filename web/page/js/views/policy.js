@@ -392,7 +392,7 @@
       }
       let d;
       try {
-        d = await fetchJson(`/api/simulate-policy?${params}`);
+        d = await fetchJson(`/api/simulate-policy?${params}`, ctx.signal);
       } catch (err) {
         if (seq !== policySeq) return;
         throw err;

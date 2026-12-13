@@ -3,7 +3,7 @@
     // every yes or no here is the server's; the page words them and draws the recorded step metrics.
 
     async function loadCheckpoints(ctx = {}) {
-      const d = await fetchJson("/api/checkpoints");
+      const d = await fetchJson("/api/checkpoints", ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen, as the drift view's payload.
       document.getElementById("checkpoints-container").innerHTML = renderCheckpoints(d, ctx.ck ? ctx.ck() : "", ctx.opts ? ctx.opts() : {});

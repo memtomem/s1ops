@@ -10,7 +10,7 @@
         if (ctx.keep) ctx.keep(kept);
         return;
       }
-      const data = await fetchJson(apiUrl("/api/audit", {...(ctx.params || {}), n_boot: ctx.nboot}));
+      const data = await fetchJson(apiUrl("/api/audit", {...(ctx.params || {}), n_boot: ctx.nboot}), ctx.signal);
       if (isStale(ctx)) return;
       // Kept only once it is on screen: a payload the renderer throws on leaves nothing behind
       // the error card for a later re-render or table action to read.

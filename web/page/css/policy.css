@@ -17,6 +17,17 @@
     }
     /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
     .card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    /* The simulator's tune command: wrapped anywhere, since a path or a model name has no spaces. */
+    pre.cmd {
+      margin: 8px 0;
+      padding: 10px 12px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+    }
     table.facts {
       width: 100%;
       margin: 8px 0 10px;

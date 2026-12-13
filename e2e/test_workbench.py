@@ -7,7 +7,11 @@ the accessibility tree and the page's own script running against the real server
 from __future__ import annotations
 
 import json
+import os
 import re
+import shlex
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -143,6 +147,43 @@ def test_a_simulator_request_a_newer_one_replaced_is_aborted(page, workbench: st
     assert aborted[-2:] == [["0.2", True], ["0.15", False]], aborted
     assert "ERROR" not in page.text_content("#policy-container")
     assert page.failed_responses == [] and _js_errors(page) == []
+
+
+def test_the_copied_tune_command_writes_the_simulated_band(page, own_workbench) -> None:
+    # The command is read back from the clipboard the page wrote, run in a shell as a viewer would,
+    # and its policy compared by `policy_sha256` (never `created_at`) with the one `s1 policy tune`
+    # writes for the band the sliders were moved to.
+    url, root = own_workbench
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=url)
+    page.goto(f"{url}/#policy")
+    _settled(page, CONTAINER["policy"])
+    page.evaluate("""() => {
+      for (const [id, v] of [["inp-tau-low", "0.35"], ["inp-tau-high", "0.6"]]) {
+        const el = document.getElementById(id);
+        el.value = v;
+        el.dispatchEvent(new Event("input", {bubbles: true}));
+      }
+    }""")
+    page.wait_for_function("() => document.getElementById('loaded-at').textContent === 'Simulator updated'"
+                           " && document.getElementById('policy-command').textContent.includes('--band 0.35 0.6')")
+    page.click('[data-act="policy-copy-command"]')
+    page.wait_for_function("() => document.getElementById('policy-command-status').textContent !== ''")
+    assert page.text_content("#policy-command-status") == "Copied."
+    command = page.evaluate("() => navigator.clipboard.readText()")
+    assert command == page.text_content("#policy-command")
+    env = {**os.environ, "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")}
+    subprocess.run(["sh", "-c", command], check=True, env=env, capture_output=True)
+    argv = shlex.split(command.split(" && ", 1)[1])
+    written = json.loads((root / argv[argv.index("-o") + 1]).read_text(encoding="utf-8"))["policies"]
+    question = next(a.split("=", 1)[1] for a in argv if a.startswith("--question="))
+    model = next(a.split("=", 1)[1] for a in argv if a.startswith("--model="))
+    expected = root / "expected.json"
+    subprocess.run([os.path.join(os.path.dirname(sys.executable), "s1"), "policy", "tune", str(root / "records.jsonl"), "--question", question,
+                    "--model", model, "--band", "0.35", "0.6", "--use-calib", "-o", str(expected)], check=True, env=env, capture_output=True)
+    (want,) = json.loads(expected.read_text(encoding="utf-8"))["policies"]
+    assert [p["policy_sha256"] for p in written] == [want["policy_sha256"]]
+    assert (written[0]["band_lo"], written[0]["band_hi"]) == (0.35, 0.6)
+    assert _js_errors(page) == [] and page.failed_responses == []
 
 
 def test_a_promotion_report_is_shown_under_its_checkpoint(page, workbench: str) -> None:

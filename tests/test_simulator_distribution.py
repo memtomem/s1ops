@@ -59,8 +59,12 @@ def test_explicit_raw_on_calibrated_records_equals_the_same_records_without_cali
     raw = _get(Path(demo["records"]), use_calib=False)
     assert raw.status_code == 200
     # The demo's policy.json is calibrated, so it is named and not compared; the stripped workspace has none.
-    without = {k: v for k, v in raw.json().items() if k != "current_policy"}
-    assert without == {k: v for k, v in _get(stripped).json().items() if k != "current_policy"}
+    # The tune command differs only in the workspace it changes into.
+    def without(d: dict) -> dict:
+        command = d["display"].pop("tune_command")
+        return {**{k: v for k, v in d.items() if k != "current_policy"}, "command": command.split(" && ", 1)[1]}
+
+    assert without(raw.json()) == without(_get(stripped).json())
     assert raw.json()["current_policy"]["same_distribution"] is False and raw.json()["current_policy"]["band"] is None
     assert _get(stripped).json()["current_policy"] is None
     assert raw.json()["threshold_curve"] != calibrated.json()["threshold_curve"]

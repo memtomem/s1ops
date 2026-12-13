@@ -21,6 +21,7 @@ import inspect
 import json
 import os
 import re
+import shlex
 import stat
 from pathlib import Path
 from collections.abc import Sequence
@@ -134,6 +135,39 @@ def _decoded(raw: bytes) -> str:
     except UnicodeDecodeError as e:
         raise ValueError(f"not valid UTF-8: {e}") from None
     return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def tune_command(
+    workspace: str | Path,
+    records: str | Path,
+    group: GroupKey,
+    *,
+    band: tuple[float, float] | None,
+    use_calib: bool,
+    error_budget: float,
+    cost_s1: float,
+    cost_sys2: float,
+) -> str:
+    """The `s1 policy tune` command, for a POSIX shell, that writes the policy the simulator shows for
+    `group`: its band (noul) or its error-budget threshold (choice, score), on the same distribution
+    and costs. It runs in the workspace, names the records file relative to it when the file is
+    inside, and writes `policy.<question_id>.<model>.json` there, never the workbench's `policy.json`.
+    Every value is quoted, so a name the shell would read as syntax stays one argument, and none
+    can be taken for an option."""
+    qid, model, _ = group
+    ws = os.path.abspath(workspace)
+    rec = os.path.abspath(records)
+    inside = os.path.commonpath([ws, rec]) == ws
+    out = f"policy.{qid}.{re.sub(r'[^A-Za-z0-9._-]+', '_', model)}.json"
+    rel = os.path.relpath(rec, ws) if inside else rec
+    # A name the parser would read as an option is not one: `./` before a file, `=` after a flag.
+    argv = ["s1", "policy", "tune", "./" + rel if rel.startswith("-") else rel, f"--question={qid}", f"--model={model}"]
+    if band is not None:
+        argv += ["--band", repr(band[0]), repr(band[1])]
+    if use_calib:
+        argv.append("--use-calib")
+    argv += ["--error-budget", repr(error_budget), "--cost-s1", repr(cost_s1), "--cost-sys2", repr(cost_sys2), "-o", out]
+    return f"cd {shlex.quote(ws)} && " + " ".join(shlex.quote(a) for a in argv)
 
 
 def _load_or_400(what: str | Path, fn: Any, *args: Any, **kwargs: Any) -> Any:
@@ -597,6 +631,17 @@ def create_app(
                     "delegate_accuracy": CURVE_DELEGATE_ACCURACY,
                 },
                 "swept_bands": None,
+                # Copied by the page: what writes this simulation's policy from the shell.
+                "tune_command": tune_command(
+                    base,
+                    rec_file,
+                    chosen_grp.key,
+                    band=(min(tau_low, tau_high), max(tau_low, tau_high)) if chosen_grp.primitive == "noul" else None,
+                    use_calib=bool(use_calib),
+                    error_budget=error_budget,
+                    cost_s1=cost_s1,
+                    cost_sys2=cost_sys2,
+                ),
             },
         }
         current = None

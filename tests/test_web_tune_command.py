@@ -1,0 +1,201 @@
+"""The simulator's copyable `s1 policy tune` command (`display.tune_command`): quoted for a POSIX
+shell, run from the workspace, and writing the policy the simulator shows, which the workbench then
+counts as the active band (noul) or tunes to the simulator's threshold (choice, score)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import shlex
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from s1ops.cli import build_parser
+from s1ops.cli import main as cli_main
+from s1ops.contracts.schemas import load_policies
+from s1ops.demo import generate_workspace
+from s1ops.web.app import create_app, tune_command
+from tests.test_web_policy import _view, needs_node
+from tests.test_web_render import _all_functions, _node
+
+
+@pytest.fixture(scope="module")
+def ws(tmp_path_factory) -> dict:
+    return generate_workspace(tmp_path_factory.mktemp("ws") / "w")
+
+
+def _get(client: TestClient, **params) -> dict:
+    r = client.get("/api/simulate-policy", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _split(command: str) -> tuple[str, list[str]]:
+    """The directory the command changes into and the `s1` arguments, as a POSIX shell reads them."""
+    words = shlex.split(command)
+    assert words[0] == "cd" and words[2] == "&&" and words[3] == "s1", words
+    return words[1], words[4:]
+
+
+def _run(command: str, monkeypatch) -> list[str]:
+    where, argv = _split(command)
+    monkeypatch.chdir(where)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert cli_main(argv) == 0
+    return argv
+
+
+def _output(where: str, argv: list[str]) -> Path:
+    return Path(where) / argv[argv.index("-o") + 1]
+
+
+# ---- the command ----
+
+
+def test_the_noul_command_names_the_simulation(ws) -> None:
+    d = _get(TestClient(create_app(Path(ws["records"]).parent)), tau_low=0.6, tau_high=0.3, cost_s1=0.001, cost_sys2=0.02, error_budget=0.05)
+    where, argv = _split(d["display"]["tune_command"])
+    assert where == str(Path(ws["records"]).parent.resolve())
+    g = d["group"]
+    assert argv == ["policy", "tune", "records.jsonl", f"--question={g['question_id']}", f"--model={g['model_served']}",
+                    "--band", "0.3", "0.6", "--use-calib", "--error-budget", "0.05", "--cost-s1", "0.001", "--cost-sys2", "0.02",
+                    "-o", f"policy.{g['question_id']}.{g['model_served']}.json"]
+
+
+def test_raw_probabilities_leave_out_use_calib(ws) -> None:
+    d = _get(TestClient(create_app(Path(ws["records"]).parent)), use_calib=False)
+    assert d["distribution"] == "raw" and "--use-calib" not in _split(d["display"]["tune_command"])[1]
+
+
+@pytest.mark.parametrize("primitive", ["choice", "score"])
+def test_a_choice_or_score_command_has_no_band(ws, primitive) -> None:
+    client = TestClient(create_app(Path(ws["records"]).parent, records_path=ws["records_categorical"]))
+    argv = _split(_get(client, primitive=primitive)["display"]["tune_command"])[1]
+    assert "--band" not in argv and argv[2] == "records_categorical.jsonl"
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["m 1", "m;rm -rf x", "$(touch pwned)", "`id`", "a'b\"c", "-m", "--band", "m\\n", "모델 ✓"],
+)
+def test_every_value_stays_one_argument_and_none_is_an_option(tmp_path, model) -> None:
+    ws = tmp_path / "work space; $(x)"
+    ws.mkdir()
+    rec = ws / "-records 'x'.jsonl"
+    command = tune_command(ws, rec, ("q-1", model, "noul"), band=(0.25, 0.75), use_calib=False, error_budget=0.1, cost_s1=0.0, cost_sys2=1.0)
+    where, argv = _split(command)
+    assert where == str(ws)
+    args = build_parser().parse_args(argv)
+    assert (args.records, args.question, args.model, args.band) == ("./-records 'x'.jsonl", "q-1", model, [0.25, 0.75])
+    assert (args.use_calib, args.error_budget, args.cost_s1, args.cost_sys2) == (False, 0.1, 0.0, 1.0)
+    assert "/" not in args.output and args.output.startswith("policy.q-1.") and args.output.endswith(".json")
+
+
+def test_a_records_file_outside_the_workspace_is_absolute(tmp_path) -> None:
+    (tmp_path / "ws").mkdir()
+    rec = tmp_path / "elsewhere" / "r.jsonl"
+    argv = _split(tune_command(tmp_path / "ws", rec, ("q-1", "m", "noul"), band=None, use_calib=True,
+                               error_budget=0.1, cost_s1=0.1, cost_sys2=0.2))[1]
+    assert argv[2] == str(rec)
+
+
+def test_a_relative_workspace_and_records_path_are_made_absolute(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "ws").mkdir()
+    where, argv = _split(tune_command("ws", "ws/sub/r.jsonl", ("q-1", "m", "noul"), band=None, use_calib=False,
+                                      error_budget=0.1, cost_s1=0.1, cost_sys2=0.2))
+    assert where == str(tmp_path / "ws") and argv[2] == "sub/r.jsonl"
+
+
+# ---- running it ----
+
+
+@pytest.mark.parametrize("use_calib", [True, False])
+def test_the_noul_command_writes_the_active_band(ws, tmp_path, monkeypatch, use_calib) -> None:
+    root = tmp_path / "w"
+    shutil.copytree(Path(ws["records"]).parent, root)
+    d = _get(TestClient(create_app(root)), tau_low=0.35, tau_high=0.65, use_calib=use_calib)
+    argv = _run(d["display"]["tune_command"], monkeypatch)
+    out = _output(str(root), argv)
+    (policy,) = load_policies(out)
+    assert (policy.band_lo, policy.band_hi, policy.calibrated) == (0.35, 0.65, use_calib)
+    assert (policy.question_id, policy.model_served, policy.primitive) == tuple(d["group"][k] for k in ("question_id", "model_served", "primitive"))
+    # The workbench reading that file counts its band as the simulator's active band.
+    again = _get(TestClient(create_app(root, policy_path=out)), tau_low=0.35, tau_high=0.65, use_calib=use_calib)
+    assert again["current_policy"]["same_distribution"] is True and again["current_policy"]["band"] == again["active_band"]
+    # policy.json is left as it was.
+    assert (root / "policy.json").read_bytes() == Path(ws["policy"]).read_bytes()
+
+
+@pytest.mark.parametrize("primitive", ["choice", "score"])
+def test_the_choice_or_score_command_writes_the_simulators_threshold(ws, tmp_path, monkeypatch, primitive) -> None:
+    root = tmp_path / "w"
+    shutil.copytree(Path(ws["records"]).parent, root)
+    client = TestClient(create_app(root, records_path=root / "records_categorical.jsonl"))
+    d = _get(client, primitive=primitive, error_budget=0.2)
+    argv = _run(d["display"]["tune_command"], monkeypatch)
+    (policy,) = load_policies(_output(str(root), argv))
+    assert policy.mode == "error_budget" and policy.threshold == d["tuned_threshold"]["threshold"] and policy.error_budget == 0.2
+    assert policy.primitive == primitive and policy.calibrated is (d["distribution"] == "calibrated")
+
+
+def test_the_same_command_writes_the_same_policy(ws, tmp_path, monkeypatch) -> None:
+    root = tmp_path / "w"
+    shutil.copytree(Path(ws["records"]).parent, root)
+    command = _get(TestClient(create_app(root)), tau_low=0.2, tau_high=0.8)["display"]["tune_command"]
+    argv = _run(command, monkeypatch)
+    first = json.loads(_output(str(root), argv).read_text(encoding="utf-8"))["policies"][0]["policy_sha256"]
+    _run(command, monkeypatch)
+    assert json.loads(_output(str(root), argv).read_text(encoding="utf-8"))["policies"][0]["policy_sha256"] == first
+
+
+# ---- the page ----
+
+
+@needs_node
+def test_the_page_shows_the_command_escaped_with_a_copy_button(ws) -> None:
+    d = _get(TestClient(create_app(Path(ws["records"]).parent)))
+    hostile = {**d, "display": {**d["display"], "tune_command": "cd '/w' && s1 policy tune '<img src=x>' -o a&b"}}
+    html = _view(hostile)["html"]
+    assert '<code id="policy-command">cd &#39;/w&#39; &amp;&amp; s1 policy tune &#39;&lt;img src=x&gt;&#39; -o a&amp;b</code>' in html \
+        or '<code id="policy-command">cd \'/w\' &amp;&amp; s1 policy tune \'&lt;img src=x&gt;\' -o a&amp;b</code>' in html
+    assert 'data-act="policy-copy-command">Copy command</button>' in html and 'id="policy-command-status" class="sub" role="status"' in html
+    assert "<img" not in html
+
+
+@needs_node
+def test_no_command_draws_no_section(ws) -> None:
+    d = _get(TestClient(create_app(Path(ws["records"]).parent)))
+    html = _view({**d, "display": {**d["display"], "tune_command": None}})["html"]
+    assert "Reproduce with the CLI" not in html and "policy-command" not in html
+
+
+def _copy(clipboard: str) -> dict:
+    return _node(f"""
+const els = {{"policy-command": {{textContent: "cd /w && s1 policy tune r.jsonl"}}, "policy-command-status": {{textContent: ""}}}};
+const document = {{getElementById: id => els[id] || null, createRange: () => ({{selectNodeContents: n => {{ selected.push(n.textContent); }}}})}};
+const selected = [];
+const window = {{getSelection: () => ({{removeAllRanges: () => {{}}, addRange: () => {{}}}})}};
+const written = [];
+const navigator = {clipboard};
+{_all_functions()}
+copyPolicyCommand().then(ok => process.stdout.write(JSON.stringify({{ok, written, selected, status: els["policy-command-status"].textContent}})));
+""")
+
+
+@needs_node
+def test_copy_writes_the_command_shown() -> None:
+    out = _copy("{clipboard: {writeText: async text => { written.push(text); }}}")
+    assert out == {"ok": True, "written": ["cd /w && s1 policy tune r.jsonl"], "selected": [], "status": "Copied."}
+
+
+@needs_node
+@pytest.mark.parametrize("clipboard", ["{clipboard: {writeText: async () => { throw new Error('denied'); }}}", "{}"])
+def test_a_refused_clipboard_selects_the_command(clipboard) -> None:
+    out = _copy(clipboard)
+    assert out["ok"] is False and out["selected"] == ["cd /w && s1 policy tune r.jsonl"]
+    assert out["status"] == "Could not copy: the command is selected instead."

@@ -1224,6 +1224,17 @@
     }
     /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
     .card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    /* The simulator's tune command: wrapped anywhere, since a path or a model name has no spaces. */
+    pre.cmd {
+      margin: 8px 0;
+      padding: 10px 12px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+    }
     table.facts {
       width: 100%;
       margin: 8px 0 10px;
@@ -3717,6 +3728,43 @@
             ${sliders}`;
     }
 
+    // The served `s1 policy tune` command that writes this simulation's policy, with a button that
+    // copies the command as shown. The page builds no part of it: the server quotes every value.
+    function tuneCommandHtml(d) {
+      const cmd = d.display && typeof d.display.tune_command === "string" ? d.display.tune_command : "";
+      if (!cmd) return "";
+      const what = d.band_supported ? "the active band" : "the error-budget threshold";
+      return `
+            <h3 class="section-head">Reproduce with the CLI</h3>
+            <div class="sub">The command that writes ${what} of this simulation as a policy, from ${esc(d.distribution || "unknown")} probabilities at the costs and budget set above. It runs in a POSIX shell from the workspace and writes its own file there, not policy.json.</div>
+            <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
+            <button type="button" class="tool" data-act="policy-copy-command">Copy command</button>
+            <span id="policy-command-status" class="sub" role="status"></span>`;
+    }
+
+    // Copies the command on screen (the text of #policy-command, so it is what the viewer reads);
+    // where the clipboard is refused, selects it instead.
+    function copyPolicyCommand() {
+      const code = document.getElementById("policy-command");
+      const status = document.getElementById("policy-command-status");
+      if (!code || !status) return Promise.resolve(false);
+      const cmd = code.textContent;
+      const fallback = () => {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        status.textContent = "Could not copy: the command is selected instead.";
+        return false;
+      };
+      if (!(navigator.clipboard && navigator.clipboard.writeText)) return Promise.resolve(fallback());
+      return navigator.clipboard.writeText(cmd).then(() => {
+        status.textContent = "Copied.";
+        return true;
+      }, fallback);
+    }
+
     // Each simulator request takes a number; a response (or error) for an older request is
     // dropped, so a slow answer for the previous group never overwrites the current one.
     let policySeq = 0;
@@ -3782,6 +3830,7 @@
             <div class="sub">${d.band_supported ? 'No band result for this group.' : 'Escalation bands are noul-only; this group routes by an error-budget threshold on its top probability.'}</div>
             <div class="grid-3">${thresholdHtml}</div>
             ${currentPolicyHtml(d)}
+            ${tuneCommandHtml(d)}
             ${curveHtml}
           </div>
         `;
@@ -3815,6 +3864,7 @@
             ${thresholdHtml}
           </div>
           ${currentPolicyHtml(d)}
+          ${tuneCommandHtml(d)}
           ${policyBandHtml(d, tables, TSTATE)}
           ${curveHtml}
         </div>
@@ -6794,6 +6844,7 @@
       if (el.dataset.act === "skip-main") skipToMain();
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
+      if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();
       if (el.dataset.act === "project-open") {

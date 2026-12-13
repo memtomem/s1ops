@@ -195,6 +195,13 @@ def _row_surrogate_problem(row: object) -> str | None:
 
 StateValue = str | dict[str, Any] | list[Any]
 
+STATE_MAX_VALUES = 2**24
+"""The most JSON values a structured `state` may expand to, counted per occurrence (a list or
+object reached through several references counts each time). Every check and hash of a structured
+state walks the expanded tree, so without a bound a small object whose lists share references could
+take hours to hash (#219). 2**24 lets through every state the System One backend's 32 MiB limit
+does: compact JSON spends at least 2n - 1 bytes on n values."""
+
 
 def inspect_json_state(
     state: dict[str, Any] | list[Any],
@@ -207,14 +214,16 @@ def inspect_json_state(
     Allows only pure JSON types (`None`, `bool`, `int`, finite `float`, `str`, `list`, and `dict`
     with `str` keys; `tuple` is intentionally refused as non-JSON) with no lone surrogates and no
     circular references. Shared non-circular references (DAGs) are accepted and counted per
-    occurrence in the serialized tree (unbounded unless `max_values` is given). Container depth
-    starts at 1 for the root object or array.
+    occurrence in the serialized tree, which may hold at most `max_values` values, never more than
+    `STATE_MAX_VALUES` (also the bound when `max_values` is `None`). Container depth starts at 1 for
+    the root object or array.
     Messages name `'state'`, types, limits, or surrogate code points, never state content.
     """
     if not isinstance(state, (dict, list)):
         raise ValueError(f"'state' must be a JSON object or array, got {type(state).__name__}")
     # Explicit DFS enter/exit stack avoids Python's recursion limit while rejecting true cycles
     # immediately and permitting shared non-circular DAG references.
+    limit = STATE_MAX_VALUES if max_values is None else min(max_values, STATE_MAX_VALUES)
     active: set[int] = set()
     stack: list[tuple[Any, int, bool]] = [(state, 0, False)]
     deepest = 0
@@ -225,8 +234,8 @@ def inspect_json_state(
             active.remove(id(node))
             continue
         values += 1
-        if max_values is not None and values > max_values:
-            raise ValueError(f"'state' exceeds the limit of {max_values} JSON values")
+        if values > limit:
+            raise ValueError(f"'state' exceeds the limit of {limit} JSON values")
         if node is None or isinstance(node, bool):
             continue
         if isinstance(node, int):

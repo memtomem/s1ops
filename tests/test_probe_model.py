@@ -117,8 +117,12 @@ def test_mock_refuses_an_empty_model_before_anything_exists(tmp_path, capsys, gi
 def test_mock_refuses_a_name_no_record_could_hold_before_anything_exists(tmp_path, capsys, given, flag) -> None:
     rc, _, ledger = _probe(tmp_path, *given)
     assert rc == 1
-    err = capsys.readouterr().err.strip().splitlines()
-    assert len(err) == 1 and err[0].startswith(f"s1: {flag} must be a model name for --backend mock")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"s1: {flag} must be a model name for --backend mock"
+        " (letters, digits and ._:/@+-, starting with a letter or digit, at most 128 characters)\n"
+    )
     assert not ledger.parent.exists()
 
 

@@ -20,13 +20,13 @@ import json
 import logging
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, ScoreQuestion, to_openai_decision
 from s1ops.contracts.records import MODEL_NAME, RecordError, StateValue, canonical_state, parse_record
 from s1ops.ledger.journal import token_bound
-from s1ops.monitor.runner import BackendError, BackendResponse
+from s1ops.monitor.runner import BackendError, BackendResponse, FanOutResult
 
 RETRY_STATUSES = frozenset({408, 429, *range(500, 600)})
 _NAME = "q"
@@ -279,6 +279,19 @@ class HttpSystemOneBackend:
         over indented text because live structured-state token billing has not been measured."""
         return token_bound(state) if isinstance(state, str) else _pretty_json_tokens(state)
 
+    # No question limit is documented or checked by typesafe-sdk 0.7.5; 32 keeps a request near the
+    # sizes measured (the 2026-12-13 fan-out measurement asked 5 on local Kev) until one is.
+    max_fan_out = 32
+
+    def check_fan_out(self, state: StateValue, questions: Sequence[QuestionModel]) -> None:
+        """Raise `ValueError` for a request of several questions over the 32 MiB body limit: a lower bound,
+        the state and each question as compact UTF-8 JSON."""
+        size = len(canonical_state(state, max_depth=_SYSTEMONE_MAX_DEPTH).encode("utf-8")) + sum(
+            len(json.dumps(q.wire_dict(), ensure_ascii=False, separators=(",", ":")).encode("utf-8")) for q in questions
+        )
+        if size > _SYSTEMONE_MAX_BYTES:
+            raise ValueError(f"a request of {len(questions)} questions exceeds the System One {_SYSTEMONE_MAX_BYTES // (1024 * 1024)} MiB payload limit")
+
     def infer(
         self,
         state: StateValue,
@@ -286,6 +299,50 @@ class HttpSystemOneBackend:
         *,
         model_requested: str,
     ) -> BackendResponse:
+        resp, latency_ms = self._send(state, {_NAME: question.wire_dict()}, model_requested)
+        usage_usd = self._usd(_tokens(resp.usage.input_tokens))
+        try:
+            if not isinstance(resp.model, str) or not MODEL_NAME.fullmatch(resp.model):
+                raise _Invalid
+            answer = _typesafe_answer(question, resp.answers.get(_NAME), self._sdk)
+        except _Invalid:
+            raise BackendError("invalid_response", sent=True, usage_usd=usage_usd) from None
+        if usage_usd is None:
+            raise BackendError("invalid_usage", sent=True)
+        return BackendResponse(
+            model_served=resp.model,
+            answer=answer,
+            cost_usd=usage_usd,
+            latency_ms=latency_ms,
+        )
+
+    def infer_many(
+        self,
+        state: StateValue,
+        questions: Sequence[QuestionModel],
+        *,
+        model_requested: str,
+    ) -> FanOutResult:
+        """One request for every question, named by position (`q0`, `q1`, ...). The SDK validates the
+        whole response, so an answer it rejects fails the request; an answer it accepts that does not fit
+        its question fails that question alone."""
+        names = [f"{_NAME}{i}" for i in range(len(questions))]
+        resp, latency_ms = self._send(state, {n: q.wire_dict() for n, q in zip(names, questions)}, model_requested)
+        usage_usd = self._usd(_tokens(resp.usage.input_tokens))
+        if not isinstance(resp.model, str) or not MODEL_NAME.fullmatch(resp.model):
+            raise BackendError("invalid_response", sent=True, usage_usd=usage_usd)
+        if usage_usd is None:
+            raise BackendError("invalid_usage", sent=True)
+        outcomes: list[dict[str, Any] | BackendError] = []
+        for name, question in zip(names, questions):
+            try:
+                outcomes.append(_typesafe_answer(question, resp.answers.get(name), self._sdk))
+            except _Invalid:
+                outcomes.append(BackendError("invalid_response", sent=True))
+        return FanOutResult(outcomes=tuple(outcomes), model_served=resp.model, cost_usd=usage_usd, latency_ms=latency_ms)
+
+    def _send(self, state: StateValue, questions: dict[str, Any], model_requested: str) -> tuple[Any, float]:
+        """`POST /v1/systemone` with every failure mapped to a `BackendError`; the response and its latency."""
         try:
             self.check_state(state)
         except ValueError:
@@ -296,7 +353,7 @@ class HttpSystemOneBackend:
         try:
             resp = self._client.system_one(
                 state=state,
-                questions={_NAME: question.wire_dict()},
+                questions=questions,
                 model=model_requested,
             )
         # Subclasses first: a validation error is an API error, and a timeout is a connection error.
@@ -321,23 +378,7 @@ class HttpSystemOneBackend:
             raise BackendError("invalid_request", sent=False) from None
         finally:
             _IN_INFER.reset(quiet)
-        latency_ms = round((time.perf_counter() - started) * 1000, 2)
-
-        usage_usd = self._usd(_tokens(resp.usage.input_tokens))
-        try:
-            if not isinstance(resp.model, str) or not MODEL_NAME.fullmatch(resp.model):
-                raise _Invalid
-            answer = _typesafe_answer(question, resp.answers.get(_NAME), sdk)
-        except _Invalid:
-            raise BackendError("invalid_response", sent=True, usage_usd=usage_usd) from None
-        if usage_usd is None:
-            raise BackendError("invalid_usage", sent=True)
-        return BackendResponse(
-            model_served=resp.model,
-            answer=answer,
-            cost_usd=usage_usd,
-            latency_ms=latency_ms,
-        )
+        return resp, round((time.perf_counter() - started) * 1000, 2)
 
 
 class _Refused(Exception):
@@ -390,10 +431,14 @@ def _openai_answer(question: QuestionModel, body: Any) -> dict[str, Any]:
     answers = body.get("answers") if isinstance(body, dict) else None
     if not isinstance(answers, list) or len(answers) != 1 or not isinstance(answers[0], dict):
         raise _Invalid
-    answer = answers[0]
-    kind = answer.get("type")
-    if answer.get("name") != _NAME:
+    if answers[0].get("name") != _NAME:
         raise _Invalid
+    return _openai_one(question, answers[0])
+
+
+def _openai_one(question: QuestionModel, answer: dict[str, Any]) -> dict[str, Any]:
+    """Map one `/v1/decisions` answer, already matched to `question` by name, to answer keys."""
+    kind = answer.get("type")
     if kind == "refusal":
         raise _Refused
     if isinstance(question, NoulQuestion) and kind == "predicate":
@@ -509,6 +554,9 @@ class OpenAIDecisionsBackend:
     def __exit__(self, exc_type: object, *exc: object) -> None:
         _close_keeping_first_error(self, exc_type)
 
+    # "Ask 1–400 questions about the input" (openai/types/decision_create_params.py).
+    max_fan_out = 400
+
     def infer(
         self,
         state: StateValue,
@@ -516,12 +564,70 @@ class OpenAIDecisionsBackend:
         *,
         model_requested: str,
     ) -> BackendResponse:
+        body, latency_ms = self._send(state, [to_openai_decision(_NAME, question)], model_requested)
+        usage_usd = self._usd(_openai_tokens(body))
+        model = body.get("model") if isinstance(body, dict) else None
+        try:
+            if not isinstance(model, str) or not MODEL_NAME.fullmatch(model):
+                raise _Invalid
+            answer = _openai_answer(question, body)
+        except _Refused:
+            raise BackendError("refusal", sent=True, usage_usd=usage_usd) from None
+        except _Invalid:
+            raise BackendError("invalid_response", sent=True, usage_usd=usage_usd) from None
+        if usage_usd is None:
+            raise BackendError("invalid_usage", sent=True)
+        return BackendResponse(
+            model_served=model,
+            answer=answer,
+            cost_usd=usage_usd,
+            latency_ms=latency_ms,
+        )
+
+    def infer_many(
+        self,
+        state: StateValue,
+        questions: Sequence[QuestionModel],
+        *,
+        model_requested: str,
+    ) -> FanOutResult:
+        """One request for every question, named by position (`q0`, `q1`, ...) and matched back by name:
+        a refusal, a missing or repeated name, or an answer that does not fit fails that question alone."""
+        names = [f"{_NAME}{i}" for i in range(len(questions))]
+        body, latency_ms = self._send(
+            state, [to_openai_decision(n, q) for n, q in zip(names, questions)], model_requested
+        )
+        usage_usd = self._usd(_openai_tokens(body))
+        model = body.get("model") if isinstance(body, dict) else None
+        answers = body.get("answers") if isinstance(body, dict) else None
+        if not isinstance(model, str) or not MODEL_NAME.fullmatch(model) or not isinstance(answers, list):
+            raise BackendError("invalid_response", sent=True, usage_usd=usage_usd)
+        if usage_usd is None:
+            raise BackendError("invalid_usage", sent=True)
+        by_name: dict[Any, list[dict[str, Any]]] = {}
+        for answer in answers:
+            if isinstance(answer, dict) and isinstance(answer.get("name"), str):
+                by_name.setdefault(answer["name"], []).append(answer)
+        outcomes: list[dict[str, Any] | BackendError] = []
+        for name, question in zip(names, questions):
+            found = by_name.get(name, [])
+            try:
+                if len(found) != 1:
+                    raise _Invalid
+                outcomes.append(_openai_one(question, found[0]))
+            except _Refused:
+                outcomes.append(BackendError("refusal", sent=True))
+            except _Invalid:
+                outcomes.append(BackendError("invalid_response", sent=True))
+        return FanOutResult(outcomes=tuple(outcomes), model_served=model, cost_usd=usage_usd, latency_ms=latency_ms)
+
+    def _send(self, state: StateValue, wires: list[Any], model_requested: str) -> tuple[Any, float]:
+        """`POST /v1/decisions` with every failure mapped to a `BackendError`; the decoded body and its latency."""
         try:
             self.check_state(state)
         except ValueError:
             raise BackendError("invalid_request", sent=False) from None
         sdk = self._sdk
-        wire = to_openai_decision(_NAME, question)
         wire_input: Any = (
             state
             if isinstance(state, str)
@@ -533,7 +639,7 @@ class OpenAIDecisionsBackend:
             raw = self._client.decisions.with_raw_response.create(
                 model=model_requested,
                 input=wire_input,
-                questions=[wire],
+                questions=wires,
                 prompt_cache_options={"mode": "explicit"},
             )
             body = _json_body(raw.http_response)
@@ -557,23 +663,4 @@ class OpenAIDecisionsBackend:
             raise BackendError("invalid_request", sent=False) from None
         finally:
             _IN_INFER.reset(quiet)
-        latency_ms = round((time.perf_counter() - started) * 1000, 2)
-
-        usage_usd = self._usd(_openai_tokens(body))
-        model = body.get("model") if isinstance(body, dict) else None
-        try:
-            if not isinstance(model, str) or not MODEL_NAME.fullmatch(model):
-                raise _Invalid
-            answer = _openai_answer(question, body)
-        except _Refused:
-            raise BackendError("refusal", sent=True, usage_usd=usage_usd) from None
-        except _Invalid:
-            raise BackendError("invalid_response", sent=True, usage_usd=usage_usd) from None
-        if usage_usd is None:
-            raise BackendError("invalid_usage", sent=True)
-        return BackendResponse(
-            model_served=model,
-            answer=answer,
-            cost_usd=usage_usd,
-            latency_ms=latency_ms,
-        )
+        return body, round((time.perf_counter() - started) * 1000, 2)

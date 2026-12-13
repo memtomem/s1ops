@@ -105,6 +105,7 @@ from s1ops.monitor.backends import HttpSystemOneBackend, OpenAIDecisionsBackend
 from s1ops.monitor.runner import (
     DeterministicMockBackend,
     check_backend_states,
+    check_fan_out,
     check_labels,
     check_questions,
     check_reservation,
@@ -1432,6 +1433,8 @@ def _os_error_message(e: OSError) -> str:
 
 
 def _cmd_probe(args: argparse.Namespace) -> int:
+    if args.fan_out and not args.no_expand_probes:
+        raise CliError("--fan-out asks each question as written: add --no-expand-probes")
     q_map = _question_entries(args.questions)
     # Every question, its extension and the backend's refusals are checked before the ledger or
     # the output is opened; run_batch repeats the same deterministic expansion.
@@ -1461,6 +1464,7 @@ def _cmd_probe(args: argparse.Namespace) -> int:
     ledger_path = Path(args.ledger)
     written = 0
     failed = 0
+    requests = 0
     lost = False
     try:
         try:  # inside the `finally` that closes the backend, before the ledger or output is opened
@@ -1471,6 +1475,11 @@ def _cmd_probe(args: argparse.Namespace) -> int:
             check_backend_states(states, backend)
         except ValueError as e:
             raise CliError(f"{args.states}: {e}") from None
+        if args.fan_out:
+            try:
+                check_fan_out(states, tasks, backend)
+            except ValueError as e:
+                raise CliError(f"--fan-out: {args.states}: {e}") from None
         with Ledger(ledger_path, cap_usd=args.cap_usd) as ledger:
             others = [ledger_path, lock_path(ledger_path), Path(args.states), Path(args.questions)]
             with _open_output_apart(out_path, others) as fh:
@@ -1488,6 +1497,10 @@ def _cmd_probe(args: argparse.Namespace) -> int:
                     written += 1
                     failed += rec["model_served"] is None
 
+                def attempted() -> None:
+                    nonlocal requests
+                    requests += 1
+
                 run_batch(
                     states,
                     q_map,
@@ -1499,6 +1512,8 @@ def _cmd_probe(args: argparse.Namespace) -> int:
                     probe_mode=not args.no_expand_probes,
                     max_retries=args.max_retries,
                     on_record=write,
+                    fan_out=args.fan_out,
+                    on_attempt=attempted,
                 )
                 if not written:
                     fh.truncate(0)
@@ -1520,15 +1535,18 @@ def _cmd_probe(args: argparse.Namespace) -> int:
         raise CliError(f"closing the backend failed ({type(close_error).__name__}) after the run finished; {written} records kept in {out_path}, {failed} of them failed")
 
     st = ledger_read(args.ledger)
+    summary: dict[str, Any] = {
+        "output": str(out_path),
+        "n_records": written,
+        "n_failed": failed,
+        "spent_usd": round(st.spent_usd, 8),
+        "cap_usd": args.cap_usd,
+    }
+    if args.fan_out:
+        summary["n_requests"] = requests
     print(
         json.dumps(
-            {
-                "output": str(out_path),
-                "n_records": written,
-                "n_failed": failed,
-                "spent_usd": round(st.spent_usd, 8),
-                "cap_usd": args.cap_usd,
-            },
+            summary,
             indent=2,
             sort_keys=True,
         )
@@ -2047,6 +2065,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prb.add_argument("--worst-usd-per-token", type=float, default=2e-6, help="price used for each attempt's worst-case reservation")
     p_prb.add_argument("--reserve-overhead-tokens", type=float, default=None, help="tokens added to each reservation for server-side prompt overhead (default: 300 systemone, 200 openai, 0 mock; measured per request); a measured cost above the reservation stops the run")
     p_prb.add_argument("--no-expand-probes", action="store_true", help="send only the questions as written, without twin and inverse probes")
+    p_prb.add_argument("--fan-out", action="store_true", help="ask each state's questions in one request (systemone: up to 32, openai: up to 400 per request), reserved and settled once per request; needs --no-expand-probes. Answers asked together can differ slightly from answers asked alone, so probe the way production asks")
     p_prb.set_defaults(func=_cmd_probe)
 
     # gate

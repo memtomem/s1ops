@@ -32,6 +32,7 @@ from s1ops.contracts.questions import (
 )
 from s1ops.contracts.records import (
     ANSWER_KEYS,
+    MODEL_NAME,
     StateValue,
     canonical_state,
     label_problem,
@@ -83,11 +84,31 @@ class BackendError(RuntimeError):
         """Measured cost when a response arrived with valid usage but an unusable answer."""
 
 
+@dataclass(frozen=True)
+class FanOutResult:
+    """What a backend's optional `infer_many` returns for one request that asked several questions.
+
+    `outcomes` has one entry per question, in the order asked: the answer's keys, or a `BackendError`
+    for that question alone (a refusal, an answer that could not be read). `model_served`, `cost_usd`
+    and `latency_ms` belong to the request, so every answer of it carries the same three.
+    """
+
+    outcomes: tuple[dict[str, Any] | BackendError, ...]
+    model_served: str
+    cost_usd: float
+    latency_ms: float
+
+
 class Backend(Protocol):
     """Protocol for System 1 execution backends (`/v1/systemone`, `/v1/decisions`, or mock).
 
     Custom backends receive string states only unless they declare `accepts_json_state = True`.
     Backends must not mutate a structured `state` in place.
+
+    A backend that can ask several questions in one request also defines `infer_many(state,
+    questions, *, model_requested) -> FanOutResult` and `max_fan_out` (the most questions one request
+    may carry), and may define `check_fan_out(state, questions)`, raising `ValueError` for a request
+    it cannot send; `run_batch(fan_out=True)` uses them.
     """
 
     def infer(
@@ -186,6 +207,29 @@ class DeterministicMockBackend:
                 latency_ms=latency,
             )
         raise ValueError(f"Unsupported question model: {type(question)}")
+
+    max_fan_out = 400
+
+    def infer_many(
+        self,
+        state: StateValue,
+        questions: Sequence[QuestionModel],
+        *,
+        model_requested: str,
+    ) -> FanOutResult:
+        """Each question's answer is `infer`'s; the request is costed once, its state counted once."""
+        state_text = canonical_state(state)
+        answers = tuple(self.infer(state, q, model_requested=model_requested).answer for q in questions)
+        qids = "|".join(question_id(q) for q in questions)
+        seed_bytes = hashlib.sha256(f"{state_text}::{qids}".encode("utf-8")).digest()
+        u = int.from_bytes(seed_bytes[:4], "big") / 0xFFFFFFFF
+        tokens = token_bound(state_text) + sum(token_bound(json.dumps(q.wire_dict())) for q in questions)
+        return FanOutResult(
+            outcomes=answers,
+            model_served=self.served_model or model_requested,
+            cost_usd=round(tokens * self.cost_per_token_usd, 8),
+            latency_ms=round(15.0 + 10.0 * u, 2),
+        )
 
 
 def check_questions(work_questions: Sequence[ProbeTask | tuple[str, str, QuestionModel]], backend: Backend | None = None) -> None:
@@ -390,6 +434,114 @@ def _answered_record(envelope: Mapping[str, Any], resp: BackendResponse, primiti
     return record if _readable(record) else None
 
 
+def _record_parts(
+    item: Mapping[str, Any], state_sha: str, task: ProbeTask, model_requested: str, probe_mode: bool
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A record's identity fields (`envelope`) and what follows the answer (`tail`: label, probe role)."""
+    base_name, role, q_model, inverse_source = task
+    envelope: dict[str, Any] = {
+        "schema": "s1-record/1",
+        "dataset": item.get("dataset", "default"),
+        "item_id": str(item["item_id"]),
+        "state_sha256": state_sha,
+        "question_id": question_id(q_model),
+        "primitive": q_model.type,
+        "model_requested": model_requested,
+    }
+    if item.get("split") is not None:
+        envelope["split"] = item["split"]
+    tail: dict[str, Any] = {}
+    if role in LABELED_ROLES:
+        row_labels = item.get("labels")
+        if "label" in item:
+            tail["label"] = item["label"]
+        elif row_labels is not None and base_name in row_labels:
+            tail["label"] = row_labels[base_name]
+    if probe_mode and role in ("noul", "twin", "inverse"):
+        tail["probe_role"] = role
+        tail["probe_question"] = base_name
+        if inverse_source is not None:
+            tail["probe_inverse"] = inverse_source
+    return envelope, tail
+
+
+def _failed_record(envelope: Mapping[str, Any], error_code: str, tail: Mapping[str, Any]) -> dict[str, Any]:
+    rec = {**envelope, "model_served": None, "error_code": error_code, **tail}
+    if not _readable(rec):
+        rec["error_code"] = "invalid_response"
+    return rec
+
+
+def _row_tasks(item: Mapping[str, Any], work_questions: Sequence[ProbeTask]) -> list[ProbeTask]:
+    """The tasks a states row asks, in order (its `questions` filter applied)."""
+    row_questions = item.get("questions")
+    if row_questions is None:
+        return list(work_questions)
+    selected = set(row_questions)
+    return [t for t in work_questions if t.name in selected]
+
+
+def _chunks(tasks: Sequence[ProbeTask], size: int) -> list[list[ProbeTask]]:
+    return [list(tasks[i : i + size]) for i in range(0, len(tasks), size)]
+
+
+def check_fan_out(states: Sequence[Mapping[str, Any]], work_questions: Sequence[ProbeTask], backend: Backend) -> int:
+    """Raise `ValueError` unless `backend` can send every request `run_batch(fan_out=True)` would, before
+    anything is reserved; return the backend's `max_fan_out`.
+
+    The backend needs a callable `infer_many` and a `max_fan_out` that is a positive integer, and every
+    request (each states row's selected questions, `max_fan_out` at a time) passes its `check_fan_out`.
+    """
+    if not callable(getattr(backend, "infer_many", None)):
+        raise ValueError("this backend cannot ask several questions in one request (it has no infer_many)")
+    size = getattr(backend, "max_fan_out", None)
+    if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+        raise ValueError(f"the backend's max_fan_out must be a positive integer, got {short_repr(size)}")
+    check = getattr(backend, "check_fan_out", None)
+    if check is not None:
+        for i, item in enumerate(states, start=1):
+            for chunk in _chunks(_row_tasks(item, work_questions), size):
+                try:
+                    check(item["state"], [t.question for t in chunk])
+                except ValueError as e:
+                    raise ValueError(f"row {i}: {e}") from None
+    return size
+
+
+def _fan_out_records(
+    parts: Sequence[tuple[ProbeTask, dict[str, Any], dict[str, Any]]], result: object
+) -> tuple[list[dict[str, Any]] | None, int]:
+    """The records of one answered request and how many hold an answer, or `(None, 0)` when the response
+    as a whole cannot be used: not a `FanOutResult`, a model name no record could hold, or not one outcome
+    per question asked."""
+    if not isinstance(result, FanOutResult):
+        return None, 0
+    model = result.model_served
+    outcomes = result.outcomes
+    if (
+        not isinstance(model, str)
+        or not MODEL_NAME.fullmatch(model)
+        or not isinstance(outcomes, (tuple, list))
+        or len(outcomes) != len(parts)
+    ):
+        return None, 0
+    records: list[dict[str, Any]] = []
+    answered = 0
+    for (task, envelope, tail), outcome in zip(parts, outcomes):
+        rec = None
+        if isinstance(outcome, BackendError):
+            rec = _failed_record(envelope, outcome.error_code, tail)
+        elif isinstance(outcome, Mapping):
+            resp = BackendResponse(model_served=model, answer=dict(outcome), cost_usd=result.cost_usd, latency_ms=result.latency_ms)
+            rec = _answered_record(envelope, resp, task.question.type, tail)
+            if rec is not None:
+                answered += 1
+        if rec is None:
+            rec = _failed_record(envelope, "invalid_response", tail)
+        records.append(rec)
+    return records, answered
+
+
 def _backoff_s(attempt: int, initial: float, maximum: float) -> float:
     return min(maximum, initial * 2**attempt)
 
@@ -490,6 +642,8 @@ def run_batch(
     max_retry_after_s: float = 60.0,
     on_record: Callable[[dict[str, Any]], None] | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    fan_out: bool = False,
+    on_attempt: Callable[[], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Run System 1 questions over a batch of states with strict `Ledger` reserve-then-settle.
 
@@ -513,6 +667,14 @@ def run_batch(
     the `invalid_response` a shipped backend raises, not retried, and recorded with no answer. A
     `cost_usd` that is neither valid nor `None` still raises from `Ledger.settle`.
 
+    With `fan_out=True` each states row's selected questions go `backend.max_fan_out` at a time in one
+    request (`backend.infer_many`), reserved, settled and retried as one: the reservation counts the
+    state and the overhead once, and the records are the ones asked alone would be, in the same order,
+    with the request's `model_served` and `latency_ms` on every answer. It refuses `probe_mode`, since
+    a twin or inverse asked beside its question would no longer be asked as written, and a backend that
+    cannot fan out (`check_fan_out`), before anything is reserved. `on_attempt` is called after each
+    reservation, so a caller can count requests.
+
     Never writes raw `state` into returned `s1-record/1` dicts or ledger metadata.
     """
     if not isinstance(model_requested, str) or not model_requested:
@@ -526,6 +688,10 @@ def run_batch(
     check_labels(states, work_questions)
     check_questions(work_questions, backend)
     check_backend_states(states, backend)
+    if fan_out:
+        if probe_mode:
+            raise ValueError("fan_out asks each question as written: it cannot be combined with probe_mode")
+        fan_out_size = check_fan_out(states, work_questions, backend)
     if reserve_overhead_tokens is None:
         reserve_overhead_tokens = getattr(backend, "reserve_overhead_tokens", 0.0)
     check_reservation(worst_usd_per_token, reserve_overhead_tokens)
@@ -546,6 +712,30 @@ def run_batch(
         prepared.append((item, state_canon, state_sha, state_tokens))
 
     records_out: list[dict[str, Any]] = []
+    if fan_out:
+        for item, _, state_sha, state_tokens in prepared:
+            for chunk in _chunks(_row_tasks(item, work_questions), fan_out_size):
+                _run_fan_out_request(
+                    item,
+                    state_sha,
+                    state_tokens,
+                    chunk,
+                    backend=backend,
+                    ledger=ledger,
+                    model_requested=model_requested,
+                    worst_usd_per_token=worst_usd_per_token,
+                    reserve_overhead_tokens=reserve_overhead_tokens,
+                    max_retries=max_retries,
+                    backoff_initial_s=backoff_initial_s,
+                    backoff_max_s=backoff_max_s,
+                    max_retry_after_s=max_retry_after_s,
+                    on_record=on_record,
+                    on_attempt=on_attempt,
+                    sleep=sleep,
+                    records_out=records_out,
+                )
+        return records_out
+
     for item, _, state_sha, state_tokens in prepared:
         dataset = item.get("dataset", "default")
         item_id = str(item["item_id"])
@@ -562,28 +752,9 @@ def run_batch(
             q_wire = json.dumps(q_model.wire_dict())
             est_tokens = state_tokens + token_bound(q_wire) + reserve_overhead_tokens
             worst_usd = max(1e-6, round(est_tokens * worst_usd_per_token, 8))
-            envelope: dict[str, Any] = {
-                "schema": "s1-record/1",
-                "dataset": dataset,
-                "item_id": item_id,
-                "state_sha256": state_sha,
-                "question_id": qid,
-                "primitive": q_model.type,
-                "model_requested": model_requested,
-            }
-            if item.get("split") is not None:
-                envelope["split"] = item["split"]
-            tail: dict[str, Any] = {}
-            if role in LABELED_ROLES:
-                if "label" in item:
-                    tail["label"] = item["label"]
-                elif row_labels is not None and base_name in row_labels:
-                    tail["label"] = row_labels[base_name]
-            if probe_mode and role in ("noul", "twin", "inverse"):
-                tail["probe_role"] = role
-                tail["probe_question"] = base_name
-                if inverse_source is not None:
-                    tail["probe_inverse"] = inverse_source
+            envelope, tail = _record_parts(
+                item, state_sha, ProbeTask(base_name, role, q_model, inverse_source), model_requested, probe_mode
+            )
 
             attempt = 0
             refused: BudgetExceeded | None = None
@@ -602,6 +773,8 @@ def run_batch(
                     # A paid attempt already failed: record it before stopping.
                     refused = e
                     break
+                if on_attempt is not None:
+                    on_attempt()
                 settling = False
                 try:
                     try:
@@ -661,3 +834,107 @@ def run_batch(
                 raise refused
 
     return records_out
+
+
+def _run_fan_out_request(
+    item: Mapping[str, Any],
+    state_sha: str,
+    state_tokens: float,
+    chunk: Sequence[ProbeTask],
+    *,
+    backend: Backend,
+    ledger: Ledger,
+    model_requested: str,
+    worst_usd_per_token: float,
+    reserve_overhead_tokens: float,
+    max_retries: int,
+    backoff_initial_s: float,
+    backoff_max_s: float,
+    max_retry_after_s: float,
+    on_record: Callable[[dict[str, Any]], None] | None,
+    on_attempt: Callable[[], None] | None,
+    sleep: Callable[[float], None],
+    records_out: list[dict[str, Any]],
+) -> None:
+    """One request of `run_batch(fan_out=True)`: the rules of one question asked alone, per request.
+
+    A failed request gives every question its error code; an answered one gives each question its
+    answer or its own failure, and is settled `measured` when any answer reads back. A response that
+    cannot be used as a whole (`_fan_out_records`) or holds no readable answer is settled as the
+    `invalid_response` of one question asked alone, at its measured cost when there is one.
+    """
+    parts = [(task, *_record_parts(item, state_sha, task, model_requested, False)) for task in chunk]
+    questions = [task.question for task in chunk]
+    qids = [envelope["question_id"] for _, envelope, _ in parts]
+    est_tokens = state_tokens + sum(token_bound(json.dumps(q.wire_dict())) for q in questions) + reserve_overhead_tokens
+    worst_usd = max(1e-6, round(est_tokens * worst_usd_per_token, 8))
+    dataset = item.get("dataset", "default")
+    item_id = str(item["item_id"])
+    state = item["state"]
+
+    attempt = 0
+    refused: BudgetExceeded | None = None
+    error: BackendError | None = None
+    records: list[dict[str, Any]] | None = None
+    while True:
+        try:
+            reservation = ledger.reserve(
+                worst_usd,
+                dataset=dataset,
+                item_id=item_id,
+                question_ids=qids,
+                model_requested=model_requested,
+            )
+        except BudgetExceeded as e:
+            if attempt == 0:
+                raise
+            # A paid attempt already failed: record it before stopping.
+            refused = e
+            break
+        if on_attempt is not None:
+            on_attempt()
+        settling = False
+        records = None
+        try:
+            try:
+                result = backend.infer_many(state, questions, model_requested=model_requested)
+                error = None
+            except BackendError as e:
+                error = e
+            if error is None:
+                # Every record is built and read back before settling, as for one question.
+                records, answered = _fan_out_records(parts, result)
+                if records is None or not answered:
+                    error = BackendError("invalid_response", sent=True, usage_usd=getattr(result, "cost_usd", None))
+                else:
+                    cost_usd, model_served = result.cost_usd, result.model_served
+            settling = True
+            if error is None:
+                ledger.settle(reservation, cost_usd, outcome="measured", model_served=model_served)
+            else:
+                _settle_failure(ledger, reservation, error)
+        except BaseException:
+            if not settling:
+                ledger.settle(reservation, outcome="unknown")
+            raise
+        if error is None or records is not None or ledger.overrun or not error.retryable or attempt >= max_retries:
+            break
+        wait = error.retry_after_s
+        if wait is None:
+            wait = _backoff_s(attempt, backoff_initial_s, backoff_max_s)
+        elif wait > max_retry_after_s:
+            break
+        sleep(wait)
+        attempt += 1
+
+    if records is None:
+        assert error is not None
+        records = [_failed_record(envelope, error.error_code, tail) for _, envelope, tail in parts]
+    for rec in records:
+        records_out.append(rec)
+        if on_record is not None:
+            on_record(rec)
+    if ledger.overrun:
+        raise LedgerUnusable(ledger.overrun)
+    if refused is not None:
+        raise refused

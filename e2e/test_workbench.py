@@ -24,12 +24,6 @@ CONTAINER = {
 # by its status and address instead (`page.failed_responses`, which leaves out only the favicon).
 RESOURCE_STATUS = re.compile(r"^console\.error: Failed to load resource: ")
 SERIOUS = {"serious", "critical"}
-# Known, not yet fixed: in the light theme the status badges' 11px text is 3.8:1 to 4.5:1 against
-# their tinted background (WCAG AA asks 4.5:1). Only that rule, in the light theme, on an element
-# that is itself a badge is let through; any other violation, this one in the dark theme or on any
-# other element, fails. Remove the entry once the badge colors change.
-KNOWN = {("light", "color-contrast")}
-BADGE = re.compile(r'^<[a-z]+\b[^>]*\bclass="badge[ "]')
 
 
 def _settled(page, container: str) -> None:
@@ -54,18 +48,10 @@ def _js_errors(page) -> list[str]:
     return [e for e in page.js_errors if not RESOURCE_STATUS.match(e)]
 
 
-def _axe(page, axe_source: str, scheme: str = "light") -> list[dict]:
+def _axe(page, axe_source: str) -> list[dict]:
     page.add_script_tag(content=axe_source)
     result = page.evaluate("async () => await axe.run(document, {resultTypes: ['violations']})")
-    found = []
-    for v in result["violations"]:
-        if v.get("impact") not in SERIOUS:
-            continue
-        known = (scheme, v["id"]) in KNOWN
-        nodes = [n for n in v["nodes"] if not (known and BADGE.match(n["html"]))]
-        if nodes:
-            found.append({**v, "nodes": nodes})
-    return found
+    return [v for v in result["violations"] if v.get("impact") in SERIOUS]
 
 
 def _describe(violations: list[dict]) -> str:
@@ -91,7 +77,7 @@ def test_each_view_has_no_serious_axe_violation(page, workbench: str, axe_source
     page.emulate_media(color_scheme=scheme)
     page.goto(f"{workbench}/#{view}")
     _settled(page, CONTAINER[view])
-    violations = _axe(page, axe_source, scheme)
+    violations = _axe(page, axe_source)
     assert violations == [], _describe(violations)
 
 

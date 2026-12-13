@@ -1,0 +1,8 @@
+{
+  "name": "s1ops-e2e",
+  "private": true,
+  "description": "axe-core for the web workbench's browser tests (e2e/); installed with `npm ci` in this folder, never shipped",
+  "devDependencies": {
+    "axe-core": "4.10.3"
+  }
+}

@@ -70,6 +70,7 @@ include = [
     "src",
     "tests",
     "scripts/release_check.py",
+    "scripts/community_guard.py",
     "scripts/build_page.py",
     "web/page",
     "README.md",

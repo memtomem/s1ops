@@ -141,7 +141,7 @@
       z-index: 19;
       width: min(720px, calc(100vw - 32px));
       display: flex;
-      align-items: center;
+      align-items: flex-start; /* centred, an overflowing message would start above where it scrolls from */
       gap: 12px;
       padding: 12px 14px;
       border: 1px solid var(--err);

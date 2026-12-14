@@ -310,7 +310,7 @@ def test_a_failure_in_the_startup_code_is_said_and_can_be_dismissed(page, workbe
     assert banner.is_hidden()
 
 
-@pytest.mark.parametrize("size", [(400, 700), (320, 320)])
+@pytest.mark.parametrize("size", [(400, 700), (320, 320), (561, 330)])
 def test_the_banner_leaves_a_registry_result_line_in_view(page, registry_server: str, size) -> None:
     w, h = size
     page.set_viewport_size({"width": w, "height": h})
@@ -324,6 +324,13 @@ def test_the_banner_leaves_a_registry_result_line_in_view(page, registry_server:
     assert b["y"] >= 0 and b["y"] + b["height"] <= h, b
     if h > 320:
         assert b["y"] + b["height"] <= page.locator("#projects-result").bounding_box()["y"], b
+    # Its message starts in view, not above where the banner scrolls from.
+    assert page.locator("#page-failure .page-failure-text").bounding_box()["y"] >= b["y"]
+    # A second failure while it is scrolled down is read from its start.
+    page.evaluate("document.getElementById('page-failure').scrollTop = 10000")
+    page.evaluate("() => { setTimeout(() => { throw new Error('second ' + '\u5bbd'.repeat(5000)); }); }")
+    page.wait_for_function("document.querySelector('#page-failure .page-failure-text').textContent.includes('second')")
+    assert page.evaluate("document.getElementById('page-failure').scrollTop") == 0
     page.click("[data-act=page-failure-dismiss]")
     assert banner.is_hidden()
 

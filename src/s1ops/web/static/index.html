@@ -957,7 +957,7 @@
       z-index: 19;
       width: min(720px, calc(100vw - 32px));
       display: flex;
-      align-items: center;
+      align-items: flex-start; /* centred, an overflowing message would start above where it scrolls from */
       gap: 12px;
       padding: 12px 14px;
       border: 1px solid var(--err);
@@ -1600,6 +1600,8 @@
       if (!text) return;
       const box = document.getElementById("page-failure");
       box.querySelector(".page-failure-text").textContent = text;
+      // A new failure is read from its start, wherever the last one was scrolled to.
+      box.scrollTop = 0;
       box.hidden = false;
     }
 

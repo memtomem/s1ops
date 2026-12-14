@@ -39,6 +39,8 @@
       if (!text) return;
       const box = document.getElementById("page-failure");
       box.querySelector(".page-failure-text").textContent = text;
+      // A new failure is read from its start, wherever the last one was scrolled to.
+      box.scrollTop = 0;
       box.hidden = false;
     }
 

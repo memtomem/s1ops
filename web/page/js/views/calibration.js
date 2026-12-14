@@ -237,9 +237,9 @@
         const binNote = strategy === "width" ? "Equal-width bins (empty bins are not drawn)." : "Equal-mass bins (each a tenth of the records; a bin's range is its lowest to highest score; bins of one tied score share one count bar).";
         return `
           <div class="card">
-            <h3>Group: <span class="badge badge-info">${esc(g.question_id)}</span> ·
-              <span class="badge badge-info">${esc(g.model_served)}</span> ·
-              <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
+            <h3>Group: <span class="badge badge-info badge-id">${esc(g.question_id)}</span> ·
+              <span class="badge badge-info badge-id">${esc(g.model_served)}</span> ·
+              <span class="badge badge-none badge-id">${esc(g.primitive)}</span> (n=${g.n})
             </h3>
             ${groupLinksHtml(g, "calib")}
             ${warnings}

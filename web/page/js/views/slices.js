@@ -314,9 +314,9 @@
       }) : `<div class="sub">No feature was tested in this group. ${esc(testedRuleText())}</div>`;
       return `
         <div class="card">
-          <h3>Group: <span class="badge badge-info">${esc(g.question_id)}</span> ·
-            <span class="badge badge-info">${esc(g.model_served)}</span> ·
-            <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
+          <h3>Group: <span class="badge badge-info badge-id">${esc(g.question_id)}</span> ·
+            <span class="badge badge-info badge-id">${esc(g.model_served)}</span> ·
+            <span class="badge badge-none badge-id">${esc(g.primitive)}</span> (n=${g.n})
           </h3>
           ${groupLinksHtml(g, "slices")}
           <div class="sub">Predictions from ${esc(o.dist || 'unknown')} probabilities. Answerable: n ≥ ${Number(o.minN)} and the accuracy CI's lower end above the null CI's upper end.</div>

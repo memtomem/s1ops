@@ -335,8 +335,8 @@ def _mutated(old: str, new: str) -> str:
 @pytest.mark.parametrize(
     "case, old, new",
     [
-        pytest.param("drift", "Drift Monitor: <span class=\"badge badge-info\">${esc(q.question_id)}</span>",
-                     "Drift Monitor: <span class=\"badge badge-info\">${q.question_id}</span>", id="string-value"),
+        pytest.param("drift", "Drift Monitor: <span class=\"badge badge-info badge-id\">${esc(q.question_id)}</span>",
+                     "Drift Monitor: <span class=\"badge badge-info badge-id\">${q.question_id}</span>", id="string-value"),
         pytest.param("policy-noul", "On ${esc(d.distribution || 'unknown')} probabilities",
                      "On ${d.distribution || 'unknown'} probabilities", id="policy-value"),
         # Empty or null in the demo: caught only by the filled cases.
@@ -379,8 +379,8 @@ def _mutated(old: str, new: str) -> str:
         pytest.param("lint", "Group ${Number(index) + 1}: ${esc(p.probe_question)}", "Group ${Number(index) + 1}: ${p.probe_question}", id="lint-probe-name"),
         # The checkpoint view: a name in a card's heading, a note's item, a picker's option, a step
         # metric's name (a mapping key) as an axis name, and a table cell.
-        pytest.param("checkpoints", 'Checkpoint: <span class="badge badge-info">${esc(c.checkpoint)}</span>',
-                     'Checkpoint: <span class="badge badge-info">${c.checkpoint}</span>', id="checkpoint-name"),
+        pytest.param("checkpoints", 'Checkpoint: <span class="badge badge-info badge-id">${esc(c.checkpoint)}</span>',
+                     'Checkpoint: <span class="badge badge-info badge-id">${c.checkpoint}</span>', id="checkpoint-name"),
         pytest.param("checkpoints", "first <span class=\"mono\">${esc(itemText(hit.first_trained_hit))}</span>",
                      "first <span class=\"mono\">${itemText(hit.first_trained_hit)}</span>", id="checkpoint-trained-item"),
         pytest.param("checkpoints", "${selected}>${esc(name)}</option>", "${selected}>${name}</option>", id="checkpoint-picker"),

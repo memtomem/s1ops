@@ -393,7 +393,7 @@
       if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c));
       return `
           <div class="card">
-            <h3${chosen ? ' tabindex="-1"' : ''}>Checkpoint: <span class="badge badge-info">${esc(c.checkpoint)}</span>
+            <h3${chosen ? ' tabindex="-1"' : ''}>Checkpoint: <span class="badge badge-info badge-id">${esc(c.checkpoint)}</span>
               · <span class="badge ${st.cls}">${st.text}</span>
             </h3>
             <div style="margin-bottom:12px;">${checkpointNotesHtml(c)}</div>

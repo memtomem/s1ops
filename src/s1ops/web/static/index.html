@@ -49,7 +49,8 @@
       --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
       --nav-width: 244px;
-      /* Type scale: every text size of the page is one of these (charts keep their own 10 px). */
+      /* Type scale: every text size of the page is one of these, but for chart text (10 px), the KPI
+         figures and the overview's heading, which keep display sizes of their own. */
       --fs-xs: 11px;
       --fs-sm: 12px;
       --fs-ui: 13px;
@@ -723,8 +724,9 @@
       vertical-align: middle;
       font-variant-numeric: tabular-nums;
     }
-    /* A card's heading names its group, question or checkpoint by id: ids stay in the code face. */
-    h3 > .badge { font-family: var(--mono); }
+    /* A card's heading names its group, question or checkpoint by id: ids stay in the code face. A
+       status beside them (drift's, a checkpoint's verdict) is a word, in the UI face. */
+    .badge-id { font-family: var(--mono); }
     .badge-ok {
       background: color-mix(in srgb, var(--ok) 13%, transparent);
       border-color: color-mix(in srgb, var(--ok) 28%, transparent);
@@ -776,6 +778,8 @@
     :root[data-density="compact"] th,
     :root[data-density="compact"] td { padding: 4px 10px; }
     :root[data-density="compact"] td button.tool { min-height: 26px; padding: 2px 10px; }
+    /* An id or path inside a sentence (the workspace and questions file, a checkpoint in a note). */
+    span.mono { font-family: var(--mono); }
     .controls {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
@@ -1081,7 +1085,7 @@
       color: var(--text);
       box-shadow: var(--shadow-lg);
     }
-    .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .page-failure-text { margin: 0; flex: 1; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
     .page-failure-actions { display: flex; gap: 8px; flex: none; }
     /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
     /* Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and
@@ -1099,7 +1103,7 @@
     .review-strip button {
       min-width: 40px;
       padding: 5px 9px;
-      font-family: var(--mono);
+      font-family: var(--font);
       font-size: var(--fs-sm);
       font-variant-numeric: tabular-nums;
     }
@@ -1210,7 +1214,7 @@
     .viz .grid { stroke: var(--grid); stroke-width: 1; }
     .viz .axis { stroke: var(--axis); stroke-width: 1; }
     .viz text { fill: var(--muted); font-family: var(--mono); font-size: 10px; }
-    .viz text.axis-name { font-size: 11px; font-weight: 500; }
+    .viz text.axis-name { font-size: var(--fs-xs); font-weight: 500; }
     .viz .ref { stroke: var(--muted); stroke-width: 1.1; stroke-dasharray: 4 4; fill: none; }
     .viz .line { fill: none; stroke-width: 2.1; stroke-linejoin: round; stroke-linecap: round; }
     .viz .line.dashed { stroke-dasharray: 6 4; }
@@ -3559,9 +3563,9 @@
         const binNote = strategy === "width" ? "Equal-width bins (empty bins are not drawn)." : "Equal-mass bins (each a tenth of the records; a bin's range is its lowest to highest score; bins of one tied score share one count bar).";
         return `
           <div class="card">
-            <h3>Group: <span class="badge badge-info">${esc(g.question_id)}</span> ·
-              <span class="badge badge-info">${esc(g.model_served)}</span> ·
-              <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
+            <h3>Group: <span class="badge badge-info badge-id">${esc(g.question_id)}</span> ·
+              <span class="badge badge-info badge-id">${esc(g.model_served)}</span> ·
+              <span class="badge badge-none badge-id">${esc(g.primitive)}</span> (n=${g.n})
             </h3>
             ${groupLinksHtml(g, "calib")}
             ${warnings}
@@ -4783,9 +4787,9 @@
       }) : `<div class="sub">No feature was tested in this group. ${esc(testedRuleText())}</div>`;
       return `
         <div class="card">
-          <h3>Group: <span class="badge badge-info">${esc(g.question_id)}</span> ·
-            <span class="badge badge-info">${esc(g.model_served)}</span> ·
-            <span class="badge badge-none">${esc(g.primitive)}</span> (n=${g.n})
+          <h3>Group: <span class="badge badge-info badge-id">${esc(g.question_id)}</span> ·
+            <span class="badge badge-info badge-id">${esc(g.model_served)}</span> ·
+            <span class="badge badge-none badge-id">${esc(g.primitive)}</span> (n=${g.n})
           </h3>
           ${groupLinksHtml(g, "slices")}
           <div class="sub">Predictions from ${esc(o.dist || 'unknown')} probabilities. Answerable: n ≥ ${Number(o.minN)} and the accuracy CI's lower end above the null CI's upper end.</div>
@@ -5130,7 +5134,7 @@
         : `<div class="sub">No flipped pair.</div>`;
       return `
         <div class="card">
-          <h3${o.focusable ? ' tabindex="-1"' : ''}>Shadow Comparison: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, n=${q.n})</h3>
+          <h3${o.focusable ? ' tabindex="-1"' : ''}>Shadow Comparison: <span class="badge badge-info badge-id">${esc(q.question_id)}</span> (${esc(q.primitive)}, n=${q.n})</h3>
           <div class="grid-3">
             <div>
               <div class="sub">${esc(q.primary_model)} vs ${esc(q.shadow_model)} Accuracy</div>
@@ -5671,7 +5675,7 @@
         const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
-            <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
+            <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info badge-id">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
               · <span class="badge ${badgeCls}">${esc(q.status)}</span>
             </h3>
             ${driftLinksHtml(q)}
@@ -6560,7 +6564,7 @@
       if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c));
       return `
           <div class="card">
-            <h3${chosen ? ' tabindex="-1"' : ''}>Checkpoint: <span class="badge badge-info">${esc(c.checkpoint)}</span>
+            <h3${chosen ? ' tabindex="-1"' : ''}>Checkpoint: <span class="badge badge-info badge-id">${esc(c.checkpoint)}</span>
               · <span class="badge ${st.cls}">${st.text}</span>
             </h3>
             <div style="margin-bottom:12px;">${checkpointNotesHtml(c)}</div>

@@ -278,7 +278,7 @@
         : `<div class="sub">No flipped pair.</div>`;
       return `
         <div class="card">
-          <h3${o.focusable ? ' tabindex="-1"' : ''}>Shadow Comparison: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, n=${q.n})</h3>
+          <h3${o.focusable ? ' tabindex="-1"' : ''}>Shadow Comparison: <span class="badge badge-info badge-id">${esc(q.question_id)}</span> (${esc(q.primitive)}, n=${q.n})</h3>
           <div class="grid-3">
             <div>
               <div class="sub">${esc(q.primary_model)} vs ${esc(q.shadow_model)} Accuracy</div>

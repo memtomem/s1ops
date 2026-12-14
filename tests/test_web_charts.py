@@ -233,7 +233,7 @@ def test_the_warnings_and_metric_intervals_are_shown(payloads) -> None:
 @needs_node
 def test_the_primitive_badge_is_not_a_status_color(payloads) -> None:
     html = _calib(payloads["categorical"])
-    assert re.findall(r'<span class="badge (badge-\w+)">(?:score|choice)</span>', html) == ["badge-none", "badge-none"]
+    assert re.findall(r'<span class="badge (badge-\w+) badge-id">(?:score|choice)</span>', html) == ["badge-none", "badge-none"]
 
 
 # --- more than six groups ----------------------------------------------------------------------------

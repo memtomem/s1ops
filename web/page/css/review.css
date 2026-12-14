@@ -3,7 +3,7 @@
     .review-strip button {
       min-width: 40px;
       padding: 5px 9px;
-      font-family: var(--mono);
+      font-family: var(--font);
       font-size: var(--fs-sm);
       font-variant-numeric: tabular-nums;
     }

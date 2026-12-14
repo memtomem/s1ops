@@ -30,15 +30,17 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.requests import ClientDisconnect, HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from s1ops import __version__, registry
 from s1ops.contracts.records import surrogate_problem
 from s1ops.web.app import STATIC_DIR, create_app, loopback_request_allowed
-from s1ops.web.security import SECURITY_HEADERS, page_headers, with_security_headers
+from s1ops.web.page import page_response
+from s1ops.web.security import SECURITY_HEADERS, with_security_headers
 
 REGISTRY_REFUSED = (
     "a project registry's workbench is served to this computer only: a loopback client address, a Host "
@@ -153,9 +155,8 @@ async def _json_object(request: Request, required: frozenset[str], optional: fro
     return body
 
 
-def _page() -> HTMLResponse:
-    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    return HTMLResponse(html, headers=page_headers(html))
+def _page(headers: Headers) -> Response:
+    return page_response(STATIC_DIR / "index.html", headers.get("accept-encoding"), headers.get("if-none-match"))
 
 
 def _canonical(scope: Scope, address: str) -> bool:
@@ -245,7 +246,7 @@ def create_projects_app(db_path: str | os.PathLike[str]) -> ASGIApp:
     def projects_page(request: Request) -> Response:
         if not _canonical(request.scope, "/p/"):
             raise HTTPException(status_code=404)
-        return _page()
+        return _page(request.headers)
 
     @app.exception_handler(_Refused)
     async def refused(request: Request, e: _Refused) -> Response:
@@ -300,7 +301,7 @@ def create_projects_app(db_path: str | os.PathLike[str]) -> ASGIApp:
             # Before the registry is opened: a workspace app has only GET routes.
             response = _json(405, "Method Not Allowed", {"Allow": "GET"})
         elif rel == "/":
-            response = await run_in_threadpool(_page) if _canonical(scope, f"/p/{key}/") else _json(404, "Not Found")
+            response = await run_in_threadpool(_page, Headers(scope=scope)) if _canonical(scope, f"/p/{key}/") else _json(404, "Not Found")
         else:
             try:
                 inner = await run_in_threadpool(_workspace_app, db, int(key))

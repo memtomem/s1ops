@@ -16,6 +16,9 @@ ADDITIONS = {
     # v0.19.0 web A1 (PR #240): the workbench's security headers.
     "src/s1ops/web/security.py",
     "tests/test_web_security_headers.py",
+    # v0.19.0 web D4: the page served with an ETag, 304 revalidation and gzip.
+    "src/s1ops/web/page.py",
+    "tests/test_web_page_cache.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

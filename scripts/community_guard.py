@@ -13,6 +13,8 @@ ADDITIONS = {
     "scripts/community_guard.py",
     "tests/test_community_guard.py",
     "docs/COMMUNITY_RELEASE.md",
+    # v0.19.0 web A3: the workbench in narrow windows.
+    "e2e/test_responsive.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

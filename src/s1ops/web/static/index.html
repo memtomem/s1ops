@@ -277,6 +277,46 @@
       background: transparent;
       box-shadow: inset -3px -1px 0 1px var(--accent);
     }
+    /* The narrow layout's menu button (policy.css shows it below 860px). */
+    .nav-toggle {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 16px;
+      background: var(--panel);
+      color: var(--text);
+      border: none;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font);
+      font-size: var(--fs-body);
+      text-align: left;
+      cursor: pointer;
+    }
+    .nav-toggle-label {
+      color: var(--muted);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+    }
+    .nav-toggle-current { font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
+    .nav-toggle::after {
+      content: "";
+      margin-left: auto;
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
+      transform: translateY(-2px) rotate(45deg);
+      transition: transform 140ms ease;
+    }
+    .nav-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(-135deg); }
+    .nav-toggle:hover { background: var(--surface-hover); }
+    /* Between a tablet and a laptop the list keeps its column but takes less of the width. */
+    @media (max-width: 1024px) {
+      :root { --nav-width: 208px; }
+    }
     .layout {
       display: grid;
       grid-template-columns: var(--nav-width) minmax(0, 1fr);
@@ -445,6 +485,7 @@
     :root[data-scope="project"] .only-project { display: inline; }
     :root[data-scope="registry"] .layout { grid-template-columns: minmax(0, 1fr); }
     :root[data-scope="registry"] nav.views,
+    :root[data-scope="registry"] .nav-toggle,
     :root[data-scope="registry"] .filter-bar label[for="flt-group"],
     :root[data-scope="registry"] #flt-group,
     :root[data-scope="registry"] #flt-note,
@@ -1281,31 +1322,19 @@
     }
     @media (max-width: 860px) {
       header { flex-wrap: wrap; padding: 10px 16px; gap: 10px; }
-      .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content 1fr; }
-      nav.views {
+      /* The views' list becomes a menu under a full-width button naming the view shown. */
+      .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-content: start; }
+      .nav-toggle { display: flex; }
+      nav.views { display: none; }
+      .layout[data-nav-open] nav.views {
+        display: flex;
         position: static;
         max-height: none;
         min-height: 0;
-        flex-direction: row;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        padding: 8px 12px;
+        padding: 6px 10px 12px;
         border-right: none;
         border-bottom: 1px solid var(--border);
-        gap: 4px;
-      }
-      nav.views button { white-space: nowrap; flex: none; padding: 7px 10px; }
-      nav.views button[aria-selected="true"] {
-        box-shadow: inset 0 -3px 0 var(--accent);
-      }
-      :root[data-scope="registry"] .layout { grid-template-rows: 1fr; }
-      nav.views .nav-section {
-        align-self: center;
-        margin: 0 4px 0 10px;
-        padding: 0 0 0 12px;
-        border-top: none;
-        border-left: 1px solid var(--border);
-        white-space: nowrap;
+        box-shadow: var(--shadow-sm);
       }
       .filter-bar { padding: 8px 16px; }
       .filter-bar.filter-off:has(#btn-clear-group[hidden]) :is(label[for="flt-group"], #flt-group) { display: none; }
@@ -1345,6 +1374,7 @@
   </header>
 
   <div class="layout">
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false"><span class="nav-toggle-label">Views</span><span class="nav-toggle-current" id="nav-toggle-current">Overview</span></button>
     <nav class="views" role="tablist" aria-label="Workbench views" aria-orientation="vertical">
       <button type="button" role="tab" id="nav-overview" data-view="overview" aria-controls="tab-overview" aria-selected="true" tabindex="0"><span class="nav-step">0</span>Overview</button>
       <span class="nav-section" id="navsec-route" aria-hidden="true">Calibrate &amp; route</span>
@@ -6462,29 +6492,28 @@
     function activateView(view) {
       document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
         const on = btn.dataset.view === view;
-        const reveal = on && btn.getAttribute("aria-selected") !== "true";
         btn.setAttribute("aria-selected", on ? "true" : "false");
         btn.tabIndex = on ? 0 : -1;
-        if (reveal) revealNavTab(btn);
+        // The narrow layout's menu button names the view it shows (the tab's text after its step).
+        if (on) document.getElementById("nav-toggle-current").textContent = btn.lastChild.textContent;
       });
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
     }
 
-    // Scroll only the horizontal tab strip. Restoring a link must not move the document vertically.
-    function revealNavTab(btn) {
-      const nav = btn.parentElement;
-      if (nav.getAttribute("aria-orientation") !== "horizontal") return;
-      const bounds = nav.getBoundingClientRect();
-      const tab = btn.getBoundingClientRect();
-      if (tab.left < bounds.left) nav.scrollLeft += tab.left - bounds.left - 4;
-      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right + 4;
+    // Below 860px the views' list is a menu that the button above it opens (CSS shows the list on
+    // `data-nav-open`; a wider window always shows it and hides the button). Closing it from inside
+    // the list gives the focus back to the button, since the tab that held it is hidden.
+    function setNavOpen(open, refocus) {
+      const toggle = document.getElementById("nav-toggle");
+      const layout = toggle.parentElement;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) layout.dataset.navOpen = "true";
+      else delete layout.dataset.navOpen;
+      if (!open && refocus) toggle.focus();
     }
 
-    function syncNavOrientation(media) {
-      const nav = document.querySelector("nav.views");
-      nav.setAttribute("aria-orientation", media.matches ? "horizontal" : "vertical");
-      const active = nav.querySelector('[aria-selected="true"]');
-      if (active && media.matches) revealNavTab(active);
+    function navMenuShown() {
+      return getComputedStyle(document.getElementById("nav-toggle")).display !== "none";
     }
 
     // A picker's value. An unresolved group gets an entry of its own, so the picker never shows
@@ -6925,11 +6954,22 @@
     }).observe(filterBar, {box: "border-box"});
     applyTheme(readTheme());
     applyDensity(readDensity());
-    const narrowNav = window.matchMedia("(max-width: 860px)");
-    syncNavOrientation(narrowNav);
-    narrowNav.addEventListener("change", syncNavOrientation);
+    document.getElementById("nav-toggle").addEventListener("click", ev => {
+      const open = ev.currentTarget.getAttribute("aria-expanded") !== "true";
+      setNavOpen(open, false);
+      if (open) document.querySelector('nav.views [aria-selected="true"]').focus();
+    });
     document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
-      btn.addEventListener("click", () => commit({...STATE, view: btn.dataset.view}, "push"));
+      btn.addEventListener("click", () => {
+        commit({...STATE, view: btn.dataset.view}, "push");
+        if (navMenuShown()) setNavOpen(false, true);
+      });
+    });
+    document.querySelector("nav.views").addEventListener("keydown", ev => {
+      if (ev.key === "Escape" && navMenuShown()) {
+        ev.preventDefault();
+        setNavOpen(false, true);
+      }
     });
     document.querySelector("nav.views").addEventListener("keydown", navKey);
     document.getElementById("flt-group").addEventListener("change", ev => pickGroup(ev.target.value));

@@ -270,6 +270,46 @@
       background: transparent;
       box-shadow: inset -3px -1px 0 1px var(--accent);
     }
+    /* The narrow layout's menu button (policy.css shows it below 860px). */
+    .nav-toggle {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 16px;
+      background: var(--panel);
+      color: var(--text);
+      border: none;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font);
+      font-size: var(--fs-body);
+      text-align: left;
+      cursor: pointer;
+    }
+    .nav-toggle-label {
+      color: var(--muted);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+    }
+    .nav-toggle-current { font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
+    .nav-toggle::after {
+      content: "";
+      margin-left: auto;
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
+      transform: translateY(-2px) rotate(45deg);
+      transition: transform 140ms ease;
+    }
+    .nav-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(-135deg); }
+    .nav-toggle:hover { background: var(--surface-hover); }
+    /* Between a tablet and a laptop the list keeps its column but takes less of the width. */
+    @media (max-width: 1024px) {
+      :root { --nav-width: 208px; }
+    }
     .layout {
       display: grid;
       grid-template-columns: var(--nav-width) minmax(0, 1fr);
@@ -438,6 +478,7 @@
     :root[data-scope="project"] .only-project { display: inline; }
     :root[data-scope="registry"] .layout { grid-template-columns: minmax(0, 1fr); }
     :root[data-scope="registry"] nav.views,
+    :root[data-scope="registry"] .nav-toggle,
     :root[data-scope="registry"] .filter-bar label[for="flt-group"],
     :root[data-scope="registry"] #flt-group,
     :root[data-scope="registry"] #flt-note,

@@ -347,14 +347,14 @@
         </div>
         <div class="card">
           <h3>Groups</h3>
-          ${groups.length ? `<div class="table-scroll"><table>
+          ${groups.length ? `<div class="table-scroll" role="region" aria-label="Groups" tabindex="0"><table>
             <thead><tr><th>Question ID</th><th>Model Served</th><th>Primitive</th><th>Records</th><th>Fit</th><th></th></tr></thead>
             <tbody>${groupRows}</tbody>
           </table></div>` : '<div class="sub">No records with a served model in this workspace.</div>'}
         </div>
         <div class="card">
           <h3>Workspace files</h3>
-          <div class="table-scroll"><table>
+          <div class="table-scroll" role="region" aria-label="Workspace files" tabindex="0"><table>
             <thead><tr><th>File</th><th>Status</th><th>Feeds</th><th>Written by</th></tr></thead>
             <tbody>${fileRows}</tbody>
           </table></div>

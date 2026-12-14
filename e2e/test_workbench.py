@@ -329,10 +329,26 @@ def test_the_banner_leaves_a_registry_result_line_in_view(page, registry_server:
     # A second failure while it is scrolled down is read from its start.
     page.evaluate("document.getElementById('page-failure').scrollTop = 10000")
     page.evaluate("() => { setTimeout(() => { throw new Error('second ' + '\u5bbd'.repeat(5000)); }); }")
-    page.wait_for_function("document.querySelector('#page-failure .page-failure-text').textContent.includes('second')")
+    page.wait_for_function("() => document.querySelector('#page-failure .page-failure-text').textContent.includes('second')")
     assert page.evaluate("document.getElementById('page-failure').scrollTop") == 0
     page.click("[data-act=page-failure-dismiss]")
     assert banner.is_hidden()
+
+
+@pytest.mark.parametrize("width", [862, 1024])
+def test_the_version_stays_clear_of_the_project_link(page, own_registry, tmp_path: Path, width: int) -> None:
+    # An empty workspace's long list of missing files leaves the header little room.
+    from s1ops import registry
+
+    url, db = own_registry
+    (tmp_path / "empty").mkdir()
+    registry.add_project(db, "empty", str(tmp_path / "empty"))
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(f"{url}/p/1/#overview")
+    page.wait_for_selector("#brand-version:not(:empty)")
+    v = page.locator("#brand-version").bounding_box()
+    link = page.locator(".project-tools a").bounding_box()
+    assert v["x"] + v["width"] <= link["x"], (v, link)
 
 
 def test_a_failure_no_view_caught_is_said_in_one_banner(page, workbench: str) -> None:
@@ -341,7 +357,7 @@ def test_a_failure_no_view_caught_is_said_in_one_banner(page, workbench: str) ->
     banner = page.locator("#page-failure")
     assert banner.is_hidden()
     # The version the server serves, beside the name (from its own /api/overview request).
-    page.wait_for_function("document.getElementById('brand-version').textContent !== ''")
+    page.wait_for_function("() => document.getElementById('brand-version').textContent !== ''")
     assert re.fullmatch(r"v\d+\.\d+\.\d+.*", page.text_content("#brand-version") or "")
     page.evaluate("() => { setTimeout(() => { throw new Error('a <b>bug</b>'); }); }")
     banner.wait_for(state="visible")

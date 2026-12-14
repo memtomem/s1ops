@@ -165,7 +165,9 @@
       display: flex;
       align-items: center;
       gap: 11px;
-      min-width: 0;
+      /* Never narrower than its content (the title wraps, the badge, beta and version do not): below
+         that, the version would spill over the project's link beside it. */
+      min-width: min-content;
     }
     .brand-badge {
       background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 82%, #000));

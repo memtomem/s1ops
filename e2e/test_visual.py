@@ -76,7 +76,7 @@ def _shoot(page, workbench: str, view: str, scheme: str) -> bytes:
     page.goto(f"{workbench}/#{view}")
     _settled(page, CONTAINER[view])
     # The version comes from the header's own request; until it lands the header is narrower.
-    page.wait_for_function("document.getElementById('brand-version').textContent !== ''")
+    page.wait_for_function("() => document.getElementById('brand-version').textContent !== ''")
     page.evaluate("document.fonts.ready")
     masks = [page.locator(s) for s in MASKED] + [page.locator(WORKSPACE_TEXT)]
     return page.screenshot(full_page=True, animations="disabled", caret="hide", mask=masks, mask_color="#808080")

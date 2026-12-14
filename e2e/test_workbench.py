@@ -54,7 +54,9 @@ def _js_errors(page) -> list[str]:
 
 
 def _axe(page, axe_source: str) -> list[dict]:
-    page.add_script_tag(content=axe_source)
+    # Evaluated by the browser's debugger, not as a <script> of the page: the page's policy runs only
+    # its own script (`s1ops.web.security.page_csp`), so an added tag would be blocked, as it should be.
+    page.evaluate(axe_source + "\n;undefined")
     result = page.evaluate("async () => await axe.run(document, {resultTypes: ['violations']})")
     return [v for v in result["violations"] if v.get("impact") in SERIOUS]
 

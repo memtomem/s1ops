@@ -549,6 +549,8 @@
     dialog.project-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
     @media (max-width: 560px) {
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
+      /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
+      .filter-bar label { white-space: normal; min-width: 0; }
     }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }

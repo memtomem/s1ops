@@ -32,6 +32,8 @@ ADDITIONS = {
     ".github/workflows/pages.yml",
     "scripts/pages_artifact.py",
     "e2e/test_pages_artifact.py",
+    # v0.19.0 web A3: the workbench in narrow windows.
+    "e2e/test_responsive.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

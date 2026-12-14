@@ -37,10 +37,19 @@ def test_an_aborted_request_is_not_a_failure() -> None:
     ("\"a string\"", "a string"),
     ("undefined", "an unknown error"),
     ("{message: \"   \"}", "an unknown error"),
+    # String() of a null-prototype object throws; the banner still says something.
+    ("Object.create(null)", "an unknown error"),
+    ("{get name() { throw new Error('x'); }}", "an unknown error"),
 ])
 def test_a_failure_is_named_by_its_message(reason: str, said: str) -> None:
     text = _js(f"pageFailureText({reason})")
     assert text.startswith(f"Something on this page failed: {said}. Reload the page")
+
+
+@needs_node
+def test_a_long_message_is_cut() -> None:
+    text = _js('pageFailureText(new Error("\u00e9".repeat(5000)))')
+    assert "\u00e9" * 300 + "\u2026. Reload" in text and "\u00e9" * 301 not in text
 
 
 @needs_node

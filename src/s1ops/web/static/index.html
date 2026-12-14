@@ -969,6 +969,8 @@
     }
     .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
     .page-failure-actions { display: flex; gap: 8px; flex: none; }
+    /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
+    :root[data-scope="registry"] .page-failure:not([hidden]) { bottom: calc(var(--project-result-height) + 16px); }
     @media (max-width: 560px) {
       .page-failure:not([hidden]) { flex-direction: column; align-items: stretch; }
     }
@@ -1555,10 +1557,20 @@
 
     // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
     // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
+    // The message is cut to 300 characters, so the banner stays one short block on any
+    // window; the console keeps the whole of it. A reason that cannot be made a string is unknown.
     function pageFailureText(reason) {
-      if (reason && reason.name === "AbortError") return "";
-      const message = reason && typeof reason.message === "string" ? reason.message : String(reason ?? "");
-      return "Something on this page failed: " + (message.trim() || "an unknown error") +
+      let message = "";
+      try {
+        if (reason && reason.name === "AbortError") return "";
+        message = reason && typeof reason.message === "string" ? reason.message : String(reason ?? "");
+      } catch (e) {
+        message = "";
+      }
+      message = message.trim();
+      const chars = Array.from(message);
+      if (chars.length > 300) message = chars.slice(0, 300).join("") + "\u2026";
+      return "Something on this page failed: " + (message || "an unknown error") +
         ". Reload the page; if it happens again, the browser console has the details.";
     }
 
@@ -6941,6 +6953,9 @@
     // First, so a failure anywhere after this line is said on the page.
     window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
     window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
+    // The banner's own buttons next, so they work even when the startup code below fails.
+    document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
+    document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
     const filterBar = document.getElementById("filter-bar");
     new ResizeObserver(() => {
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
@@ -6961,8 +6976,6 @@
       const el = ev.target.closest("[data-act]");
       if (!el) return;
       if (el.dataset.act === "skip-main") skipToMain();
-      if (el.dataset.act === "page-reload") location.reload();
-      if (el.dataset.act === "page-failure-dismiss") document.getElementById("page-failure").hidden = true;
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "open-question") openQuestion(el.dataset.qid, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);

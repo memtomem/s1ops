@@ -293,12 +293,35 @@ def test_a_chart_downloads_as_a_standalone_svg_and_png(page, workbench: str, sch
     assert _js_errors(page) == []
 
 
+def test_a_failure_in_the_startup_code_is_said_and_can_be_dismissed(page, workbench: str) -> None:
+    # The startup code fails before it wires the page's other buttons; the banner's own still work.
+    page.add_init_script("window.ResizeObserver = undefined;")
+    page.goto(f"{workbench}/#overview")
+    banner = page.locator("#page-failure")
+    banner.wait_for(state="visible")
+    page.click("[data-act=page-failure-dismiss]")
+    assert banner.is_hidden()
+
+
+def test_the_banner_leaves_a_registry_result_line_in_view(page, registry_server: str) -> None:
+    page.set_viewport_size({"width": 400, "height": 700})
+    page.goto(f"{registry_server}/p/")
+    _settled(page, CONTAINER["projects"])
+    page.evaluate("() => { setTimeout(() => { throw new Error('x'.repeat(5000)); }); }")
+    banner = page.locator("#page-failure")
+    banner.wait_for(state="visible")
+    b, r = banner.bounding_box(), page.locator("#projects-result").bounding_box()
+    assert b["y"] + b["height"] <= r["y"], (b, r)
+    assert b["y"] >= 0, b
+
+
 def test_a_failure_no_view_caught_is_said_in_one_banner(page, workbench: str) -> None:
     page.goto(f"{workbench}/#overview")
     _settled(page, CONTAINER["overview"])
     banner = page.locator("#page-failure")
     assert banner.is_hidden()
-    # The version the server serves, beside the name.
+    # The version the server serves, beside the name (from its own /api/overview request).
+    page.wait_for_function("document.getElementById('brand-version').textContent !== ''")
     assert re.fullmatch(r"v\d+\.\d+\.\d+.*", page.text_content("#brand-version") or "")
     page.evaluate("() => { setTimeout(() => { throw new Error('a <b>bug</b>'); }); }")
     banner.wait_for(state="visible")

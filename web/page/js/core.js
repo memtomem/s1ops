@@ -5,10 +5,20 @@
 
     // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
     // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
+    // The message is cut to 300 characters, so the banner stays one short block on any
+    // window; the console keeps the whole of it. A reason that cannot be made a string is unknown.
     function pageFailureText(reason) {
-      if (reason && reason.name === "AbortError") return "";
-      const message = reason && typeof reason.message === "string" ? reason.message : String(reason ?? "");
-      return "Something on this page failed: " + (message.trim() || "an unknown error") +
+      let message = "";
+      try {
+        if (reason && reason.name === "AbortError") return "";
+        message = reason && typeof reason.message === "string" ? reason.message : String(reason ?? "");
+      } catch (e) {
+        message = "";
+      }
+      message = message.trim();
+      const chars = Array.from(message);
+      if (chars.length > 300) message = chars.slice(0, 300).join("") + "\u2026";
+      return "Something on this page failed: " + (message || "an unknown error") +
         ". Reload the page; if it happens again, the browser console has the details.";
     }
 

@@ -6,6 +6,9 @@ Use a trusted machine. Create the [demo workspace](CLI.md#create-the-demo) first
 
 ## Open a workspace
 
+First visit? [Preview the workbench](../e2e/baseline/overview-light.png) or
+[follow the quickstart](../README.md#quickstart) to install s1ops and create the demo workspace.
+
 **Beta.** The web workbench can still change. See [Stability](REFERENCE.md#stability).
 
 ```bash

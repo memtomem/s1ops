@@ -7,11 +7,18 @@
 [Launch the Community demo](https://memtomem.github.io/s1ops/) or open [the standalone HTML file](../demo/index.html)
 from a local checkout in a browser. No Python or local server is required.
 
+Use **Quick start** to try three actions. On narrow screens, open **Views** to find it.
+Press `?` for keyboard shortcuts, `[` or `]` to switch views, and `/` to focus the ticket filter.
+
 1. In **Routing**, change the confidence threshold. Only predictions at or above it are auto-routed.
    Filter by **Auto-routing errors** to inspect incorrect predictions.
 2. In **Calibration**, compare confidence with observed accuracy. Each bar pair covers a five-point band.
 3. In **Drift**, compare baseline and shifted cohorts. Choose **After drift** to inspect the shifted tickets.
    **Reset** restores the baseline and the 80% threshold.
+
+Select a chart bar or open **Explore tickets by confidence** to filter the table by score.
+A **Drift** bar also selects its cohort. Clear the score with **×**. Use **Compact rows**
+and **Rows** to adjust density and page size independently.
 
 Each cohort contains 1,200 deterministic synthetic tickets. The demo runs in memory, accepts no uploads
 and makes no API calls. Reloading discards changes. The full local workbench below supports your own data.

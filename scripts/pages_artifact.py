@@ -10,7 +10,7 @@ import tarfile
 
 
 # Review every byte, including markup and comments outside the CSP-pinned script.
-REVIEWED_HTML = "a7aac6582500668f5ecdddd3accff6e8ed279eee76af750659b10206e38a5cae"
+REVIEWED_HTML = "3c20860a55d3198a8852d8b8190c0ec1d21bfd6da3bfaa180787eab105272609"
 
 
 def reviewed_files(root: Path) -> dict[str, bytes]:

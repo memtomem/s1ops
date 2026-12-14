@@ -34,6 +34,9 @@ ADDITIONS = {
     "e2e/test_pages_artifact.py",
     # v0.19.0 web A3: the workbench in narrow windows.
     "e2e/test_responsive.py",
+    # v0.19.0 web D4: the page served with an ETag, 304 revalidation and gzip.
+    "src/s1ops/web/page.py",
+    "tests/test_web_page_cache.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

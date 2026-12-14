@@ -28,7 +28,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.requests import HTTPConnection
 
 from s1ops import __version__
@@ -66,7 +66,8 @@ from s1ops.lint.lint import ProbeInputError, audit_probe, lint_path
 from s1ops.lint.rules import RULES
 from s1ops.monitor.drift import DriftInputError, audit_drift, psi_test_info, score_histograms
 from s1ops.runtime.routing import RoutingInputError
-from s1ops.web.security import SecurityHeaders, page_headers
+from s1ops.web.page import page_response
+from s1ops.web.security import SecurityHeaders
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -428,9 +429,8 @@ def create_app(
         return _load_or_400(rec_file, select, records, allow_model_mismatch=True)
 
     @app.get("/", response_class=HTMLResponse)
-    def index() -> HTMLResponse:
-        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        return HTMLResponse(html, headers=page_headers(html))
+    def index(request: Request) -> Response:
+        return page_response(STATIC_DIR / "index.html", request.headers.get("accept-encoding"), request.headers.get("if-none-match"))
 
     @app.get("/api/groups")
     def api_groups() -> dict[str, Any]:

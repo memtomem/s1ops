@@ -36,6 +36,8 @@ def test_each_view_fits_a_narrow_window(page, workbench: str, view: str, size: s
     _settled(page, CONTAINER[view])
     # The header's version comes from its own request and widens the header when it lands.
     page.wait_for_selector("#brand-version:not(:empty)")
+    # So is the group picker's list, which a view with no group chosen (the Simulator's) does not wait for.
+    page.wait_for_selector("#flt-group option[value='0']", state="attached")
     layout = page.evaluate(LAYOUT, view)
     assert layout["selected"], f"the {view} tab is not the chosen one at {size}"
     assert layout["overflow"] == 0, f"{view} at {size} scrolls sideways by {layout['overflow']} px"

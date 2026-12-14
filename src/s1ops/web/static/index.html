@@ -1360,6 +1360,10 @@
     .calib-note { font-size: var(--fs-sm); color: var(--muted); margin-top: 8px; line-height: 1.55; }
     .calib-top { align-items: start; }
     .kpi-stack { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 0; }
+    /* A table longer than one page: which rows are shown, the page size and the page buttons. */
+    .tk-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+    .tk-pager:not(:empty) { margin-top: 10px; }
+    .tk-pager .tk-range { margin-right: auto; font-variant-numeric: tabular-nums; }
     /* Policy simulator. */
     .policy-charts { align-items: start; }
     .policy-rec {
@@ -2588,9 +2592,50 @@
       return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits === undefined ? 3 : digits) : "N/A";
     }
 
+    // The page sizes a table offers, the first its default; 0 is every row.
+    function pageSizes() {
+      return [50, 100, 0];
+    }
+
     function tableState(tstate, id) {
       const st = tstate && Object.prototype.hasOwnProperty.call(tstate, id) ? tstate[id] : null;
-      return {sort: st && typeof st.sort === "string" ? st.sort : "", dir: st && st.dir === "desc" ? "desc" : "asc", q: st && typeof st.q === "string" ? st.q : ""};
+      return {
+        sort: st && typeof st.sort === "string" ? st.sort : "",
+        dir: st && st.dir === "desc" ? "desc" : "asc",
+        q: st && typeof st.q === "string" ? st.q : "",
+        page: st && Number.isInteger(st.page) && st.page > 0 ? st.page : 0,
+        size: st && pageSizes().includes(st.size) ? st.size : pageSizes()[0],
+      };
+    }
+
+    // The page of the view's rows shown: its index clamped to the last page, and the slice. Exports
+    // take the whole view (viewRows), never a page.
+    function pageOf(n, st) {
+      const pages = st.size ? Math.max(1, Math.ceil(n / st.size)) : 1;
+      const page = Math.min(st.page, pages - 1);
+      const start = st.size ? page * st.size : 0;
+      return {page, pages, start, end: st.size ? Math.min(n, start + st.size) : n};
+    }
+
+    // A table that a chart names as its details (`allRows`, set where the chart is drawn) holds every
+    // row the chart draws, so it is never paged: each mark keeps its row on the page.
+    function pagedState(spec, st) {
+      return spec.allRows ? {...st, page: 0, size: 0} : st;
+    }
+
+    // Below a table holding more rows than the smallest page: which rows are shown, the page size and
+    // the two page buttons (disabled at either end). Empty for a table that fits one page.
+    function tablePagerHtml(spec, n, st) {
+      if (spec.allRows || n <= pageSizes()[0]) return "";
+      const id = esc(spec.id);
+      const name = esc(tableName(spec));
+      const pg = pageOf(n, st);
+      const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + " rows" : "All rows"}</option>`).join("");
+      return `
+            <span class="tk-range sub">Rows ${pg.start + 1}–${pg.end} of ${n}</span>
+            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="Rows per page: ${name}">${sizes}</select>
+            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="Previous page: ${name}"${pg.page === 0 ? " disabled" : ""}>Previous</button>
+            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="Next page: ${name}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>Next</button>`;
     }
 
     // A cell as the viewer reads it (and as the filter matches it).
@@ -2671,7 +2716,9 @@
     // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
     function tableBodyHtml(spec, rows, st) {
       const cols = shownColumns(spec);
-      const shown = viewRows(spec, rows, st);
+      const all = viewRows(spec, rows, st);
+      const pg = pageOf(all.length, pagedState(spec, st));
+      const shown = all.slice(pg.start, pg.end);
       const head = cols.map(c => {
         if (c.kind === "button") return `<th><span class="sr-only">${esc(c.name)}</span></th>`;
         const on = st.sort === c.key;
@@ -2701,6 +2748,7 @@
             <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
           </div>
           <div class="tk-body" role="region" aria-label="${name}" tabindex="0">${tableBodyHtml(spec, rows, st)}</div>
+          <div class="tk-pager">${tablePagerHtml(spec, shown, st)}</div>
         </div>`;
     }
 
@@ -3595,7 +3643,7 @@
               ${tableHtml(tables.metrics.spec, tables.metrics.rows, tstate)}
               <div class="calib-note">Bootstrap: ${fmtNum(boot.reps, 0)} resamples of the group's records (seed ${fmtNum(boot.seed, 0)}); Δ is the paired difference on the same resamples. The ECE badges use equal-mass bins whichever bins the diagram shows.</div>
             </div>
-            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId}, tables.bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId, allRows: true}, tables.bins.rows, tstate)}</div>
           </div>
         `;
     }
@@ -3689,7 +3737,7 @@
       ];
       const out = {
         curve: {
-          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", caption: "Threshold operating curve", file: `policy-curve-${file}`, columns: [
+          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", allRows: true, caption: "Threshold operating curve", file: `policy-curve-${file}`, columns: [
             ...groupCols,
             {key: "threshold", name: "Threshold", kind: "num", digits: 4},
             {key: "tuned", name: "Tuned", kind: "text"},
@@ -3708,7 +3756,7 @@
       };
       if (d && d.band_supported) {
         out.bands = {
-          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", caption: "Bands: the 0.10 sweep and the active band", file: `policy-bands-${file}`, columns: [
+          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", allRows: true, caption: "Bands: the 0.10 sweep and the active band", file: `policy-bands-${file}`, columns: [
             ...groupCols,
             {key: "band", name: "Band [lo, hi)", kind: "text"},
             {key: "lo", name: "lo", kind: "num", digits: 2, exportOnly: true},
@@ -4408,7 +4456,7 @@
             <div>${figure("twin")}</div>
             <div>${figure("inverse")}</div>
           </div>
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>`;
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>`;
     }
 
     function lintFindingsCardHtml(d, tstate) {
@@ -4794,8 +4842,8 @@
             <div>${forest}</div>
             <div>${dumbbell}</div>
           </div>
-          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability}, tables.answerability.rows, o.tstate)}</div>
-          <div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors}, tables.errors.rows, o.tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability, allRows: true}, tables.answerability.rows, o.tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors, allRows: true}, tables.errors.rows, o.tstate)}</div>
         </div>`;
     }
 
@@ -5096,7 +5144,7 @@
           <div class="sub" style="margin:0 0 12px">${all.length} ${all.length === 1 ? "question" : "questions"} compared: ${replaceable} replaceable · ${all.length - replaceable} not replaceable.
             ${esc(fmtNum(sh.shared_pairs, 0))} pairs answered in both files; ${esc(fmtNum(sh.primary_only, 0))} answered only in the primary file, ${esc(fmtNum(sh.shadow_only, 0))} only in the shadow file. ${esc(answeredOnlyText())}</div>
           ${chart}
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>
           <div class="calib-note">${esc(replaceableRuleText())} Show opens one question; the picker above does the same.</div>
           ${listed}
         </div>`;
@@ -5668,7 +5716,7 @@
         const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;
         const charts = h === undefined ? `<div class="sub">Distribution not loaded.</div>` : driftChartsHtml(q, h, ids);
         const modelCharts = h ? driftModelChartsHtml(q, h, ids) : "";
-        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
+        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, allRows: true, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
             <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
@@ -5702,9 +5750,9 @@
             </div>
             <div class="panel-block">${charts}</div>
             ${modelCharts}
-            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins}, bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins, allRows: true}, bins.rows, tstate)}</div>
             ${modelTableHtml}
-            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics}, metrics.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics, allRows: true}, metrics.rows, tstate)}</div>
           </div>
         `;
       }).join('');
@@ -6555,7 +6603,7 @@
           (rec.parent ? ` · started from <span class="mono">${esc(rec.parent.checkpoint)}</span>` : "")
         : `none in this workspace (<code>s1 trainset record</code>)`;
       const tables = [checkpointGroupsTable(c), checkpointManifestsTable(c)];
-      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps});
+      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps, allRows: true});
       if ((c.policies || []).length) tables.push(checkpointPoliciesTable(c));
       if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c));
       return `
@@ -6888,14 +6936,43 @@
       if (!entry || !box) return;
       const st = tableState(TSTATE, id);
       box.querySelector(".tk-body").innerHTML = tableBodyHtml(entry.spec, entry.rows, st);
+      const n = viewRows(entry.spec, entry.rows, st).length;
       const count = box.querySelector(".tk-count");
-      const text = tableCountText(viewRows(entry.spec, entry.rows, st).length, entry.rows.length);
+      const text = tableCountText(n, entry.rows.length);
       if (count.textContent !== text) count.textContent = text;
+      // The pager is rewritten with the body; a page button that held the focus gives it to its new
+      // copy, or to the other one when it is now disabled at an end.
+      const pager = box.querySelector(".tk-pager");
+      const active = document.activeElement;
+      const dir = active && active.dataset && active.dataset.act === "tk-page" && pager.contains(active) ? active.dataset.dir : "";
+      pager.innerHTML = tablePagerHtml(entry.spec, n, st);
+      if (dir) {
+        const buttons = Array.from(pager.querySelectorAll('button[data-act="tk-page"]'));
+        const same = buttons.find(b => b.dataset.dir === dir && !b.disabled);
+        const other = buttons.find(b => !b.disabled);
+        if (same || other) (same || other).focus();
+      }
+    }
+
+    function pageTable(id, dir) {
+      const entry = currentTables()[id];
+      if (!entry) return;
+      const st = tableState(TSTATE, id);
+      const pg = pageOf(viewRows(entry.spec, entry.rows, st).length, st);
+      TSTATE[id] = {...st, page: Math.max(0, Math.min(pg.pages - 1, pg.page + (dir === "next" ? 1 : -1)))};
+      refreshTable(id);
+    }
+
+    function sizeTable(id, value) {
+      const size = Number(value);
+      if (!pageSizes().includes(size)) return;
+      TSTATE[id] = {...tableState(TSTATE, id), size, page: 0};
+      refreshTable(id);
     }
 
     function sortTable(id, col) {
       const st = tableState(TSTATE, id);
-      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc"};
+      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc", page: 0};
       refreshTable(id);
       const box = tableBox(id);
       const again = box && Array.from(box.querySelectorAll("button.tk-sort")).find(b => b.dataset.col === col);
@@ -6903,7 +6980,7 @@
     }
 
     function filterTable(id, q) {
-      TSTATE[id] = {...tableState(TSTATE, id), q};
+      TSTATE[id] = {...tableState(TSTATE, id), q, page: 0};
       refreshTable(id);
     }
 
@@ -7213,6 +7290,7 @@
       }
       if (el.dataset.act === "review-download") reviewDownload();
       if (el.dataset.act === "tk-sort") sortTable(el.dataset.table, el.dataset.col);
+      if (el.dataset.act === "tk-page") pageTable(el.dataset.table, el.dataset.dir);
       if (el.dataset.act === "tk-csv") exportTable(el.dataset.table, "csv");
       if (el.dataset.act === "tk-json") exportTable(el.dataset.table, "json");
       if (el.dataset.act === "chart-svg") exportChart(el, "svg");
@@ -7229,6 +7307,7 @@
       if (el && el.dataset.act === "calib-cbins") commit(parseHash(formatHash({...STATE, cbins: el.value})), "replace");
       if (el && el.dataset.act === "slices-fdrq") commit(parseHash(formatHash({...STATE, fdrq: Number(el.value)})), "replace");
       if (el && el.dataset.act === "slices-topk") commit(parseHash(formatHash({...STATE, topk: Number(el.value)})), "replace");
+      if (el && el.dataset.act === "tk-size") sizeTable(el.dataset.table, el.value);
       if (el && el.dataset.act === "review-answer") reviewAct("answer", reviewOption(el.dataset.i), {act: "review-answer", i: el.dataset.i});
     });
     // The registry's three forms: Enter and their button send the change, never the browser's own submit.

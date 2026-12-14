@@ -470,9 +470,9 @@ def test_a_malformed_split_is_refused_before_anything_is_sent(bad) -> None:
         pytest.param(lambda q: {"questions": q}, id="a-question-named-questions"),
     ],
 )
-def test_the_readme_recipe_builds_rows_from_the_manifest(tmp_path: Path, monkeypatch, shape) -> None:
-    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
-    section = readme.split("## Fine-Tuning Around an External Trainer", 1)[1]
+def test_the_training_guide_recipe_builds_rows_from_the_manifest(tmp_path: Path, monkeypatch, shape) -> None:
+    guide = (Path(__file__).parent.parent / "docs" / "TRAINING.md").read_text(encoding="utf-8")
+    section = guide.split("## Build training rows from the manifest", 1)[1]
     recipe = re.search(r"```python\n(.*?)```", section, re.S).group(1)
     question = {"type": "noul", "instructions": "Is this urgent?", "x-s1-lint": {"ignore": ["JL012"]}}
     (tmp_path / "questions.json").write_text(json.dumps(shape(question)), encoding="utf-8")
@@ -487,7 +487,7 @@ def test_the_readme_recipe_builds_rows_from_the_manifest(tmp_path: Path, monkeyp
     assert cli_main(["probe", str(tmp_path / "questions.json"), "--no-expand-probes", "--states", str(states), "-o", str(probed), "--ledger", str(ledger)]) == 0
     assert _export(str(probed), tmp_path / "training_manifest.json") == 0
     monkeypatch.chdir(tmp_path)
-    exec(compile(recipe, "README recipe", "exec"), {})
+    exec(compile(recipe, "training guide recipe", "exec"), {})
     rows = [json.loads(line) for line in (tmp_path / "train.jsonl").read_text(encoding="utf-8").splitlines()]
     qid = read_records(probed)[0].question_id
     # a states row without `dataset` is probed as "default"; an explicit null stays null

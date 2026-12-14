@@ -13,6 +13,15 @@ ADDITIONS = {
     "scripts/community_guard.py",
     "tests/test_community_guard.py",
     "docs/COMMUNITY_RELEASE.md",
+    "docs/README.md",
+    "docs/CLI.md",
+    "docs/CONCEPTS.md",
+    "docs/PROBES.md",
+    "docs/PYTHON.md",
+    "docs/REFERENCE.md",
+    "docs/TRAINING.md",
+    "docs/WORKBENCH.md",
+    "tests/test_documentation.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

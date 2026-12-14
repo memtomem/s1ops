@@ -503,6 +503,8 @@
        a status is announced only when the element was already there before its text changed. */
     :root[data-scope="registry"] {
       --project-result-height: 80px;
+      /* The room the failure banner (states.css) leaves under itself for this line. */
+      --page-failure-offset: var(--project-result-height);
       scroll-padding-bottom: calc(var(--project-result-height) + 8px);
     }
     .project-result {
@@ -521,7 +523,7 @@
     /* A window too short to show a row between the bar above and the line: there the line does not
        stick, and is read under the list as any paragraph. */
     @media (max-height: 320px) {
-      :root[data-scope="registry"] { scroll-padding-bottom: 0; }
+      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }
       .project-result { position: static; }
     }
     .project-result:focus-visible { outline-offset: -2px; }

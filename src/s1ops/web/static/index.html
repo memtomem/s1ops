@@ -511,6 +511,8 @@
        a status is announced only when the element was already there before its text changed. */
     :root[data-scope="registry"] {
       --project-result-height: 80px;
+      /* The room the failure banner (states.css) leaves under itself for this line. */
+      --page-failure-offset: var(--project-result-height);
       scroll-padding-bottom: calc(var(--project-result-height) + 8px);
     }
     .project-result {
@@ -529,7 +531,7 @@
     /* A window too short to show a row between the bar above and the line: there the line does not
        stick, and is read under the list as any paragraph. */
     @media (max-height: 320px) {
-      :root[data-scope="registry"] { scroll-padding-bottom: 0; }
+      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }
       .project-result { position: static; }
     }
     .project-result:focus-visible { outline-offset: -2px; }
@@ -954,7 +956,6 @@
     .page-failure:not([hidden]) {
       position: fixed;
       left: 50%;
-      bottom: 16px;
       transform: translateX(-50%);
       z-index: 19;
       width: min(720px, calc(100vw - 32px));
@@ -972,15 +973,12 @@
     .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
     .page-failure-actions { display: flex; gap: 8px; flex: none; }
     /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
-    /* Never taller than the window: what does not fit is scrolled inside the banner, buttons included. */
-    .page-failure:not([hidden]) { max-height: calc(100vh - 32px); overflow-y: auto; }
-    :root[data-scope="registry"] .page-failure:not([hidden]) {
-      bottom: calc(var(--project-result-height) + 16px);
-      max-height: calc(100vh - var(--project-result-height) - 32px);
-    }
-    /* Where the result line does not stick (base.css), the banner takes the lower edge itself. */
-    @media (max-height: 320px) {
-      :root[data-scope="registry"] .page-failure:not([hidden]) { bottom: 16px; max-height: calc(100vh - 32px); }
+    /* Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and
+       never taller than the window: what does not fit is scrolled inside the banner, buttons included. */
+    .page-failure:not([hidden]) {
+      bottom: calc(var(--page-failure-offset, 0px) + 16px);
+      max-height: calc(100vh - var(--page-failure-offset, 0px) - 32px);
+      overflow-y: auto;
     }
     @media (max-width: 560px) {
       .page-failure:not([hidden]) { flex-direction: column; align-items: stretch; }

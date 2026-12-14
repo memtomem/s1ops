@@ -16,6 +16,15 @@ ADDITIONS = {
     # v0.19.0 web A1 (PR #240): the workbench's security headers.
     "src/s1ops/web/security.py",
     "tests/test_web_security_headers.py",
+    "docs/README.md",
+    "docs/CLI.md",
+    "docs/CONCEPTS.md",
+    "docs/PROBES.md",
+    "docs/PYTHON.md",
+    "docs/REFERENCE.md",
+    "docs/TRAINING.md",
+    "docs/WORKBENCH.md",
+    "tests/test_documentation.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

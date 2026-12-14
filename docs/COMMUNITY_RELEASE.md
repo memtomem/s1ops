@@ -1,5 +1,7 @@
 # Community release checks
 
+[Documentation](README.md) · [Contributing](../CONTRIBUTING.md)
+
 Work from a fresh clone of the public repository. Keep development archives and local build outputs outside that checkout. Never copy a Git object store between products.
 
 ## Before pushing

@@ -1,0 +1,95 @@
+# Python SDK and record format
+
+[Documentation](README.md) / [Repository](../README.md)
+
+## Evaluate a policy
+
+Create a new demo with `s1 demo s1-demo`. Start Python from the parent directory of `s1-demo`.
+
+The outputs in the comments are for a fresh `s1 demo s1-demo` workspace; the [CLI walkthrough](CLI.md) rewrites `fits.json` and `policy.json`, which changes the gate's decision.
+
+`import s1` resolves every export at once, the fitting stack (`scipy.optimize`) included. `import s1ops` resolves exports on first use, and a process that only gates, such as a per-call hook, can import the gate directly: `from s1ops.runtime.gate import DecisionGate` (with `load_policies` / `load_fits`) loads numpy, `scipy.special` and pydantic, not scipy's optimizers, scikit-learn, the CLI or the web app.
+
+```python
+import s1
+
+# 1. Define a question and compute its canonical wire-form question_id
+q = s1.NoulQuestion(instructions="Does the user message request a financial wire transfer?")
+qid = s1.question_id(q)  # -> 'q-30076be2728be682'
+
+# 2. Load and strictly group decision records by (question_id, model_served, primitive);
+#    the demo has one noul group per file
+train = s1.select(s1.read_records("s1-demo/records_train.jsonl")).groups[0]
+group = s1.select(s1.read_records("s1-demo/records.jsonl")).groups[0]
+
+# 3. Fit temperature scaling on the calibration fold, then audit the held-out fold
+#    before/after calibration against the Monte Carlo noise floor
+fit = s1.fit_group(train, method="temperature", split="cal")
+after_P = s1.transform(fit.method, fit.primitive, fit.params, group.P)
+report = s1.audit_group(group, bins=10, reps=500, after=after_P)
+print("Raw ECE (mass):", report["before"]["ece_mass"], "-> Calibrated:", report["after"]["ece_mass"])
+
+# 4. Sub-millisecond Runtime Gating (DecisionGate)
+gate = s1.DecisionGate.from_files("s1-demo/policy.json", "s1-demo/fits.json")
+decision = gate.evaluate_noul(
+    question_id=group.question_id,
+    model_served=group.model_served,
+    p_raw=0.52,
+)
+print(decision.action, decision.escalated, decision.p_calibrated)  # -> 'ESCALATE', True, ...
+
+# Choice and score questions: evaluate_choice / evaluate_score take the distribution;
+# the action is SELECT:<label> or ESCALATE, and a score decision also reports expected_score.
+# gate.evaluate_choice(question_id=..., model_served=..., probs_raw={"A": 0.7, "B": 0.3})
+# gate.evaluate_score(question_id=..., model_served=..., probs_raw={"0": 0.1, "1": 0.2, "2": 0.7})
+```
+
+## Bring your own records
+
+`s1 probe` writes records from a states file, but decisions your application already makes, or answers another tool collected, can be written as records too: `s1.build_record` makes one `s1-record/1` row and checks it, and its written line, as the readers do. The checks on a whole file still apply to the file you write: an item once per group, and one set of classes in a group.
+
+```python
+import json
+import random
+
+import s1
+
+q = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+qid = s1.question_id(q)  # the wording you sent; another wording is another question
+
+random.seed(0)
+with open("my_records.jsonl", "w", encoding="utf-8") as f:
+    for i in range(200):
+        label = random.random() < 0.4               # what a reviewer said, if you know it
+        p = min(0.99, max(0.01, (0.75 if label else 0.3) + random.gauss(0, 0.15)))
+        row = s1.build_record(
+            item_id=f"ticket-{i}", dataset="tickets", question_id=qid, primitive="noul",
+            model_requested="jev-latest", model_served="jev-1.13.0",  # what the server reported
+            answer={"p": p}, label=label, split="cal" if i % 2 else "eval",
+            state=f"ticket text {i}",                # hashed into state_sha256, never written
+            latency_ms=42.0,
+        )
+        f.write(json.dumps(row, sort_keys=True) + "\n")
+```
+
+```bash
+s1 audit my_records.jsonl
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `item_id`, `question_id`, `primitive`, `model_requested` | yes | the item (a string), the question as worded (`s1.question_id`), `noul` / `choice` / `score`, the model name sent |
+| `model_served` | yes | the model name the server reported: an ASCII letter or digit, then ASCII letters, digits and `._:/@+-`, 128 characters at most; `None` for a failed call |
+| `answer` | answered calls | noul `{"p": ...}`; choice `{"choice", "probabilities", "confidence"}`; score `{"score", "probabilities", "confidence"}` with string level keys (`"0"`, `"1"`, ...). Other keys are dropped |
+| `error_code` | failed calls | a code of 1 to 64 characters, `[A-Za-z0-9][A-Za-z0-9._:-]*`, such as `timeout` or `http_503` (not `HTTP 503` or `backend/timeout`), never a server's text; a failed call has no answer and no `latency_ms` |
+| `dataset` | no | defaults to `"default"`; `None` writes JSON `null`; `(dataset, item_id)` is an item's identity |
+| `split`, `label`, `latency_ms` | no | written when given; `label` is a boolean, a choice option, an integer score level, or `None` (written as `null`; leave it out for no `label` key), and on a failed call only its type is checked; `latency_ms` a finite number >= 0 (not a boolean) |
+| `state` or `state_sha256` | no | the item's text (or JSON) is hashed with `s1.state_sha256` and dropped; or give the hash, 64 lowercase hexadecimal characters |
+
+The builder writes no `calib`: `s1 apply` adds it, from a `fits.json`.
+
+Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordBuildError`, a `ValueError`). A refusal never shows `state` (it is only hashed), an `error_code`, or what a malformed field holds; otherwise it is the reader's own sentence, which may quote a choice, a label or a probability key you passed.
+
+`model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model.
+
+To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.

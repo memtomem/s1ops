@@ -550,3 +550,24 @@ def test_hide_tip_clears_tooltip_and_crosshair_safely() -> None:
         prelude="const tip = {hidden: false}; const document = {getElementById: () => tip};",
     )
     assert without_cross is True
+
+
+@needs_node
+def test_a_shortcut_is_the_workbenchs_only_outside_a_box_and_a_dialog() -> None:
+    cases = [
+        ('"?", {}, "body", "", false, false', "help"),
+        ('"/", {}, "button", "submit", false, false', "filter"),
+        ('"[", {}, "body", "", false, false', "prev-view"),
+        ('"]", {}, "input", "radio", false, false', "next-view"),
+        ('"x", {}, "body", "", false, false', ""),
+        ('"?", {ctrl: true}, "body", "", false, false', ""),
+        ('"]", {meta: true}, "body", "", false, false', ""),
+        ('"/", {}, "input", "search", false, false', ""),
+        ('"?", {}, "input", "text", false, false', ""),
+        ('"[", {}, "select", "", false, false', ""),
+        ('"[", {}, "textarea", "", false, false', ""),
+        ('"?", {}, "div", "", true, false', ""),
+        ('"?", {}, "body", "", false, true', ""),
+    ]
+    got = _js("[" + ", ".join(f"shortcutFor({args})" for args, _ in cases) + "]")
+    assert got == [want for _, want in cases]

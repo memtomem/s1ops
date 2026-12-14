@@ -85,6 +85,43 @@
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
     }
 
+    // A key the workbench answers anywhere (`?`, `/`, `[`, `]`), or "" when the key is someone else's:
+    // with a modifier, while typing in a box (a radio button is not one), or under an open dialog.
+    // Shift is allowed, since `?` needs it on most layouts.
+    function shortcutFor(key, mods, tag, type, editable, dialogOpen) {
+      if (mods.ctrl || mods.meta || mods.alt || dialogOpen || editable) return "";
+      if (tag === "textarea" || tag === "select" || (tag === "input" && type !== "radio" && type !== "checkbox")) return "";
+      return {"?": "help", "/": "filter", "[": "prev-view", "]": "next-view"}[key] || "";
+    }
+
+    function openShortcuts() {
+      const dialog = document.getElementById("dlg-shortcuts");
+      if (!dialog.open) dialog.showModal();
+    }
+
+    function shortcutKey(ev) {
+      if (ev.defaultPrevented) return;
+      const t = ev.target || {};
+      const act = shortcutFor(ev.key, {ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey}, String(t.tagName || "").toLowerCase(),
+        String(t.type || "").toLowerCase(), !!t.isContentEditable, !!document.querySelector("dialog[open]"));
+      if (!act) return;
+      if (act === "help") {
+        ev.preventDefault();
+        openShortcuts();
+      } else if (act === "filter") {
+        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(b => b.getClientRects().length);
+        if (!box) return;
+        ev.preventDefault();
+        box.focus();
+      } else {
+        const names = viewNames();
+        const i = names.indexOf(STATE.view);
+        if (i < 0) return;
+        ev.preventDefault();
+        commit({...STATE, view: names[(i + (act === "next-view" ? 1 : names.length - 1)) % names.length]}, "push");
+      }
+    }
+
     // Below 860px the views' list is a menu that the button above it opens (CSS shows the list on
     // `data-nav-open`; a wider window always shows it and hides the button). Closing it from inside
     // the list gives the focus back to the button, since the tab that held it is hidden.
@@ -657,6 +694,8 @@
       submitProject(act);
     });
     document.addEventListener("keydown", reviewKey);
+    document.addEventListener("keydown", shortcutKey);
+    document.getElementById("btn-shortcuts").addEventListener("click", openShortcuts);
     // A table's filter box: one listener for every table.
     document.addEventListener("input", ev => {
       if (ev.target.classList && ev.target.classList.contains("tk-filter")) filterTable(ev.target.dataset.table, ev.target.value);

@@ -284,3 +284,39 @@ def test_a_charts_details_table_is_never_paged(page, workbench: str, view: str) 
     })""")
     assert all(f["id"] and f["pager"] == "" for f in found), found
     assert _js_errors(page) == []
+
+
+def test_the_shortcuts_open_their_list_move_between_views_and_find_a_filter(page, workbench: str, axe_source: str) -> None:
+    page.goto(f"{workbench}/#/overview")
+    _settled(page, CONTAINER["overview"])
+    page.locator("body").press("?")
+    dialog = page.locator("#dlg-shortcuts")
+    assert dialog.evaluate("d => d.open")
+    violations = _axe(page, axe_source)
+    assert violations == [], _describe(violations)
+    # Keys are the dialog's own while it is open: `]` moves nothing.
+    page.keyboard.press("]")
+    assert page.evaluate("() => location.hash").startswith("#/overview")
+    page.keyboard.press("Escape")
+    assert not dialog.evaluate("d => d.open")
+    page.locator("body").press("]")
+    _settled(page, CONTAINER["calib"])
+    assert page.evaluate("() => location.hash").startswith("#/calib")
+    page.locator("body").press("[")
+    _settled(page, CONTAINER["overview"])
+    page.locator("body").press("[")
+    _settled(page, CONTAINER["review"])  # wraps around
+    page.goto(f"{workbench}/#/overview")
+    _settled(page, CONTAINER["overview"])
+    page.locator("body").press("/")
+    assert page.evaluate("() => document.activeElement.classList.contains('tk-filter')")
+    # Typed into the filter, the same keys are text.
+    page.keyboard.type("]?")
+    assert page.evaluate("() => document.activeElement.value") == "]?"
+    assert not dialog.evaluate("d => d.open")
+    # The header's button opens the same list.
+    page.locator("#btn-shortcuts").click()
+    assert dialog.evaluate("d => d.open")
+    page.locator('#dlg-shortcuts [data-act="project-dialog-cancel"]').click()
+    assert not dialog.evaluate("d => d.open")
+    assert _js_errors(page) == []

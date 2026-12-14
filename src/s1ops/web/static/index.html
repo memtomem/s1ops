@@ -615,7 +615,7 @@
          name) on one line, the workspace counts under them. */
       header { flex-wrap: wrap; gap: 6px 8px; padding: 8px 14px; }
       .header-tools { display: contents; }
-      #btn-density { margin-left: auto; }
+      #btn-shortcuts { margin-left: auto; }
       header button.tool { min-width: 36px; padding: 6px 10px; }
       header .btn-text {
         position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -895,6 +895,24 @@
     :root[data-theme="dark"] .band-seg { color: #061221; }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .band-seg { color: #061221; }
+    }
+    .kbd-glyph { font-weight: 700; min-width: 10px; text-align: center; }
+    #btn-shortcuts .kbd-glyph + .btn-text { margin-left: -2px; }
+    dialog.shortcuts-dialog { width: min(620px, calc(100vw - 32px)); }
+    .shortcuts-dialog table { margin: 0 0 14px; }
+    .shortcuts-dialog th, .shortcuts-dialog td { padding: 6px 10px; }
+    kbd {
+      display: inline-block;
+      min-width: 1.6em;
+      padding: 1px 6px;
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--panel-alt);
+      font-family: var(--mono);
+      font-size: var(--fs-sm);
+      text-align: center;
+      line-height: 1.5;
     }
     /* Loading, empty and error states. */
     .state-card {
@@ -1422,10 +1440,30 @@
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
       <div class="meta-bar" id="overview-meta">Loading workspace...</div>
+      <button type="button" class="tool" id="btn-shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><span class="kbd-glyph" aria-hidden="true">?</span><span class="btn-text">Shortcuts</span></button>
       <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together"><span class="btn-text">Compact rows</span></button>
       <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark"><span class="btn-text">Theme: system</span></button>
     </div>
   </header>
+  <dialog id="dlg-shortcuts" class="project-dialog shortcuts-dialog" aria-labelledby="dlg-shortcuts-title">
+    <h3 id="dlg-shortcuts-title">Keyboard shortcuts</h3>
+    <p>Not while typing in a box. The workbench's own keys need no modifier.</p>
+    <table aria-label="Keyboard shortcuts">
+      <thead><tr><th>Keys</th><th>Where</th><th>Does</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>?</kbd></td><td>Anywhere</td><td>Show this list</td></tr>
+        <tr><td><kbd>/</kbd></td><td>Anywhere</td><td>Go to the view's first table filter</td></tr>
+        <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>A workspace's views</td><td>Previous or next view</td></tr>
+        <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>The views' list</td><td>Move between views</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>The narrow menu, a dialog</td><td>Close it</td></tr>
+        <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>Blind Sheet Review</td><td>Next or previous item</td></tr>
+        <tr><td><kbd>n</kbd></td><td>Blind Sheet Review</td><td>Next unanswered item</td></tr>
+        <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Blind Sheet Review</td><td>Answer with that option</td></tr>
+        <tr><td><kbd>u</kbd></td><td>Blind Sheet Review</td><td>Clear the answer</td></tr>
+      </tbody>
+    </table>
+    <div class="project-actions"><button type="button" class="tool" data-act="project-dialog-cancel" autofocus>Close</button></div>
+  </dialog>
 
   <div class="layout">
     <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false"><span class="nav-toggle-label">Views</span><span class="nav-toggle-current" id="nav-toggle-current">Overview</span></button>
@@ -6646,6 +6684,43 @@
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
     }
 
+    // A key the workbench answers anywhere (`?`, `/`, `[`, `]`), or "" when the key is someone else's:
+    // with a modifier, while typing in a box (a radio button is not one), or under an open dialog.
+    // Shift is allowed, since `?` needs it on most layouts.
+    function shortcutFor(key, mods, tag, type, editable, dialogOpen) {
+      if (mods.ctrl || mods.meta || mods.alt || dialogOpen || editable) return "";
+      if (tag === "textarea" || tag === "select" || (tag === "input" && type !== "radio" && type !== "checkbox")) return "";
+      return {"?": "help", "/": "filter", "[": "prev-view", "]": "next-view"}[key] || "";
+    }
+
+    function openShortcuts() {
+      const dialog = document.getElementById("dlg-shortcuts");
+      if (!dialog.open) dialog.showModal();
+    }
+
+    function shortcutKey(ev) {
+      if (ev.defaultPrevented) return;
+      const t = ev.target || {};
+      const act = shortcutFor(ev.key, {ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey}, String(t.tagName || "").toLowerCase(),
+        String(t.type || "").toLowerCase(), !!t.isContentEditable, !!document.querySelector("dialog[open]"));
+      if (!act) return;
+      if (act === "help") {
+        ev.preventDefault();
+        openShortcuts();
+      } else if (act === "filter") {
+        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(b => b.getClientRects().length);
+        if (!box) return;
+        ev.preventDefault();
+        box.focus();
+      } else {
+        const names = viewNames();
+        const i = names.indexOf(STATE.view);
+        if (i < 0) return;
+        ev.preventDefault();
+        commit({...STATE, view: names[(i + (act === "next-view" ? 1 : names.length - 1)) % names.length]}, "push");
+      }
+    }
+
     // Below 860px the views' list is a menu that the button above it opens (CSS shows the list on
     // `data-nav-open`; a wider window always shows it and hides the button). Closing it from inside
     // the list gives the focus back to the button, since the tab that held it is hidden.
@@ -7218,6 +7293,8 @@
       submitProject(act);
     });
     document.addEventListener("keydown", reviewKey);
+    document.addEventListener("keydown", shortcutKey);
+    document.getElementById("btn-shortcuts").addEventListener("click", openShortcuts);
     // A table's filter box: one listener for every table.
     document.addEventListener("input", ev => {
       if (ev.target.classList && ev.target.classList.contains("tk-filter")) filterTable(ev.target.dataset.table, ev.target.value);

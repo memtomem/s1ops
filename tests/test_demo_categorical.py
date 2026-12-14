@@ -1,4 +1,4 @@
-"""The demo's choice and score folds (#16): artifacts the README's commands reproduce, routed like
+"""The demo's choice and score folds (#16): artifacts the CLI guide’s commands reproduce, routed like
 the gate, generated without touching any noul file."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from s1ops.runtime.gate import DecisionGate
 from test_demo import _load, _strip_clock, _workspace
 
 CHOICE, SCORE = "q-a70bd97f0b7f1055", "q-5c05e56162b3eaa0"
-README = Path(__file__).resolve().parents[1] / "README.md"
+CLI_GUIDE = Path(__file__).resolve().parents[1] / "docs" / "CLI.md"
 
 # Every noul-era file as main @ 04e23a8 generated it, clock keys stripped and floats cut to 12
 # significant digits: calibrated values come out of libm, whose last bits differ between macOS and
@@ -115,7 +115,7 @@ def test_the_folds_have_the_documented_shape(ws) -> None:
         assert 0 < (conf >= pol.threshold).mean() < 1  # some answers are accepted, some escalated
 
 
-def test_the_readme_commands_reproduce_the_artifacts(ws, tmp_path: Path, capsys) -> None:
+def test_the_cli_guide_commands_reproduce_the_artifacts(ws, tmp_path: Path, capsys) -> None:
     d = Path(ws["records"]).parent
     fits, applied, policy = tmp_path / "fits.json", tmp_path / "applied.jsonl", tmp_path / "policy.json"
     assert cli_main(["fit", ws["records_categorical_train"], "-o", str(fits), "--method", "temperature"]) == 0
@@ -140,9 +140,9 @@ def test_the_readme_commands_reproduce_the_artifacts(ws, tmp_path: Path, capsys)
         (SCORE, '{"0": 0.1, "1": 0.45, "2": 0.4, "3": 0.05}', "ESCALATE"),
     ],
 )
-def test_the_readme_gate_examples(ws, question: str, probs: str, action: str, capsys) -> None:
-    readme = README.read_text()
-    assert f"--question {question} --model jev-1.13.0" in readme and f"--probs '{probs}'   # {action}" in readme
+def test_the_cli_guide_gate_examples(ws, question: str, probs: str, action: str, capsys) -> None:
+    guide = CLI_GUIDE.read_text(encoding="utf-8")
+    assert f"--question {question} --model jev-1.13.0" in guide and f"--probs '{probs}'   # {action}" in guide
     args = ["gate", ws["policy_categorical"], "--fit", ws["fits_categorical"], "--question", question, "--model", "jev-1.13.0", "--probs", probs]
     assert cli_main(args) == 0
     assert json.loads(capsys.readouterr().out)["action"] == action

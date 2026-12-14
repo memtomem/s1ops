@@ -588,7 +588,33 @@
     }
     dialog.project-dialog h3 { margin: 0 0 8px; font-size: var(--fs-lg); font-weight: 650; }
     dialog.project-dialog p { margin: 0 0 14px; font-size: var(--fs-ui); color: var(--muted); overflow-wrap: anywhere; }
+    #btn-density::before {
+      content: "";
+      flex: none;
+      /* A small table: a frame split into rows, not the three bars that read as a menu. */
+      box-sizing: border-box;
+      width: 13px;
+      height: 12px;
+      border: 1.5px solid currentColor;
+      border-radius: 2px;
+      background:
+        linear-gradient(currentColor, currentColor) 0 33% / 100% 1.5px,
+        linear-gradient(currentColor, currentColor) 0 70% / 100% 1.5px;
+      background-repeat: no-repeat;
+      opacity: 0.8;
+    }
     @media (max-width: 560px) {
+      /* A phone's header: the brand and the two toggles (by icon, each keeping its words as its
+         name) on one line, the workspace counts under them. */
+      header { flex-wrap: wrap; gap: 6px 8px; padding: 8px 14px; }
+      .header-tools { display: contents; }
+      #btn-density { margin-left: auto; }
+      header button.tool { min-width: 36px; padding: 6px 10px; }
+      header .btn-text {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+      }
+      .project-tools, .meta-bar { order: 1; flex: 1 1 100%; }
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
       /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
       .filter-bar label { white-space: normal; min-width: 0; }

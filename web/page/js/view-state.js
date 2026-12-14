@@ -284,7 +284,7 @@
     function applyTheme(mode) {
       if (mode === "system") delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = mode;
-      document.getElementById("btn-theme").textContent = "Theme: " + mode;
+      document.querySelector("#btn-theme .btn-text").textContent = "Theme: " + mode;
       try {
         if (mode === "system") localStorage.removeItem("s1ops:v1:theme");
         else localStorage.setItem("s1ops:v1:theme", mode);

@@ -126,8 +126,9 @@ def page(browser) -> Iterator[object]:
     failed: list[str] = []
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
     pg.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
-    # Every response the page got with an error status, but the favicon the page does not have.
-    pg.on("response", lambda r: failed.append(f"{r.status} {r.url}") if r.status >= 400 and not r.url.endswith("/favicon.ico") else None)
+    # Every response the page got with an error status (the page carries its own icon, so the browser
+    # asks for no /favicon.ico).
+    pg.on("response", lambda r: failed.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     pg.js_errors = errors
     pg.failed_responses = failed
     try:

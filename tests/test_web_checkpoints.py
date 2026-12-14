@@ -58,7 +58,7 @@ def _render(d: dict, ck: str = "") -> str:
 
 
 def _cards(html: str) -> dict[str, str]:
-    parts = re.split(r'<div class="card">\n            <h3[^>]*>Checkpoint: <span class="badge badge-info">', html)[1:]
+    parts = re.split(r'<div class="card">\n            <h3[^>]*>Checkpoint: <span class="badge badge-info badge-id">', html)[1:]
     return {part[:part.index("</span>")]: part for part in parts}
 
 
@@ -445,7 +445,7 @@ process.stdout.write(JSON.stringify(out));
 
 
 RERENDER_STEPS = """
-  const cards = () => el("checkpoints-container").innerHTML.split('>Checkpoint: <span class="badge badge-info">').length - 1;
+  const cards = () => el("checkpoints-container").innerHTML.split('>Checkpoint: <span class="badge badge-info badge-id">').length - 1;
   runView("checkpoints");
   out.url = pending[0].url;
   pending.shift().resolve(payload);

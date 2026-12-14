@@ -11,7 +11,7 @@
     .viz .grid { stroke: var(--grid); stroke-width: 1; }
     .viz .axis { stroke: var(--axis); stroke-width: 1; }
     .viz text { fill: var(--muted); font-family: var(--mono); font-size: 10px; }
-    .viz text.axis-name { font-size: 11px; font-weight: 500; }
+    .viz text.axis-name { font-size: var(--fs-xs); font-weight: 500; }
     .viz .ref { stroke: var(--muted); stroke-width: 1.1; stroke-dasharray: 4 4; fill: none; }
     .viz .line { fill: none; stroke-width: 2.1; stroke-linejoin: round; stroke-linecap: round; }
     .viz .line.dashed { stroke-dasharray: 6 4; }

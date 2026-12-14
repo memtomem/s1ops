@@ -460,7 +460,7 @@
         const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, allRows: true, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
-            <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
+            <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info badge-id">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
               · <span class="badge ${badgeCls}">${esc(q.status)}</span>
             </h3>
             ${driftLinksHtml(q)}

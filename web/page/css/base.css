@@ -41,7 +41,8 @@
       --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
       --nav-width: 244px;
-      /* Type scale: every text size of the page is one of these (charts keep their own 10 px). */
+      /* Type scale: every text size of the page is one of these, but for chart text (10 px), the KPI
+         figures and the overview's heading, which keep display sizes of their own. */
       --fs-xs: 11px;
       --fs-sm: 12px;
       --fs-ui: 13px;
@@ -715,8 +716,9 @@
       vertical-align: middle;
       font-variant-numeric: tabular-nums;
     }
-    /* A card's heading names its group, question or checkpoint by id: ids stay in the code face. */
-    h3 > .badge { font-family: var(--mono); }
+    /* A card's heading names its group, question or checkpoint by id: ids stay in the code face. A
+       status beside them (drift's, a checkpoint's verdict) is a word, in the UI face. */
+    .badge-id { font-family: var(--mono); }
     .badge-ok {
       background: color-mix(in srgb, var(--ok) 13%, transparent);
       border-color: color-mix(in srgb, var(--ok) 28%, transparent);
@@ -768,6 +770,8 @@
     :root[data-density="compact"] th,
     :root[data-density="compact"] td { padding: 4px 10px; }
     :root[data-density="compact"] td button.tool { min-height: 26px; padding: 2px 10px; }
+    /* An id or path inside a sentence (the workspace and questions file, a checkpoint in a note). */
+    span.mono { font-family: var(--mono); }
     .controls {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));

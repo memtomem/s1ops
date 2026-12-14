@@ -560,7 +560,7 @@ KEEP_STEPS = """
   STATE = {...STATE, cq: qid};
   TSTATE = {["compare:flipped:" + qid]: {sort: "item_id", dir: "desc", q: ""}};
   runView("compare");
-  out.one = [shown().split("Shadow Comparison:").length - 1, shown().includes('<h3 tabindex="-1">Shadow Comparison: <span class="badge badge-info">' + qid)];
+  out.one = [shown().split("Shadow Comparison:").length - 1, shown().includes('<h3 tabindex="-1">Shadow Comparison: <span class="badge badge-info badge-id">' + qid)];
   out.sorted = / aria-sort="descending"><button[^>]*data-col="item_id"/.test(shown());
   out.requests = pending.length;
 """

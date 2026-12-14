@@ -170,7 +170,7 @@
       color: var(--text);
       box-shadow: var(--shadow-lg);
     }
-    .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .page-failure-text { margin: 0; flex: 1; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
     .page-failure-actions { display: flex; gap: 8px; flex: none; }
     /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
     /* Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and

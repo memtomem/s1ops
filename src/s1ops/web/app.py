@@ -66,6 +66,7 @@ from s1ops.lint.lint import ProbeInputError, audit_probe, lint_path
 from s1ops.lint.rules import RULES
 from s1ops.monitor.drift import DriftInputError, audit_drift, psi_test_info, score_histograms
 from s1ops.runtime.routing import RoutingInputError
+from s1ops.web.security import SecurityHeaders, page_headers
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -409,6 +410,8 @@ def create_app(
         redoc_url=None,
         openapi_url=None,
     )
+    # Every answer a route writes; `s1 web` also wraps the app in it, which covers a 500 as well.
+    app.add_middleware(SecurityHeaders)
 
     def _get_records(use_calib: bool = False) -> list[Record]:
         if not _present(rec_file):
@@ -426,8 +429,8 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
-        html_path = STATIC_DIR / "index.html"
-        return HTMLResponse(html_path.read_text(encoding="utf-8"))
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html, headers=page_headers(html))
 
     @app.get("/api/groups")
     def api_groups() -> dict[str, Any]:

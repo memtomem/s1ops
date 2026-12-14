@@ -1,6 +1,47 @@
+    // The first statements of the page's script, before any other part's: a failure anywhere after
+    // them is said in the banner, and the banner's own buttons work whatever else failed to start.
+    window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
+    window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
+    document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
+    document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
+
     // Every server-derived string goes through esc() before it reaches innerHTML.
     function esc(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+
+    // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
+    // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
+    // The message is cut to 300 characters, so the banner stays a short block; the console keeps the
+    // whole of it. Each property is read once, and a reason that cannot be read or made a string is an
+    // unknown error.
+    function pageFailureText(reason) {
+      let shown = "";
+      try {
+        if (reason && reason.name === "AbortError") return "";
+        const message = reason && reason.message;
+        const text = (typeof message === "string" ? message : String(reason ?? "")).trim();
+        let n = 0;
+        for (const ch of text) {
+          if (n === 300) { shown += "\u2026"; break; }
+          shown += ch;
+          n += 1;
+        }
+      } catch (e) {
+        shown = "";
+      }
+      return "Something on this page failed: " + (shown || "an unknown error") +
+        ". Reload the page; if it happens again, the browser console has the details.";
+    }
+
+    function showPageFailure(reason) {
+      const text = pageFailureText(reason);
+      if (!text) return;
+      const box = document.getElementById("page-failure");
+      box.querySelector(".page-failure-text").textContent = text;
+      // A new failure is read from its start, wherever the last one was scrolled to.
+      box.scrollTop = 0;
+      box.hidden = false;
     }
 
     // Which page this is, from its address: the list of a registry's projects (/p/), one project's

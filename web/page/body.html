@@ -5,6 +5,7 @@
   <header>
     <div class="brand">
       <h1><span class="brand-badge">s1ops</span> Workbench</h1>
+      <span class="brand-version" id="brand-version"></span>
     </div>
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
@@ -217,6 +218,13 @@
     </div>
   </div>
   <div id="chart-tip" role="tooltip" hidden></div>
+  <div id="page-failure" class="page-failure" role="alert" hidden>
+    <p class="page-failure-text"></p>
+    <div class="page-failure-actions">
+      <button type="button" class="tool" data-act="page-reload">Reload</button>
+      <button type="button" class="tool" data-act="page-failure-dismiss">Dismiss</button>
+    </div>
+  </div>
 
 
   <script>

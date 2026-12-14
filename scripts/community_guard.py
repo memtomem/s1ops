@@ -13,6 +13,8 @@ ADDITIONS = {
     "scripts/community_guard.py",
     "tests/test_community_guard.py",
     "docs/COMMUNITY_RELEASE.md",
+    # v0.19.0 web A2: the page's failure banner, icon and version.
+    "tests/test_web_page_failure.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

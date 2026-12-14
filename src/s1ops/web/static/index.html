@@ -989,6 +989,7 @@
     .issue-info strong { margin-right: 8px; font-weight: 650; }
     .issue-info p { margin: 4px 0 0; }
     .issue-actions { gap: 8px; }
+    .table-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .table-scroll {
       overflow-x: auto;
       border: 1px solid var(--border);
@@ -2770,14 +2771,14 @@
         </div>
         <div class="card">
           <h3>Groups</h3>
-          ${groups.length ? `<div class="table-scroll"><table>
+          ${groups.length ? `<div class="table-scroll" role="region" aria-label="Groups" tabindex="0"><table>
             <thead><tr><th>Question ID</th><th>Model Served</th><th>Primitive</th><th>Records</th><th>Fit</th><th></th></tr></thead>
             <tbody>${groupRows}</tbody>
           </table></div>` : '<div class="sub">No records with a served model in this workspace.</div>'}
         </div>
         <div class="card">
           <h3>Workspace files</h3>
-          <div class="table-scroll"><table>
+          <div class="table-scroll" role="region" aria-label="Workspace files" tabindex="0"><table>
             <thead><tr><th>File</th><th>Status</th><th>Feeds</th><th>Written by</th></tr></thead>
             <tbody>${fileRows}</tbody>
           </table></div>

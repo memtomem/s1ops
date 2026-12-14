@@ -1,40 +1,46 @@
 """The workbench in narrow windows: a phone (390 px), a tablet (820 px) and the 320 px width that WCAG
 1.4.10 (reflow) asks content to fit without scrolling in two directions, which is also a 1280 px window
 zoomed to 400%. Every view loads, the page never scrolls sideways (a wide table or chart scrolls inside
-its own container), and the chosen view's tab is in view in the nav strip. Screenshots of each go to
-e2e/artifacts/ for a person to look at."""
+its own container), and below 860 px the views' list is a menu under a button that names the chosen
+view. Screenshots of each go to e2e/artifacts/ for a person to look at."""
 
 from __future__ import annotations
 
 import pytest
 
 from conftest import ARTIFACTS
-from test_workbench import CONTAINER, VIEWS, _js_errors, _settled
+from test_workbench import CONTAINER, VIEWS, _axe, _describe, _js_errors, _settled
 
 SIZES = {"reflow-320": (320, 640), "phone-390": (390, 844), "tablet-820": (820, 1180)}
 
-# What the window can be scrolled sideways by, and whether the chosen tab lies inside the nav strip,
-# which scrolls on its own below 860 px.
+# What the window can be scrolled sideways by, and what the menu button says.
 LAYOUT = """() => {
   const doc = document.documentElement;
-  const nav = document.querySelector("nav.views").getBoundingClientRect();
-  const tab = document.querySelector("nav.views [aria-selected=true]").getBoundingClientRect();
+  const toggle = document.getElementById("nav-toggle");
+  const tab = document.querySelector("nav.views [aria-selected=true]");
   return {
     overflow: doc.scrollWidth - doc.clientWidth,
-    tabInNav: tab.left >= nav.left - 1 && tab.right <= nav.right + 1 && tab.width > 0,
+    toggleShown: toggle.getBoundingClientRect().height > 0,
+    toggleText: toggle.textContent,
+    tabText: tab.lastChild.textContent,
+    tabShown: tab.getBoundingClientRect().height > 0,
   };
 }"""
 
 
 @pytest.mark.parametrize("size", sorted(SIZES))
 @pytest.mark.parametrize("view", VIEWS)
-def test_each_view_fits_a_narrow_window(page, workbench: str, view: str, size: str) -> None:
+def test_each_view_fits_a_narrow_window(page, workbench: str, axe_source: str, view: str, size: str) -> None:
     page.set_viewport_size(dict(zip(("width", "height"), SIZES[size])))
     page.goto(f"{workbench}/#{view}")
     _settled(page, CONTAINER[view])
     layout = page.evaluate(LAYOUT)
     assert layout["overflow"] == 0, f"{view} at {size} scrolls sideways by {layout['overflow']} px"
-    assert layout["tabInNav"], f"the {view} tab is out of view at {size}"
+    assert layout["toggleShown"] and not layout["tabShown"], f"the views' list is not a menu at {size}"
+    assert layout["toggleText"] == "Views" + layout["tabText"]
+    # What scrolls inside its own container at this width must be reachable by keyboard, among the rest.
+    violations = _axe(page, axe_source)
+    assert violations == [], _describe(violations)
     ARTIFACTS.mkdir(exist_ok=True)
     page.screenshot(path=str(ARTIFACTS / f"{size}-{view}.png"), full_page=True)
     assert _js_errors(page) == []
@@ -48,4 +54,36 @@ def test_the_registry_list_fits_a_320_px_window(page, registry_server: str) -> N
     assert overflow == 0, f"the registry list scrolls sideways by {overflow} px"
     ARTIFACTS.mkdir(exist_ok=True)
     page.screenshot(path=str(ARTIFACTS / "reflow-320-registry.png"), full_page=True)
+    assert _js_errors(page) == []
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_narrow_menu_opens_picks_a_view_and_closes(page, workbench: str, axe_source: str, theme: str) -> None:
+    page.emulate_media(color_scheme=theme)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{workbench}/#overview")
+    _settled(page, CONTAINER["overview"])
+    toggle = page.locator("#nav-toggle")
+    assert toggle.get_attribute("aria-expanded") == "false"
+    toggle.click()
+    assert toggle.get_attribute("aria-expanded") == "true"
+    # Opening it puts the focus on the chosen view's tab; the arrows move along the list as on a wide window.
+    assert page.evaluate("() => document.activeElement.id") == "nav-overview"
+    violations = _axe(page, axe_source)
+    assert violations == [], _describe(violations)
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("() => document.activeElement.id") == "nav-calib"
+    assert page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0
+    # Escape closes it and gives the focus back to the button, which names the view now shown.
+    page.keyboard.press("Escape")
+    assert toggle.get_attribute("aria-expanded") == "false"
+    assert page.evaluate("() => document.activeElement.id") == "nav-toggle"
+    assert toggle.text_content() == "ViewsCalibration & Noise Floor"
+    # Picking a view by its tab closes the menu too.
+    toggle.click()
+    page.locator("#nav-drift").click()
+    _settled(page, CONTAINER["drift"])
+    assert toggle.get_attribute("aria-expanded") == "false"
+    assert page.evaluate("() => document.activeElement.id") == "nav-toggle"
+    assert page.evaluate("() => location.hash").startswith("#/drift")
     assert _js_errors(page) == []

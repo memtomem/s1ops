@@ -114,6 +114,25 @@ def test_the_registry_list_and_a_project_page_load(page, registry_server: str, a
     assert _js_errors(page) == []
 
 
+def test_a_project_added_through_the_page_is_written(page, own_registry, workspace: Path) -> None:
+    # The browser's own write, under the page's headers (`Referrer-Policy: no-referrer` among them):
+    # the registry refuses a write whose `Origin` is not the page's, so a policy that made the browser
+    # send `Origin: null` would show here as a refusal.
+    from s1ops import registry
+
+    url, db = own_registry
+    page.goto(f"{url}/p/")
+    _settled(page, CONTAINER["projects"])
+    page.fill("#inp-project-slug", "added")
+    page.fill("#inp-project-path", str(workspace))
+    with page.expect_response(lambda r: r.url.endswith("/api/registry/projects") and r.request.method == "POST") as answer:
+        page.click("#form-project-add button[type=submit]")
+    assert answer.value.status == 201
+    assert [p.slug for p in registry.list_projects(db)] == ["added"]
+    page.wait_for_selector("#projects-container [data-id]")
+    assert _js_errors(page) == []
+
+
 def test_a_simulator_request_a_newer_one_replaced_is_aborted(page, workbench: str) -> None:
     # Each request's signal, as the page passed it to fetch: whether the page aborted a request is
     # read from its own signal (the browser's requestfailed event for an intercepted request that

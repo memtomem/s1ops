@@ -18,7 +18,21 @@ from s1ops.web.security import API_CSP, SECURITY_HEADERS, PageScriptError, Secur
 from s1ops import registry
 
 LOOPBACK = {"client": ("127.0.0.1", 50000), "base_url": "http://127.0.0.1:8765"}
-NAMES = [k.decode() for k, _ in SECURITY_HEADERS]
+# Written out here rather than read from `SECURITY_HEADERS`, so a header dropped or weakened there fails.
+EXPECTED = {
+    "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+}
+NAMES = list(EXPECTED)
+
+
+def test_the_constants_are_the_expected_set() -> None:
+    assert {k.decode(): v.decode() for k, v in SECURITY_HEADERS} == EXPECTED
+    assert API_CSP == EXPECTED["content-security-policy"]
 
 
 @pytest.fixture(scope="module")
@@ -38,6 +52,13 @@ def _once(r) -> dict[str, str]:
     return got
 
 
+def _directives(policy: str) -> dict[str, str]:
+    """A policy's directives by name, each named once (a second one would go unchecked)."""
+    pairs = [d.split(" ", 1) for d in policy.split("; ")]
+    assert len({name for name, _ in pairs}) == len(pairs), policy
+    return dict(pairs)
+
+
 def _script_hash(html: str) -> str:
     script = re.search(r"<script>(.*?)</script>", html, re.DOTALL).group(1)
     return "sha256-" + base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode()
@@ -46,7 +67,7 @@ def _script_hash(html: str) -> str:
 def test_the_page_runs_only_its_own_script(demo) -> None:
     r = TestClient(create_app(workspace_dir=demo), **LOOPBACK).get("/")
     policy = _once(r)["content-security-policy"]
-    directives = dict(d.split(" ", 1) for d in policy.split("; "))
+    directives = _directives(policy)
     assert directives["default-src"] == "'none'"
     assert directives["script-src"] == f"'{_script_hash(r.text)}'"
     assert directives["connect-src"] == "'self'"
@@ -54,25 +75,44 @@ def test_the_page_runs_only_its_own_script(demo) -> None:
     assert directives["base-uri"] == "'none'" and directives["form-action"] == "'none'"
     # The PNG download draws a blob: image of the chart's SVG.
     assert directives["img-src"] == "'self' data: blob:"
+    assert directives["style-src"] == "'unsafe-inline'"
+    assert set(directives) == {"default-src", "script-src", "style-src", "img-src", "connect-src", "base-uri", "form-action", "frame-ancestors"}
+    assert {k: v for k, v in _once(r).items() if k != "content-security-policy"} == {k: v for k, v in EXPECTED.items() if k != "content-security-policy"}
     assert "unsafe-eval" not in policy and "'unsafe-inline'" not in directives["script-src"]
 
 
-@pytest.mark.parametrize("path", ["/api/overview", "/api/groups", "/nothing", "/api/audit?n_boot=x", "/api/sheet"])
-def test_every_other_answer_runs_nothing(demo, path) -> None:
+@pytest.mark.parametrize(("path", "status"), [("/api/overview", 200), ("/api/groups", 200), ("/nothing", 404), ("/api/audit?n_boot=x", 422)])
+def test_every_other_answer_runs_nothing(demo, path, status) -> None:
     r = TestClient(create_app(workspace_dir=demo), **LOOPBACK).get(path)
-    assert _once(r) == {k.decode(): v.decode() for k, v in SECURITY_HEADERS}
-    assert _once(r)["content-security-policy"] == API_CSP
+    assert r.status_code == status
+    assert _once(r) == EXPECTED
 
 
-def test_a_500_carries_them_when_served_as_s1_web_serves_it() -> None:
-    app = FastAPI()
+def test_the_sheet_refused_to_another_computer_carries_them(demo) -> None:
+    r = TestClient(create_app(workspace_dir=demo), client=("10.0.0.5", 50000), base_url="http://127.0.0.1:8765").get("/api/sheet")
+    assert r.status_code == 403
+    assert _once(r) == EXPECTED
 
-    @app.get("/boom")
+
+def test_a_500_carries_them_when_served_as_s1_web_serves_it(demo, monkeypatch) -> None:
+    import uvicorn
+
+    from s1ops.cli import main
+
+    served: list = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, host, port: served.append(app))
+    assert main(["web", "--workspace", str(demo), "--host", "127.0.0.1", "--port", "8765"]) == 0
+    (app,) = served
+    assert isinstance(app, SecurityHeaders)
+    inner: FastAPI = app.app
+
+    @inner.get("/boom")
     def boom() -> None:
         raise RuntimeError("a bug")
 
-    r = TestClient(SecurityHeaders(app), raise_server_exceptions=False).get("/boom")
-    assert r.status_code == 500 and _once(r)["x-content-type-options"] == "nosniff"
+    r = TestClient(app, raise_server_exceptions=False, **LOOPBACK).get("/boom")
+    assert r.status_code == 500
+    assert _once(r) == EXPECTED
 
 
 def test_the_registry_page_and_a_project_answer_carry_them_once(tmp_path, demo) -> None:
@@ -81,7 +121,9 @@ def test_the_registry_page_and_a_project_answer_carry_them_once(tmp_path, demo) 
     registry.add_project(db, "demo", str(demo))
     client = TestClient(create_projects_app(db), **LOOPBACK)
     for path in ("/p/", "/p/1/"):
-        assert _script_hash(client.get(path).text) in _once(client.get(path))["content-security-policy"]
+        r = client.get(path)
+        directives = _directives(_once(r)["content-security-policy"])
+        assert directives["script-src"] == f"'{_script_hash(r.text)}'"
     # The project's app adds them and the registry's wrapper adds nothing more.
     assert _once(client.get("/p/1/api/overview"))["content-security-policy"] == API_CSP
 
@@ -90,13 +132,42 @@ def test_the_committed_page_has_one_inline_script_and_no_inline_handler() -> Non
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     assert page_csp(html)
     # A handler attribute would be blocked by the hash policy; the page wires events in its script.
-    assert not re.search(r"<[^>]+\son[a-z]+\s*=", html.split("<script>")[0])
+    assert not re.search(r"<[^>]+\son[a-z]+\s*=", html.split("<script>")[0], re.IGNORECASE)
+    # Nor in the markup the script writes: no quoted `on...="` attribute in any string it builds (an unquoted
+    # one is not looked for here; the policy blocks it either way).
+    assert not re.search(r"""\son[a-z]+\s*=\s*[\\]?["'`]""", html.split("<script>")[1], re.IGNORECASE)
 
 
-@pytest.mark.parametrize("html", ["<p>no script</p>", "<script>a()</script><script>b()</script>", '<script src="x.js"></script>'])
+@pytest.mark.parametrize("html", [
+    "<p>no script</p>",
+    "<script>a()</script><script>b()</script>",
+    '<script src="x.js"></script>',
+    '<script>a()</script><SCRIPT src="x.js"></SCRIPT>',
+    "<!-- <script>a()</script> -->",
+    "<script type=module>a()</script>",
+    # Round 5: shapes a browser reads differently from a pattern or from Python's HTML parser.
+    "<script>a()</script><svg><style><script>b()</script></style></svg>",
+    "<script/>a()</script>",
+    "<script>a()",
+    '<script>const s="<!--<script></script>-->";a()</script>',
+    "<script>a()</script/><script>b()</script>",
+    '<script>const m = "<!-- x -->";</script>',
+    "<!-- <script>b()</script> --><script>a()</script>",
+])
 def test_a_page_that_is_not_one_inline_script_is_refused(html) -> None:
     with pytest.raises(PageScriptError):
         page_csp(html)
+
+
+def test_the_hash_is_of_the_script_as_written() -> None:
+    script = 'const re = /a<\\/b/; if (a < b && c > d) f("</ script>");'
+    policy = _directives(page_csp(f"<p>x</p><script>{script}</script>"))
+    assert policy["script-src"] == "'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode() + "'"
+
+
+@pytest.mark.parametrize("before", ['<style>.e::before{content:"<!-- -->"}</style>', "<!-- a note -->", "<p>a</p>\n"])
+def test_a_closed_comment_or_markup_before_the_script_is_accepted(before) -> None:
+    assert _directives(page_csp(f"{before}<script>run()</script>"))["script-src"] == "'sha256-" + base64.b64encode(hashlib.sha256(b"run()").digest()).decode() + "'"
 
 
 def test_a_header_the_response_set_is_kept() -> None:

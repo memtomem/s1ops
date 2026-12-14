@@ -15,8 +15,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import re
-
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
@@ -32,7 +30,6 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 )
 """On every response, in this order; a response that already names one (the page's own policy) keeps its own."""
 
-_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL)
 
 
 class PageScriptError(ValueError):
@@ -44,10 +41,21 @@ def page_csp(html: str) -> str:
 
     The page is one document with one inline `<script>` (`scripts/build_page.py`); anything else is a
     build error, refused here rather than served with a policy that would block it."""
-    scripts = _SCRIPT.findall(html)
-    if len(scripts) != 1 or html.count("<script") != 1:
-        raise PageScriptError(f"the page must hold exactly one inline <script>, found {html.count('<script')}")
-    digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+    # Not an HTML parser: a page the browser could read another way is refused instead. The one
+    # `<script>` opens and closes exactly so; no other `<script` appears anywhere (in any case, in SVG or
+    # `<style>` text or a comment); the script holds no `<!--`, which changes how a browser finds its end;
+    # and no comment is open where it starts. A false refusal is a build error, never a page whose hash
+    # differs from the script the browser runs, or that runs a second one. (A lone script that does not run
+    # at all, inside `<style>` text say, gets a policy naming it and is a broken page the e2e suite shows.)
+    lower = html.lower()
+    start, end = lower.find("<script"), lower.find("</script")
+    if lower.count("<script") != 1 or lower.count("</script") != 1 or html[start : start + 8] != "<script>" or html[end : end + 9] != "</script>" or end < start:
+        raise PageScriptError("the page must hold exactly one <script>...</script>, written so, and no other <script")
+    script = html[start + 8 : end]
+    before = html[:start]
+    if "<!--" in script or before.rfind("<!--") > before.rfind("-->"):
+        raise PageScriptError("the page's <script> must not hold a comment marker or start inside a comment")
+    digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
     return "; ".join([
         "default-src 'none'",
         f"script-src 'sha256-{digest}'",

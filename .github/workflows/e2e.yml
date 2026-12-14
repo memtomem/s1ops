@@ -3,8 +3,8 @@ name: E2E
 # Browser tests of the web workbench (e2e/). A separate workflow on purpose: release.yml calls
 # ci.yml, not this file, so a browser or screenshot problem never blocks a release.
 on:
-  push:
-    branches: [main]
+  # pages.yml calls this suite once for each push to main.
+  workflow_call:
   pull_request:
   workflow_dispatch:
     inputs:

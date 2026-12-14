@@ -163,7 +163,9 @@ def test_index_html_has_no_external_refs() -> None:
     assert "http://" not in html
     assert "https://" not in html
     assert "<script src" not in html
-    assert "<link" not in html
+    # One link: the page's own icon, as data, so nothing is fetched for it.
+    links = re.findall(r"<link\b[^>]*>", html)
+    assert len(links) == 1 and re.fullmatch(r'<link rel="icon" type="image/svg\+xml" href="data:image/svg\+xml;base64,[A-Za-z0-9+/=]+" />', links[0])
 
 
 @pytest.mark.parametrize("row", ['{"judge": -1, "human": 2}', '{"judge": 0, "human": 0}'])

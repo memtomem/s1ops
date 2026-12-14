@@ -9,7 +9,8 @@ the E2E workflow by hand with `update_baseline` checked: it writes them instead 
 uploads them as the `e2e-baseline` artifact, whose files replace e2e/baseline/ in the change.
 
 What differs from one run to the next is covered before the picture is taken (`MASKED`): the time a
-view loaded and the workspace's folder, which is a new temporary one on every run.
+view loaded and the workspace's folder, which is a new temporary one on every run. The page's clock is
+fixed too (`FIXED_TIME`), since a covered text still takes its own width.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ UPDATE = bool(os.environ.get("S1_E2E_UPDATE_BASELINE"))
 # workspace's path, a new temporary folder each time (the overview names it, and the simulator's
 # command starts with `cd` into it).
 MASKED = ["#loaded-at", "#policy-command"]
+FIXED_TIME = "2026-01-01T12:00:00Z"
 WORKSPACE_TEXT = "text=/pytest-of-|\\/tmp\\//"
 
 # A pixel differs when one of its channels differs by more than CHANNEL (font smoothing moves a
@@ -66,6 +68,10 @@ async ([a, b, channel]) => {
 
 
 def _shoot(page, workbench: str, view: str, scheme: str) -> bytes:
+    # The page writes the time a view loaded into the header (`#loaded-at`). The mask covers its
+    # text but not its width, which moves the header's other text: "1:53:02 AM" is narrower than
+    # "10:23:40 AM", and the overview's note wrapped one line less. A fixed clock gives it one width.
+    page.clock.set_fixed_time(FIXED_TIME)
     page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
     page.goto(f"{workbench}/#{view}")
     _settled(page, CONTAINER[view])

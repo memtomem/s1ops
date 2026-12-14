@@ -157,7 +157,9 @@
       display: flex;
       align-items: center;
       gap: 11px;
-      min-width: 0;
+      /* Never narrower than its content (the title wraps, the badge, beta and version do not): below
+         that, the version would spill over the project's link beside it. */
+      min-width: min-content;
     }
     .brand-badge {
       background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 82%, #000));
@@ -189,6 +191,14 @@
       white-space: nowrap;
       flex: none;
     }
+    .brand-version {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      white-space: nowrap;
+      flex: none;
+    }
+    .brand-version:empty { display: none; }
     .header-tools {
       display: flex;
       align-items: center;
@@ -493,6 +503,8 @@
        a status is announced only when the element was already there before its text changed. */
     :root[data-scope="registry"] {
       --project-result-height: 80px;
+      /* The room the failure banner (states.css) leaves under itself for this line. */
+      --page-failure-offset: var(--project-result-height);
       scroll-padding-bottom: calc(var(--project-result-height) + 8px);
     }
     .project-result {
@@ -511,7 +523,7 @@
     /* A window too short to show a row between the bar above and the line: there the line does not
        stick, and is read under the list as any paragraph. */
     @media (max-height: 320px) {
-      :root[data-scope="registry"] { scroll-padding-bottom: 0; }
+      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }
       .project-result { position: static; }
     }
     .project-result:focus-visible { outline-offset: -2px; }

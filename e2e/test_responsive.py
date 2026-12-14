@@ -15,12 +15,14 @@ SIZES = {"reflow-320": (320, 640), "phone-390": (390, 844), "tablet-820": (820, 
 
 # What the window can be scrolled sideways by, and whether the chosen tab lies inside the nav strip,
 # which scrolls on its own below 860 px.
-LAYOUT = """() => {
+LAYOUT = """view => {
   const doc = document.documentElement;
   const nav = document.querySelector("nav.views").getBoundingClientRect();
-  const tab = document.querySelector("nav.views [aria-selected=true]").getBoundingClientRect();
+  const el = document.getElementById("nav-" + view);
+  const tab = el.getBoundingClientRect();
   return {
     overflow: doc.scrollWidth - doc.clientWidth,
+    selected: el.getAttribute("aria-selected") === "true",
     tabInNav: tab.left >= nav.left - 1 && tab.right <= nav.right + 1 && tab.width > 0,
   };
 }"""
@@ -32,7 +34,10 @@ def test_each_view_fits_a_narrow_window(page, workbench: str, view: str, size: s
     page.set_viewport_size(dict(zip(("width", "height"), SIZES[size])))
     page.goto(f"{workbench}/#{view}")
     _settled(page, CONTAINER[view])
-    layout = page.evaluate(LAYOUT)
+    # The header's version comes from its own request and widens the header when it lands.
+    page.wait_for_selector("#brand-version:not(:empty)")
+    layout = page.evaluate(LAYOUT, view)
+    assert layout["selected"], f"the {view} tab is not the chosen one at {size}"
     assert layout["overflow"] == 0, f"{view} at {size} scrolls sideways by {layout['overflow']} px"
     assert layout["tabInNav"], f"the {view} tab is out of view at {size}"
     ARTIFACTS.mkdir(exist_ok=True)

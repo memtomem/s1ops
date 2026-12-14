@@ -273,7 +273,7 @@
               ${tableHtml(tables.metrics.spec, tables.metrics.rows, tstate)}
               <div class="calib-note">Bootstrap: ${fmtNum(boot.reps, 0)} resamples of the group's records (seed ${fmtNum(boot.seed, 0)}); Δ is the paired difference on the same resamples. The ECE badges use equal-mass bins whichever bins the diagram shows.</div>
             </div>
-            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId}, tables.bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId, allRows: true}, tables.bins.rows, tstate)}</div>
           </div>
         `;
     }

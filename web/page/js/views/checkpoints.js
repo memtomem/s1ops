@@ -388,7 +388,7 @@
           (rec.parent ? ` · started from <span class="mono">${esc(rec.parent.checkpoint)}</span>` : "")
         : `none in this workspace (<code>s1 trainset record</code>)`;
       const tables = [checkpointGroupsTable(c), checkpointManifestsTable(c)];
-      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps});
+      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps, allRows: true});
       if ((c.policies || []).length) tables.push(checkpointPoliciesTable(c));
       if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c));
       return `

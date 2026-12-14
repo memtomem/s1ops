@@ -621,7 +621,7 @@
          name) on one line, the workspace counts under them. */
       header { flex-wrap: wrap; gap: 6px 8px; padding: 8px 14px; }
       .header-tools { display: contents; }
-      #btn-density { margin-left: auto; }
+      #btn-shortcuts { margin-left: auto; }
       header button.tool { min-width: 36px; padding: 6px 10px; }
       header .btn-text {
         position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -904,4 +904,22 @@
     :root[data-theme="dark"] .band-seg { color: #061221; }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .band-seg { color: #061221; }
+    }
+    .kbd-glyph { font-weight: 700; min-width: 10px; text-align: center; }
+    #btn-shortcuts .kbd-glyph + .btn-text { margin-left: -2px; }
+    dialog.shortcuts-dialog { width: min(620px, calc(100vw - 32px)); }
+    .shortcuts-dialog table { margin: 0 0 14px; }
+    .shortcuts-dialog th, .shortcuts-dialog td { padding: 6px 10px; }
+    kbd {
+      display: inline-block;
+      min-width: 1.6em;
+      padding: 1px 6px;
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--panel-alt);
+      font-family: var(--mono);
+      font-size: var(--fs-sm);
+      text-align: center;
+      line-height: 1.5;
     }

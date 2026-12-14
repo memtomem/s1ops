@@ -85,6 +85,43 @@
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
     }
 
+    // A key the workbench answers anywhere (`?`, `/`, `[`, `]`), or "" when the key is someone else's:
+    // with a modifier, while typing in a box (a radio button is not one), or under an open dialog.
+    // Shift is allowed, since `?` needs it on most layouts.
+    function shortcutFor(key, mods, tag, type, editable, dialogOpen) {
+      if (mods.ctrl || mods.meta || mods.alt || dialogOpen || editable) return "";
+      if (tag === "textarea" || tag === "select" || (tag === "input" && type !== "radio" && type !== "checkbox")) return "";
+      return {"?": "help", "/": "filter", "[": "prev-view", "]": "next-view"}[key] || "";
+    }
+
+    function openShortcuts() {
+      const dialog = document.getElementById("dlg-shortcuts");
+      if (!dialog.open) dialog.showModal();
+    }
+
+    function shortcutKey(ev) {
+      if (ev.defaultPrevented) return;
+      const t = ev.target || {};
+      const act = shortcutFor(ev.key, {ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey}, String(t.tagName || "").toLowerCase(),
+        String(t.type || "").toLowerCase(), !!t.isContentEditable, !!document.querySelector("dialog[open]"));
+      if (!act) return;
+      if (act === "help") {
+        ev.preventDefault();
+        openShortcuts();
+      } else if (act === "filter") {
+        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(b => b.getClientRects().length);
+        if (!box) return;
+        ev.preventDefault();
+        box.focus();
+      } else {
+        const names = viewNames();
+        const i = names.indexOf(STATE.view);
+        if (i < 0) return;
+        ev.preventDefault();
+        commit({...STATE, view: names[(i + (act === "next-view" ? 1 : names.length - 1)) % names.length]}, "push");
+      }
+    }
+
     // Below 860px the views' list is a menu that the button above it opens (CSS shows the list on
     // `data-nav-open`; a wider window always shows it and hides the button). Closing it from inside
     // the list gives the focus back to the button, since the tab that held it is hidden.
@@ -275,14 +312,43 @@
       if (!entry || !box) return;
       const st = tableState(TSTATE, id);
       box.querySelector(".tk-body").innerHTML = tableBodyHtml(entry.spec, entry.rows, st);
+      const n = viewRows(entry.spec, entry.rows, st).length;
       const count = box.querySelector(".tk-count");
-      const text = tableCountText(viewRows(entry.spec, entry.rows, st).length, entry.rows.length);
+      const text = tableCountText(n, entry.rows.length);
       if (count.textContent !== text) count.textContent = text;
+      // The pager is rewritten with the body; a page button that held the focus gives it to its new
+      // copy, or to the other one when it is now disabled at an end.
+      const pager = box.querySelector(".tk-pager");
+      const active = document.activeElement;
+      const dir = active && active.dataset && active.dataset.act === "tk-page" && pager.contains(active) ? active.dataset.dir : "";
+      pager.innerHTML = tablePagerHtml(entry.spec, n, st);
+      if (dir) {
+        const buttons = Array.from(pager.querySelectorAll('button[data-act="tk-page"]'));
+        const same = buttons.find(b => b.dataset.dir === dir && !b.disabled);
+        const other = buttons.find(b => !b.disabled);
+        if (same || other) (same || other).focus();
+      }
+    }
+
+    function pageTable(id, dir) {
+      const entry = currentTables()[id];
+      if (!entry) return;
+      const st = tableState(TSTATE, id);
+      const pg = pageOf(viewRows(entry.spec, entry.rows, st).length, st);
+      TSTATE[id] = {...st, page: Math.max(0, Math.min(pg.pages - 1, pg.page + (dir === "next" ? 1 : -1)))};
+      refreshTable(id);
+    }
+
+    function sizeTable(id, value) {
+      const size = Number(value);
+      if (!pageSizes().includes(size)) return;
+      TSTATE[id] = {...tableState(TSTATE, id), size, page: 0};
+      refreshTable(id);
     }
 
     function sortTable(id, col) {
       const st = tableState(TSTATE, id);
-      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc"};
+      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc", page: 0};
       refreshTable(id);
       const box = tableBox(id);
       const again = box && Array.from(box.querySelectorAll("button.tk-sort")).find(b => b.dataset.col === col);
@@ -290,7 +356,7 @@
     }
 
     function filterTable(id, q) {
-      TSTATE[id] = {...tableState(TSTATE, id), q};
+      TSTATE[id] = {...tableState(TSTATE, id), q, page: 0};
       refreshTable(id);
     }
 
@@ -600,6 +666,7 @@
       }
       if (el.dataset.act === "review-download") reviewDownload();
       if (el.dataset.act === "tk-sort") sortTable(el.dataset.table, el.dataset.col);
+      if (el.dataset.act === "tk-page") pageTable(el.dataset.table, el.dataset.dir);
       if (el.dataset.act === "tk-csv") exportTable(el.dataset.table, "csv");
       if (el.dataset.act === "tk-json") exportTable(el.dataset.table, "json");
       if (el.dataset.act === "chart-svg") exportChart(el, "svg");
@@ -616,6 +683,7 @@
       if (el && el.dataset.act === "calib-cbins") commit(parseHash(formatHash({...STATE, cbins: el.value})), "replace");
       if (el && el.dataset.act === "slices-fdrq") commit(parseHash(formatHash({...STATE, fdrq: Number(el.value)})), "replace");
       if (el && el.dataset.act === "slices-topk") commit(parseHash(formatHash({...STATE, topk: Number(el.value)})), "replace");
+      if (el && el.dataset.act === "tk-size") sizeTable(el.dataset.table, el.value);
       if (el && el.dataset.act === "review-answer") reviewAct("answer", reviewOption(el.dataset.i), {act: "review-answer", i: el.dataset.i});
     });
     // The registry's three forms: Enter and their button send the change, never the browser's own submit.
@@ -626,6 +694,8 @@
       submitProject(act);
     });
     document.addEventListener("keydown", reviewKey);
+    document.addEventListener("keydown", shortcutKey);
+    document.getElementById("btn-shortcuts").addEventListener("click", openShortcuts);
     // A table's filter box: one listener for every table.
     document.addEventListener("input", ev => {
       if (ev.target.classList && ev.target.classList.contains("tk-filter")) filterTable(ev.target.dataset.table, ev.target.value);

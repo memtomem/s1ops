@@ -203,7 +203,7 @@
             <div>${figure("twin")}</div>
             <div>${figure("inverse")}</div>
           </div>
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>`;
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>`;
     }
 
     function lintFindingsCardHtml(d, tstate) {

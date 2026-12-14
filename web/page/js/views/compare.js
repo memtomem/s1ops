@@ -244,7 +244,7 @@
           <div class="sub" style="margin:0 0 12px">${all.length} ${all.length === 1 ? "question" : "questions"} compared: ${replaceable} replaceable · ${all.length - replaceable} not replaceable.
             ${esc(fmtNum(sh.shared_pairs, 0))} pairs answered in both files; ${esc(fmtNum(sh.primary_only, 0))} answered only in the primary file, ${esc(fmtNum(sh.shadow_only, 0))} only in the shadow file. ${esc(answeredOnlyText())}</div>
           ${chart}
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>
           <div class="calib-note">${esc(replaceableRuleText())} Show opens one question; the picker above does the same.</div>
           ${listed}
         </div>`;

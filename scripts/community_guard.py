@@ -13,6 +13,9 @@ ADDITIONS = {
     "scripts/community_guard.py",
     "tests/test_community_guard.py",
     "docs/COMMUNITY_RELEASE.md",
+    # v0.19.0 web A1 (PR #240): the workbench's security headers.
+    "src/s1ops/web/security.py",
+    "tests/test_web_security_headers.py",
     "docs/README.md",
     "docs/CLI.md",
     "docs/CONCEPTS.md",

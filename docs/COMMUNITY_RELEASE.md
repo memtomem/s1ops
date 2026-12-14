@@ -27,6 +27,12 @@ A fresh read-only job checks the public history and creates a tar containing exa
 no checkout. It checks that the commit is still current, publishes the artifact from that run,
 and compares the live response with the reviewed SHA-256.
 
+The workflow checks the public repository identity and the current `main` commit before
+packaging and again after waiting for the deployment lock. If `main` has advanced, the
+older run skips publication and records both commits in its summary. Check the run for the
+newer commit to confirm deployment. A failed API call, invalid commit ID or repository
+visibility change still fails the job.
+
 ### Changing the demo
 
 1. Review all HTML, comments, styles and scripts for public use. Keep synthetic data in the page.

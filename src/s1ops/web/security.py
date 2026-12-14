@@ -32,7 +32,8 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 )
 """On every response, in this order; a response that already names one (the page's own policy) keeps its own."""
 
-_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL)
+_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+_SCRIPT_OPEN = re.compile(r"<script", re.IGNORECASE)
 
 
 class PageScriptError(ValueError):
@@ -44,9 +45,12 @@ def page_csp(html: str) -> str:
 
     The page is one document with one inline `<script>` (`scripts/build_page.py`); anything else is a
     build error, refused here rather than served with a policy that would block it."""
+    # Tag names are case-insensitive in HTML, so `<SCRIPT src=...>` is a script too; a commented-out tag
+    # is counted as well, which refuses a page that would otherwise pass for one script.
     scripts = _SCRIPT.findall(html)
-    if len(scripts) != 1 or html.count("<script") != 1:
-        raise PageScriptError(f"the page must hold exactly one inline <script>, found {html.count('<script')}")
+    found = len(_SCRIPT_OPEN.findall(html))
+    if len(scripts) != 1 or found != 1:
+        raise PageScriptError(f"the page must hold exactly one inline <script>, found {found}")
     digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
     return "; ".join([
         "default-src 'none'",

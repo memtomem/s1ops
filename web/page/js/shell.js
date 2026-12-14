@@ -539,6 +539,7 @@
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
     }).observe(filterBar, {box: "border-box"});
     applyTheme(readTheme());
+    applyDensity(readDensity());
     const narrowNav = window.matchMedia("(max-width: 860px)");
     syncNavOrientation(narrowNav);
     narrowNav.addEventListener("change", syncNavOrientation);
@@ -549,6 +550,7 @@
     document.getElementById("flt-group").addEventListener("change", ev => pickGroup(ev.target.value));
     document.getElementById("btn-clear-group").addEventListener("click", () => pickGroup(""));
     document.getElementById("btn-refresh").addEventListener("click", refresh);
+    document.getElementById("btn-density").addEventListener("click", () => applyDensity(nextDensity(document.documentElement.dataset.density || "comfortable")));
     document.getElementById("btn-theme").addEventListener("click", () => applyTheme(nextTheme(document.documentElement.dataset.theme || "system")));
     document.addEventListener("click", ev => {
       const el = ev.target.closest("[data-act]");

@@ -1051,7 +1051,7 @@ def test_the_forms_and_dialogs_are_the_pages_own_markup() -> None:
     pane = PAGE[PAGE.index('<section id="tab-projects"'):PAGE.index("</main>")]
     # Three forms, each named for the change it sends; the submit listener reads that name.
     assert re.findall(r'data-project-form="([a-z-]+)"', pane) == ["project-add", "project-rename", "project-remove"]
-    assert pane.count('<button type="submit" class="tool project-submit">') == 3
+    assert re.findall(r'<button type="submit" class="tool (primary|danger) project-submit">', pane) == ["primary", "primary", "danger"]
     # Each dialog is named by its heading and described by the sentence saying which project it is about.
     for kind in ("rename", "remove"):
         assert (f'<dialog id="dlg-project-{kind}" class="project-dialog" aria-labelledby="dlg-project-{kind}-title" '

@@ -28,6 +28,7 @@
       --ok-text: #06603f;
       --warn-text: #7f4703;
       --err-text: #9b1b12;
+      --danger-text: #ffffff;
       --info-text: #075485;
       --focus: #0969a2;
       /* Chart series: the dataviz categorical slots 1 to 3, never the status colors above. */
@@ -75,6 +76,7 @@
         --ok-text: var(--ok);
         --warn-text: var(--warn);
         --err-text: var(--err);
+        --danger-text: #061221;
         --info-text: var(--accent);
         --focus: #7dd3fc;
         --series-1: #3987e5;
@@ -109,6 +111,7 @@
       --ok-text: var(--ok);
       --warn-text: var(--warn);
       --err-text: var(--err);
+      --danger-text: #061221;
       --info-text: var(--accent);
       --focus: #7dd3fc;
       --series-1: #3987e5;
@@ -197,8 +200,10 @@
     }
     .header-tools {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       align-items: center;
-      gap: 12px;
+      gap: 8px 12px;
       min-width: 0;
     }
     .meta-bar {
@@ -233,6 +238,11 @@
       transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 80ms ease;
     }
     button.tool[hidden] { display: none; }
+    button.tool[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+      border-color: var(--accent);
+      color: var(--info-text);
+    }
     button.tool:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--surface-hover);
       border-color: var(--accent);
@@ -462,30 +472,32 @@
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
     }
     .project-form .project-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    button.tool.project-submit,
-    button.tool[data-act="review-download"] {
+    /* Button variants: `tool` is the secondary button; `primary` is a view's one main action,
+       `danger` a step that removes something, and `danger-quiet` a button that opens one (red on
+       hover only, so a table of them does not shout). */
+    button.tool.primary {
       background: var(--accent);
       color: var(--accent-text);
       border-color: var(--accent);
       font-weight: 600;
     }
-    button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]),
-    button.tool[data-act="review-download"]:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.primary:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
     }
-    #dlg-project-remove button.tool.project-submit {
+    button.tool.danger {
       background: var(--err);
       border-color: var(--err);
-      color: #ffffff;
+      color: var(--danger-text);
+      font-weight: 600;
     }
-    #dlg-project-remove button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.danger:hover:not(:disabled):not([aria-disabled="true"]) {
       background: color-mix(in srgb, var(--err) 85%, #000);
       border-color: color-mix(in srgb, var(--err) 85%, #000);
-      color: #ffffff;
+      color: var(--danger-text);
     }
-    button.tool[data-act="project-remove-open"]:hover:not(:disabled) {
+    button.tool.danger-quiet:hover:not(:disabled):not([aria-disabled="true"]) {
       border-color: var(--err);
       color: var(--err);
       background: color-mix(in srgb, var(--err) 8%, transparent);
@@ -678,6 +690,10 @@
       border-bottom: 1px solid var(--border);
     }
     td.mono { font-family: var(--mono); font-size: var(--fs-ui); }
+    /* Row density (header's Rows button): compact fits about half again as many rows on screen. */
+    :root[data-density="compact"] th,
+    :root[data-density="compact"] td { padding: 4px 10px; }
+    :root[data-density="compact"] td button.tool { min-height: 26px; padding: 2px 10px; }
     .controls {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
@@ -1323,6 +1339,7 @@
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
       <div class="meta-bar" id="overview-meta">Loading workspace...</div>
+      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together">Compact rows</button>
       <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark">Theme: system</button>
     </div>
   </header>
@@ -1475,7 +1492,7 @@
           <label for="inp-project-name">Name (optional: the slug when empty)</label>
           <input type="text" id="inp-project-name" autocomplete="off" autocapitalize="none" spellcheck="false">
         </div>
-        <div class="project-actions"><button type="submit" class="tool project-submit">Add project</button></div>
+        <div class="project-actions"><button type="submit" class="tool primary project-submit">Add project</button></div>
       </form>
       <div id="projects-container">Loading the projects...</div>
       <p id="projects-result" class="project-result" role="status" aria-label="Result of the last change" tabindex="0">No change sent yet: the registry's answer to one is written here.</p>
@@ -1488,7 +1505,7 @@
             <input type="text" id="inp-project-rename" autocomplete="off" autocapitalize="none" spellcheck="false">
           </div>
           <div class="project-actions">
-            <button type="submit" class="tool project-submit">Rename</button>
+            <button type="submit" class="tool primary project-submit">Rename</button>
             <button type="button" class="tool" data-act="project-dialog-cancel">Cancel</button>
           </div>
         </form>
@@ -1499,7 +1516,7 @@
           <p id="dlg-project-remove-what"></p>
           <div class="project-actions">
             <button type="button" class="tool" data-act="project-dialog-cancel" autofocus>Cancel</button>
-            <button type="submit" class="tool project-submit">Remove the registration</button>
+            <button type="submit" class="tool danger project-submit">Remove the registration</button>
           </div>
         </form>
       </dialog>
@@ -1992,6 +2009,29 @@
       } catch (_) {}
     }
 
+    function nextDensity(mode) {
+      return mode === "compact" ? "comfortable" : "compact";
+    }
+
+    // Row density, like the theme, is a per-browser convenience; storage may be unavailable.
+    function readDensity() {
+      try {
+        return localStorage.getItem("s1ops:v1:density") === "compact" ? "compact" : "comfortable";
+      } catch (_) {
+        return "comfortable";
+      }
+    }
+
+    function applyDensity(mode) {
+      if (mode === "compact") document.documentElement.dataset.density = "compact";
+      else delete document.documentElement.dataset.density;
+      document.getElementById("btn-density").setAttribute("aria-pressed", mode === "compact" ? "true" : "false");
+      try {
+        if (mode === "compact") localStorage.setItem("s1ops:v1:density", "compact");
+        else localStorage.removeItem("s1ops:v1:density");
+      } catch (_) {}
+    }
+
     // Each workspace file the workbench reads (keys as /api/overview's `files`): its default name,
     // the views it feeds, and what writes it, shown when it is missing.
     function fileInfo() {
@@ -2437,7 +2477,8 @@
         if (c.whenKey && !r[c.whenKey]) return "<td></td>";
         const data = Object.entries(c.data || {}).map(([attr, key]) => `data-${esc(attr)}="${esc(r[key])}"`).join(" ");
         const label = c.labelKey ? ` aria-label="${esc(c.text + ": " + r[c.labelKey])}"` : "";
-        return `<td><button type="button" class="tool" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
+        const variant = c.variant ? " " + c.variant : "";
+        return `<td><button type="button" class="tool${esc(variant)}" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
       }
       return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}${c.mono ? " keep-mono" : ""}">${esc(cellText(c, r))}</td>`;
     }
@@ -5468,7 +5509,7 @@
           {key: "open", name: "Open", kind: "button", act: "project-open", text: "Open", labelKey: "name", data: {id: "id"}},
           // Named by the slug, which no two projects share (a display name may be given twice).
           {key: "rename", name: "Rename", kind: "button", act: "project-rename-open", text: "Rename", labelKey: "slug", data: {id: "id"}},
-          {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", text: "Remove", labelKey: "slug", data: {id: "id"}},
+          {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", variant: "danger-quiet", text: "Remove", labelKey: "slug", data: {id: "id"}},
           {key: "name", name: "Name", kind: "text"},
           {key: "slug", name: "Slug", kind: "text"},
           {key: "workspace_path", name: "Workspace directory", kind: "text", wide: true, mono: true},
@@ -5799,7 +5840,7 @@
         <div class="sub">Keys: <kbd>j</kbd> next, <kbd>k</kbd> previous, <kbd>1</kbd>–<kbd>9</kbd> answer, <kbd>u</kbd> clear, <kbd>n</kbd> next unanswered.</div>
       </div>
       <div class="card">
-        <button type="button" class="tool" data-act="review-download">Download the sheet</button>
+        <button type="button" class="tool primary" data-act="review-download">Download the sheet</button>
         <div class="sub">${downloadNote}</div>
       </div>`;
     }
@@ -6883,6 +6924,7 @@
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
     }).observe(filterBar, {box: "border-box"});
     applyTheme(readTheme());
+    applyDensity(readDensity());
     const narrowNav = window.matchMedia("(max-width: 860px)");
     syncNavOrientation(narrowNav);
     narrowNav.addEventListener("change", syncNavOrientation);
@@ -6893,6 +6935,7 @@
     document.getElementById("flt-group").addEventListener("change", ev => pickGroup(ev.target.value));
     document.getElementById("btn-clear-group").addEventListener("click", () => pickGroup(""));
     document.getElementById("btn-refresh").addEventListener("click", refresh);
+    document.getElementById("btn-density").addEventListener("click", () => applyDensity(nextDensity(document.documentElement.dataset.density || "comfortable")));
     document.getElementById("btn-theme").addEventListener("click", () => applyTheme(nextTheme(document.documentElement.dataset.theme || "system")));
     document.addEventListener("click", ev => {
       const el = ev.target.closest("[data-act]");

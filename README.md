@@ -8,8 +8,14 @@ confidence matches accuracy, test a routing policy, and watch for drift after de
 It works with binary decisions (`noul`), multiple choices (`choice`) and ordered ratings (`score`).
 The Python SDK and CLI run locally. The demo uses synthetic data and needs no account or API key.
 
+**Preview the workbench without installing anything** — see screenshots of
+[Overview](https://github.com/memtomem/s1ops/blob/main/e2e/baseline/overview-light.png),
+[Calibration](https://github.com/memtomem/s1ops/blob/main/e2e/baseline/calib-light.png) and
+[Drift](https://github.com/memtomem/s1ops/blob/main/e2e/baseline/drift-light.png).
+
 ## Quickstart
 
+To interact with the demo, install s1ops and start the local server on your computer.
 Use Python 3.11 or newer in a virtual environment. Choose an empty or new directory for the demo.
 
 ```bash
@@ -18,9 +24,12 @@ s1 demo s1-demo
 s1 web --workspace s1-demo --host 127.0.0.1 --port 8765
 ```
 
-Open [the workbench](http://127.0.0.1:8765/). Start in **Calibration** to compare confidence with
-observed accuracy. Then open **Drift** to see the model change planted in the demo.
-Press Ctrl+C to stop the server. Keep the workbench on a trusted local machine.
+Leave `s1 web` running. On the **same computer**, paste `http://127.0.0.1:8765/` into your browser
+once the terminal shows the server address. [Trouble opening the workbench?](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#open-a-workspace)
+
+Start in **Calibration** to compare confidence with observed accuracy. Then open **Drift** to see
+the model change planted in the demo. Press Ctrl+C in the terminal to stop the server.
+Keep the workbench on a trusted local machine.
 
 ## Where to go next
 

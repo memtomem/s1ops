@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>s1ops · System 1 LLMOps Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA5NjlhMiIvPjx0ZXh0IHg9IjE2IiB5PSIyMS41IiBmb250LWZhbWlseT0iTWVubG8sQ29uc29sYXMsbW9ub3NwYWNlIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5zMTwvdGV4dD48L3N2Zz4=" />
   <style>
     /* Light by default; dark from the system unless the viewer picked light, or when picked. */
     :root {
@@ -170,7 +171,9 @@
       display: flex;
       align-items: center;
       gap: 11px;
-      min-width: 0;
+      /* Never narrower than its content (the title wraps, the badge, beta and version do not): below
+         that, the version would spill over the project's link beside it. */
+      min-width: min-content;
     }
     .brand-badge {
       background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 82%, #000));
@@ -195,6 +198,14 @@
       letter-spacing: -0.015em;
       color: var(--text);
     }
+    .brand-version {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: var(--fs-xs);
+      white-space: nowrap;
+      flex: none;
+    }
+    .brand-version:empty { display: none; }
     .header-tools {
       display: flex;
       align-items: center;
@@ -500,6 +511,8 @@
        a status is announced only when the element was already there before its text changed. */
     :root[data-scope="registry"] {
       --project-result-height: 80px;
+      /* The room the failure banner (states.css) leaves under itself for this line. */
+      --page-failure-offset: var(--project-result-height);
       scroll-padding-bottom: calc(var(--project-result-height) + 8px);
     }
     .project-result {
@@ -518,7 +531,7 @@
     /* A window too short to show a row between the bar above and the line: there the line does not
        stick, and is read under the list as any paragraph. */
     @media (max-height: 320px) {
-      :root[data-scope="registry"] { scroll-padding-bottom: 0; }
+      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }
       .project-result { position: static; }
     }
     .project-result:focus-visible { outline-offset: -2px; }
@@ -544,6 +557,8 @@
     dialog.project-dialog p { margin: 0 0 14px; font-size: var(--fs-ui); color: var(--muted); overflow-wrap: anywhere; }
     @media (max-width: 560px) {
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
+      /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
+      .filter-bar label { white-space: normal; min-width: 0; }
     }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }
@@ -945,6 +960,37 @@
     }
     #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+    /* A failure no view caught: one banner at the window's lower edge, over everything but the tooltip. */
+    .page-failure:not([hidden]) {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 19;
+      width: min(720px, calc(100vw - 32px));
+      display: flex;
+      align-items: flex-start; /* centred, an overflowing message would start above where it scrolls from */
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--err);
+      border-left-width: 4px;
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: var(--shadow-lg);
+    }
+    .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .page-failure-actions { display: flex; gap: 8px; flex: none; }
+    /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
+    /* Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and
+       never taller than the window: what does not fit is scrolled inside the banner, buttons included. */
+    .page-failure:not([hidden]) {
+      bottom: calc(var(--page-failure-offset, 0px) + 16px);
+      max-height: calc(100vh - var(--page-failure-offset, 0px) - 32px);
+      overflow-y: auto;
+    }
+    @media (max-width: 560px) {
+      .page-failure:not([hidden]) { flex-direction: column; align-items: stretch; }
+    }
     /* Blind sheet review ergonomics. */
     .review-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
     .review-strip button {
@@ -1319,6 +1365,7 @@
   <header>
     <div class="brand">
       <h1><span class="brand-badge">s1ops</span> Workbench</h1>
+      <span class="brand-version" id="brand-version"></span>
     </div>
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
@@ -1508,12 +1555,60 @@
     </div>
   </div>
   <div id="chart-tip" role="tooltip" hidden></div>
+  <div id="page-failure" class="page-failure" role="alert" hidden>
+    <p class="page-failure-text"></p>
+    <div class="page-failure-actions">
+      <button type="button" class="tool" data-act="page-reload">Reload</button>
+      <button type="button" class="tool" data-act="page-failure-dismiss">Dismiss</button>
+    </div>
+  </div>
 
 
   <script>
+    // The first statements of the page's script, before any other part's: a failure anywhere after
+    // them is said in the banner, and the banner's own buttons work whatever else failed to start.
+    window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
+    window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
+    document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
+    document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
+
     // Every server-derived string goes through esc() before it reaches innerHTML.
     function esc(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+
+    // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
+    // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
+    // The message is cut to 300 characters, so the banner stays a short block; the console keeps the
+    // whole of it. Each property is read once, and a reason that cannot be read or made a string is an
+    // unknown error.
+    function pageFailureText(reason) {
+      let shown = "";
+      try {
+        if (reason && reason.name === "AbortError") return "";
+        const message = reason && reason.message;
+        const text = (typeof message === "string" ? message : String(reason ?? "")).trim();
+        let n = 0;
+        for (const ch of text) {
+          if (n === 300) { shown += "\u2026"; break; }
+          shown += ch;
+          n += 1;
+        }
+      } catch (e) {
+        shown = "";
+      }
+      return "Something on this page failed: " + (shown || "an unknown error") +
+        ". Reload the page; if it happens again, the browser console has the details.";
+    }
+
+    function showPageFailure(reason) {
+      const text = pageFailureText(reason);
+      if (!text) return;
+      const box = document.getElementById("page-failure");
+      box.querySelector(".page-failure-text").textContent = text;
+      // A new failure is read from its start, wherever the last one was scrolled to.
+      box.scrollTop = 0;
+      box.hidden = false;
     }
 
     // Which page this is, from its address: the list of a registry's projects (/p/), one project's
@@ -2645,6 +2740,11 @@
         (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
     }
 
+    // The package version beside the name: the served string, or nothing when the answer has none.
+    function versionText(data) {
+      return data && typeof data.version === "string" && data.version ? "v" + data.version : "";
+    }
+
     // Only the latest header request writes (a Refresh can overtake an earlier one).
     let metaSeq = 0;
 
@@ -2654,6 +2754,7 @@
         const data = await fetchJson("/api/overview");
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = overviewMetaText(data);
+        document.getElementById("brand-version").textContent = versionText(data);
       } catch (err) {
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = `Workspace error: ${err.message}`;

@@ -13,13 +13,14 @@ from test_workbench import CONTAINER, VIEWS, _axe, _describe, _js_errors, _settl
 
 SIZES = {"reflow-320": (320, 640), "phone-390": (390, 844), "tablet-820": (820, 1180)}
 
-# What the window can be scrolled sideways by, and what the menu button says.
-LAYOUT = """() => {
+# What the window can be scrolled sideways by, which tab is chosen, and what the menu button says.
+LAYOUT = """view => {
   const doc = document.documentElement;
   const toggle = document.getElementById("nav-toggle");
   const tab = document.querySelector("nav.views [aria-selected=true]");
   return {
     overflow: doc.scrollWidth - doc.clientWidth,
+    selected: document.getElementById("nav-" + view).getAttribute("aria-selected") === "true",
     toggleShown: toggle.getBoundingClientRect().height > 0,
     toggleText: toggle.textContent,
     tabText: tab.lastChild.textContent,
@@ -34,7 +35,12 @@ def test_each_view_fits_a_narrow_window(page, workbench: str, axe_source: str, v
     page.set_viewport_size(dict(zip(("width", "height"), SIZES[size])))
     page.goto(f"{workbench}/#{view}")
     _settled(page, CONTAINER[view])
-    layout = page.evaluate(LAYOUT)
+    # The header's version comes from its own request and widens the header when it lands.
+    page.wait_for_selector("#brand-version:not(:empty)")
+    # So is the group picker's list, which a view with no group chosen (the Simulator's) does not wait for.
+    page.wait_for_selector("#flt-group option[value='0']", state="attached")
+    layout = page.evaluate(LAYOUT, view)
+    assert layout["selected"], f"the {view} tab is not the chosen one at {size}"
     assert layout["overflow"] == 0, f"{view} at {size} scrolls sideways by {layout['overflow']} px"
     assert layout["toggleShown"] and not layout["tabShown"], f"the views' list is not a menu at {size}"
     assert layout["toggleText"] == "Views" + layout["tabText"]

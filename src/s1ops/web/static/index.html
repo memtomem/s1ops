@@ -608,7 +608,33 @@
     }
     dialog.project-dialog h3 { margin: 0 0 8px; font-size: var(--fs-lg); font-weight: 650; }
     dialog.project-dialog p { margin: 0 0 14px; font-size: var(--fs-ui); color: var(--muted); overflow-wrap: anywhere; }
+    #btn-density::before {
+      content: "";
+      flex: none;
+      /* A small table: a frame split into rows, not the three bars that read as a menu. */
+      box-sizing: border-box;
+      width: 13px;
+      height: 12px;
+      border: 1.5px solid currentColor;
+      border-radius: 2px;
+      background:
+        linear-gradient(currentColor, currentColor) 0 33% / 100% 1.5px,
+        linear-gradient(currentColor, currentColor) 0 70% / 100% 1.5px;
+      background-repeat: no-repeat;
+      opacity: 0.8;
+    }
     @media (max-width: 560px) {
+      /* A phone's header: the brand and the two toggles (by icon, each keeping its words as its
+         name) on one line, the workspace counts under them. */
+      header { flex-wrap: wrap; gap: 6px 8px; padding: 8px 14px; }
+      .header-tools { display: contents; }
+      #btn-density { margin-left: auto; }
+      header button.tool { min-width: 36px; padding: 6px 10px; }
+      header .btn-text {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+      }
+      .project-tools, .meta-bar { order: 1; flex: 1 1 100%; }
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
       /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
       .filter-bar label { white-space: normal; min-width: 0; }
@@ -1383,7 +1409,10 @@
         border-bottom: 1px solid var(--border);
         box-shadow: var(--shadow-sm);
       }
-      .filter-bar { padding: 8px 16px; }
+      /* The bar wraps to several lines here: kept in place, it would hide a third of a phone's
+         window, so it scrolls with the page (and a focused element needs no room under it). */
+      .filter-bar { padding: 8px 16px; position: static; }
+      :root { scroll-padding-top: 8px; }
       .filter-bar.filter-off:has(#btn-clear-group[hidden]) :is(label[for="flt-group"], #flt-group) { display: none; }
       .project-tools, .header-tools { max-width: 100%; }
       main { padding: 16px 16px 40px; }
@@ -1416,8 +1445,8 @@
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
       <div class="meta-bar" id="overview-meta">Loading workspace...</div>
-      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together">Compact rows</button>
-      <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark">Theme: system</button>
+      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together"><span class="btn-text">Compact rows</span></button>
+      <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark"><span class="btn-text">Theme: system</span></button>
     </div>
   </header>
 
@@ -2128,7 +2157,7 @@
     function applyTheme(mode) {
       if (mode === "system") delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = mode;
-      document.getElementById("btn-theme").textContent = "Theme: " + mode;
+      document.querySelector("#btn-theme .btn-text").textContent = "Theme: " + mode;
       try {
         if (mode === "system") localStorage.removeItem("s1ops:v1:theme");
         else localStorage.setItem("s1ops:v1:theme", mode);

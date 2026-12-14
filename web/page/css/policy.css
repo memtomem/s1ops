@@ -66,7 +66,10 @@
         border-bottom: 1px solid var(--border);
         box-shadow: var(--shadow-sm);
       }
-      .filter-bar { padding: 8px 16px; }
+      /* The bar wraps to several lines here: kept in place, it would hide a third of a phone's
+         window, so it scrolls with the page (and a focused element needs no room under it). */
+      .filter-bar { padding: 8px 16px; position: static; }
+      :root { scroll-padding-top: 8px; }
       .filter-bar.filter-off:has(#btn-clear-group[hidden]) :is(label[for="flt-group"], #flt-group) { display: none; }
       .project-tools, .header-tools { max-width: 100%; }
       main { padding: 16px 16px 40px; }

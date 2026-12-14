@@ -93,3 +93,25 @@ def test_the_narrow_menu_opens_picks_a_view_and_closes(page, workbench: str, axe
     assert page.evaluate("() => document.activeElement.id") == "nav-toggle"
     assert page.evaluate("() => location.hash").startswith("#/drift")
     assert _js_errors(page) == []
+
+
+def test_a_phones_header_is_one_line_of_tools_over_the_counts(page, workbench: str) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{workbench}/#/calib")
+    _settled(page, CONTAINER["calib"])
+    got = page.evaluate("""() => {
+      const box = id => document.getElementById(id).getBoundingClientRect();
+      const brand = document.querySelector(".brand").getBoundingClientRect();
+      return {
+        header: document.querySelector("header").getBoundingClientRect().height,
+        sameLine: [box("btn-density"), box("btn-theme")].every(b => Math.abs(b.top + b.height / 2 - (brand.top + brand.height / 2)) < 4),
+        filterBar: getComputedStyle(document.getElementById("filter-bar")).position,
+      };
+    }""")
+    assert got["sameLine"], "the toggles are not on the brand's line"
+    assert got["header"] < 100, f"the header is {got['header']} px high"
+    assert got["filterBar"] == "static"
+    # Shown by icon only, each toggle keeps its words as its accessible name.
+    assert page.get_by_role("button", name="Compact rows").is_visible()
+    assert page.get_by_role("button", name="Theme: system").is_visible()
+    assert _js_errors(page) == []

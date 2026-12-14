@@ -270,3 +270,17 @@ def test_a_chart_downloads_as_a_standalone_svg_and_png(page, workbench: str, sch
 
     assert svg.evaluate("el => el.outerHTML") == before
     assert _js_errors(page) == []
+
+
+@pytest.mark.parametrize("view", VIEWS)
+def test_a_charts_details_table_is_never_paged(page, workbench: str, view: str) -> None:
+    """A chart's marks take no focus; the table it names (aria-details) is their keyboard path, so it
+    shows every row whatever its length (the policy curve's is 160 rows over the 50-row page)."""
+    page.goto(f"{workbench}/#/{view}")
+    _settled(page, CONTAINER[view])
+    found = page.evaluate("""() => Array.from(document.querySelectorAll("svg[aria-details]")).map(svg => {
+      const box = document.getElementById(svg.getAttribute("aria-details"));
+      return box ? {id: box.id, pager: box.querySelector(".tk-pager").innerHTML.trim()} : {id: null};
+    })""")
+    assert all(f["id"] and f["pager"] == "" for f in found), found
+    assert _js_errors(page) == []

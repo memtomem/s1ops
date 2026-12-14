@@ -16,9 +16,50 @@
       return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits === undefined ? 3 : digits) : "N/A";
     }
 
+    // The page sizes a table offers, the first its default; 0 is every row.
+    function pageSizes() {
+      return [50, 100, 0];
+    }
+
     function tableState(tstate, id) {
       const st = tstate && Object.prototype.hasOwnProperty.call(tstate, id) ? tstate[id] : null;
-      return {sort: st && typeof st.sort === "string" ? st.sort : "", dir: st && st.dir === "desc" ? "desc" : "asc", q: st && typeof st.q === "string" ? st.q : ""};
+      return {
+        sort: st && typeof st.sort === "string" ? st.sort : "",
+        dir: st && st.dir === "desc" ? "desc" : "asc",
+        q: st && typeof st.q === "string" ? st.q : "",
+        page: st && Number.isInteger(st.page) && st.page > 0 ? st.page : 0,
+        size: st && pageSizes().includes(st.size) ? st.size : pageSizes()[0],
+      };
+    }
+
+    // The page of the view's rows shown: its index clamped to the last page, and the slice. Exports
+    // take the whole view (viewRows), never a page.
+    function pageOf(n, st) {
+      const pages = st.size ? Math.max(1, Math.ceil(n / st.size)) : 1;
+      const page = Math.min(st.page, pages - 1);
+      const start = st.size ? page * st.size : 0;
+      return {page, pages, start, end: st.size ? Math.min(n, start + st.size) : n};
+    }
+
+    // A table that a chart names as its details (`allRows`, set where the chart is drawn) holds every
+    // row the chart draws, so it is never paged: each mark keeps its row on the page.
+    function pagedState(spec, st) {
+      return spec.allRows ? {...st, page: 0, size: 0} : st;
+    }
+
+    // Below a table holding more rows than the smallest page: which rows are shown, the page size and
+    // the two page buttons (disabled at either end). Empty for a table that fits one page.
+    function tablePagerHtml(spec, n, st) {
+      if (spec.allRows || n <= pageSizes()[0]) return "";
+      const id = esc(spec.id);
+      const name = esc(tableName(spec));
+      const pg = pageOf(n, st);
+      const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + " rows" : "All rows"}</option>`).join("");
+      return `
+            <span class="tk-range sub">Rows ${pg.start + 1}–${pg.end} of ${n}</span>
+            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="Rows per page: ${name}">${sizes}</select>
+            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="Previous page: ${name}"${pg.page === 0 ? " disabled" : ""}>Previous</button>
+            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="Next page: ${name}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>Next</button>`;
     }
 
     // A cell as the viewer reads it (and as the filter matches it).
@@ -99,7 +140,9 @@
     // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
     function tableBodyHtml(spec, rows, st) {
       const cols = shownColumns(spec);
-      const shown = viewRows(spec, rows, st);
+      const all = viewRows(spec, rows, st);
+      const pg = pageOf(all.length, pagedState(spec, st));
+      const shown = all.slice(pg.start, pg.end);
       const head = cols.map(c => {
         if (c.kind === "button") return `<th><span class="sr-only">${esc(c.name)}</span></th>`;
         const on = st.sort === c.key;
@@ -129,6 +172,7 @@
             <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
           </div>
           <div class="tk-body" role="region" aria-label="${name}" tabindex="0">${tableBodyHtml(spec, rows, st)}</div>
+          <div class="tk-pager">${tablePagerHtml(spec, shown, st)}</div>
         </div>`;
     }
 

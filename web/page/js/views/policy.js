@@ -87,7 +87,7 @@
       ];
       const out = {
         curve: {
-          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", caption: "Threshold operating curve", file: `policy-curve-${file}`, columns: [
+          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", allRows: true, caption: "Threshold operating curve", file: `policy-curve-${file}`, columns: [
             ...groupCols,
             {key: "threshold", name: "Threshold", kind: "num", digits: 4},
             {key: "tuned", name: "Tuned", kind: "text"},
@@ -106,7 +106,7 @@
       };
       if (d && d.band_supported) {
         out.bands = {
-          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", caption: "Bands: the 0.10 sweep and the active band", file: `policy-bands-${file}`, columns: [
+          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", allRows: true, caption: "Bands: the 0.10 sweep and the active band", file: `policy-bands-${file}`, columns: [
             ...groupCols,
             {key: "band", name: "Band [lo, hi)", kind: "text"},
             {key: "lo", name: "lo", kind: "num", digits: 2, exportOnly: true},

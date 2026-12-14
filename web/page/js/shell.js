@@ -275,14 +275,43 @@
       if (!entry || !box) return;
       const st = tableState(TSTATE, id);
       box.querySelector(".tk-body").innerHTML = tableBodyHtml(entry.spec, entry.rows, st);
+      const n = viewRows(entry.spec, entry.rows, st).length;
       const count = box.querySelector(".tk-count");
-      const text = tableCountText(viewRows(entry.spec, entry.rows, st).length, entry.rows.length);
+      const text = tableCountText(n, entry.rows.length);
       if (count.textContent !== text) count.textContent = text;
+      // The pager is rewritten with the body; a page button that held the focus gives it to its new
+      // copy, or to the other one when it is now disabled at an end.
+      const pager = box.querySelector(".tk-pager");
+      const active = document.activeElement;
+      const dir = active && active.dataset && active.dataset.act === "tk-page" && pager.contains(active) ? active.dataset.dir : "";
+      pager.innerHTML = tablePagerHtml(entry.spec, n, st);
+      if (dir) {
+        const buttons = Array.from(pager.querySelectorAll('button[data-act="tk-page"]'));
+        const same = buttons.find(b => b.dataset.dir === dir && !b.disabled);
+        const other = buttons.find(b => !b.disabled);
+        if (same || other) (same || other).focus();
+      }
+    }
+
+    function pageTable(id, dir) {
+      const entry = currentTables()[id];
+      if (!entry) return;
+      const st = tableState(TSTATE, id);
+      const pg = pageOf(viewRows(entry.spec, entry.rows, st).length, st);
+      TSTATE[id] = {...st, page: Math.max(0, Math.min(pg.pages - 1, pg.page + (dir === "next" ? 1 : -1)))};
+      refreshTable(id);
+    }
+
+    function sizeTable(id, value) {
+      const size = Number(value);
+      if (!pageSizes().includes(size)) return;
+      TSTATE[id] = {...tableState(TSTATE, id), size, page: 0};
+      refreshTable(id);
     }
 
     function sortTable(id, col) {
       const st = tableState(TSTATE, id);
-      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc"};
+      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc", page: 0};
       refreshTable(id);
       const box = tableBox(id);
       const again = box && Array.from(box.querySelectorAll("button.tk-sort")).find(b => b.dataset.col === col);
@@ -290,7 +319,7 @@
     }
 
     function filterTable(id, q) {
-      TSTATE[id] = {...tableState(TSTATE, id), q};
+      TSTATE[id] = {...tableState(TSTATE, id), q, page: 0};
       refreshTable(id);
     }
 
@@ -600,6 +629,7 @@
       }
       if (el.dataset.act === "review-download") reviewDownload();
       if (el.dataset.act === "tk-sort") sortTable(el.dataset.table, el.dataset.col);
+      if (el.dataset.act === "tk-page") pageTable(el.dataset.table, el.dataset.dir);
       if (el.dataset.act === "tk-csv") exportTable(el.dataset.table, "csv");
       if (el.dataset.act === "tk-json") exportTable(el.dataset.table, "json");
       if (el.dataset.act === "chart-svg") exportChart(el, "svg");
@@ -616,6 +646,7 @@
       if (el && el.dataset.act === "calib-cbins") commit(parseHash(formatHash({...STATE, cbins: el.value})), "replace");
       if (el && el.dataset.act === "slices-fdrq") commit(parseHash(formatHash({...STATE, fdrq: Number(el.value)})), "replace");
       if (el && el.dataset.act === "slices-topk") commit(parseHash(formatHash({...STATE, topk: Number(el.value)})), "replace");
+      if (el && el.dataset.act === "tk-size") sizeTable(el.dataset.table, el.value);
       if (el && el.dataset.act === "review-answer") reviewAct("answer", reviewOption(el.dataset.i), {act: "review-answer", i: el.dataset.i});
     });
     // The registry's three forms: Enter and their button send the change, never the browser's own submit.

@@ -34,7 +34,6 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 
 _SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL | re.IGNORECASE)
 _SCRIPT_OPEN = re.compile(r"<script", re.IGNORECASE)
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 class PageScriptError(ValueError):
@@ -46,14 +45,18 @@ def page_csp(html: str) -> str:
 
     The page is one document with one inline `<script>` (`scripts/build_page.py`); anything else is a
     build error, refused here rather than served with a policy that would block it."""
-    # Tag names are case-insensitive in HTML, so `<SCRIPT src=...>` is a script too. A tag inside a comment
-    # is counted, which refuses it, but is not the script: a page whose only script is commented out runs
-    # none, so it is refused too.
-    scripts = _SCRIPT.findall(_COMMENT.sub("", html))
+    # Tag names are case-insensitive in HTML, so `<SCRIPT src=...>` is a script too, and a tag inside a
+    # comment is counted, which refuses it. The one script is hashed from the page as written; its opening
+    # tag must not sit inside a comment, or the page runs no script at all.
     found = len(_SCRIPT_OPEN.findall(html))
+    scripts = list(_SCRIPT.finditer(html))
     if len(scripts) != 1 or found != 1:
         raise PageScriptError(f"the page must hold exactly one inline <script>, found {found}")
-    digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+    before = html[: scripts[0].start()]
+    if before.rfind("<!--") > before.rfind("-->"):
+        raise PageScriptError("the page's one <script> is inside a comment")
+    script = scripts[0].group(1)
+    digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
     return "; ".join([
         "default-src 'none'",
         f"script-src 'sha256-{digest}'",

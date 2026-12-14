@@ -133,7 +133,8 @@ def test_the_committed_page_has_one_inline_script_and_no_inline_handler() -> Non
     assert page_csp(html)
     # A handler attribute would be blocked by the hash policy; the page wires events in its script.
     assert not re.search(r"<[^>]+\son[a-z]+\s*=", html.split("<script>")[0], re.IGNORECASE)
-    # Nor in the markup the script writes: no `on...=` attribute in any string it builds.
+    # Nor in the markup the script writes: no quoted `on...="` attribute in any string it builds (an unquoted
+    # one is not looked for here; the policy blocks it either way).
     assert not re.search(r"""\son[a-z]+\s*=\s*[\\]?["'`]""", html.split("<script>")[1], re.IGNORECASE)
 
 
@@ -148,6 +149,13 @@ def test_the_committed_page_has_one_inline_script_and_no_inline_handler() -> Non
 def test_a_page_that_is_not_one_inline_script_is_refused(html) -> None:
     with pytest.raises(PageScriptError):
         page_csp(html)
+
+
+def test_the_hash_is_of_the_script_as_written() -> None:
+    # A comment marker inside the script is part of the script: the browser hashes it, so must we.
+    script = 'const marker = "<!-- example -->";'
+    policy = _directives(page_csp(f"<!-- a note --><p>x</p><script>{script}</script>"))
+    assert policy["script-src"] == "'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode() + "'"
 
 
 def test_a_header_the_response_set_is_kept() -> None:

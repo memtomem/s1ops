@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4BB6GSQHjYKtRxNjxV1FpYP957rDpPXQO9tYlEMrYaw='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZMqrAZgOPgJoJ4S9DxLKprA0kG5+NRWu7iKWR/Je5ZA='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
@@ -11,83 +11,102 @@
 *{box-sizing:border-box}
 :root{
   color-scheme:light;
-  --bg:#f6f8fb;--card:#fff;--ink:#172339;--muted:#54647b;--line:#dee5ee;--soft:#f1f4f9;
-  --accent:#5042ce;--tint:#eeecff;--purple:#7664ed;--teal:#099b85;--green:#087360;
-  --mint:#dcf7ef;--warn:#ad4219;--peach:#ffede3;--grid:#e3e9f0;
+  --body:14px;--ui:13px;--sm:12px;
+  --bg:#f3f5f9;--card:#fff;--ink:#0f172a;--muted:#526077;--line:#d8e0eb;--soft:#eef2f7;
+  --accent:#0969a2;--edge:#a3d1ed;--tint:#e6f2fa;--blue:#317cd4;--teal:#119b88;--green:#06603f;
+  --mint:#dcf7ef;--warn:#9b1b12;--grid:#e5eaf2;
 }
 :root.dark{
   color-scheme:dark;
-  --bg:#0d1421;--card:#151f30;--ink:#f1f5fe;--muted:#acbcd2;--line:#303e53;--soft:#202e43;
-  --accent:#b6abff;--tint:#312e55;--purple:#9786ff;--teal:#31b9a1;--green:#6addc7;
-  --mint:#163b3c;--warn:#ffb28d;--peach:#452c27;--grid:#2c3950;
+  --bg:#0b0f17;--card:#131b29;--ink:#ebf1fa;--muted:#a4b5cc;--line:#30405a;--soft:#1c293d;
+  --accent:#57c8ff;--edge:#256389;--tint:#102f47;--blue:#569fee;--teal:#32c5ab;--green:#6addc7;
+  --mint:#163b3c;--warn:#fda4af;--grid:#2c3950;
 }
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--body)/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,p{margin:0}
-h1{font-size:clamp(24px,3vw,32px);letter-spacing:-.045em;line-height:1.25}
-h2{font-size:16px;letter-spacing:-.025em;line-height:1.4}
+h1{font-size:clamp(23px,2.1vw,28px);letter-spacing:-.035em;line-height:1.25}
+h2{font-size:16px;letter-spacing:-.015em;line-height:1.4;font-weight:650}
 p,small,footer{color:var(--muted)}
-small{font-size:12px}
-button,select,input{font:inherit;cursor:pointer;color:inherit;accent-color:var(--accent)}
-button,select{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;min-height:38px}
+small{font-size:var(--sm)}
+button,select,input,summary{font:inherit;cursor:pointer;color:inherit;accent-color:var(--accent)}
+button,select{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 11px;font-size:var(--ui);font-weight:550;min-height:34px}
 button:hover:not(:disabled),select:hover{background:var(--soft);color:var(--accent)}
-button:disabled{cursor:default;opacity:.45}
-:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-button,.row,.brand,nav,.tag,.legend,.label{display:flex;align-items:center;gap:8px}
+button:disabled{cursor:default;opacity:.5}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button,.row,.brand,.tag,.legend,.label,nav{display:flex;align-items:center;gap:8px}
 .row{justify-content:space-between;flex-wrap:wrap}
-.wrap{width:min(1160px,92%);margin:auto}
-header{background:var(--card);border-bottom:1px solid var(--line)}
-header .wrap{min-height:70px}
-.brand{font-size:22px;font-weight:780;letter-spacing:-1px}
-.logo{width:34px;height:34px}
-.tag{color:var(--muted);font-size:12px;background:var(--soft);padding:4px 9px;border-radius:6px;letter-spacing:0;font-weight:600}
-.icon{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
-nav{gap:6px}
-nav button{border:none;color:var(--muted);padding:9px 15px}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 22px}
+.brand{font-size:17px;font-weight:680;letter-spacing:-.5px}
+.logo{background:var(--accent);color:var(--card);font:700 13px/28px ui-monospace,monospace;letter-spacing:0;border-radius:6px;padding:0 9px}
+.tag{color:var(--muted);font-size:var(--sm);background:var(--soft);padding:4px 9px;border-radius:6px;letter-spacing:0;font-weight:550}
+.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
+.shell{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:calc(100vh - 55px)}
+aside{background:var(--card);border-right:1px solid var(--line);padding:24px 14px}
+nav{align-items:stretch;flex-direction:column;gap:4px}
+nav button{border-color:transparent;color:var(--muted);padding:10px 12px;gap:12px;font-size:var(--body)}
+nav button[aria-pressed=true]{border-color:var(--edge);box-shadow:inset 3px 0 var(--accent)}
 button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
-#theme{width:38px;padding:0;justify-content:center}
-.intro{margin:32px 0 24px}
-.intro p{margin-top:6px}
-.dataset{display:flex;align-items:center;gap:8px;font-weight:550;font-size:13px;color:var(--muted)}
+#menu{display:none}
+#theme{justify-content:center}
+#guide{margin-top:26px;border-top:1px solid var(--line);padding:20px 6px 0}
+#guide summary{cursor:pointer;font-size:var(--ui);font-weight:650}
+#progress{float:right;font-size:var(--sm);color:var(--muted);font-weight:500}
+#guide button{border:0;padding:6px 2px;width:100%;text-align:left;color:var(--muted);margin-top:6px;font-weight:450;line-height:1.35}
+#guide button:hover{color:var(--accent)}
+.step{display:grid;place-items:center;flex:none;width:21px;height:21px;border-radius:50%;font-size:var(--sm);background:var(--soft);color:var(--muted);font-weight:650}
+.done .step{color:var(--green);background:var(--mint)}
+main{width:min(100%,1360px);min-width:0;margin:0 auto;padding:24px 28px}
+.intro{margin-bottom:20px;gap:12px}
+.intro p{margin-top:5px}
+.dataset{display:flex;align-items:center;gap:8px;font-weight:550;font-size:var(--ui);color:var(--muted)}
 select{color:var(--ink)}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(420px,92%);padding:20px;box-shadow:0 20px 50px #0002}
+dialog::backdrop{background:#07182e70}
+dialog p{margin:10px 0 16px;font-size:var(--ui)}
+dialog .key{padding:9px 0;border-top:1px solid var(--line)}
+kbd{font:600 12px ui-monospace,monospace;border:1px solid var(--line);padding:3px 7px;background:var(--soft);border-radius:5px}
+[hidden]{display:none!important}
+
 .cards,.analysis{display:grid;gap:16px;margin-bottom:18px}
-.cards{grid-template-columns:repeat(4,1fr)}
+.cards{grid-template-columns:repeat(4,minmax(0,1fr))}
 .analysis{grid-template-columns:minmax(0,2fr) minmax(320px,1fr)}
-.panel,.metric{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px #1a305005}
-.panel{padding:22px 24px;min-width:0}
-.metric{padding:17px 21px}
-.label{font-weight:550;font-size:13px;color:var(--muted)}
+.panel,.metric{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 4px #1a305005}
+.panel{padding:18px 20px;min-width:0}
+.metric{padding:15px 18px}
+.label{font-weight:550;font-size:var(--ui);color:var(--muted)}
 .metric .icon{color:var(--accent)}
 .metric strong{font-size:29px;letter-spacing:-.04em;display:block;margin:7px 0 1px;line-height:1.25}
-.legend{font-size:12px;color:var(--muted);flex-wrap:wrap;gap:14px}
+.legend{font-size:var(--sm);color:var(--muted);flex-wrap:wrap;gap:14px}
 .legend span{display:flex;align-items:center;gap:6px}
 .dot{width:9px;height:9px;border-radius:3px;display:inline-block}
 .figure{display:flex;flex-direction:column}
 #plot{flex:1;position:relative;min-height:240px;margin:5px 0}
 #plot svg{position:absolute;width:100%;height:100%;overflow:visible}
-#plot text{fill:var(--muted);font-size:11px}
-#plot .badge{fill:#fff;font-weight:650}
-#hint{font-size:13px;min-height:20px}
-#policy{display:flex;flex-direction:column;gap:17px}
+#plot text{fill:var(--muted);font-size:var(--sm)}
+#plot .badge{font-weight:650}
+#hint{font-size:var(--ui);min-height:20px}
+#policy{display:flex;flex-direction:column;gap:14px}
 #policy>h2{display:flex;gap:9px;align-items:center}
 #policy>h2 svg{color:var(--accent)}
-#policy label{font-weight:550;font-size:13px}
+#policy label{font-weight:550;font-size:var(--ui)}
 output{font-weight:720;color:var(--accent);font-size:24px;letter-spacing:-.04em}
 input[type=range]{width:100%;height:24px;margin:6px 0 0;display:block}
 .presets{display:flex;gap:6px}
-.presets button{font-size:12px;flex:1;justify-content:center;padding:7px 3px;min-height:36px}
-.presets button[aria-pressed=true]{border-color:var(--purple)}
-.split{height:9px;background:var(--purple);border-radius:8px;overflow:hidden;display:flex}
+.presets button{font-size:var(--sm);flex:1;justify-content:center;padding:7px 3px;min-height:36px}
+.presets button[aria-pressed=true]{border-color:var(--blue)}
+.split{height:9px;background:var(--blue);border-radius:8px;overflow:hidden;display:flex}
 #autoPart{background:var(--teal)}
 .split + .row{margin-top:6px}
-.note{background:var(--soft);border-radius:9px;padding:13px 15px;font-size:13px;margin-top:auto}
+.note{background:var(--soft);border-radius:9px;padding:13px 15px;font-size:var(--ui);margin-top:auto}
 .note strong{display:block;margin-bottom:4px}
 .note p{line-height:1.6}
 .records{padding:0;overflow:hidden}
 .bar{padding:17px 24px}
+#tableTitle{scroll-margin-top:24px}
 .tablewrap{overflow:auto}
-table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-size:13px}
+table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-size:var(--ui)}
 th,td{padding:12px 24px;border-block-start:1px solid var(--line)}
-th{background:var(--soft);color:var(--muted);font-weight:550;font-size:12px}
+th{background:var(--soft);color:var(--muted);font-weight:550;font-size:var(--sm)}
 td:first-child{font:12px ui-monospace,monospace;color:var(--muted)}
 td strong{font-weight:600}
 td .tag{display:inline-flex;background:var(--tint);color:var(--accent);border-radius:20px;padding:3px 10px}
@@ -96,62 +115,143 @@ td .wrong{color:var(--warn)}
 meter{width:65px;height:10px;margin-right:10px;vertical-align:middle}
 .pages{border-top:1px solid var(--line);padding:12px 24px}
 .pages button{padding:6px 10px;min-height:34px}
-footer{display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;font-size:12px;margin:24px auto 36px}
+footer{display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;font-size:var(--sm);margin:24px auto 36px}
 noscript{display:block;padding:30px;text-align:center}
-@media(max-width:900px){
-  .analysis{grid-template-columns:1fr}
-  .cards{grid-template-columns:1fr 1fr}
-  header .wrap{padding:13px 0;gap:14px}
-  nav{order:3;width:100%;justify-content:center}
-  nav button{justify-content:center;flex:1}
-  .intro{gap:16px;margin:24px 0 16px}
+.compact td{padding-block:5px}
+#size{min-height:32px;padding:4px 6px}
+#band{background:var(--tint);color:var(--accent);border-color:var(--edge)}
+#details{border-top:1px solid var(--line);margin-top:14px;padding-top:10px;min-width:0}
+#details summary{color:var(--accent);font-size:var(--ui);font-weight:600}
+#details table{margin-top:10px}
+#details td,#details th{padding:5px 8px}
+#details th{position:sticky;top:0;z-index:1}
+#details button{scroll-margin-block:36px 6px}
+#details button{font-weight:550;padding:3px 6px;min-height:30px}
+#details[open] .tablewrap{max-height:230px}
+#plot{cursor:crosshair}
+#plot svg{left:0;top:0}
+#plot .highlight{fill:var(--tint)}
+#plot .picked{stroke:var(--accent);stroke-width:1}
+#plot .badge{fill:var(--card)}
+#plotTip{background:var(--ink);color:var(--card);border-radius:6px;padding:6px 9px;font-size:var(--sm);position:absolute;pointer-events:none;max-width:100%}
+@media(max-width:1140px){
+  .shell{grid-template-columns:185px minmax(0,1fr)}
+  aside{padding:18px 10px}
+  main{padding:20px}
   .metric,.panel:not(.records){padding:16px}
-}
-@media(max-width:540px){
-  body{font-size:13px}
-  .wrap{width:93%}
-  .brand{font-size:19px;gap:5px}
-  .logo{width:28px;height:28px}
-  .brand .tag{font-size:10px;padding:4px 6px}
-  nav{gap:0}
-  nav button{font-size:12px;padding:9px 4px;gap:5px}
-  .cards,.analysis{gap:10px;margin-bottom:12px}
+  .cards,.analysis{gap:12px}
+  .analysis{grid-template-columns:minmax(0,1.6fr) minmax(275px,1fr)}
   .metric{padding:13px}
-  .metric .label{font-size:12px;gap:5px}
-  .metric strong{font-size:24px}
-  .metric small{font-size:11px}
-  .bar,.pages,td,th{padding:12px 14px}
+  .metric .label{gap:5px}
+}
+@media(max-width:960px){
+  .shell{display:block}
+  header{padding:8px 14px}
+  aside{padding:0;border:none;border-bottom:1px solid var(--line)}
+  #menu{display:flex;width:100%;border:0;border-radius:0;padding:10px 16px;min-height:44px;color:var(--muted)}
+  #menu span{color:var(--ink);margin-left:4px}
+  #menu::after{content:"";margin-left:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);width:7px;height:7px}
+  #menu[aria-expanded=true]::after{transform:rotate(225deg)}
+  #menu[aria-expanded=false]+#drawer{display:none}
+  #drawer{padding:0 12px 12px}
+  #guide{margin-top:10px;padding-top:12px}
+  .tools button{justify-content:center;min-width:36px;min-height:36px;padding:6px}
+  .tools span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+}
+@media(max-width:720px){
+  main{padding:16px 14px}
+  .analysis{grid-template-columns:minmax(0,1fr)}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .intro{margin-bottom:14px}
+  .brand{gap:6px;font-size:15px}
+  .brand .tag{display:none}
+  .tools{gap:4px}
   .dataset{width:100%;justify-content:space-between}
   .dataset select{max-width:54%}
+  .cards,.analysis{gap:10px;margin-bottom:12px}
+  .metric strong{font-size:24px}
+  .metric .label{font-size:var(--sm)}
+  .metric small{font-size:var(--sm)}
+  .bar,.pages,td,th{padding:10px 12px}
   #plot{min-height:210px}
   .legend{gap:10px}
-  .pages{font-size:12px}
+  .pages{font-size:var(--sm)}
+  .pages .row{gap:6px}
+  .pages label{font-size:var(--sm)}
+  #details td,#details th{padding:4px}
+  .pages button{min-height:36px}
+  .records table,.records tbody{display:block}
+  .records thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .records tr{display:grid;grid-template-columns:1fr auto;gap:5px 12px;border-top:1px solid var(--line);padding:12px 14px;align-items:center}
+  .records td{border:0;padding:0;white-space:normal}
+  .records td:last-child{grid-column:2;grid-row:1;justify-self:end}
+  .records td[colspan]{grid-column:1/-1;justify-self:start}
+  .records td:nth-child(3){grid-column:1;grid-row:3}
+  .records td:nth-child(4){grid-column:2;grid-row:2/4;justify-self:end}
+  .records td::before{content:attr(data-label);color:var(--muted);font-size:var(--sm)}
+  .records meter{display:none}
+  .compact .records tr{padding-block:6px;row-gap:0}
+  .compact .records td{padding:0}
+  #band{flex:none}
 }
+@media(max-width:430px){
+  header{padding:8px 10px}
+  .brand .product{display:none}
+  .brand .tag{display:inline;padding:0;font-size:var(--sm);background:transparent}
+  .metric{padding:11px}
+  .logo{padding:0 6px}
+  main{padding-inline:10px}
+}
+@media(max-width:350px){
+  .brand .tag{max-width:56px;line-height:1.15}
+  .tools button{min-width:32px}
+  .metric .label .icon{display:none}
+}
+
 </style>
 </head>
 <body>
-<header>
-  <div class="wrap row">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="9" fill="#5546d9"/>
-        <path d="M6 19h5l4-11 4 16 3-10h4" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      s1ops <span class="tag">Community demo</span>
-    </div>
-    <nav aria-label="Workbench">
+<header class="row">
+  <div class="brand">
+    <span class="logo">s1ops</span><span class="product">Workbench</span>
+    <span class="tag">Community demo</span>
+  </div>
+  <div class="row tools">
+    <button id="help" data-icon="help" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><span>Shortcuts</span></button>
+    <button id="density" data-icon="rows" aria-pressed="false" title="Compact rows"><span>Compact rows</span></button>
+    <button id="theme" data-icon="moon" aria-pressed="false" title="Dark mode"><span>Dark mode</span></button>
+    <button id="reset" data-icon="reset" title="Reset demo"><span>Reset</span></button>
+  </div>
+</header>
+<dialog id="keys" aria-labelledby="keysTitle">
+  <div class="row"><h2 id="keysTitle">Keyboard shortcuts</h2><button id="close" autofocus>Close</button></div>
+  <p>Shortcuts pause while you adjust a control or open this dialog.</p>
+  <div class="row key">Show shortcuts <kbd>?</kbd></div>
+  <div class="row key">Previous or next view <span><kbd>[</kbd> <kbd>]</kbd></span></div>
+  <div class="row key">Focus ticket filter <kbd>/</kbd></div>
+  <div class="row key">Move in the views list <span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+  <div class="row key">First or last view <span><kbd>Home</kbd> <kbd>End</kbd></span></div>
+  <div class="row key">Close menu or dialog <kbd>Esc</kbd></div>
+</dialog>
+<noscript>Enable JavaScript to run this demo locally in your browser.</noscript>
+<div class="shell">
+<aside aria-label="Workbench tools">
+  <button id="menu" aria-controls="drawer" aria-expanded="false">Views <span id="current">Routing</span></button>
+  <div id="drawer">
+    <nav aria-label="Workbench views">
       <button data-view="routing" data-icon="route">Routing</button>
       <button data-view="calibration" data-icon="chart">Calibration</button>
       <button data-view="drift" data-icon="pulse">Drift</button>
     </nav>
-    <div class="row">
-      <button id="reset" data-icon="reset">Reset</button>
-      <button id="theme" data-icon="moon" aria-label="Dark mode" aria-pressed="false"></button>
-    </div>
+    <details id="guide" open>
+      <summary>Quick start <span id="progress">0 / 3</span></summary>
+      <button id="tryCut"><span class="step">1</span>Try a stricter policy</button>
+      <button id="tryErrors"><span class="step">2</span>Inspect routing errors</button>
+      <button id="tryDrift"><span class="step">3</span>Compare after drift</button>
+    </details>
   </div>
-</header>
-<noscript>Enable JavaScript to run this demo locally in your browser.</noscript>
-<main class="wrap">
+</aside>
+<main>
   <div class="row intro">
     <div><h1 id="title"></h1><p id="subtitle"></p></div>
     <div class="dataset">
@@ -171,6 +271,13 @@ noscript{display:block;padding:30px;text-align:center}
       </div>
       <div id="plot" role="img"></div>
       <p id="hint"></p>
+      <details id="details">
+        <summary>Explore tickets by confidence</summary>
+        <p>Choose a score to filter the active dataset. The decision filter still applies.</p>
+        <div class="tablewrap" tabindex="0" role="region" aria-label="Chart values">
+          <table id="bands" aria-labelledby="chartTitle"></table>
+        </div>
+      </details>
     </section>
     <section class="panel" id="policy" aria-labelledby="policyTitle">
       <h2 id="policyTitle" data-icon="tune">Routing policy</h2>
@@ -196,31 +303,40 @@ noscript{display:block;padding:30px;text-align:center}
   </div>
   <section class="panel records" aria-labelledby="tableTitle">
     <div class="row bar">
-      <h2 id="tableTitle">Support tickets</h2>
-      <select id="filter" aria-label="Filter tickets">
-        <option value="all">All decisions</option>
-        <option value="auto">Auto-routed</option>
-        <option value="review">Needs review</option>
-        <option value="error">Auto-routing errors</option>
-      </select>
+      <div class="row"><h2 id="tableTitle" tabindex="-1">Support tickets</h2><span class="tag" id="ticketSample"></span></div>
+      <div class="row">
+        <button id="band" hidden></button>
+        <select id="filter" aria-label="Filter tickets">
+          <option value="all">All decisions</option>
+          <option value="auto">Auto-routed</option>
+          <option value="review">Needs review</option>
+          <option value="error">Auto-routing errors</option>
+        </select>
+      </div>
     </div>
     <div class="tablewrap" tabindex="0" role="region" aria-label="Ticket results">
-      <table aria-labelledby="tableTitle">
+      <table role="table" aria-labelledby="tableTitle">
         <thead><tr><th>Ticket</th><th>Prediction</th><th>True label</th><th>Confidence</th><th>Decision</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
     <div class="row pages">
       <p id="summary" role="status"></p>
-      <div class="row"><button id="prev">Previous</button><button id="next">Next</button></div>
+      <div class="row">
+        <label>Rows <select id="size" aria-label="Rows per page"><option>6</option><option>12</option><option>50</option></select></label>
+        <button id="prev">Previous</button><button id="next">Next</button>
+      </div>
     </div>
   </section>
   <footer data-icon="lock">Synthetic tickets only. All calculations run in this tab. Refresh to reset.</footer>
 </main>
+</div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const paths = {
+  help: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1",
+  rows: "M4 4h16v16H4zM4 9h16M4 15h16",
   route: "M5 20V7m-4 4 4-4 4 4m-4 9c0-9 13-4 13-16m-4 4 4-4 4 4",
   chart: "M3 3v18h18M8 15v-4m5 4V5m5 10V9",
   pulse: "M2 12h5l3-9 4 18 3-9h5",
@@ -290,13 +406,14 @@ const views = {
   drift: ["Drift", "Compare the same policy before and after a shift in model behavior.",
           "Confidence shift", "Baseline", "After drift"]
 };
-const color = ["var(--purple)", "var(--teal)"];
+const color = ["var(--blue)", "var(--teal)"];
 function card(label, value, detail, symbol) {
   return `<div class="metric"><div class="label">${icon(symbol)}${label}</div>
     <strong>${value}</strong><small>${detail}</small></div>`;
 }
 function dashboard(m, base, after, cut) {
   const [title, subtitle, chart, first, second] = views[view];
+  $("current").textContent = document.querySelector('[data-view="' + view + '"]').textContent;
   $("title").textContent = title;
   $("subtitle").textContent = subtitle;
   $("chartTitle").textContent = chart;
@@ -314,7 +431,7 @@ function dashboard(m, base, after, cut) {
     $("note").textContent = cut >= 95
       ? "Lower the threshold to automate more tickets. Check the error count before choosing a policy."
       : "Raise the threshold to send more tickets to review. Watch how many routing errors remain.";
-    $("hint").textContent = `Tickets at or above ${cut}% confidence are routed automatically.`;
+    $("hint").textContent = `Tickets from ${cut}% confidence are auto-routed. Select a bar to see tickets.`;
   } else if (view === "calibration") {
     $("cards").innerHTML =
       card("Mean confidence", percent(m.confidence), all + " predictions", "chart") +
@@ -323,16 +440,16 @@ function dashboard(m, base, after, cut) {
       card("Auto accuracy", precision, number(m.auto) + " auto-routed", "route");
     $("hint").textContent = "Each pair shows mean confidence and observed accuracy in a 5-point confidence band.";
     $("noteTitle").textContent = "Reading the gap";
-    $("note").textContent = "A taller purple bar means overconfidence. The policy changes which tickets are accepted, not the underlying predictions.";
+    $("note").textContent = "When the blue bar is taller, the model is overconfident. Changing the threshold only affects routing.";
   } else {
     $("cards").innerHTML =
       card("Confidence", delta(after.confidence - base.confidence), "Mean change", "pulse") +
       card("Accuracy", delta(after.accuracy - base.accuracy), "All predictions", "correct") +
       card("Auto-routed", delta(after.coverage - base.coverage), "Coverage change", "route") +
       card("Review volume", (after.review > base.review ? "+" : "") + (after.review - base.review), "Additional tickets", "review");
-    $("hint").textContent = "Both cohorts contain " + all + " tickets. Changes are measured in percentage points (pp) or tickets.";
+    $("hint").textContent = "Both cohorts contain " + all + " tickets. Select a bar to inspect that cohort. Changes use percentage points (pp) or tickets.";
     $("noteTitle").textContent = "Compare both cohorts";
-    $("note").textContent = "After drift, confidence falls and predictions are less reliable. Switch datasets to inspect the routing split and individual tickets.";
+    $("note").textContent = "Confidence and accuracy fall after drift. The dataset selector changes the routing split and ticket list.";
   }
   if (view === "routing" && cut >= 95) $("noteTitle").textContent = "Try a lower threshold";
   $("thresholdValue").textContent = cut + "%";
@@ -347,7 +464,7 @@ function dashboard(m, base, after, cut) {
 function plot(m, base, after, cut) {
   const target = $("plot");
   const w = target.clientWidth, h = target.clientHeight;
-  const left = 35, top = 37, bottom = h - 30, width = Math.max(1, w - left - 14);
+  const left = 35, top = 37, bottom = h - 30, width = Math.max(1, w - left - 17);
   const routing = view === "routing", calibration = view === "calibration";
   const pairs = routing ? m.counts.map(n => [n]) : m.bins.map((b,i) =>
     calibration ? [100 * b.score / b.n, 100 * b.hits / b.n] : [base.bins[i].n, after.bins[i].n]);
@@ -364,34 +481,86 @@ function plot(m, base, after, cut) {
   for (let i = 0; i <= ticks; i++) {
     svg += `<text x="${left + width*i/ticks}" y="${bottom+20}" text-anchor="middle">${50+50*i/ticks}%</text>`;
   }
+  const bandWidth = routing ? 1 : 5;
+  const labels = pairs.map((_, i) => bandLabel(50+i*bandWidth));
+  const values = pairs.map(pair => pair.map(v => calibration ? v.toFixed(1) + "%" : number(v)));
+  if (band !== null) {
+    svg += `<path class="highlight picked" d="M${left+step*(band-50)/bandWidth} ${top}h${step}V${bottom}h-${step}Z"/>`;
+  }
   pairs.forEach((pair,i) => {
-    const start = 50 + i * (routing ? 1 : 5);
-    const label = routing ? start + "%" : start + "–" + (start+4) + "%";
+    const start = 50 + i * bandWidth;
     const barWidth = step * (routing ? 0.78 : 0.36);
     pair.forEach((value,j) => {
       const x = left + step * (i + 0.11 + j * 0.42);
       const fill = color[routing ? Number(start >= cut) : j];
-      const metric = routing ? "Tickets" : views[view][3+j];
-      const count = calibration ? value.toFixed(1) + "%" : value;
-      svg += `<rect x="${x}" y="${bottom-scale*value}" width="${barWidth}" height="${scale*value}"
-        rx="${Math.min(3, barWidth/3)}" fill="${fill}"><title>${label} · ${metric}: ${count}</title></rect>`;
+      svg += `<rect data-series="${j}" x="${x}" y="${bottom-scale*value}" width="${barWidth}" height="${scale*value}"
+        rx="${Math.min(3, barWidth/3)}" fill="${fill}"/>`;
     });
   });
   if (routing) {
     const x = left + width*(cut-50)/50;
     const center = Math.max(25, Math.min(w-25,x));
     svg += `<path d="M${x} 31V${bottom}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 3"/>
-      <rect x="${center-23}" y="6" width="46" height="22" rx="6" fill="#4338b7"/>
+      <rect x="${center-23}" y="6" width="46" height="22" rx="6" fill="var(--accent)"/>
       <text class="badge" text-anchor="middle" x="${center}" y="21">${cut}%</text>`;
   }
-  target.innerHTML = svg + "</svg>";
+  target.innerHTML = svg + '</svg><span id="plotTip" hidden></span>';
   target.setAttribute("aria-label", views[view][2] + ". " + $("hint").textContent);
+  const headings = routing ? ["Tickets"] : views[view].slice(3);
+  function indexAt(event) {
+    const bounds = target.getBoundingClientRect();
+    const y = event.clientY - bounds.top;
+    const i = Math.floor((event.clientX - bounds.left - left) / step);
+    return y >= top && y <= bottom && i >= 0 && i < pairs.length ? i : -1;
+  }
+  target.onpointermove = event => {
+    const i = indexAt(event);
+    const tip = $("plotTip");
+    tip.hidden = i < 0;
+    if (tip.hidden) return;
+    tip.textContent = labels[i] + " · " + headings.map((name,j) => name + " " + values[i][j]).join(" · ");
+    tip.style.left = Math.max(0, Math.min(w-tip.offsetWidth, left+step*(i+0.5)-tip.offsetWidth/2)) + "px";
+    tip.style.top = Math.max(0, bottom-scale*Math.max(...pairs[i])-tip.offsetHeight-6) + "px";
+  };
+  target.onpointerleave = () => { $("plotTip").hidden = true; };
+  target.onclick = event => {
+    const i = indexAt(event);
+    if (i < 0) return;
+    if (view === "drift" && event.target.hasAttribute("data-series")) {
+      $("sample").value = event.target.dataset.series;
+    }
+    drill(50 + i*bandWidth);
+  };
+  const table = `<thead><tr><th>Score</th>${headings.map(h => "<th>"+h+"</th>").join("")}</tr></thead>
+    <tbody>${values.map((row,i) => `<tr><td><button data-start="${50+i*bandWidth}" aria-label="Show tickets at ${labels[i]}">${labels[i]}</button></td>
+      ${row.map(v => "<td>"+v+"</td>").join("")}</tr>`).join("")}</tbody>`;
+  if (table !== previousTable) {
+    $("bands").innerHTML = table;
+    previousTable = table;
+  }
 }
-
-const pageSize = 6;
+let previousTable = "", band = null;
+function bandLabel(start) {
+  return view === "routing" ? start+"%" : start+"–"+(start+4)+"%";
+}
+function clearBand() {
+  band = null;
+  $("band").hidden = true;
+}
+function drill(start) {
+  band = start;
+  $("band").hidden = false;
+  $("band").textContent = bandLabel(start) + " ×";
+  $("band").setAttribute("aria-label", "Remove confidence filter " + bandLabel(start));
+  restartTable();
+  $("band").focus({preventScroll:true});
+  $("tableTitle").scrollIntoView({block:"center"});
+}
 function results(data, cut) {
+  const pageSize = Number($("size").value);
   const filter = $("filter").value;
   const matches = data.filter(t => {
+    if (band !== null && (t.confidence < band || t.confidence >= band + (view === "routing" ? 1 : 5))) return false;
     const accepted = t.confidence >= cut;
     if (filter === "review") return !accepted;
     if (filter === "auto") return accepted;
@@ -404,25 +573,32 @@ function results(data, cut) {
     const accepted = t.confidence >= cut;
     return `<tr>
       <td>TKT-${String(t.id).padStart(4, "0")}</td>
-      <td><strong>${t.prediction}</strong></td>
-      <td class="${t.correct ? "" : "wrong"}">${t.truth}</td>
-      <td><meter aria-label="Confidence" min="0" max="100" value="${t.confidence}"></meter>${t.confidence}%</td>
+      <td data-label="Predicted "><strong>${t.prediction}</strong></td>
+      <td data-label="Actual " class="${t.correct ? "" : "wrong"}">${t.truth}</td>
+      <td data-label="Confidence "><meter aria-label="Confidence" min="0" max="100" value="${t.confidence}"></meter>${t.confidence}%</td>
       <td>${accepted ? '<span class="tag auto">Auto-routed</span>' : '<span class="tag">Review</span>'}</td>
     </tr>`;
-  }).join("") || '<tr><td colspan="5">No matching tickets. Change the filter or threshold.</td></tr>';
+  }).join("") || '<tr><td colspan="5">No matching tickets. Adjust the filters or threshold.</td></tr>';
+  $("ticketSample").textContent = $("sample").selectedOptions[0].textContent;
   $("summary").textContent = matches.length
     ? `${start+1}–${start+slice.length} of ${number(matches.length)} tickets` : "0 tickets";
   $("prev").disabled = page === 0;
   $("next").disabled = start + pageSize >= matches.length;
 }
+function drawChart() {
+  if (lastPlot) plot(...lastPlot);
+}
+let lastPlot;
 function render() {
   const cut = Number($("threshold").value);
   const [base, after] = cohorts.map(data => metrics(data, cut));
   const selected = Number($("sample").value);
   const m = selected ? after : base;
   dashboard(m, base, after, cut);
-  plot(m, base, after, cut);
+  lastPlot = [m, base, after, cut];
+  drawChart();
   results(cohorts[selected], cut);
+  progress();
 }
 function restartTable() {
   page = 0;
@@ -431,17 +607,135 @@ function restartTable() {
 $("threshold").oninput = restartTable;
 $("sample").onchange = restartTable;
 $("filter").onchange = restartTable;
-$("next").onclick = () => { page++; render(); };
-$("prev").onclick = () => { page--; render(); };
+function movePage(direction) {
+  page += direction;
+  results(cohorts[Number($("sample").value)], Number($("threshold").value));
+  if ($("tableTitle").getBoundingClientRect().top < 0 || document.activeElement.disabled) {
+    $("tableTitle").focus({preventScroll:true});
+    $("tableTitle").scrollIntoView({block:"start"});
+  }
+}
+$("next").onclick = () => movePage(1);
+$("prev").onclick = () => movePage(-1);
 for (const b of document.querySelectorAll("[data-cut]")) {
   b.onclick = () => {
     $("threshold").value = b.dataset.cut;
     restartTable();
   };
 }
-for (const b of document.querySelectorAll("[data-view]")) {
-  b.onclick = () => { view = b.dataset.view; render(); };
+// Narrow screens use the same navigation, with a disclosure and explicit focus return.
+const narrow = matchMedia("(max-width: 960px)");
+const tabs = Array.from(document.querySelectorAll("[data-view]"));
+function menu(open) {
+  $("menu").setAttribute("aria-expanded", String(open));
 }
+function closeMenu() {
+  if ($("drawer").contains(document.activeElement)) $("menu").focus();
+  menu(false);
+}
+$("menu").onclick = () => {
+  const open = $("menu").getAttribute("aria-expanded") !== "true";
+  menu(open);
+  if (open) tabs.find(b => b.dataset.view === view).focus();
+};
+narrow.onchange = () => {
+  if (narrow.matches) closeMenu();
+  else if (document.activeElement === $("menu")) tabs.find(b => b.dataset.view === view).focus();
+};
+function selectView(name, close = true) {
+  if (view !== name) {
+    view = name;
+    clearBand();
+    $("details").open = false;
+    page = 0;
+  }
+  if (close && narrow.matches) closeMenu();
+  render();
+}
+for (const b of tabs) b.onclick = () => selectView(b.dataset.view);
+document.querySelector("nav").onkeydown = event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const i = tabs.indexOf(event.target);
+  const destinations = {ArrowUp:i-1, ArrowDown:i+1, Home:0, End:tabs.length-1};
+  if (!Object.hasOwn(destinations, event.key)) return;
+  event.preventDefault();
+  const next = tabs[(destinations[event.key] + tabs.length) % tabs.length];
+  selectView(next.dataset.view, false);
+  next.focus();
+};
+$("help").onclick = () => $("keys").showModal();
+$("close").onclick = () => $("keys").close();
+document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || $("keys").open) return;
+  const key = event.key;
+  if (key === "Escape") $("plotTip").hidden = true;
+  if (key === "Escape" && narrow.matches && $("menu").getAttribute("aria-expanded") === "true") {
+    closeMenu();
+    $("menu").focus();
+    return;
+  }
+  if (event.target.closest("input,select,textarea,[contenteditable]") || event.repeat) return;
+  if (!["?", "/", "[", "]"].includes(key)) return;
+  event.preventDefault();
+  if (key === "?") $("keys").showModal();
+  else if (key === "/") {
+    if (narrow.matches) closeMenu();
+    $("filter").focus();
+  } else {
+    const i = tabs.findIndex(b => b.dataset.view === view);
+    const next = tabs[(i + (key === "]" ? 1 : -1) + tabs.length) % tabs.length];
+    selectView(next.dataset.view);
+    (narrow.matches ? $("menu") : next).focus();
+  }
+});
+
+const completed = new Set();
+function progress() {
+  if (Number($("threshold").value) > 80) completed.add("tryCut");
+  if ($("filter").value === "error" && $("rows").querySelector("meter")) completed.add("tryErrors");
+  if (view === "drift" && $("sample").value === "1") completed.add("tryDrift");
+  $("progress").textContent = completed.size + " / 3";
+  ["tryCut","tryErrors","tryDrift"].forEach((id, i) => {
+    const done = completed.has(id);
+    $(id).classList.toggle("done", done);
+    $(id).querySelector(".step").textContent = done ? "✓" : i+1;
+    $(id).querySelector(".step").setAttribute("aria-label", done ? "Completed" : "Step " + (i+1));
+  });
+}
+function guide(name, filter, target) {
+  clearBand();
+  page = 0;
+  $("filter").value = filter;
+  selectView(name);
+  $(target).focus({preventScroll:true});
+  $(target).scrollIntoView({block:"center"});
+}
+$("tryCut").onclick = () => {
+  $("threshold").value = "95";
+  guide("routing", "all", "threshold");
+};
+$("tryErrors").onclick = () => {
+  if (!metrics(cohorts[Number($("sample").value)], Number($("threshold").value)).errors) $("threshold").value = "80";
+  guide("routing", "error", "filter");
+};
+$("tryDrift").onclick = () => {
+  $("sample").value = "1";
+  guide("drift", "all", "sample");
+};
+$("density").onclick = () => {
+  const compact = document.body.classList.toggle("compact");
+  $("density").setAttribute("aria-pressed", compact);
+};
+$("size").onchange = restartTable;
+$("band").onclick = () => {
+  clearBand();
+  restartTable();
+  $("filter").focus();
+};
+$("details").onclick = event => {
+  const button = event.target.closest("[data-start]");
+  if (button) drill(Number(button.dataset.start));
+};
 $("theme").onclick = () => {
   const dark = document.documentElement.classList.toggle("dark");
   $("theme").setAttribute("aria-pressed", dark);
@@ -449,11 +743,20 @@ $("theme").onclick = () => {
 $("reset").onclick = () => {
   $("sample").value = "0";
   $("filter").value = "all";
+  $("size").value = "6";
+  document.body.classList.remove("compact");
+  $("density").setAttribute("aria-pressed", "false");
   $("threshold").value = "80";
+  $("details").open = false;
+  $("guide").open = true;
+  clearBand();
+  completed.clear();
   view = "routing";
-  restartTable();
+  page = 0;
+  if (narrow.matches) closeMenu();
+  render();
 };
-new ResizeObserver(render).observe($("plot"));
+new ResizeObserver(drawChart).observe($("plot"));
 render();
 </script>
 </body>

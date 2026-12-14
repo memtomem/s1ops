@@ -289,6 +289,11 @@
         (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
     }
 
+    // The package version beside the name: the served string, or nothing when the answer has none.
+    function versionText(data) {
+      return data && typeof data.version === "string" && data.version ? "v" + data.version : "";
+    }
+
     // Only the latest header request writes (a Refresh can overtake an earlier one).
     let metaSeq = 0;
 
@@ -298,6 +303,7 @@
         const data = await fetchJson("/api/overview");
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = overviewMetaText(data);
+        document.getElementById("brand-version").textContent = versionText(data);
       } catch (err) {
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = `Workspace error: ${err.message}`;

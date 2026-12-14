@@ -304,6 +304,44 @@
       }
     }
 
+    // The workspace files (fileInfo's keys) that /api/overview names no path for.
+    function overviewAbsent(data) {
+      const files = data.files || {};
+      return Object.keys(fileInfo()).filter(k => files[k] === null || files[k] === undefined);
+    }
+
+    // The overview's first card while the workspace lacks a file of the main path (records, then a
+    // fit, then a policy): each missing step in that order with the command that writes its file.
+    // The other files feed one view each; they are counted here and listed under Workspace files.
+    // Static text only: nothing served is interpolated.
+    function nextStepsHtml(absent) {
+      const steps = {
+        records: {title: "Probe a model", why: "Every view reads the records of a model's answers.",
+          cmd: "s1 probe questions.json --states states_local.jsonl --backend <backend> --model <model> --ledger ledger.jsonl --cap-usd <cap> -o records.jsonl"},
+        fits: {title: "Fit a calibration map", why: "Calibration shows the after-fit curve, and a calibrated policy needs it.",
+          cmd: "s1 fit <held-out records> -o fits.json --method temperature"},
+        policy: {title: "Tune a routing policy", why: "The simulator compares against it; drift reports its escalation rate.",
+          cmd: "s1 policy tune records.jsonl -o policy.json --error-budget 0.10"},
+      };
+      const core = Object.keys(steps).filter(k => absent.includes(k));
+      if (!core.length) return "";
+      const optional = absent.length - core.length;
+      const demo = absent.includes("records")
+        ? `<p class="sub">To look around first, write a sample workspace and open it: <code>s1 demo s1-demo</code>, then <code>s1 web --workspace s1-demo</code>.</p>`
+        : "";
+      return `
+        <div class="card next-steps">
+          <h3>Next steps</h3>
+          <p class="sub">Run these in the workspace directory, then press Refresh.</p>
+          <ol>${core.map(k => `
+            <li><strong>${esc(steps[k].title)}</strong> <span class="sub">${esc(steps[k].why)}</span>
+              <code class="next-cmd">${esc(steps[k].cmd)}</code></li>`).join("")}
+          </ol>
+          ${demo}
+          ${optional ? `<p class="sub">${optional} other workspace file${optional === 1 ? " is" : "s are"} missing; each feeds one view (see Workspace files below).</p>` : ""}
+        </div>`;
+    }
+
     // The landing view: what the workspace holds, per group, and which files are missing and what
     // writes them. Counts are workspace-wide; the group filter does not apply here.
     function renderOverview(data) {
@@ -312,7 +350,7 @@
       const keys = Object.keys(info);
       // `files` names each path, null when nothing is there; the file shown is the path's own name.
       const isMissing = k => files[k] === null || files[k] === undefined;
-      const absent = keys.filter(isMissing);
+      const absent = overviewAbsent(data);
       const groups = data.groups || [];
       const groupRows = groups.map(g => `
             <tr>
@@ -357,8 +395,17 @@
     }
 
     async function loadOverview(ctx = {}) {
-      const data = await fetchJson("/api/overview", ctx.signal);
+      let data;
+      try {
+        data = await fetchJson("/api/overview", ctx.signal);
+      } catch (err) {
+        // A failed read leaves no earlier answer's steps on the page (the error card says what failed).
+        if (!isStale(ctx)) document.getElementById("overview-next").innerHTML = "";
+        throw err;
+      }
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
+      // Above the checks, so it is the first thing a new workspace shows.
+      document.getElementById("overview-next").innerHTML = nextStepsHtml(overviewAbsent(data));
     }
 

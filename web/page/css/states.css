@@ -133,3 +133,21 @@
     }
     #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+
+    /* The overview's Next steps card: the main path's missing steps, each with its command. */
+    .next-steps { border-left: 3px solid var(--accent); }
+    .next-steps ol { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 12px; }
+    .next-steps li { line-height: 1.5; }
+    .next-steps li strong { margin-right: 6px; }
+    .next-steps code.next-cmd {
+      display: block;
+      margin-top: 6px;
+      padding: 8px 10px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-family: var(--mono);
+      font-size: var(--fs-sm);
+      overflow-wrap: anywhere;
+      user-select: all;
+    }

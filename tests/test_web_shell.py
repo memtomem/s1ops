@@ -332,6 +332,31 @@ def test_the_overview_names_each_missing_file_and_what_writes_it(tmp_path: Path)
 
 
 @needs_node
+def test_the_overview_leads_with_the_main_paths_missing_steps(tmp_path: Path) -> None:
+    ws = generate_workspace(tmp_path / "ws")
+    client = TestClient(create_app(tmp_path / "ws"))
+    # A complete workspace gets no card.
+    def next_steps() -> str:
+        return _js(f"nextStepsHtml(overviewAbsent({json.dumps(client.get('/api/overview').json())}))")
+
+    assert next_steps() == ""
+    # Without a fit and a policy: those two steps in the path's order, and the other missing file counted.
+    for name in ("fits", "policy", "records_kev"):
+        Path(ws[name]).unlink()
+    card = next_steps()
+    assert "Next steps" in card and "Next steps" not in _js(f"renderOverview({json.dumps(client.get('/api/overview').json())})")
+    assert re.findall(r"<strong>(.*?)</strong>", card) == ["Fit a calibration map", "Tune a routing policy"]
+    assert "s1 fit &lt;held-out records&gt; -o fits.json" in card
+    assert "1 other workspace file is missing" in card and "s1 demo" not in card
+    # Without records: the probe step first, and the demo offered.
+    Path(ws["records"]).unlink()
+    card = next_steps()
+    assert re.findall(r"<strong>(.*?)</strong>", card)[:3] == ["Probe a model", "Fit a calibration map", "Tune a routing policy"]
+    assert "--backend &lt;backend&gt;" in card and "<backend>" not in card
+    assert "<code>s1 demo s1-demo</code>" in card
+
+
+@needs_node
 def test_the_overview_shows_a_present_files_own_name(tmp_path: Path) -> None:
     ws = generate_workspace(tmp_path / "ws")
     data = TestClient(create_app(tmp_path / "ws", records_path=ws["records_categorical"])).get("/api/overview").json()

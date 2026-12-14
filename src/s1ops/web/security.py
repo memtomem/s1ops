@@ -34,6 +34,7 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 
 _SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL | re.IGNORECASE)
 _SCRIPT_OPEN = re.compile(r"<script", re.IGNORECASE)
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 class PageScriptError(ValueError):
@@ -45,9 +46,10 @@ def page_csp(html: str) -> str:
 
     The page is one document with one inline `<script>` (`scripts/build_page.py`); anything else is a
     build error, refused here rather than served with a policy that would block it."""
-    # Tag names are case-insensitive in HTML, so `<SCRIPT src=...>` is a script too; a commented-out tag
-    # is counted as well, which refuses a page that would otherwise pass for one script.
-    scripts = _SCRIPT.findall(html)
+    # Tag names are case-insensitive in HTML, so `<SCRIPT src=...>` is a script too. A tag inside a comment
+    # is counted, which refuses it, but is not the script: a page whose only script is commented out runs
+    # none, so it is refused too.
+    scripts = _SCRIPT.findall(_COMMENT.sub("", html))
     found = len(_SCRIPT_OPEN.findall(html))
     if len(scripts) != 1 or found != 1:
         raise PageScriptError(f"the page must hold exactly one inline <script>, found {found}")

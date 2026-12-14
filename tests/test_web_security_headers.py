@@ -52,6 +52,13 @@ def _once(r) -> dict[str, str]:
     return got
 
 
+def _directives(policy: str) -> dict[str, str]:
+    """A policy's directives by name, each named once (a second one would go unchecked)."""
+    pairs = [d.split(" ", 1) for d in policy.split("; ")]
+    assert len({name for name, _ in pairs}) == len(pairs), policy
+    return dict(pairs)
+
+
 def _script_hash(html: str) -> str:
     script = re.search(r"<script>(.*?)</script>", html, re.DOTALL).group(1)
     return "sha256-" + base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode()
@@ -60,7 +67,7 @@ def _script_hash(html: str) -> str:
 def test_the_page_runs_only_its_own_script(demo) -> None:
     r = TestClient(create_app(workspace_dir=demo), **LOOPBACK).get("/")
     policy = _once(r)["content-security-policy"]
-    directives = dict(d.split(" ", 1) for d in policy.split("; "))
+    directives = _directives(policy)
     assert directives["default-src"] == "'none'"
     assert directives["script-src"] == f"'{_script_hash(r.text)}'"
     assert directives["connect-src"] == "'self'"
@@ -115,7 +122,7 @@ def test_the_registry_page_and_a_project_answer_carry_them_once(tmp_path, demo) 
     client = TestClient(create_projects_app(db), **LOOPBACK)
     for path in ("/p/", "/p/1/"):
         r = client.get(path)
-        directives = dict(d.split(" ", 1) for d in _once(r)["content-security-policy"].split("; "))
+        directives = _directives(_once(r)["content-security-policy"])
         assert directives["script-src"] == f"'{_script_hash(r.text)}'"
     # The project's app adds them and the registry's wrapper adds nothing more.
     assert _once(client.get("/p/1/api/overview"))["content-security-policy"] == API_CSP
@@ -136,6 +143,7 @@ def test_the_committed_page_has_one_inline_script_and_no_inline_handler() -> Non
     '<script src="x.js"></script>',
     '<script>a()</script><SCRIPT src="x.js"></SCRIPT>',
     "<script>a()</script><!-- <script>b()</script> -->",
+    "<!-- <script>a()</script> -->",
 ])
 def test_a_page_that_is_not_one_inline_script_is_refused(html) -> None:
     with pytest.raises(PageScriptError):

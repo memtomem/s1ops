@@ -1,0 +1,92 @@
+name: Community Pages
+
+# Main runs both suites exactly once, at the same SHA as the deployed HTML.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+
+  prepare:
+    needs: [ci, e2e]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'memtomem/s1ops' && github.repository_id == '1432832980' &&
+      github.event.repository.private == false && !github.event.deleted &&
+      needs.ci.result == 'success' && needs.e2e.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact }}
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check public history and package only the reviewed demo
+        id: bundle
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I scripts/community_guard.py
+          echo "artifact=github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          python3 -I scripts/pages_artifact.py "$RUNNER_TEMP/artifact.tar" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: community-pages-production
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    # No checkout, project code, or artifact extraction in the privileged job.
+    steps:
+      - name: Reject stale runs and re-check public visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/memtomem/s1ops --jq 'select(.visibility=="public" and .private==false) | .id')" = 1432832980
+          test "$(gh api repos/memtomem/s1ops/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Publish this run's verified artifact
+        id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.prepare.outputs.artifact }}
+      - name: Compare the live page with the reviewed HTML
+        env:
+          EXPECTED: ${{ needs.prepare.outputs.digest }}
+        run: |
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error --max-time 15 --max-filesize 1048576 \
+              "https://memtomem.github.io/s1ops/?commit=$GITHUB_SHA&attempt=$attempt" -o "$RUNNER_TEMP/live.html" &&
+              [ "$(sha256sum "$RUNNER_TEMP/live.html" | cut -d' ' -f1)" = "$EXPECTED" ]; then
+              echo "Verified live HTML for $GITHUB_SHA"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Published demo does not match the reviewed HTML"
+          exit 1

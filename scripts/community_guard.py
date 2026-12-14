@@ -22,6 +22,8 @@ ADDITIONS = {
     "docs/TRAINING.md",
     "docs/WORKBENCH.md",
     "tests/test_documentation.py",
+    "demo/index.html",
+    "e2e/test_browser_demo.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

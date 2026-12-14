@@ -16,7 +16,7 @@
       border-top: 1px solid var(--border-subtle);
     }
     /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
-    .card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    .card h4.block-head { margin: 20px 0 6px; font-size: var(--fs-ui); font-weight: 600; overflow-wrap: anywhere; }
     /* A card's buttons that open its group in the other views. */
     .group-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 12px; }
     .group-links .sub { margin-right: 2px; }
@@ -29,7 +29,7 @@
       border-radius: 8px;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
-      font-size: 12px;
+      font-size: var(--fs-sm);
     }
     table.facts {
       width: 100%;

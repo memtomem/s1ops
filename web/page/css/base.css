@@ -40,6 +40,12 @@
       --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
       --nav-width: 244px;
+      /* Type scale: every text size of the page is one of these (charts keep their own 10 px). */
+      --fs-xs: 11px;
+      --fs-sm: 12px;
+      --fs-ui: 13px;
+      --fs-body: 14px;
+      --fs-lg: 16px;
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -115,7 +121,7 @@
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
-      font-size: 14px;
+      font-size: var(--fs-body);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -137,7 +143,7 @@
       border-radius: var(--radius-sm);
       font-family: var(--font);
       font-weight: 600;
-      font-size: 13px;
+      font-size: var(--fs-ui);
       cursor: pointer;
       box-shadow: var(--shadow-md);
       transition: top 120ms ease;
@@ -169,13 +175,13 @@
       letter-spacing: -0.02em;
       padding: 4px 10px;
       border-radius: var(--radius-sm);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-xs);
       flex: none;
     }
     .brand h1 {
       margin: 0;
-      font-size: 15px;
+      font-size: var(--fs-lg);
       font-weight: 650;
       letter-spacing: -0.015em;
       color: var(--text);
@@ -186,7 +192,7 @@
       color: var(--muted);
       padding: 1px 8px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 600;
       white-space: nowrap;
       flex: none;
@@ -206,8 +212,8 @@
       min-width: 0;
     }
     .meta-bar {
-      font-family: var(--mono);
-      font-size: 12px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       color: var(--muted);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
@@ -228,7 +234,7 @@
       padding: 6px 12px;
       min-height: 32px;
       font-family: var(--font);
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       font-weight: 550;
       line-height: 1.2;
       cursor: pointer;
@@ -302,7 +308,7 @@
       padding: 8px 10px;
       cursor: pointer;
       font-family: var(--font);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       font-weight: 500;
       line-height: 1.35;
       transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -330,7 +336,7 @@
       border: 1px solid var(--border-subtle);
       color: var(--muted);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -351,7 +357,7 @@
       margin: 14px 8px 4px;
       padding: 10px 4px 0;
       border-top: 1px solid var(--border-subtle);
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 650;
       letter-spacing: 0.015em;
       color: var(--muted);
@@ -373,11 +379,12 @@
       box-shadow: var(--shadow-xs);
     }
     .filter-bar label {
-      font-size: 11.5px;
-      font-weight: 550;
+      font-size: var(--fs-sm);
+      font-weight: 600;
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .filter-bar select {
       flex: 0 1 240px;
@@ -387,7 +394,7 @@
     .filter-bar .filter-note {
       flex: 1 1 150px;
       min-width: 0;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       color: var(--muted);
       line-height: 1.35;
     }
@@ -398,9 +405,9 @@
       max-width: 100%;
       overflow-wrap: anywhere;
       margin-left: auto;
-      font-size: 11px;
+      font-size: var(--fs-xs);
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
@@ -421,7 +428,7 @@
     /* What a page shows around its views follows its scope (`applyScope`): a project's page names its
        project in the header, and a registry's list has no views to pick from and no groups. A rule here
        rather than a `hidden` attribute, which loses to these elements' own `display`. */
-    .project-tools { display: none; align-items: center; gap: 10px; min-width: 0; font-size: 12.5px; }
+    .project-tools { display: none; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-ui); }
     .project-tools a {
       color: var(--accent);
       font-weight: 550;
@@ -445,7 +452,7 @@
     /* A registry's list: the form that adds a project, the one line every change's outcome is
        written to, and the two dialogs a row's Rename and Remove open. */
     .project-form .project-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; align-items: center; margin-bottom: 14px; }
-    .project-form label { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+    .project-form label { font-size: var(--fs-ui); font-weight: 500; color: var(--muted); }
     .project-form input[type="text"] {
       background: var(--panel);
       color: var(--text);
@@ -453,7 +460,7 @@
       border-radius: var(--radius-sm);
       padding: 7px 10px;
       min-height: 34px;
-      font-size: 13px;
+      font-size: var(--fs-ui);
       font-family: var(--mono);
       min-width: 0;
       width: 100%;
@@ -517,7 +524,7 @@
       overflow-y: auto;
       background: var(--panel);
       border-top: 1px solid var(--border);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       overflow-wrap: anywhere;
     }
     /* A window too short to show a row between the bar above and the line: there the line does not
@@ -545,8 +552,8 @@
       backdrop-filter: blur(3px);
       -webkit-backdrop-filter: blur(3px);
     }
-    dialog.project-dialog h3 { margin: 0 0 8px; font-size: 16px; font-weight: 650; }
-    dialog.project-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+    dialog.project-dialog h3 { margin: 0 0 8px; font-size: var(--fs-lg); font-weight: 650; }
+    dialog.project-dialog p { margin: 0 0 14px; font-size: var(--fs-ui); color: var(--muted); overflow-wrap: anywhere; }
     @media (max-width: 560px) {
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
       /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
@@ -582,7 +589,7 @@
     }
     .card h2, .card h3 {
       margin: 0 0 12px 0;
-      font-size: 15.5px;
+      font-size: var(--fs-lg);
       font-weight: 650;
       letter-spacing: -0.015em;
       color: var(--text);
@@ -600,7 +607,7 @@
       min-width: 0;
     }
     .kpi {
-      font-family: var(--mono);
+      font-family: var(--font);
       font-size: clamp(17px, 1.55vw, 22px);
       font-weight: 700;
       line-height: 1.25;
@@ -611,13 +618,14 @@
       color: var(--text);
     }
     .kpi .sub {
-      font-family: var(--mono);
+      font-family: var(--font);
       font-weight: 500;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
     }
     .sub {
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       color: var(--muted);
       line-height: 1.5;
     }
@@ -627,13 +635,16 @@
       gap: 4px;
       padding: 2px 8px;
       border-radius: 5px;
-      font-family: var(--mono);
-      font-size: 11px;
+      font-family: var(--font);
+      font-size: var(--fs-xs);
       font-weight: 600;
       line-height: 1.45;
       border: 1px solid transparent;
       vertical-align: middle;
+      font-variant-numeric: tabular-nums;
     }
+    /* A card's heading names its group, question or checkpoint by id: ids stay in the code face. */
+    h3 > .badge { font-family: var(--mono); }
     .badge-ok {
       background: color-mix(in srgb, var(--ok) 13%, transparent);
       border-color: color-mix(in srgb, var(--ok) 28%, transparent);
@@ -662,7 +673,7 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: var(--fs-ui);
     }
     th, td {
       text-align: left;
@@ -677,10 +688,10 @@
       background: var(--panel-alt);
       color: var(--muted);
       font-weight: 600;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       border-bottom: 1px solid var(--border);
     }
-    td.mono { font-family: var(--mono); font-size: 12.5px; }
+    td.mono { font-family: var(--mono); font-size: var(--fs-ui); }
     .controls {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
@@ -707,11 +718,12 @@
       max-width: 100%;
     }
     .control-group label {
-      font-size: 11.5px;
-      font-weight: 550;
+      font-size: var(--fs-sm);
+      font-weight: 600;
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       line-height: 1.3;
+      font-variant-numeric: tabular-nums;
     }
     .control-group label span {
       color: var(--accent);
@@ -769,10 +781,11 @@
       padding: 6px 10px;
       min-height: 34px;
       border-radius: var(--radius-sm);
-      font-family: var(--mono);
-      font-size: 12.5px;
+      font-family: var(--font);
+      font-size: var(--fs-ui);
       max-width: 100%;
       transition: border-color 140ms ease, box-shadow 140ms ease;
+      font-variant-numeric: tabular-nums;
     }
     select:hover:not(:disabled), input[type="number"]:hover:not(:disabled) {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
@@ -788,8 +801,8 @@
       border-radius: 8px;
       overflow: hidden;
       margin: 14px 0 16px;
-      font-family: var(--mono);
-      font-size: 12px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       font-weight: 650;
       font-variant-numeric: tabular-nums;
       border: 1px solid var(--border);

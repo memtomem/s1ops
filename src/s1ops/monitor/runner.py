@@ -436,13 +436,19 @@ def _answered_record(envelope: Mapping[str, Any], resp: BackendResponse, primiti
     """The record of an answer, or `None` when it cannot be one: a `model_served` that is not a model name
     (`MODEL_NAME`, which `None` is not), a `latency_ms` that is not a finite number >= 0 (`build_record`'s
     rules; the reader checks neither), or a record no reader would take. Only the answer keys are copied,
-    so nothing a backend returns can set `state`, an identity field or a `label`."""
+    so nothing a backend returns can set `state`, an identity field or a `label`, and `probabilities` is
+    copied into a mapping of the record's own, so a backend that reuses its mapping cannot change a record
+    it already returned."""
     model = resp.model_served
     if not isinstance(model, str) or not MODEL_NAME.fullmatch(model) or not _latency_ok(resp.latency_ms):
         return None
     if not isinstance(resp.answer, Mapping):
         return None
     answer = {key: value for key, value in resp.answer.items() if key in ANSWER_KEYS[primitive]}
+    if isinstance(answer.get("probabilities"), Mapping):
+        # A copy, read once: the backend's own mapping may be reused and changed by a later call, which
+        # would change this record after it was read back (#235).
+        answer["probabilities"] = dict(answer["probabilities"].items())
     record = {**envelope, "model_served": resp.model_served, "latency_ms": resp.latency_ms, **answer, **tail}
     return record if _readable(record) else None
 

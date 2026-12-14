@@ -66,6 +66,8 @@ packages = ["src/s1ops", "src/s1"]
 # community files (CLA, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT) stay in the repository.
 # Hatch still adds .gitignore and PKG-INFO; scripts/release_check.py checks the result.
 [tool.hatch.build.targets.sdist]
+# The unanchored README.md pattern also matches the repository-only docs index.
+exclude = ["/docs/README.md"]
 include = [
     "src",
     "tests",

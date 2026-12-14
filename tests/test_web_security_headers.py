@@ -144,8 +144,15 @@ def test_the_committed_page_has_one_inline_script_and_no_inline_handler() -> Non
     '<script src="x.js"></script>',
     '<script>a()</script><SCRIPT src="x.js"></SCRIPT>',
     "<!-- <script>a()</script> -->",
-    "<style>/* <script>a()</script> */</style>",
     "<script type=module>a()</script>",
+    # Round 5: shapes a browser reads differently from a pattern or from Python's HTML parser.
+    "<script>a()</script><svg><style><script>b()</script></style></svg>",
+    "<script/>a()</script>",
+    "<script>a()",
+    '<script>const s="<!--<script></script>-->";a()</script>',
+    "<script>a()</script/><script>b()</script>",
+    '<script>const m = "<!-- x -->";</script>',
+    "<!-- <script>b()</script> --><script>a()</script>",
 ])
 def test_a_page_that_is_not_one_inline_script_is_refused(html) -> None:
     with pytest.raises(PageScriptError):
@@ -153,14 +160,13 @@ def test_a_page_that_is_not_one_inline_script_is_refused(html) -> None:
 
 
 def test_the_hash_is_of_the_script_as_written() -> None:
-    # A comment marker inside the script is part of the script: the browser hashes it, so must we.
-    script = 'const marker = "<!-- example -->";'
-    policy = _directives(page_csp(f"<!-- a note --><p>x</p><script>{script}</script>"))
+    script = 'const re = /a<\\/b/; if (a < b && c > d) f("</ script>");'
+    policy = _directives(page_csp(f"<p>x</p><script>{script}</script>"))
     assert policy["script-src"] == "'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode() + "'"
 
 
-@pytest.mark.parametrize("before", ['<style>.e::before{content:"<!--"}</style>', '<p title="<!--">x</p>', "<!-- a note -->", "<!-- <script>b()</script> -->"])
-def test_a_comment_marker_outside_a_comment_is_not_one(before) -> None:
+@pytest.mark.parametrize("before", ['<style>.e::before{content:"<!-- -->"}</style>', "<!-- a note -->", "<p>a</p>\n"])
+def test_a_closed_comment_or_markup_before_the_script_is_accepted(before) -> None:
     assert _directives(page_csp(f"{before}<script>run()</script>"))["script-src"] == "'sha256-" + base64.b64encode(hashlib.sha256(b"run()").digest()).decode() + "'"
 
 

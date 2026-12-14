@@ -15,8 +15,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from html.parser import HTMLParser
-
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
@@ -34,33 +32,6 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 
 
 
-class _Scripts(HTMLParser):
-    """Every `<script>` element of a page, its attributes and its text as written. The standard parser
-    knows the contexts a pattern does not: a comment, an attribute value, `<style>` text."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=False)
-        self.found: list[tuple[list[tuple[str, str | None]], list[str]]] = []
-        self._open: list[str] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "script":
-            self._open = []
-            self.found.append((attrs, self._open))
-
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "script":
-            self.found.append((attrs, []))
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "script":
-            self._open = None
-
-    def handle_data(self, data: str) -> None:
-        if self._open is not None:
-            self._open.append(data)
-
-
 class PageScriptError(ValueError):
     pass
 
@@ -70,12 +41,20 @@ def page_csp(html: str) -> str:
 
     The page is one document with one inline `<script>` (`scripts/build_page.py`); anything else is a
     build error, refused here rather than served with a policy that would block it."""
-    parser = _Scripts()
-    parser.feed(html)
-    parser.close()
-    if len(parser.found) != 1 or parser.found[0][0]:
-        raise PageScriptError(f"the page must hold exactly one inline <script> with no attributes, found {len(parser.found)}")
-    script = "".join(parser.found[0][1])
+    # Not an HTML parser: a page the browser could read another way is refused instead. The one
+    # `<script>` opens and closes exactly so; no other `<script` appears anywhere (in any case, in SVG or
+    # `<style>` text or a comment); the script holds no `<!--`, which changes how a browser finds its end;
+    # and no comment is open where it starts. A false refusal is a build error, never a page whose hash
+    # differs from the script the browser runs, or that runs a second one. (A lone script that does not run
+    # at all, inside `<style>` text say, gets a policy naming it and is a broken page the e2e suite shows.)
+    lower = html.lower()
+    start, end = lower.find("<script"), lower.find("</script")
+    if lower.count("<script") != 1 or lower.count("</script") != 1 or html[start : start + 8] != "<script>" or html[end : end + 9] != "</script>" or end < start:
+        raise PageScriptError("the page must hold exactly one <script>...</script>, written so, and no other <script")
+    script = html[start + 8 : end]
+    before = html[:start]
+    if "<!--" in script or before.rfind("<!--") > before.rfind("-->"):
+        raise PageScriptError("the page's <script> must not hold a comment marker or start inside a comment")
     digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
     return "; ".join([
         "default-src 'none'",

@@ -1665,6 +1665,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
     import uvicorn
 
     from s1ops.web.app import create_app
+    from s1ops.web.security import SecurityHeaders
 
     if args.sheet is not None:
         # The sheet holds state text, which `/api/sheet` serves to loopback requests only; any other
@@ -1685,7 +1686,8 @@ def _cmd_web(args: argparse.Namespace) -> int:
         policy_path=args.policy,
         canary_records_path=args.canary,
     )
-    uvicorn.run(app, host=args.host, port=args.port)
+    # Outermost, so a 500, which is written outside every middleware, carries the headers too.
+    uvicorn.run(SecurityHeaders(app), host=args.host, port=args.port)
     return 0
 
 

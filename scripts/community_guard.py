@@ -13,6 +13,23 @@ ADDITIONS = {
     "scripts/community_guard.py",
     "tests/test_community_guard.py",
     "docs/COMMUNITY_RELEASE.md",
+    # v0.19.0 web A1 (PR #240): the workbench's security headers.
+    "src/s1ops/web/security.py",
+    "tests/test_web_security_headers.py",
+    "docs/README.md",
+    "docs/CLI.md",
+    "docs/CONCEPTS.md",
+    "docs/PROBES.md",
+    "docs/PYTHON.md",
+    "docs/REFERENCE.md",
+    "docs/TRAINING.md",
+    "docs/WORKBENCH.md",
+    "tests/test_documentation.py",
+    "demo/index.html",
+    "e2e/test_browser_demo.py",
+    ".github/workflows/pages.yml",
+    "scripts/pages_artifact.py",
+    "e2e/test_pages_artifact.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

@@ -35,13 +35,13 @@
     - GitHub environment `testpypi`, `pypi` 생성
     - TestPyPI·PyPI의 **기존** `s1ops` 프로젝트(yank된 0.0.1이 있으므로 pending publisher가 아님) → Manage → Publishing에서 GitHub publisher 추가: owner `memtomem`, repository `s1ops`, workflow `release.yml`, environment `testpypi` / `pypi`
   - 릴리스 절차: `vX.Y.Z` 태그 push → 저장소 쓰기 권한이 있는 계정으로 인증한 `gh`로 `gh workflow run release.yml --ref vX.Y.Z -f index=testpypi` (`--ref`는 태그 이름도 받음). TestPyPI로 먼저 확인한 뒤 PyPI. 실패한 run을 publish job만 재실행하면 이전에 검증된 artifact를 다시 올림 (현재 태그를 새로 검증하지 않음)
-  - 릴리스 노트: 버전 bump PR 본문에 적음. README `## Stability`가 약속하는 대로, Quickstart의 CLI 파이프라인·SDK·`DecisionGate`·레코드/`fits.json`/`policy.json` 형식의 호환성 변경과 이전 reader가 거부하게 되는 형식을 반드시 적음 (beta 목록의 기능은 예외)
+  - 버전 변경 PR 본문에 릴리스 노트를 작성한다. [안정성 정책](REFERENCE.md#stability)에 따라 [CLI 가이드](CLI.md)의 명령어, Python SDK, `DecisionGate`, 레코드·`fits.json`·`policy.json` 형식의 호환성을 깨는 변경이나 이전 버전에서 읽을 수 없는 파일 형식을 명시한다. 정책에 베타로 명시된 기능은 예외다.
   - [x] 첫 실제 릴리스 준비 (2026-10-25 소유자 결정: 패키지만 먼저 공개, 저장소는 비공개 유지. 버전은 0.2.0 대신 0.0.2로 결정. `v0.2.0` 태그로 한 TestPyPI 시도는 publisher 불일치로 업로드 전에 실패해 아무것도 공개되지 않음):
     - 데모 생성기를 패키지로 옮겨 `s1 demo OUT_DIR [--seed N]` 추가 (새 디렉터리나 빈 디렉터리에만 씀, `--force` 없음). `release_check.py`가 wheel·sdist 설치본에서 `s1 demo` + lint까지 실행
     - README를 PyPI용으로 재작성: `pip install s1ops` → `s1 demo` → 파이프라인. 저장소·`docs/` 링크, Mermaid, `$...$` 수식 제거 (PyPI는 렌더링하지 않음)
     - `[project.urls]` 제거, `release_check.py`가 METADATA·PKG-INFO에 `memtomem/s1ops`가 없는지 검사 (2026-11-23 공개 후 `[project.urls]` 복원, 검사 제거)
   - [x] 저장소 공개 시 (2026-11-23, `chore/public-urls`): `release.yml`의 `attestations: false`와 `release_check.py`의 저장소 이름 검사(`check_no_repo_identity`) 제거, `[project.urls]` 복원, `docs/*.md`의 로컬 경로 정리
-    - [x] 공개 전 준비 (2026-11-23, `chore/public-prep`): 추적 파일의 로컬 경로·비공개 저장소 이름 정리(`tests/test_public_tree.py`가 고정), `CLA.md`·`CONTRIBUTING.md`·`SECURITY.md`·`CODE_OF_CONDUCT.md`, README `## Stability`·`## License`·beta 표시, classifier `4 - Beta`. 라이선스는 Apache-2.0 그대로(소유자 결정)
+    - [x] 공개 전 준비 (2026-11-23, `chore/public-prep`): 추적 파일의 로컬 경로·비공개 저장소 이름 정리(`tests/test_public_tree.py`가 고정), `CLA.md`·`CONTRIBUTING.md`·`SECURITY.md`·`CODE_OF_CONDUCT.md`, 당시 README에 안정성 정책·라이선스·베타 여부 표시, classifier `4 - Beta`. 라이선스는 Apache-2.0 그대로(소유자 결정)
     - [x] 전환 전 Git 밖 자료(이슈·PR·댓글과 편집 이력, Actions 로그·artifact) 점검: 시크릿 0, 이슈 본문의 비공개 저장소 이름은 소유자 결정으로 그대로 → 2026-11-23 가시성 전환 → 나머지 항목(위). 비공개 저장소의 Actions가 결제 문제로 막혀 있어 전환 후 CI를 돌림
 
 ---

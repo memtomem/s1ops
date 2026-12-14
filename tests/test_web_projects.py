@@ -20,13 +20,20 @@ from s1ops.cli import main as cli_main
 from s1ops.demo import generate_workspace
 from s1ops.web import projects as web_projects
 from s1ops.web.app import STATIC_DIR, create_app
+from s1ops.web.security import SECURITY_HEADERS
 from s1ops.web.projects import NO_FRAMES, PREFIX_REFUSED, REGISTRY_REFUSED, create_projects_app
 from tests.test_web_render import _all_functions, _node
 from tests.test_web_sheet import LOOPBACK
 
 PAGE = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 HOSTILE = "\"'><img src=x onerror=alert(1)>"
-FRAMES = {"content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY"}
+# Every response; the page's own policy differs from the others' but refuses frames as well (`framed`).
+FRAMES = {"x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer"}
+
+
+def framed(headers) -> bool:
+    policy = headers.get("content-security-policy", "")
+    return FRAMES.items() <= dict(headers).items() and "frame-ancestors 'none'" in policy.split("; ")
 BIG = ("9007199254740992", "9007199254740993", "9223372036854775807")
 
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the page's functions")
@@ -333,7 +340,7 @@ def test_a_bug_while_making_the_inner_app_stays_a_500_and_is_not_framed_either(m
 
     monkeypatch.setattr(web_projects, "create_app", broken)
     r = TestClient(create_projects_app(made["db"]), raise_server_exceptions=False, **LOOPBACK).get("/p/1/api/overview")
-    assert r.status_code == 500 and FRAMES.items() <= dict(r.headers).items()
+    assert r.status_code == 500 and framed(r.headers)
 
 
 def test_an_inner_app_that_fails_after_it_began_to_answer_sends_one_framed_start(made, monkeypatch) -> None:
@@ -465,7 +472,7 @@ def test_a_request_that_is_not_this_computers_is_refused_before_anything_is_read
     for address in ADDRESSES:
         r = client.get(address, headers=headers, follow_redirects=False)
         assert (r.status_code, r.json()) == (403, {"detail": REGISTRY_REFUSED}), address
-        assert FRAMES.items() <= dict(r.headers).items()
+        assert framed(r.headers)
     # Not a refusal after a look: a guard behind the routes would have read the registry by now.
     assert spies == []
 
@@ -495,10 +502,10 @@ def test_every_response_refuses_to_be_framed(made) -> None:
                         ("POST", "/p/1/"), ("GET", "/nothing"), ("GET", "/p/%31/")]:
         r = client.request(method, url, follow_redirects=False)
         seen[r.status_code] = seen.get(r.status_code, 0) + 1
-        assert FRAMES.items() <= dict(r.headers).items(), (method, url)
+        assert framed(r.headers), (method, url)
         assert [v for k, v in r.headers.multi_items() if k == "x-frame-options"] == ["DENY"], (method, url)
     assert set(seen) == {200, 307, 404, 405, 422}
-    assert NO_FRAMES == tuple((k.encode(), v.encode()) for k, v in FRAMES.items())
+    assert NO_FRAMES == SECURITY_HEADERS
 
 
 def test_a_server_prefix_is_refused_and_a_loopback_request_alone_is_told_so(made, spies) -> None:
@@ -530,7 +537,8 @@ def test_the_workspace_app_has_none_of_these_addresses(demo) -> None:
     client = TestClient(create_app(workspace_dir=demo), **LOOPBACK)
     for url in ("/p/", "/p/1/", "/p/1/api/overview", "/api/registry/projects"):
         assert client.get(url).status_code == 404, url
-    assert "x-frame-options" not in client.get("/").headers
+    # The workspace app refuses frames on its own too (`security.SecurityHeaders`), once.
+    assert [v for k, v in client.get("/").headers.multi_items() if k == "x-frame-options"] == ["DENY"]
 
 
 # --- s1 web --db -------------------------------------------------------------------------------------

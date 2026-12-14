@@ -62,7 +62,8 @@ e2e = [
 packages = ["src/s1ops", "src/s1"]
 
 # Explicit list: the package ships the code, its tests, the web page's sources (web/page, with
-# scripts/build_page.py, which a test runs), README and LICENSE; CLAUDE.md, docs/ and the
+# scripts/build_page.py, which a test runs), README, the user guide (docs/guide, whose examples tests
+# read) and LICENSE; CLAUDE.md, the rest of docs/ and the
 # community files (CLA, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT) stay in the repository.
 # Hatch still adds .gitignore and PKG-INFO; scripts/release_check.py checks the result.
 [tool.hatch.build.targets.sdist]
@@ -74,6 +75,7 @@ include = [
     "scripts/build_page.py",
     "web/page",
     "README.md",
+    "docs/guide",
     "LICENSE",
     "pyproject.toml",
 ]

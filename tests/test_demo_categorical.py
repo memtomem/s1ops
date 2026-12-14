@@ -1,4 +1,4 @@
-"""The demo's choice and score folds (#16): artifacts the README's commands reproduce, routed like
+"""The demo's choice and score folds (#16): artifacts the Getting Started guide's commands reproduce, routed like
 the gate, generated without touching any noul file."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from s1ops.runtime.gate import DecisionGate
 from test_demo import _load, _strip_clock, _workspace
 
 CHOICE, SCORE = "q-a70bd97f0b7f1055", "q-5c05e56162b3eaa0"
-README = Path(__file__).resolve().parents[1] / "README.md"
+GUIDE = Path(__file__).resolve().parents[1] / "docs" / "guide" / "getting-started.md"
 
 # Every noul-era file as main @ 04e23a8 generated it, clock keys stripped and floats cut to 12
 # significant digits: calibrated values come out of libm, whose last bits differ between macOS and
@@ -141,7 +141,7 @@ def test_the_readme_commands_reproduce_the_artifacts(ws, tmp_path: Path, capsys)
     ],
 )
 def test_the_readme_gate_examples(ws, question: str, probs: str, action: str, capsys) -> None:
-    readme = README.read_text()
+    readme = GUIDE.read_text()
     assert f"--question {question} --model jev-1.13.0" in readme and f"--probs '{probs}'   # {action}" in readme
     args = ["gate", ws["policy_categorical"], "--fit", ws["fits_categorical"], "--question", question, "--model", "jev-1.13.0", "--probs", probs]
     assert cli_main(args) == 0

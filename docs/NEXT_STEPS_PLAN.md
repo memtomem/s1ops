@@ -35,7 +35,7 @@
     - GitHub environment `testpypi`, `pypi` 생성
     - TestPyPI·PyPI의 **기존** `s1ops` 프로젝트(yank된 0.0.1이 있으므로 pending publisher가 아님) → Manage → Publishing에서 GitHub publisher 추가: owner `memtomem`, repository `s1ops`, workflow `release.yml`, environment `testpypi` / `pypi`
   - 릴리스 절차: `vX.Y.Z` 태그 push → 저장소 쓰기 권한이 있는 계정으로 인증한 `gh`로 `gh workflow run release.yml --ref vX.Y.Z -f index=testpypi` (`--ref`는 태그 이름도 받음). TestPyPI로 먼저 확인한 뒤 PyPI. 실패한 run을 publish job만 재실행하면 이전에 검증된 artifact를 다시 올림 (현재 태그를 새로 검증하지 않음)
-  - 릴리스 노트: 버전 bump PR 본문에 적음. README `## Stability`가 약속하는 대로, Quickstart의 CLI 파이프라인·SDK·`DecisionGate`·레코드/`fits.json`/`policy.json` 형식의 호환성 변경과 이전 reader가 거부하게 되는 형식을 반드시 적음 (beta 목록의 기능은 예외)
+  - 릴리스 노트: 버전 bump PR 본문에 적음. `docs/guide/reference.md`의 `## Stability`가 약속하는 대로, Getting Started의 CLI 파이프라인·SDK·`DecisionGate`·레코드/`fits.json`/`policy.json` 형식의 호환성 변경과 이전 reader가 거부하게 되는 형식을 반드시 적음 (beta 목록의 기능은 예외)
   - [x] 첫 실제 릴리스 준비 (2026-10-25 소유자 결정: 패키지만 먼저 공개, 저장소는 비공개 유지. 버전은 0.2.0 대신 0.0.2로 결정. `v0.2.0` 태그로 한 TestPyPI 시도는 publisher 불일치로 업로드 전에 실패해 아무것도 공개되지 않음):
     - 데모 생성기를 패키지로 옮겨 `s1 demo OUT_DIR [--seed N]` 추가 (새 디렉터리나 빈 디렉터리에만 씀, `--force` 없음). `release_check.py`가 wheel·sdist 설치본에서 `s1 demo` + lint까지 실행
     - README를 PyPI용으로 재작성: `pip install s1ops` → `s1 demo` → 파이프라인. 저장소·`docs/` 링크, Mermaid, `$...$` 수식 제거 (PyPI는 렌더링하지 않음)

@@ -32,20 +32,20 @@ No linter or type checker is configured. CI runs the locked suite on Python 3.11
 - `src/s1ops/cli.py` — every `s1` subcommand, in one argparse file.
 - `src/s1ops/web/` — the local web workbench (`s1 web`); the page is `web/static/index.html`.
 - `tests/` — the suite; fixtures build their workspace with `s1ops.demo.generate_workspace` into `tmp_path`.
-- `docs/` — design notes (in Korean).
+- `docs/` — the user guide (`docs/guide/`), [Development](docs/development.md) notes, and design notes (in Korean); [docs/index.md](docs/index.md) indexes them.
 
 ## Pull Request Guidelines
 
 1. Create a feature branch from `main`.
 2. Keep changes focused: one feature or fix per pull request.
 3. Add tests for new behavior. A new CLI argument needs `help=`; a user-facing failure is one
-   `s1: <message>` line with the exit code listed in README's *CLI Exit Codes*.
+   `s1: <message>` line with the exit code listed in the [Reference](docs/guide/reference.md#cli-exit-codes).
 4. Make sure `uv run pytest` passes.
 5. Write a commit message that says why, in the Conventional Commits form the history uses
    (`feat(web): ...`, `fix(registry): ...`).
 6. Sign the CLA on your first pull request (see below).
 
-Features marked **beta** in README's *Stability* section can still change shape; if your change
+Features marked **beta** in the [Stability](docs/guide/reference.md#stability) section can still change shape; if your change
 touches one, say so in the pull request.
 
 ## Contributor License Agreement (CLA)

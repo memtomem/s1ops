@@ -471,9 +471,8 @@ def test_a_malformed_split_is_refused_before_anything_is_sent(bad) -> None:
     ],
 )
 def test_the_readme_recipe_builds_rows_from_the_manifest(tmp_path: Path, monkeypatch, shape) -> None:
-    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
-    section = readme.split("## Fine-Tuning Around an External Trainer", 1)[1]
-    recipe = re.search(r"```python\n(.*?)```", section, re.S).group(1)
+    guide = (Path(__file__).parent.parent / "docs" / "guide" / "fine-tuning.md").read_text(encoding="utf-8")
+    recipe = re.search(r"```python\n(.*?)```", guide, re.S).group(1)
     question = {"type": "noul", "instructions": "Is this urgent?", "x-s1-lint": {"ignore": ["JL012"]}}
     (tmp_path / "questions.json").write_text(json.dumps(shape(question)), encoding="utf-8")
     states = tmp_path / "states_local.jsonl"

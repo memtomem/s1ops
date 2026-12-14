@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from s1ops import registry
 from s1ops.cli import main as cli_main
 from s1ops.web.app import STATIC_DIR, create_app
+from s1ops.web.security import SECURITY_HEADERS
 from s1ops.web.projects import (
     ADD_SHAPE,
     BODY_MAX,
@@ -39,7 +40,7 @@ HOST = "127.0.0.1:8765"
 ORIGIN = "http://" + HOST
 JSON = (("content-type", "application/json"),)
 OWN = (("origin", ORIGIN), ("sec-fetch-site", "same-origin"))
-FRAMES = {"content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY"}
+FRAMES = {k.decode(): v.decode() for k, v in SECURITY_HEADERS}
 LIST, ONE = "/api/registry/projects", "/api/registry/projects/1"
 WRITES = ("add_project", "rename_project", "remove_project")
 BACKSLASH = chr(92)

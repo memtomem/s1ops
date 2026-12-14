@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  # pages.yml calls this suite once for each push to main.
   pull_request:
   workflow_dispatch:
   # release.yml runs this same matrix on the commit it is about to publish.

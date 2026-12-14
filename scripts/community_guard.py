@@ -24,6 +24,9 @@ ADDITIONS = {
     "tests/test_documentation.py",
     "demo/index.html",
     "e2e/test_browser_demo.py",
+    ".github/workflows/pages.yml",
+    "scripts/pages_artifact.py",
+    "e2e/test_pages_artifact.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

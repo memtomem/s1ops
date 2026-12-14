@@ -16,12 +16,29 @@ The manual release workflow is limited to this public repository and tags on com
 
 ## Browser demo
 
-The [demo](https://memtomem.github.io/s1ops/) uses a separate GitHub Pages branch, `gh-pages`.
-It contains only `index.html` (byte-for-byte from [demo/index.html](../demo/index.html)) and an empty
-`.nojekyll`. Publish those two files from a reviewed Community commit with no source branch ancestry.
-A package release or a push to `main` does not update the demo.
+[Community Pages](../.github/workflows/pages.yml) runs the existing CI and browser suites on
+each push to `main`. Both must pass on the same commit before packaging. Pull requests run the
+checks without deploying. Package releases keep their own workflow.
 
-When changing JavaScript, update the SHA-256 in the HTML content security policy to match the exact
-UTF-8 bytes between the script tags, including line breaks. Run `pytest e2e/test_browser_demo.py`
-with the browser dependencies installed. Review the two-file inventory and compare the served HTML
-with the source after deployment.
+The [live demo](https://memtomem.github.io/s1ops/) uses the GitHub Actions publishing source.
+The `github-pages` environment allows only the `main` branch. The old `gh-pages` branch is inactive.
+A fresh read-only job checks the public history and creates a tar containing exactly the reviewed
+[demo HTML](../demo/index.html) as `index.html` and an empty `.nojekyll`. The deployment job has
+no checkout. It checks that the commit is still current, publishes the artifact from that run,
+and compares the live response with the reviewed SHA-256.
+
+### Changing the demo
+
+1. Review all HTML, comments, styles and scripts for public use. Keep synthetic data in the page.
+   Do not add external resources, network calls or additional files to `demo/`.
+2. If JavaScript changes, update the CSP script hash using the exact UTF-8 bytes between the
+   script tags, including line breaks. After reviewing the complete file, run
+   `shasum -a 256 demo/index.html` and update `REVIEWED_HTML` in
+   [the packager](../scripts/pages_artifact.py) in the same PR.
+3. Run `uv run --locked --group e2e pytest e2e/test_pages_artifact.py e2e/test_browser_demo.py`
+   with the browser dependencies installed. Confirm the deployed digest in the workflow log.
+
+If a run fails before publication, the previous site stays in place. For a transient failure,
+rerun the workflow for the current main commit. If the live comparison fails, check the published
+site and the deployment log. To restore a known version, revert the demo and its digest together
+through a reviewed PR.

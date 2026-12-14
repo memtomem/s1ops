@@ -294,8 +294,15 @@ def test_a_chart_downloads_as_a_standalone_svg_and_png(page, workbench: str, sch
 
 
 def test_a_failure_in_the_startup_code_is_said_and_can_be_dismissed(page, workbench: str) -> None:
-    # The startup code fails before it wires the page's other buttons; the banner's own still work.
-    page.add_init_script("window.ResizeObserver = undefined;")
+    # The page's first wiring (the simulator's controls, before the shell's startup code) fails; the
+    # failure is still said, and the banner's own buttons still work.
+    page.add_init_script("""
+        const byId = Document.prototype.getElementById;
+        Document.prototype.getElementById = function (id) {
+            if (id === "inp-tau-low") throw new Error("an early failure");
+            return byId.call(this, id);
+        };
+    """)
     page.goto(f"{workbench}/#overview")
     banner = page.locator("#page-failure")
     banner.wait_for(state="visible")
@@ -303,16 +310,22 @@ def test_a_failure_in_the_startup_code_is_said_and_can_be_dismissed(page, workbe
     assert banner.is_hidden()
 
 
-def test_the_banner_leaves_a_registry_result_line_in_view(page, registry_server: str) -> None:
-    page.set_viewport_size({"width": 400, "height": 700})
+@pytest.mark.parametrize("size", [(400, 700), (320, 320)])
+def test_the_banner_leaves_a_registry_result_line_in_view(page, registry_server: str, size) -> None:
+    w, h = size
+    page.set_viewport_size({"width": w, "height": h})
     page.goto(f"{registry_server}/p/")
     _settled(page, CONTAINER["projects"])
-    page.evaluate("() => { setTimeout(() => { throw new Error('x'.repeat(5000)); }); }")
+    page.evaluate("() => { setTimeout(() => { throw new Error('\u5bbd'.repeat(5000)); }); }")
     banner = page.locator("#page-failure")
     banner.wait_for(state="visible")
-    b, r = banner.bounding_box(), page.locator("#projects-result").bounding_box()
-    assert b["y"] + b["height"] <= r["y"], (b, r)
-    assert b["y"] >= 0, b
+    b = banner.bounding_box()
+    # Inside the window, and above the result line where that line sticks (it does not at 320 high).
+    assert b["y"] >= 0 and b["y"] + b["height"] <= h, b
+    if h > 320:
+        assert b["y"] + b["height"] <= page.locator("#projects-result").bounding_box()["y"], b
+    page.click("[data-act=page-failure-dismiss]")
+    assert banner.is_hidden()
 
 
 def test_a_failure_no_view_caught_is_said_in_one_banner(page, workbench: str) -> None:

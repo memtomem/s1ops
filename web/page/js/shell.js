@@ -534,12 +534,6 @@
       render();
     }
 
-    // First, so a failure anywhere after this line is said on the page.
-    window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
-    window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
-    // The banner's own buttons next, so they work even when the startup code below fails.
-    document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
-    document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
     const filterBar = document.getElementById("filter-bar");
     new ResizeObserver(() => {
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");

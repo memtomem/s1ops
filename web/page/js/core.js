@@ -1,3 +1,10 @@
+    // The first statements of the page's script, before any other part's: a failure anywhere after
+    // them is said in the banner, and the banner's own buttons work whatever else failed to start.
+    window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
+    window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
+    document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
+    document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
+
     // Every server-derived string goes through esc() before it reaches innerHTML.
     function esc(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -5,20 +12,25 @@
 
     // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
     // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
-    // The message is cut to 300 characters, so the banner stays one short block on any
-    // window; the console keeps the whole of it. A reason that cannot be made a string is unknown.
+    // The message is cut to 300 characters, so the banner stays a short block; the console keeps the
+    // whole of it. Each property is read once, and a reason that cannot be read or made a string is an
+    // unknown error.
     function pageFailureText(reason) {
-      let message = "";
+      let shown = "";
       try {
         if (reason && reason.name === "AbortError") return "";
-        message = reason && typeof reason.message === "string" ? reason.message : String(reason ?? "");
+        const message = reason && reason.message;
+        const text = (typeof message === "string" ? message : String(reason ?? "")).trim();
+        let n = 0;
+        for (const ch of text) {
+          if (n === 300) { shown += "\u2026"; break; }
+          shown += ch;
+          n += 1;
+        }
       } catch (e) {
-        message = "";
+        shown = "";
       }
-      message = message.trim();
-      const chars = Array.from(message);
-      if (chars.length > 300) message = chars.slice(0, 300).join("") + "\u2026";
-      return "Something on this page failed: " + (message || "an unknown error") +
+      return "Something on this page failed: " + (shown || "an unknown error") +
         ". Reload the page; if it happens again, the browser console has the details.";
     }
 

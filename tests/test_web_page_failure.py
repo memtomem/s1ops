@@ -40,6 +40,8 @@ def test_an_aborted_request_is_not_a_failure() -> None:
     # String() of a null-prototype object throws; the banner still says something.
     ("Object.create(null)", "an unknown error"),
     ("{get name() { throw new Error('x'); }}", "an unknown error"),
+    # The message is read once: a getter that answers differently the second time is not asked again.
+    ("{n: 0, get message() { this.n += 1; return this.n === 1 ? 'first' : null; }}", "first"),
 ])
 def test_a_failure_is_named_by_its_message(reason: str, said: str) -> None:
     text = _js(f"pageFailureText({reason})")

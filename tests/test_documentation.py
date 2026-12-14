@@ -1,7 +1,7 @@
 """Check navigation in the checkout and the examples packaged with the source."""
 from pathlib import Path
 import re
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import pytest
 
@@ -29,6 +29,9 @@ def test_documentation_navigation():
         assert len(re.findall(r"^```", source, re.M)) % 2 == 0, page
         prose = re.sub(r"^```.*?^```", "", source, flags=re.M | re.S)
         for link in re.findall(r"\]\(([^)\s]+)\)", prose):
+            if page == ROOT / "README.md":
+                # A public link to loopback sends readers to their own computer.
+                assert urlsplit(link).hostname not in {"localhost", "127.0.0.1", "::1"}, link
             if link.startswith(PUBLIC_ROOT):
                 link = link[len(PUBLIC_ROOT):]
                 base = ROOT

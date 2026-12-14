@@ -12,6 +12,15 @@ Use a trusted machine. Create the [demo workspace](CLI.md#create-the-demo) first
 s1 web --workspace s1-demo --host 127.0.0.1 --port 8765
 ```
 
+Keep this terminal open. Once the server starts, paste `http://127.0.0.1:8765/` into a browser
+on the same computer. The address always points to the device running the browser.
+
+If the page does not open, check the terminal for an error.
+
+- **Connection refused.** Check that `s1 web` is still running and that the address matches the one in the terminal.
+- **Address already in use.** Run the command with `--port 8767` and open `http://127.0.0.1:8767/` instead.
+- **Remote terminal.** If you started the server over SSH, forward the port to your computer and keep the server bound to `127.0.0.1`.
+
 Stop the server with Ctrl+C before starting it again with the choice and score files.
 
 ```bash

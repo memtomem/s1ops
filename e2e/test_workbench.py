@@ -26,7 +26,7 @@ CONTAINER = {
     "projects": "projects-container",
 }
 # The browser's own console line for a response with an error status. Every such response is checked
-# by its status and address instead (`page.failed_responses`, which leaves out only the favicon).
+# by its status and address instead (`page.failed_responses`).
 RESOURCE_STATUS = re.compile(r"^console\.error: Failed to load resource: ")
 SERIOUS = {"serious", "critical"}
 
@@ -305,3 +305,88 @@ def test_a_charts_details_table_is_never_paged(page, workbench: str, view: str) 
     })""")
     assert all(f["id"] and f["pager"] == "" for f in found), found
     assert _js_errors(page) == []
+
+
+def test_a_failure_in_the_startup_code_is_said_and_can_be_dismissed(page, workbench: str) -> None:
+    # The page's first wiring (the simulator's controls, before the shell's startup code) fails; the
+    # failure is still said, and the banner's own buttons still work.
+    page.add_init_script("""
+        const byId = Document.prototype.getElementById;
+        Document.prototype.getElementById = function (id) {
+            if (id === "inp-tau-low") throw new Error("an early failure");
+            return byId.call(this, id);
+        };
+    """)
+    page.goto(f"{workbench}/#overview")
+    banner = page.locator("#page-failure")
+    banner.wait_for(state="visible")
+    page.click("[data-act=page-failure-dismiss]")
+    assert banner.is_hidden()
+
+
+@pytest.mark.parametrize("size", [(400, 700), (320, 320), (561, 330)])
+def test_the_banner_leaves_a_registry_result_line_in_view(page, registry_server: str, size) -> None:
+    w, h = size
+    page.set_viewport_size({"width": w, "height": h})
+    page.goto(f"{registry_server}/p/")
+    _settled(page, CONTAINER["projects"])
+    page.evaluate("() => { setTimeout(() => { throw new Error('\u5bbd'.repeat(5000)); }); }")
+    banner = page.locator("#page-failure")
+    banner.wait_for(state="visible")
+    b = banner.bounding_box()
+    # Inside the window, and above the result line where that line sticks (it does not at 320 high).
+    assert b["y"] >= 0 and b["y"] + b["height"] <= h, b
+    if h > 320:
+        assert b["y"] + b["height"] <= page.locator("#projects-result").bounding_box()["y"], b
+    # Its message starts in view, not above where the banner scrolls from.
+    assert page.locator("#page-failure .page-failure-text").bounding_box()["y"] >= b["y"]
+    # A second failure while it is scrolled down is read from its start.
+    page.evaluate("document.getElementById('page-failure').scrollTop = 10000")
+    page.evaluate("() => { setTimeout(() => { throw new Error('second ' + '\u5bbd'.repeat(5000)); }); }")
+    page.wait_for_function("() => document.querySelector('#page-failure .page-failure-text').textContent.includes('second')")
+    assert page.evaluate("document.getElementById('page-failure').scrollTop") == 0
+    page.click("[data-act=page-failure-dismiss]")
+    assert banner.is_hidden()
+
+
+@pytest.mark.parametrize("width", [862, 1024])
+def test_the_version_stays_clear_of_the_project_link(page, own_registry, tmp_path: Path, width: int) -> None:
+    # An empty workspace's long list of missing files leaves the header little room.
+    from s1ops import registry
+
+    url, db = own_registry
+    (tmp_path / "empty").mkdir()
+    registry.add_project(db, "empty", str(tmp_path / "empty"))
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(f"{url}/p/1/#overview")
+    page.wait_for_selector("#brand-version:not(:empty)")
+    v = page.locator("#brand-version").bounding_box()
+    link = page.locator(".project-tools a").bounding_box()
+    assert v["x"] + v["width"] <= link["x"], (v, link)
+
+
+def test_a_failure_no_view_caught_is_said_in_one_banner(page, workbench: str) -> None:
+    page.goto(f"{workbench}/#overview")
+    _settled(page, CONTAINER["overview"])
+    banner = page.locator("#page-failure")
+    assert banner.is_hidden()
+    # The version the server serves, beside the name (from its own /api/overview request).
+    page.wait_for_function("() => document.getElementById('brand-version').textContent !== ''")
+    assert re.fullmatch(r"v\d+\.\d+\.\d+.*", page.text_content("#brand-version") or "")
+    page.evaluate("() => { setTimeout(() => { throw new Error('a <b>bug</b>'); }); }")
+    banner.wait_for(state="visible")
+    assert page.get_attribute("#page-failure", "role") == "alert"
+    # Text, never markup.
+    assert "a <b>bug</b>" in banner.inner_text() and page.locator("#page-failure b").count() == 0
+    page.click("[data-act=page-failure-dismiss]")
+    assert banner.is_hidden()
+    # An aborted request is an outdated one, never a failure.
+    page.evaluate("() => { Promise.reject(Object.assign(new Error('stale'), {name: 'AbortError'})); }")
+    page.wait_for_timeout(200)
+    assert banner.is_hidden()
+    page.evaluate("() => { Promise.reject(new Error('nobody awaited this')); }")
+    banner.wait_for(state="visible")
+    assert "nobody awaited this" in banner.inner_text()
+    # The thrown errors were this test's own.
+    assert all(any(w in e for w in ("bug", "stale", "nobody awaited")) for e in _js_errors(page))
+    assert page.failed_responses == []

@@ -1092,8 +1092,8 @@ def test_the_result_line_is_always_in_the_page_and_always_takes_the_same_room() 
     assert "height: var(--project-result-height);" in line and "overflow-y: auto;" in line
     assert "min-height" not in line and "max-height" not in line
     # The one exception is a window too short for a row between the bar above and the line: there the
-    # line does not stick, and nothing is kept clear of it.
-    short = ('    @media (max-height: 320px) {\n      :root[data-scope="registry"] { scroll-padding-bottom: 0; }\n'
+    # line does not stick, and nothing is kept clear of it (the failure banner included).
+    short = ('    @media (max-height: 320px) {\n      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }\n'
              "      .project-result { position: static; }\n    }\n")
     assert css.count(short) == 1 and css.count("@media (max-height") == 1
     unstuck = next(rule for rule in rules if "position: static" in rule)

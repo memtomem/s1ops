@@ -26,7 +26,7 @@ CONTAINER = {
     "projects": "projects-container",
 }
 # The browser's own console line for a response with an error status. Every such response is checked
-# by its status and address instead (`page.failed_responses`, which leaves out only the favicon).
+# by its status and address instead (`page.failed_responses`).
 RESOURCE_STATUS = re.compile(r"^console\.error: Failed to load resource: ")
 SERIOUS = {"serious", "critical"}
 
@@ -270,3 +270,29 @@ def test_a_chart_downloads_as_a_standalone_svg_and_png(page, workbench: str, sch
 
     assert svg.evaluate("el => el.outerHTML") == before
     assert _js_errors(page) == []
+
+
+def test_a_failure_no_view_caught_is_said_in_one_banner(page, workbench: str) -> None:
+    page.goto(f"{workbench}/#overview")
+    _settled(page, CONTAINER["overview"])
+    banner = page.locator("#page-failure")
+    assert banner.is_hidden()
+    # The version the server serves, beside the name.
+    assert re.fullmatch(r"v\d+\.\d+\.\d+.*", page.text_content("#brand-version") or "")
+    page.evaluate("() => { setTimeout(() => { throw new Error('a <b>bug</b>'); }); }")
+    banner.wait_for(state="visible")
+    assert page.get_attribute("#page-failure", "role") == "alert"
+    # Text, never markup.
+    assert "a <b>bug</b>" in banner.inner_text() and page.locator("#page-failure b").count() == 0
+    page.click("[data-act=page-failure-dismiss]")
+    assert banner.is_hidden()
+    # An aborted request is an outdated one, never a failure.
+    page.evaluate("() => { Promise.reject(Object.assign(new Error('stale'), {name: 'AbortError'})); }")
+    page.wait_for_timeout(200)
+    assert banner.is_hidden()
+    page.evaluate("() => { Promise.reject(new Error('nobody awaited this')); }")
+    banner.wait_for(state="visible")
+    assert "nobody awaited this" in banner.inner_text()
+    # The thrown errors were this test's own.
+    assert all(any(w in e for w in ("bug", "stale", "nobody awaited")) for e in _js_errors(page))
+    assert page.failed_responses == []

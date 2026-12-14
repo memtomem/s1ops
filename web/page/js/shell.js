@@ -534,6 +534,9 @@
       render();
     }
 
+    // First, so a failure anywhere after this line is said on the page.
+    window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
+    window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
     const filterBar = document.getElementById("filter-bar");
     new ResizeObserver(() => {
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
@@ -554,6 +557,8 @@
       const el = ev.target.closest("[data-act]");
       if (!el) return;
       if (el.dataset.act === "skip-main") skipToMain();
+      if (el.dataset.act === "page-reload") location.reload();
+      if (el.dataset.act === "page-failure-dismiss") document.getElementById("page-failure").hidden = true;
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "open-question") openQuestion(el.dataset.qid, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);

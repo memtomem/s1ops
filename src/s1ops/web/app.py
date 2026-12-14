@@ -487,6 +487,7 @@ def create_app(
             "n_calibrated_records": calibrated_count,
             "n_groups": len(groups),
             "groups": groups,
+            "version": __version__,
         }
 
     @app.get("/api/audit")

@@ -189,6 +189,14 @@
       white-space: nowrap;
       flex: none;
     }
+    .brand-version {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      white-space: nowrap;
+      flex: none;
+    }
+    .brand-version:empty { display: none; }
     .header-tools {
       display: flex;
       align-items: center;

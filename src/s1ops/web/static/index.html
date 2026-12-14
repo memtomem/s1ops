@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>s1ops · System 1 LLMOps Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA5NjlhMiIvPjx0ZXh0IHg9IjE2IiB5PSIyMS41IiBmb250LWZhbWlseT0iTWVubG8sQ29uc29sYXMsbW9ub3NwYWNlIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5zMTwvdGV4dD48L3N2Zz4=" />
   <style>
     /* Light by default; dark from the system unless the viewer picked light, or when picked. */
     :root {
@@ -196,6 +197,14 @@
       white-space: nowrap;
       flex: none;
     }
+    .brand-version {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      white-space: nowrap;
+      flex: none;
+    }
+    .brand-version:empty { display: none; }
     .header-tools {
       display: flex;
       align-items: center;
@@ -939,6 +948,30 @@
     }
     #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+    /* A failure no view caught: one banner at the window's lower edge, over everything but the tooltip. */
+    .page-failure:not([hidden]) {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 19;
+      width: min(720px, calc(100vw - 32px));
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--err);
+      border-left-width: 4px;
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: var(--shadow-lg);
+    }
+    .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .page-failure-actions { display: flex; gap: 8px; flex: none; }
+    @media (max-width: 560px) {
+      .page-failure:not([hidden]) { flex-direction: column; align-items: stretch; }
+    }
     /* Blind sheet review ergonomics. */
     .review-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
     .review-strip button {
@@ -1315,6 +1348,7 @@
       <span class="brand-badge">s1ops</span>
       <h1>System 1 Typed Decision LLMOps Workbench</h1>
       <span class="brand-beta">Beta</span>
+      <span class="brand-version" id="brand-version"></span>
     </div>
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
@@ -1504,12 +1538,36 @@
     </div>
   </div>
   <div id="chart-tip" role="tooltip" hidden></div>
+  <div id="page-failure" class="page-failure" role="alert" hidden>
+    <p class="page-failure-text"></p>
+    <div class="page-failure-actions">
+      <button type="button" class="tool" data-act="page-reload">Reload</button>
+      <button type="button" class="tool" data-act="page-failure-dismiss">Dismiss</button>
+    </div>
+  </div>
 
 
   <script>
     // Every server-derived string goes through esc() before it reaches innerHTML.
     function esc(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+
+    // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
+    // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
+    function pageFailureText(reason) {
+      if (reason && reason.name === "AbortError") return "";
+      const message = reason && typeof reason.message === "string" ? reason.message : String(reason ?? "");
+      return "Something on this page failed: " + (message.trim() || "an unknown error") +
+        ". Reload the page; if it happens again, the browser console has the details.";
+    }
+
+    function showPageFailure(reason) {
+      const text = pageFailureText(reason);
+      if (!text) return;
+      const box = document.getElementById("page-failure");
+      box.querySelector(".page-failure-text").textContent = text;
+      box.hidden = false;
     }
 
     // Which page this is, from its address: the list of a registry's projects (/p/), one project's
@@ -2641,6 +2699,11 @@
         (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
     }
 
+    // The package version beside the name: the served string, or nothing when the answer has none.
+    function versionText(data) {
+      return data && typeof data.version === "string" && data.version ? "v" + data.version : "";
+    }
+
     // Only the latest header request writes (a Refresh can overtake an earlier one).
     let metaSeq = 0;
 
@@ -2650,6 +2713,7 @@
         const data = await fetchJson("/api/overview");
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = overviewMetaText(data);
+        document.getElementById("brand-version").textContent = versionText(data);
       } catch (err) {
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = `Workspace error: ${err.message}`;
@@ -6874,6 +6938,9 @@
       render();
     }
 
+    // First, so a failure anywhere after this line is said on the page.
+    window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
+    window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
     const filterBar = document.getElementById("filter-bar");
     new ResizeObserver(() => {
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
@@ -6894,6 +6961,8 @@
       const el = ev.target.closest("[data-act]");
       if (!el) return;
       if (el.dataset.act === "skip-main") skipToMain();
+      if (el.dataset.act === "page-reload") location.reload();
+      if (el.dataset.act === "page-failure-dismiss") document.getElementById("page-failure").hidden = true;
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "open-question") openQuestion(el.dataset.qid, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);

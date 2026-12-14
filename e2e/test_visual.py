@@ -29,10 +29,10 @@ BASELINE = E2E / "baseline"
 ARTIFACTS = E2E / "artifacts" / "visual"
 UPDATE = bool(os.environ.get("S1_E2E_UPDATE_BASELINE"))
 
-# The page's text that is not the same on every run: the line saying when the view loaded, and the
+# The page's text that is not the same on every run: the line saying when the view loaded, the
 # workspace's path, a new temporary folder each time (the overview names it, and the simulator's
-# command starts with `cd` into it).
-MASKED = ["#loaded-at", "#policy-command"]
+# command starts with `cd` into it), and the package version, which every release changes.
+MASKED = ["#loaded-at", "#policy-command", "#brand-version"]
 FIXED_TIME = "2026-01-01T12:00:00Z"
 WORKSPACE_TEXT = "text=/pytest-of-|\\/tmp\\//"
 

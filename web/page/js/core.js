@@ -3,6 +3,23 @@
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
     }
 
+    // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
+    // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
+    function pageFailureText(reason) {
+      if (reason && reason.name === "AbortError") return "";
+      const message = reason && typeof reason.message === "string" ? reason.message : String(reason ?? "");
+      return "Something on this page failed: " + (message.trim() || "an unknown error") +
+        ". Reload the page; if it happens again, the browser console has the details.";
+    }
+
+    function showPageFailure(reason) {
+      const text = pageFailureText(reason);
+      if (!text) return;
+      const box = document.getElementById("page-failure");
+      box.querySelector(".page-failure-text").textContent = text;
+      box.hidden = false;
+    }
+
     // Which page this is, from its address: the list of a registry's projects (/p/), one project's
     // workbench (/p/<id>/; the id is a decimal string and is never read as a number, which could
     // not hold every one), or the workbench of one workspace (any other address).

@@ -291,6 +291,29 @@
       } catch (_) {}
     }
 
+    function nextDensity(mode) {
+      return mode === "compact" ? "comfortable" : "compact";
+    }
+
+    // Row density, like the theme, is a per-browser convenience; storage may be unavailable.
+    function readDensity() {
+      try {
+        return localStorage.getItem("s1ops:v1:density") === "compact" ? "compact" : "comfortable";
+      } catch (_) {
+        return "comfortable";
+      }
+    }
+
+    function applyDensity(mode) {
+      if (mode === "compact") document.documentElement.dataset.density = "compact";
+      else delete document.documentElement.dataset.density;
+      document.getElementById("btn-density").setAttribute("aria-pressed", mode === "compact" ? "true" : "false");
+      try {
+        if (mode === "compact") localStorage.setItem("s1ops:v1:density", "compact");
+        else localStorage.removeItem("s1ops:v1:density");
+      } catch (_) {}
+    }
+
     // Each workspace file the workbench reads (keys as /api/overview's `files`): its default name,
     // the views it feeds, and what writes it, shown when it is missing.
     function fileInfo() {

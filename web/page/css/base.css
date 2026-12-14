@@ -21,6 +21,7 @@
       --ok-text: #06603f;
       --warn-text: #7f4703;
       --err-text: #9b1b12;
+      --danger-text: #ffffff;
       --info-text: #075485;
       --focus: #0969a2;
       /* Chart series: the dataviz categorical slots 1 to 3, never the status colors above. */
@@ -68,6 +69,7 @@
         --ok-text: var(--ok);
         --warn-text: var(--warn);
         --err-text: var(--err);
+        --danger-text: #061221;
         --info-text: var(--accent);
         --focus: #7dd3fc;
         --series-1: #3987e5;
@@ -102,6 +104,7 @@
       --ok-text: var(--ok);
       --warn-text: var(--warn);
       --err-text: var(--err);
+      --danger-text: #061221;
       --info-text: var(--accent);
       --focus: #7dd3fc;
       --series-1: #3987e5;
@@ -200,8 +203,10 @@
     .brand-version:empty { display: none; }
     .header-tools {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       align-items: center;
-      gap: 12px;
+      gap: 8px 12px;
       min-width: 0;
     }
     .meta-bar {
@@ -236,6 +241,11 @@
       transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 80ms ease;
     }
     button.tool[hidden] { display: none; }
+    button.tool[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+      border-color: var(--accent);
+      color: var(--info-text);
+    }
     button.tool:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--surface-hover);
       border-color: var(--accent);
@@ -465,30 +475,32 @@
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
     }
     .project-form .project-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    button.tool.project-submit,
-    button.tool[data-act="review-download"] {
+    /* Button variants: `tool` is the secondary button; `primary` is a view's one main action,
+       `danger` a step that removes something, and `danger-quiet` a button that opens one (red on
+       hover only, so a table of them does not shout). */
+    button.tool.primary {
       background: var(--accent);
       color: var(--accent-text);
       border-color: var(--accent);
       font-weight: 600;
     }
-    button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]),
-    button.tool[data-act="review-download"]:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.primary:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
     }
-    #dlg-project-remove button.tool.project-submit {
+    button.tool.danger {
       background: var(--err);
       border-color: var(--err);
-      color: #ffffff;
+      color: var(--danger-text);
+      font-weight: 600;
     }
-    #dlg-project-remove button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.danger:hover:not(:disabled):not([aria-disabled="true"]) {
       background: color-mix(in srgb, var(--err) 85%, #000);
       border-color: color-mix(in srgb, var(--err) 85%, #000);
-      color: #ffffff;
+      color: var(--danger-text);
     }
-    button.tool[data-act="project-remove-open"]:hover:not(:disabled) {
+    button.tool.danger-quiet:hover:not(:disabled):not([aria-disabled="true"]) {
       border-color: var(--err);
       color: var(--err);
       background: color-mix(in srgb, var(--err) 8%, transparent);
@@ -685,6 +697,10 @@
       border-bottom: 1px solid var(--border);
     }
     td.mono { font-family: var(--mono); font-size: var(--fs-ui); }
+    /* Row density (header's Rows button): compact fits about half again as many rows on screen. */
+    :root[data-density="compact"] th,
+    :root[data-density="compact"] td { padding: 4px 10px; }
+    :root[data-density="compact"] td button.tool { min-height: 26px; padding: 2px 10px; }
     .controls {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));

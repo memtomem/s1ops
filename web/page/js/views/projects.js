@@ -8,7 +8,7 @@
           {key: "open", name: "Open", kind: "button", act: "project-open", text: "Open", labelKey: "name", data: {id: "id"}},
           // Named by the slug, which no two projects share (a display name may be given twice).
           {key: "rename", name: "Rename", kind: "button", act: "project-rename-open", text: "Rename", labelKey: "slug", data: {id: "id"}},
-          {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", text: "Remove", labelKey: "slug", data: {id: "id"}},
+          {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", variant: "danger-quiet", text: "Remove", labelKey: "slug", data: {id: "id"}},
           {key: "name", name: "Name", kind: "text"},
           {key: "slug", name: "Slug", kind: "text"},
           {key: "workspace_path", name: "Workspace directory", kind: "text", wide: true, mono: true},

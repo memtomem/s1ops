@@ -248,6 +248,31 @@ def test_the_theme_cycles_system_light_dark() -> None:
     assert _js('["system", "light", "dark", "bogus"].map(nextTheme)') == ["light", "dark", "system", "system"]
 
 
+@needs_node
+def test_row_density_toggles_and_is_kept_per_browser() -> None:
+    out = _node(f"""
+{_all_functions()}
+const store = {{}};
+globalThis.localStorage = {{
+  getItem: k => (k in store ? store[k] : null),
+  setItem: (k, v) => {{ store[k] = String(v); }},
+  removeItem: k => {{ delete store[k]; }},
+}};
+const btn = {{attrs: {{}}, setAttribute(k, v) {{ this.attrs[k] = v; }}}};
+globalThis.document = {{documentElement: {{dataset: {{}}}}, getElementById: () => btn}};
+const seen = [readDensity()];
+applyDensity(nextDensity(readDensity()));
+seen.push(document.documentElement.dataset.density, btn.attrs["aria-pressed"], store["s1ops:v1:density"], readDensity());
+applyDensity(nextDensity(readDensity()));
+seen.push(document.documentElement.dataset.density ?? null, btn.attrs["aria-pressed"], store["s1ops:v1:density"] ?? null);
+store["s1ops:v1:density"] = "bogus";
+seen.push(readDensity());
+globalThis.localStorage = {{getItem() {{ throw new Error("blocked"); }}}};
+seen.push(readDensity());
+process.stdout.write(JSON.stringify(seen));""")
+    assert out == ["comfortable", "compact", "true", "compact", "compact", None, "false", None, "comfortable", "comfortable"]
+
+
 # --- per-view question pickers ------------------------------------------------------------------
 
 

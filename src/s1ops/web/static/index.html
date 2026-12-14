@@ -608,7 +608,33 @@
     }
     dialog.project-dialog h3 { margin: 0 0 8px; font-size: var(--fs-lg); font-weight: 650; }
     dialog.project-dialog p { margin: 0 0 14px; font-size: var(--fs-ui); color: var(--muted); overflow-wrap: anywhere; }
+    #btn-density::before {
+      content: "";
+      flex: none;
+      /* A small table: a frame split into rows, not the three bars that read as a menu. */
+      box-sizing: border-box;
+      width: 13px;
+      height: 12px;
+      border: 1.5px solid currentColor;
+      border-radius: 2px;
+      background:
+        linear-gradient(currentColor, currentColor) 0 33% / 100% 1.5px,
+        linear-gradient(currentColor, currentColor) 0 70% / 100% 1.5px;
+      background-repeat: no-repeat;
+      opacity: 0.8;
+    }
     @media (max-width: 560px) {
+      /* A phone's header: the brand and the two toggles (by icon, each keeping its words as its
+         name) on one line, the workspace counts under them. */
+      header { flex-wrap: wrap; gap: 6px 8px; padding: 8px 14px; }
+      .header-tools { display: contents; }
+      #btn-shortcuts { margin-left: auto; }
+      header button.tool { min-width: 36px; padding: 6px 10px; }
+      header .btn-text {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+      }
+      .project-tools, .meta-bar { order: 1; flex: 1 1 100%; }
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
       /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
       .filter-bar label { white-space: normal; min-width: 0; }
@@ -883,6 +909,24 @@
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .band-seg { color: #061221; }
     }
+    .kbd-glyph { font-weight: 700; min-width: 10px; text-align: center; }
+    #btn-shortcuts .kbd-glyph + .btn-text { margin-left: -2px; }
+    dialog.shortcuts-dialog { width: min(620px, calc(100vw - 32px)); }
+    .shortcuts-dialog table { margin: 0 0 14px; }
+    .shortcuts-dialog th, .shortcuts-dialog td { padding: 6px 10px; }
+    kbd {
+      display: inline-block;
+      min-width: 1.6em;
+      padding: 1px 6px;
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--panel-alt);
+      font-family: var(--mono);
+      font-size: var(--fs-sm);
+      text-align: center;
+      line-height: 1.5;
+    }
     /* Loading, empty and error states. */
     .state-card {
       border-style: dashed;
@@ -1018,6 +1062,25 @@
     }
     #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+
+    /* The overview's Next steps card: the main path's missing steps, each with its command. */
+    .next-steps { border-left: 3px solid var(--accent); }
+    .next-steps ol { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 12px; }
+    .next-steps li { line-height: 1.5; }
+    .next-steps li strong { margin-right: 6px; }
+    .next-steps code.next-cmd {
+      display: block;
+      margin-top: 6px;
+      padding: 8px 10px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-family: var(--mono);
+      font-size: var(--fs-sm);
+      overflow-wrap: anywhere;
+      user-select: all;
+    }
+
     /* A failure no view caught: one banner at the window's lower edge, over everything but the tooltip. */
     .page-failure:not([hidden]) {
       position: fixed;
@@ -1315,6 +1378,10 @@
     .calib-note { font-size: var(--fs-sm); color: var(--muted); margin-top: 8px; line-height: 1.55; }
     .calib-top { align-items: start; }
     .kpi-stack { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 0; }
+    /* A table longer than one page: which rows are shown, the page size and the page buttons. */
+    .tk-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+    .tk-pager:not(:empty) { margin-top: 10px; }
+    .tk-pager .tk-range { margin-right: auto; font-variant-numeric: tabular-nums; }
     /* Policy simulator. */
     .policy-charts { align-items: start; }
     .policy-rec {
@@ -1383,7 +1450,10 @@
         border-bottom: 1px solid var(--border);
         box-shadow: var(--shadow-sm);
       }
-      .filter-bar { padding: 8px 16px; }
+      /* The bar wraps to several lines here: kept in place, it would hide a third of a phone's
+         window, so it scrolls with the page (and a focused element needs no room under it). */
+      .filter-bar { padding: 8px 16px; position: static; }
+      :root { scroll-padding-top: 8px; }
       .filter-bar.filter-off:has(#btn-clear-group[hidden]) :is(label[for="flt-group"], #flt-group) { display: none; }
       .project-tools, .header-tools { max-width: 100%; }
       main { padding: 16px 16px 40px; }
@@ -1416,10 +1486,30 @@
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
       <div class="meta-bar" id="overview-meta">Loading workspace...</div>
-      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together">Compact rows</button>
-      <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark">Theme: system</button>
+      <button type="button" class="tool" id="btn-shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><span class="kbd-glyph" aria-hidden="true">?</span><span class="btn-text">Shortcuts</span></button>
+      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together"><span class="btn-text">Compact rows</span></button>
+      <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark"><span class="btn-text">Theme: system</span></button>
     </div>
   </header>
+  <dialog id="dlg-shortcuts" class="project-dialog shortcuts-dialog" aria-labelledby="dlg-shortcuts-title">
+    <h3 id="dlg-shortcuts-title">Keyboard shortcuts</h3>
+    <p>Not while typing in a box. The workbench's own keys need no modifier.</p>
+    <table aria-label="Keyboard shortcuts">
+      <thead><tr><th>Keys</th><th>Where</th><th>Does</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>?</kbd></td><td>Anywhere</td><td>Show this list</td></tr>
+        <tr><td><kbd>/</kbd></td><td>Anywhere</td><td>Go to the view's first table filter</td></tr>
+        <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>A workspace's views</td><td>Previous or next view</td></tr>
+        <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>The views' list</td><td>Move between views</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>The narrow menu, a dialog</td><td>Close it</td></tr>
+        <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>Blind Sheet Review</td><td>Next or previous item</td></tr>
+        <tr><td><kbd>n</kbd></td><td>Blind Sheet Review</td><td>Next unanswered item</td></tr>
+        <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Blind Sheet Review</td><td>Answer with that option</td></tr>
+        <tr><td><kbd>u</kbd></td><td>Blind Sheet Review</td><td>Clear the answer</td></tr>
+      </tbody>
+    </table>
+    <div class="project-actions"><button type="button" class="tool" data-act="project-dialog-cancel" autofocus>Close</button></div>
+  </dialog>
 
   <div class="layout">
     <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false"><span class="nav-toggle-label">Views</span><span class="nav-toggle-current" id="nav-toggle-current">Overview</span></button>
@@ -1450,6 +1540,7 @@
   <main id="main-content">
     <section id="tab-overview" class="tab-pane active" role="tabpanel" aria-labelledby="nav-overview">
       <div id="check-announcement" class="sr-only" role="status"></div>
+      <div id="overview-next"></div>
       <div id="overview-status"></div>
       <div id="overview-container">Loading overview...</div>
     </section>
@@ -2128,7 +2219,7 @@
     function applyTheme(mode) {
       if (mode === "system") delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = mode;
-      document.getElementById("btn-theme").textContent = "Theme: " + mode;
+      document.querySelector("#btn-theme .btn-text").textContent = "Theme: " + mode;
       try {
         if (mode === "system") localStorage.removeItem("s1ops:v1:theme");
         else localStorage.setItem("s1ops:v1:theme", mode);
@@ -2539,9 +2630,50 @@
       return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits === undefined ? 3 : digits) : "N/A";
     }
 
+    // The page sizes a table offers, the first its default; 0 is every row.
+    function pageSizes() {
+      return [50, 100, 0];
+    }
+
     function tableState(tstate, id) {
       const st = tstate && Object.prototype.hasOwnProperty.call(tstate, id) ? tstate[id] : null;
-      return {sort: st && typeof st.sort === "string" ? st.sort : "", dir: st && st.dir === "desc" ? "desc" : "asc", q: st && typeof st.q === "string" ? st.q : ""};
+      return {
+        sort: st && typeof st.sort === "string" ? st.sort : "",
+        dir: st && st.dir === "desc" ? "desc" : "asc",
+        q: st && typeof st.q === "string" ? st.q : "",
+        page: st && Number.isInteger(st.page) && st.page > 0 ? st.page : 0,
+        size: st && pageSizes().includes(st.size) ? st.size : pageSizes()[0],
+      };
+    }
+
+    // The page of the view's rows shown: its index clamped to the last page, and the slice. Exports
+    // take the whole view (viewRows), never a page.
+    function pageOf(n, st) {
+      const pages = st.size ? Math.max(1, Math.ceil(n / st.size)) : 1;
+      const page = Math.min(st.page, pages - 1);
+      const start = st.size ? page * st.size : 0;
+      return {page, pages, start, end: st.size ? Math.min(n, start + st.size) : n};
+    }
+
+    // A table that a chart names as its details (`allRows`, set where the chart is drawn) holds every
+    // row the chart draws, so it is never paged: each mark keeps its row on the page.
+    function pagedState(spec, st) {
+      return spec.allRows ? {...st, page: 0, size: 0} : st;
+    }
+
+    // Below a table holding more rows than the smallest page: which rows are shown, the page size and
+    // the two page buttons (disabled at either end). Empty for a table that fits one page.
+    function tablePagerHtml(spec, n, st) {
+      if (spec.allRows || n <= pageSizes()[0]) return "";
+      const id = esc(spec.id);
+      const name = esc(tableName(spec));
+      const pg = pageOf(n, st);
+      const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + " rows" : "All rows"}</option>`).join("");
+      return `
+            <span class="tk-range sub">Rows ${pg.start + 1}–${pg.end} of ${n}</span>
+            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="Rows per page: ${name}">${sizes}</select>
+            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="Previous page: ${name}"${pg.page === 0 ? " disabled" : ""}>Previous</button>
+            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="Next page: ${name}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>Next</button>`;
     }
 
     // A cell as the viewer reads it (and as the filter matches it).
@@ -2622,7 +2754,9 @@
     // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
     function tableBodyHtml(spec, rows, st) {
       const cols = shownColumns(spec);
-      const shown = viewRows(spec, rows, st);
+      const all = viewRows(spec, rows, st);
+      const pg = pageOf(all.length, pagedState(spec, st));
+      const shown = all.slice(pg.start, pg.end);
       const head = cols.map(c => {
         if (c.kind === "button") return `<th><span class="sr-only">${esc(c.name)}</span></th>`;
         const on = st.sort === c.key;
@@ -2652,6 +2786,7 @@
             <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
           </div>
           <div class="tk-body" role="region" aria-label="${name}" tabindex="0">${tableBodyHtml(spec, rows, st)}</div>
+          <div class="tk-pager">${tablePagerHtml(spec, shown, st)}</div>
         </div>`;
     }
 
@@ -2833,6 +2968,44 @@
       }
     }
 
+    // The workspace files (fileInfo's keys) that /api/overview names no path for.
+    function overviewAbsent(data) {
+      const files = data.files || {};
+      return Object.keys(fileInfo()).filter(k => files[k] === null || files[k] === undefined);
+    }
+
+    // The overview's first card while the workspace lacks a file of the main path (records, then a
+    // fit, then a policy): each missing step in that order with the command that writes its file.
+    // The other files feed one view each; they are counted here and listed under Workspace files.
+    // Static text only: nothing served is interpolated.
+    function nextStepsHtml(absent) {
+      const steps = {
+        records: {title: "Probe a model", why: "Every view reads the records of a model's answers.",
+          cmd: "s1 probe questions.json --states states_local.jsonl --backend <backend> --model <model> --ledger ledger.jsonl --cap-usd <cap> -o records.jsonl"},
+        fits: {title: "Fit a calibration map", why: "Calibration shows the after-fit curve, and a calibrated policy needs it.",
+          cmd: "s1 fit <held-out records> -o fits.json --method temperature"},
+        policy: {title: "Tune a routing policy", why: "The simulator compares against it; drift reports its escalation rate.",
+          cmd: "s1 policy tune records.jsonl -o policy.json --error-budget 0.10"},
+      };
+      const core = Object.keys(steps).filter(k => absent.includes(k));
+      if (!core.length) return "";
+      const optional = absent.length - core.length;
+      const demo = absent.includes("records")
+        ? `<p class="sub">To look around first, write a sample workspace and open it: <code>s1 demo s1-demo</code>, then <code>s1 web --workspace s1-demo</code>.</p>`
+        : "";
+      return `
+        <div class="card next-steps">
+          <h3>Next steps</h3>
+          <p class="sub">Run these in the workspace directory, then press Refresh.</p>
+          <ol>${core.map(k => `
+            <li><strong>${esc(steps[k].title)}</strong> <span class="sub">${esc(steps[k].why)}</span>
+              <code class="next-cmd">${esc(steps[k].cmd)}</code></li>`).join("")}
+          </ol>
+          ${demo}
+          ${optional ? `<p class="sub">${optional} other workspace file${optional === 1 ? " is" : "s are"} missing; each feeds one view (see Workspace files below).</p>` : ""}
+        </div>`;
+    }
+
     // The landing view: what the workspace holds, per group, and which files are missing and what
     // writes them. Counts are workspace-wide; the group filter does not apply here.
     function renderOverview(data) {
@@ -2841,7 +3014,7 @@
       const keys = Object.keys(info);
       // `files` names each path, null when nothing is there; the file shown is the path's own name.
       const isMissing = k => files[k] === null || files[k] === undefined;
-      const absent = keys.filter(isMissing);
+      const absent = overviewAbsent(data);
       const groups = data.groups || [];
       const groupRows = groups.map(g => `
             <tr>
@@ -2886,9 +3059,18 @@
     }
 
     async function loadOverview(ctx = {}) {
-      const data = await fetchJson("/api/overview", ctx.signal);
+      let data;
+      try {
+        data = await fetchJson("/api/overview", ctx.signal);
+      } catch (err) {
+        // A failed read leaves no earlier answer's steps on the page (the error card says what failed).
+        if (!isStale(ctx)) document.getElementById("overview-next").innerHTML = "";
+        throw err;
+      }
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
+      // Above the checks, so it is the first thing a new workspace shows.
+      document.getElementById("overview-next").innerHTML = nextStepsHtml(overviewAbsent(data));
     }
 
     // --- overview: each view's status -------------------------------------------------------------
@@ -3499,7 +3681,7 @@
               ${tableHtml(tables.metrics.spec, tables.metrics.rows, tstate)}
               <div class="calib-note">Bootstrap: ${fmtNum(boot.reps, 0)} resamples of the group's records (seed ${fmtNum(boot.seed, 0)}); Δ is the paired difference on the same resamples. The ECE badges use equal-mass bins whichever bins the diagram shows.</div>
             </div>
-            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId}, tables.bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId, allRows: true}, tables.bins.rows, tstate)}</div>
           </div>
         `;
     }
@@ -3593,7 +3775,7 @@
       ];
       const out = {
         curve: {
-          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", caption: "Threshold operating curve", file: `policy-curve-${file}`, columns: [
+          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", allRows: true, caption: "Threshold operating curve", file: `policy-curve-${file}`, columns: [
             ...groupCols,
             {key: "threshold", name: "Threshold", kind: "num", digits: 4},
             {key: "tuned", name: "Tuned", kind: "text"},
@@ -3612,7 +3794,7 @@
       };
       if (d && d.band_supported) {
         out.bands = {
-          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", caption: "Bands: the 0.10 sweep and the active band", file: `policy-bands-${file}`, columns: [
+          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", allRows: true, caption: "Bands: the 0.10 sweep and the active band", file: `policy-bands-${file}`, columns: [
             ...groupCols,
             {key: "band", name: "Band [lo, hi)", kind: "text"},
             {key: "lo", name: "lo", kind: "num", digits: 2, exportOnly: true},
@@ -4312,7 +4494,7 @@
             <div>${figure("twin")}</div>
             <div>${figure("inverse")}</div>
           </div>
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>`;
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>`;
     }
 
     function lintFindingsCardHtml(d, tstate) {
@@ -4698,8 +4880,8 @@
             <div>${forest}</div>
             <div>${dumbbell}</div>
           </div>
-          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability}, tables.answerability.rows, o.tstate)}</div>
-          <div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors}, tables.errors.rows, o.tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability, allRows: true}, tables.answerability.rows, o.tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors, allRows: true}, tables.errors.rows, o.tstate)}</div>
         </div>`;
     }
 
@@ -5000,7 +5182,7 @@
           <div class="sub" style="margin:0 0 12px">${all.length} ${all.length === 1 ? "question" : "questions"} compared: ${replaceable} replaceable · ${all.length - replaceable} not replaceable.
             ${esc(fmtNum(sh.shared_pairs, 0))} pairs answered in both files; ${esc(fmtNum(sh.primary_only, 0))} answered only in the primary file, ${esc(fmtNum(sh.shadow_only, 0))} only in the shadow file. ${esc(answeredOnlyText())}</div>
           ${chart}
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>
           <div class="calib-note">${esc(replaceableRuleText())} Show opens one question; the picker above does the same.</div>
           ${listed}
         </div>`;
@@ -5572,7 +5754,7 @@
         const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;
         const charts = h === undefined ? `<div class="sub">Distribution not loaded.</div>` : driftChartsHtml(q, h, ids);
         const modelCharts = h ? driftModelChartsHtml(q, h, ids) : "";
-        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
+        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, allRows: true, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
             <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
@@ -5606,9 +5788,9 @@
             </div>
             <div class="panel-block">${charts}</div>
             ${modelCharts}
-            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins}, bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins, allRows: true}, bins.rows, tstate)}</div>
             ${modelTableHtml}
-            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics}, metrics.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics, allRows: true}, metrics.rows, tstate)}</div>
           </div>
         `;
       }).join('');
@@ -6459,7 +6641,7 @@
           (rec.parent ? ` · started from <span class="mono">${esc(rec.parent.checkpoint)}</span>` : "")
         : `none in this workspace (<code>s1 trainset record</code>)`;
       const tables = [checkpointGroupsTable(c), checkpointManifestsTable(c)];
-      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps});
+      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps, allRows: true});
       if ((c.policies || []).length) tables.push(checkpointPoliciesTable(c));
       if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c));
       return `
@@ -6600,6 +6782,43 @@
         if (on) document.getElementById("nav-toggle-current").textContent = btn.lastChild.textContent;
       });
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
+    }
+
+    // A key the workbench answers anywhere (`?`, `/`, `[`, `]`), or "" when the key is someone else's:
+    // with a modifier, while typing in a box (a radio button is not one), or under an open dialog.
+    // Shift is allowed, since `?` needs it on most layouts.
+    function shortcutFor(key, mods, tag, type, editable, dialogOpen) {
+      if (mods.ctrl || mods.meta || mods.alt || dialogOpen || editable) return "";
+      if (tag === "textarea" || tag === "select" || (tag === "input" && type !== "radio" && type !== "checkbox")) return "";
+      return {"?": "help", "/": "filter", "[": "prev-view", "]": "next-view"}[key] || "";
+    }
+
+    function openShortcuts() {
+      const dialog = document.getElementById("dlg-shortcuts");
+      if (!dialog.open) dialog.showModal();
+    }
+
+    function shortcutKey(ev) {
+      if (ev.defaultPrevented) return;
+      const t = ev.target || {};
+      const act = shortcutFor(ev.key, {ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey}, String(t.tagName || "").toLowerCase(),
+        String(t.type || "").toLowerCase(), !!t.isContentEditable, !!document.querySelector("dialog[open]"));
+      if (!act) return;
+      if (act === "help") {
+        ev.preventDefault();
+        openShortcuts();
+      } else if (act === "filter") {
+        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(b => b.getClientRects().length);
+        if (!box) return;
+        ev.preventDefault();
+        box.focus();
+      } else {
+        const names = viewNames();
+        const i = names.indexOf(STATE.view);
+        if (i < 0) return;
+        ev.preventDefault();
+        commit({...STATE, view: names[(i + (act === "next-view" ? 1 : names.length - 1)) % names.length]}, "push");
+      }
     }
 
     // Below 860px the views' list is a menu that the button above it opens (CSS shows the list on
@@ -6792,14 +7011,43 @@
       if (!entry || !box) return;
       const st = tableState(TSTATE, id);
       box.querySelector(".tk-body").innerHTML = tableBodyHtml(entry.spec, entry.rows, st);
+      const n = viewRows(entry.spec, entry.rows, st).length;
       const count = box.querySelector(".tk-count");
-      const text = tableCountText(viewRows(entry.spec, entry.rows, st).length, entry.rows.length);
+      const text = tableCountText(n, entry.rows.length);
       if (count.textContent !== text) count.textContent = text;
+      // The pager is rewritten with the body; a page button that held the focus gives it to its new
+      // copy, or to the other one when it is now disabled at an end.
+      const pager = box.querySelector(".tk-pager");
+      const active = document.activeElement;
+      const dir = active && active.dataset && active.dataset.act === "tk-page" && pager.contains(active) ? active.dataset.dir : "";
+      pager.innerHTML = tablePagerHtml(entry.spec, n, st);
+      if (dir) {
+        const buttons = Array.from(pager.querySelectorAll('button[data-act="tk-page"]'));
+        const same = buttons.find(b => b.dataset.dir === dir && !b.disabled);
+        const other = buttons.find(b => !b.disabled);
+        if (same || other) (same || other).focus();
+      }
+    }
+
+    function pageTable(id, dir) {
+      const entry = currentTables()[id];
+      if (!entry) return;
+      const st = tableState(TSTATE, id);
+      const pg = pageOf(viewRows(entry.spec, entry.rows, st).length, st);
+      TSTATE[id] = {...st, page: Math.max(0, Math.min(pg.pages - 1, pg.page + (dir === "next" ? 1 : -1)))};
+      refreshTable(id);
+    }
+
+    function sizeTable(id, value) {
+      const size = Number(value);
+      if (!pageSizes().includes(size)) return;
+      TSTATE[id] = {...tableState(TSTATE, id), size, page: 0};
+      refreshTable(id);
     }
 
     function sortTable(id, col) {
       const st = tableState(TSTATE, id);
-      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc"};
+      TSTATE[id] = {...st, sort: col, dir: st.sort === col && st.dir === "asc" ? "desc" : "asc", page: 0};
       refreshTable(id);
       const box = tableBox(id);
       const again = box && Array.from(box.querySelectorAll("button.tk-sort")).find(b => b.dataset.col === col);
@@ -6807,7 +7055,7 @@
     }
 
     function filterTable(id, q) {
-      TSTATE[id] = {...tableState(TSTATE, id), q};
+      TSTATE[id] = {...tableState(TSTATE, id), q, page: 0};
       refreshTable(id);
     }
 
@@ -7117,6 +7365,7 @@
       }
       if (el.dataset.act === "review-download") reviewDownload();
       if (el.dataset.act === "tk-sort") sortTable(el.dataset.table, el.dataset.col);
+      if (el.dataset.act === "tk-page") pageTable(el.dataset.table, el.dataset.dir);
       if (el.dataset.act === "tk-csv") exportTable(el.dataset.table, "csv");
       if (el.dataset.act === "tk-json") exportTable(el.dataset.table, "json");
       if (el.dataset.act === "chart-svg") exportChart(el, "svg");
@@ -7133,6 +7382,7 @@
       if (el && el.dataset.act === "calib-cbins") commit(parseHash(formatHash({...STATE, cbins: el.value})), "replace");
       if (el && el.dataset.act === "slices-fdrq") commit(parseHash(formatHash({...STATE, fdrq: Number(el.value)})), "replace");
       if (el && el.dataset.act === "slices-topk") commit(parseHash(formatHash({...STATE, topk: Number(el.value)})), "replace");
+      if (el && el.dataset.act === "tk-size") sizeTable(el.dataset.table, el.value);
       if (el && el.dataset.act === "review-answer") reviewAct("answer", reviewOption(el.dataset.i), {act: "review-answer", i: el.dataset.i});
     });
     // The registry's three forms: Enter and their button send the change, never the browser's own submit.
@@ -7143,6 +7393,8 @@
       submitProject(act);
     });
     document.addEventListener("keydown", reviewKey);
+    document.addEventListener("keydown", shortcutKey);
+    document.getElementById("btn-shortcuts").addEventListener("click", openShortcuts);
     // A table's filter box: one listener for every table.
     document.addEventListener("input", ev => {
       if (ev.target.classList && ev.target.classList.contains("tk-filter")) filterTable(ev.target.dataset.table, ev.target.value);

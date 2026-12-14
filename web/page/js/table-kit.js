@@ -16,9 +16,50 @@
       return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits === undefined ? 3 : digits) : "N/A";
     }
 
+    // The page sizes a table offers, the first its default; 0 is every row.
+    function pageSizes() {
+      return [50, 100, 0];
+    }
+
     function tableState(tstate, id) {
       const st = tstate && Object.prototype.hasOwnProperty.call(tstate, id) ? tstate[id] : null;
-      return {sort: st && typeof st.sort === "string" ? st.sort : "", dir: st && st.dir === "desc" ? "desc" : "asc", q: st && typeof st.q === "string" ? st.q : ""};
+      return {
+        sort: st && typeof st.sort === "string" ? st.sort : "",
+        dir: st && st.dir === "desc" ? "desc" : "asc",
+        q: st && typeof st.q === "string" ? st.q : "",
+        page: st && Number.isInteger(st.page) && st.page > 0 ? st.page : 0,
+        size: st && pageSizes().includes(st.size) ? st.size : pageSizes()[0],
+      };
+    }
+
+    // The page of the view's rows shown: its index clamped to the last page, and the slice. Exports
+    // take the whole view (viewRows), never a page.
+    function pageOf(n, st) {
+      const pages = st.size ? Math.max(1, Math.ceil(n / st.size)) : 1;
+      const page = Math.min(st.page, pages - 1);
+      const start = st.size ? page * st.size : 0;
+      return {page, pages, start, end: st.size ? Math.min(n, start + st.size) : n};
+    }
+
+    // A table that a chart names as its details (`allRows`, set where the chart is drawn) holds every
+    // row the chart draws, so it is never paged: each mark keeps its row on the page.
+    function pagedState(spec, st) {
+      return spec.allRows ? {...st, page: 0, size: 0} : st;
+    }
+
+    // Below a table holding more rows than the smallest page: which rows are shown, the page size and
+    // the two page buttons (disabled at either end). Empty for a table that fits one page.
+    function tablePagerHtml(spec, n, st) {
+      if (spec.allRows || n <= pageSizes()[0]) return "";
+      const id = esc(spec.id);
+      const name = esc(tableName(spec));
+      const pg = pageOf(n, st);
+      const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + " rows" : "All rows"}</option>`).join("");
+      return `
+            <span class="tk-range sub">Rows ${pg.start + 1}–${pg.end} of ${n}</span>
+            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="Rows per page: ${name}">${sizes}</select>
+            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="Previous page: ${name}"${pg.page === 0 ? " disabled" : ""}>Previous</button>
+            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="Next page: ${name}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>Next</button>`;
     }
 
     // A cell as the viewer reads it (and as the filter matches it).
@@ -99,7 +140,9 @@
     // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
     function tableBodyHtml(spec, rows, st) {
       const cols = shownColumns(spec);
-      const shown = viewRows(spec, rows, st);
+      const all = viewRows(spec, rows, st);
+      const pg = pageOf(all.length, pagedState(spec, st));
+      const shown = all.slice(pg.start, pg.end);
       const head = cols.map(c => {
         if (c.kind === "button") return `<th><span class="sr-only">${esc(c.name)}</span></th>`;
         const on = st.sort === c.key;
@@ -129,6 +172,7 @@
             <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
           </div>
           <div class="tk-body" role="region" aria-label="${name}" tabindex="0">${tableBodyHtml(spec, rows, st)}</div>
+          <div class="tk-pager">${tablePagerHtml(spec, shown, st)}</div>
         </div>`;
     }
 
@@ -310,6 +354,44 @@
       }
     }
 
+    // The workspace files (fileInfo's keys) that /api/overview names no path for.
+    function overviewAbsent(data) {
+      const files = data.files || {};
+      return Object.keys(fileInfo()).filter(k => files[k] === null || files[k] === undefined);
+    }
+
+    // The overview's first card while the workspace lacks a file of the main path (records, then a
+    // fit, then a policy): each missing step in that order with the command that writes its file.
+    // The other files feed one view each; they are counted here and listed under Workspace files.
+    // Static text only: nothing served is interpolated.
+    function nextStepsHtml(absent) {
+      const steps = {
+        records: {title: "Probe a model", why: "Every view reads the records of a model's answers.",
+          cmd: "s1 probe questions.json --states states_local.jsonl --backend <backend> --model <model> --ledger ledger.jsonl --cap-usd <cap> -o records.jsonl"},
+        fits: {title: "Fit a calibration map", why: "Calibration shows the after-fit curve, and a calibrated policy needs it.",
+          cmd: "s1 fit <held-out records> -o fits.json --method temperature"},
+        policy: {title: "Tune a routing policy", why: "The simulator compares against it; drift reports its escalation rate.",
+          cmd: "s1 policy tune records.jsonl -o policy.json --error-budget 0.10"},
+      };
+      const core = Object.keys(steps).filter(k => absent.includes(k));
+      if (!core.length) return "";
+      const optional = absent.length - core.length;
+      const demo = absent.includes("records")
+        ? `<p class="sub">To look around first, write a sample workspace and open it: <code>s1 demo s1-demo</code>, then <code>s1 web --workspace s1-demo</code>.</p>`
+        : "";
+      return `
+        <div class="card next-steps">
+          <h3>Next steps</h3>
+          <p class="sub">Run these in the workspace directory, then press Refresh.</p>
+          <ol>${core.map(k => `
+            <li><strong>${esc(steps[k].title)}</strong> <span class="sub">${esc(steps[k].why)}</span>
+              <code class="next-cmd">${esc(steps[k].cmd)}</code></li>`).join("")}
+          </ol>
+          ${demo}
+          ${optional ? `<p class="sub">${optional} other workspace file${optional === 1 ? " is" : "s are"} missing; each feeds one view (see Workspace files below).</p>` : ""}
+        </div>`;
+    }
+
     // The landing view: what the workspace holds, per group, and which files are missing and what
     // writes them. Counts are workspace-wide; the group filter does not apply here.
     function renderOverview(data) {
@@ -318,7 +400,7 @@
       const keys = Object.keys(info);
       // `files` names each path, null when nothing is there; the file shown is the path's own name.
       const isMissing = k => files[k] === null || files[k] === undefined;
-      const absent = keys.filter(isMissing);
+      const absent = overviewAbsent(data);
       const groups = data.groups || [];
       const groupRows = groups.map(g => `
             <tr>
@@ -363,8 +445,17 @@
     }
 
     async function loadOverview(ctx = {}) {
-      const data = await fetchJson("/api/overview", ctx.signal);
+      let data;
+      try {
+        data = await fetchJson("/api/overview", ctx.signal);
+      } catch (err) {
+        // A failed read leaves no earlier answer's steps on the page (the error card says what failed).
+        if (!isStale(ctx)) document.getElementById("overview-next").innerHTML = "";
+        throw err;
+      }
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
+      // Above the checks, so it is the first thing a new workspace shows.
+      document.getElementById("overview-next").innerHTML = nextStepsHtml(overviewAbsent(data));
     }
 

@@ -153,8 +153,11 @@ def test_file_safe(name, safe) -> None:
 
 
 def test_table_state_ignores_inherited_and_malformed_entries() -> None:
-    assert _js('tableState({}, "constructor")') == {"sort": "", "dir": "asc", "q": ""}
-    assert _js('tableState({x: {sort: 3, dir: "up", q: null}}, "x")') == {"sort": "", "dir": "asc", "q": ""}
+    default = {"sort": "", "dir": "asc", "q": "", "page": 0, "size": 50}
+    assert _js('tableState({}, "constructor")') == default
+    assert _js('tableState({x: {sort: 3, dir: "up", q: null, page: -1, size: 25}}, "x")') == default
+    assert _js('tableState({x: {page: 1.5, size: "100"}}, "x")') == default
+    assert _js('tableState({x: {page: 2, size: 0}}, "x")') == {**default, "page": 2, "size": 0}
 
 
 def test_the_export_buttons_are_named_for_their_table() -> None:
@@ -183,3 +186,35 @@ def test_the_scroll_box_is_a_focusable_named_region_with_focus_ring() -> None:
     page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     m = re.search(r"\.tk-body:focus-visible\s*\{([^}]*)\}", page)
     assert m is not None and "outline:" in m.group(1) and "outline: none" not in m.group(1)
+
+
+def test_a_long_table_shows_one_page_and_exports_every_row() -> None:
+    out = _js("""(() => {
+      const spec = {id: "t", caption: "Rows", file: "rows", columns: [{key: "n", name: "N", kind: "num", digits: 0}]};
+      const rows = Array.from({length: 120}, (_, i) => ({n: i}));
+      const shownOf = html => (html.match(/<tr><td/g) || []).length;
+      const page = (tstate) => {
+        const st = tableState(tstate, "t");
+        return {rows: shownOf(tableBodyHtml(spec, rows, st)), pager: tablePagerHtml(spec, viewRows(spec, rows, st).length, st)};
+      };
+      return {
+        first: page({}),
+        last: page({t: {page: 2}}),
+        past: page({t: {page: 9}}),
+        hundred: page({t: {size: 100, page: 1}}),
+        all: page({t: {size: 0}}),
+        small: tablePagerHtml(spec, 50, tableState({}, "t")),
+        chart: shownOf(tableBodyHtml({...spec, allRows: true}, rows, tableState({t: {page: 1}}, "t"))),
+        exported: JSON.parse(toJsonRows(spec, viewRows(spec, rows, tableState({t: {page: 1}}, "t")))).length,
+      };
+    })()""")
+    assert out["first"]["rows"] == 50 and "Rows 1–50 of 120" in out["first"]["pager"]
+    assert re.search(r'data-dir="prev"[^>]*disabled', out["first"]["pager"]) and not re.search(r'data-dir="next"[^>]*disabled', out["first"]["pager"])
+    assert out["last"]["rows"] == 20 and "Rows 101–120 of 120" in out["last"]["pager"]
+    assert re.search(r'data-dir="next"[^>]*disabled', out["last"]["pager"])
+    assert out["past"]["rows"] == 20 and "Rows 101–120 of 120" in out["past"]["pager"]  # clamped to the last page
+    assert out["hundred"]["rows"] == 20 and "Rows 101–120" in out["hundred"]["pager"]
+    assert out["all"]["rows"] == 120 and "Rows 1–120 of 120" in out["all"]["pager"]
+    assert out["small"] == ""  # a table that fits the smallest page has no pager
+    assert out["chart"] == 120  # a chart's details table is never paged
+    assert out["exported"] == 120

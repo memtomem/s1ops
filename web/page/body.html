@@ -10,10 +10,30 @@
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
       <div class="meta-bar" id="overview-meta">Loading workspace...</div>
-      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together">Compact rows</button>
-      <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark">Theme: system</button>
+      <button type="button" class="tool" id="btn-shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><span class="kbd-glyph" aria-hidden="true">?</span><span class="btn-text">Shortcuts</span></button>
+      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together"><span class="btn-text">Compact rows</span></button>
+      <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark"><span class="btn-text">Theme: system</span></button>
     </div>
   </header>
+  <dialog id="dlg-shortcuts" class="project-dialog shortcuts-dialog" aria-labelledby="dlg-shortcuts-title">
+    <h3 id="dlg-shortcuts-title">Keyboard shortcuts</h3>
+    <p>Not while typing in a box. The workbench's own keys need no modifier.</p>
+    <table aria-label="Keyboard shortcuts">
+      <thead><tr><th>Keys</th><th>Where</th><th>Does</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>?</kbd></td><td>Anywhere</td><td>Show this list</td></tr>
+        <tr><td><kbd>/</kbd></td><td>Anywhere</td><td>Go to the view's first table filter</td></tr>
+        <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>A workspace's views</td><td>Previous or next view</td></tr>
+        <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>The views' list</td><td>Move between views</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>The narrow menu, a dialog</td><td>Close it</td></tr>
+        <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>Blind Sheet Review</td><td>Next or previous item</td></tr>
+        <tr><td><kbd>n</kbd></td><td>Blind Sheet Review</td><td>Next unanswered item</td></tr>
+        <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Blind Sheet Review</td><td>Answer with that option</td></tr>
+        <tr><td><kbd>u</kbd></td><td>Blind Sheet Review</td><td>Clear the answer</td></tr>
+      </tbody>
+    </table>
+    <div class="project-actions"><button type="button" class="tool" data-act="project-dialog-cancel" autofocus>Close</button></div>
+  </dialog>
 
   <div class="layout">
     <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false"><span class="nav-toggle-label">Views</span><span class="nav-toggle-current" id="nav-toggle-current">Overview</span></button>
@@ -44,6 +64,7 @@
   <main id="main-content">
     <section id="tab-overview" class="tab-pane active" role="tabpanel" aria-labelledby="nav-overview">
       <div id="check-announcement" class="sr-only" role="status"></div>
+      <div id="overview-next"></div>
       <div id="overview-status"></div>
       <div id="overview-container">Loading overview...</div>
     </section>

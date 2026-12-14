@@ -44,9 +44,11 @@ def accepts_gzip(accept_encoding: str | None) -> bool:
     """Whether an `Accept-Encoding` value takes gzip: named (or `*`) without `q=0`."""
     if not accept_encoding:
         return False
+    wildcard = False
     for part in accept_encoding.split(","):
         name, _, params = part.strip().partition(";")
-        if name.strip().lower() not in ("gzip", "*"):
+        name = name.strip().lower()
+        if name not in ("gzip", "*"):
             continue
         q = 1.0
         for param in params.split(";"):
@@ -56,9 +58,11 @@ def accepts_gzip(accept_encoding: str | None) -> bool:
                     q = float(value)
                 except ValueError:
                     q = 0.0
-        if q > 0:
-            return True
-    return False
+        # A named coding takes precedence over the wildcard in either order.
+        if name == "gzip":
+            return 0.0 < q <= 1.0
+        wildcard = 0.0 < q <= 1.0
+    return wildcard
 
 
 def _matches(if_none_match: str | None, etag: str) -> bool:

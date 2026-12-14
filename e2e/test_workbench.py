@@ -293,6 +293,56 @@ def test_a_chart_downloads_as_a_standalone_svg_and_png(page, workbench: str, sch
     assert _js_errors(page) == []
 
 
+@pytest.mark.parametrize("view", VIEWS)
+def test_a_charts_details_table_is_never_paged(page, workbench: str, view: str) -> None:
+    """A chart's marks take no focus; the table it names (aria-details) is their keyboard path, so it
+    shows every row whatever its length (the policy curve's is 160 rows over the 50-row page)."""
+    page.goto(f"{workbench}/#/{view}")
+    _settled(page, CONTAINER[view])
+    found = page.evaluate("""() => Array.from(document.querySelectorAll("svg[aria-details]")).map(svg => {
+      const box = document.getElementById(svg.getAttribute("aria-details"));
+      return box ? {id: box.id, pager: box.querySelector(".tk-pager").innerHTML.trim()} : {id: null};
+    })""")
+    assert all(f["id"] and f["pager"] == "" for f in found), found
+    assert _js_errors(page) == []
+
+
+def test_the_shortcuts_open_their_list_move_between_views_and_find_a_filter(page, workbench: str, axe_source: str) -> None:
+    page.goto(f"{workbench}/#/overview")
+    _settled(page, CONTAINER["overview"])
+    page.locator("body").press("?")
+    dialog = page.locator("#dlg-shortcuts")
+    assert dialog.evaluate("d => d.open")
+    violations = _axe(page, axe_source)
+    assert violations == [], _describe(violations)
+    # Keys are the dialog's own while it is open: `]` moves nothing.
+    page.keyboard.press("]")
+    assert page.evaluate("() => location.hash").startswith("#/overview")
+    page.keyboard.press("Escape")
+    assert not dialog.evaluate("d => d.open")
+    page.locator("body").press("]")
+    _settled(page, CONTAINER["calib"])
+    assert page.evaluate("() => location.hash").startswith("#/calib")
+    page.locator("body").press("[")
+    _settled(page, CONTAINER["overview"])
+    page.locator("body").press("[")
+    _settled(page, CONTAINER["review"])  # wraps around
+    page.goto(f"{workbench}/#/overview")
+    _settled(page, CONTAINER["overview"])
+    page.locator("body").press("/")
+    assert page.evaluate("() => document.activeElement.classList.contains('tk-filter')")
+    # Typed into the filter, the same keys are text.
+    page.keyboard.type("]?")
+    assert page.evaluate("() => document.activeElement.value") == "]?"
+    assert not dialog.evaluate("d => d.open")
+    # The header's button opens the same list.
+    page.locator("#btn-shortcuts").click()
+    assert dialog.evaluate("d => d.open")
+    page.locator('#dlg-shortcuts [data-act="project-dialog-cancel"]').click()
+    assert not dialog.evaluate("d => d.open")
+    assert _js_errors(page) == []
+
+
 def test_a_failure_in_the_startup_code_is_said_and_can_be_dismissed(page, workbench: str) -> None:
     # The page's first wiring (the simulator's controls, before the shell's startup code) fails; the
     # failure is still said, and the banner's own buttons still work.

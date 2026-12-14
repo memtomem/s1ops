@@ -44,6 +44,9 @@ def test_the_page_is_gzipped_for_a_client_that_takes_it_and_plain_otherwise(clie
         assert gzip.decompress(raw) == PAGE and len(raw) < len(PAGE) / 3
         plain, body = _get(client, path, **{"Accept-Encoding": "identity"})
         assert "content-encoding" not in plain.headers and body == PAGE
+        refused, body = _get(client, path, **{"Accept-Encoding": "*, gzip;q=0", "If-None-Match": r.headers["etag"]})
+        assert refused.status_code == 200 and "content-encoding" not in refused.headers and body == PAGE
+        assert refused.headers["etag"] == plain.headers["etag"]
         for resp in (r, plain):
             assert resp.headers["cache-control"] == "no-cache"
             assert resp.headers["vary"] == "Accept-Encoding"
@@ -85,6 +88,8 @@ def test_a_new_page_file_gets_a_new_tag(tmp_path: Path) -> None:
     [
         (None, False), ("", False), ("gzip", True), ("GZIP", True), ("deflate, gzip;q=0.5", True),
         ("gzip;q=0", False), ("gzip; q=0.0", False), ("br", False), ("*", True), ("*;q=0", False),
+        ("*;q=1, gzip;q=0", False), ("gzip;q=0, *", False),
+        ("*;q=0, gzip;q=0.5", True), ("gzip;q=2", False),
         ("gzip;q=bogus", False), ("x-gzip", False),
     ],
 )

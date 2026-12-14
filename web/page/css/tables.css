@@ -94,3 +94,7 @@
     .calib-note { font-size: var(--fs-sm); color: var(--muted); margin-top: 8px; line-height: 1.55; }
     .calib-top { align-items: start; }
     .kpi-stack { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 0; }
+    /* A table longer than one page: which rows are shown, the page size and the page buttons. */
+    .tk-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+    .tk-pager:not(:empty) { margin-top: 10px; }
+    .tk-pager .tk-range { margin-right: auto; font-variant-numeric: tabular-nums; }

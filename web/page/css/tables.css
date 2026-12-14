@@ -2,10 +2,10 @@
     .tk { margin-top: 10px; }
     .tk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
     /* A title can hold a question id or a probe group's name: it wraps instead of widening the card. */
-    .tk-toolbar .tk-title { font-size: 13.5px; font-weight: 650; margin-right: auto; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+    .tk-toolbar .tk-title { font-size: var(--fs-body); font-weight: 650; margin-right: auto; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
     .tk-toolbar .tk-count {
-      font-family: var(--mono);
-      font-size: 11.5px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       font-variant-numeric: tabular-nums;
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
@@ -19,7 +19,7 @@
       border-radius: var(--radius-sm);
       padding: 5px 10px;
       min-height: 32px;
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       min-width: 0;
       width: 184px;
       transition: border-color 140ms ease, box-shadow 140ms ease, width 160ms ease;
@@ -82,15 +82,15 @@
     .tk td.mono.wide {
       max-width: 52ch;
       font-family: var(--font);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       line-height: 1.5;
     }
     .tk td.mono.keep-mono {
       font-family: var(--mono);
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
     }
-    .warn-row { margin: 0 0 8px; font-size: 13px; }
+    .warn-row { margin: 0 0 8px; font-size: var(--fs-ui); }
     .panel-block { margin-top: 16px; }
-    .calib-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.55; }
+    .calib-note { font-size: var(--fs-sm); color: var(--muted); margin-top: 8px; line-height: 1.55; }
     .calib-top { align-items: start; }
     .kpi-stack { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 0; }

@@ -404,7 +404,7 @@ def test_every_chart_and_table_of_the_view_is_named_and_linked(probe_rows, tmp_p
     assert len(names) == len(set(names)) == 5 and "Items of group 1: second · other-model" in names
     assert "the reference line y = 1 − x" in html
     # A long unbroken name wraps in its block's heading.
-    assert ".card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }" in HTML
+    assert ".card h4.block-head { margin: 20px 0 6px; font-size: var(--fs-ui); font-weight: 600; overflow-wrap: anywhere; }" in HTML
 
 
 @needs_node

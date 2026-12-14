@@ -7,7 +7,7 @@
     .state-card strong { color: var(--text); }
     .state-card code, .sub code, .calib-note code {
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: var(--fs-sm);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
       border-radius: 4px;

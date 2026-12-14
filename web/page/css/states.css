@@ -7,7 +7,7 @@
     .state-card strong { color: var(--text); }
     .state-card code, .sub code, .calib-note code {
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: var(--fs-sm);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
       border-radius: 4px;
@@ -117,6 +117,7 @@
     .issue-info strong { margin-right: 8px; font-weight: 650; }
     .issue-info p { margin: 4px 0 0; }
     .issue-actions { gap: 8px; }
+    .table-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .table-scroll {
       overflow-x: auto;
       border: 1px solid var(--border);
@@ -132,3 +133,34 @@
     }
     #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+    /* A failure no view caught: one banner at the window's lower edge, over everything but the tooltip. */
+    .page-failure:not([hidden]) {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 19;
+      width: min(720px, calc(100vw - 32px));
+      display: flex;
+      align-items: flex-start; /* centred, an overflowing message would start above where it scrolls from */
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--err);
+      border-left-width: 4px;
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: var(--shadow-lg);
+    }
+    .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .page-failure-actions { display: flex; gap: 8px; flex: none; }
+    /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
+    /* Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and
+       never taller than the window: what does not fit is scrolled inside the banner, buttons included. */
+    .page-failure:not([hidden]) {
+      bottom: calc(var(--page-failure-offset, 0px) + 16px);
+      max-height: calc(100vh - var(--page-failure-offset, 0px) - 32px);
+      overflow-y: auto;
+    }
+    @media (max-width: 560px) {
+      .page-failure:not([hidden]) { flex-direction: column; align-items: stretch; }
+    }

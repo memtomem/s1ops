@@ -1052,7 +1052,7 @@ def test_the_forms_and_dialogs_are_the_pages_own_markup() -> None:
     pane = PAGE[PAGE.index('<section id="tab-projects"'):PAGE.index("</main>")]
     # Three forms, each named for the change it sends; the submit listener reads that name.
     assert re.findall(r'data-project-form="([a-z-]+)"', pane) == ["project-add", "project-rename", "project-remove"]
-    assert pane.count('<button type="submit" class="tool project-submit">') == 3
+    assert re.findall(r'<button type="submit" class="tool (primary|danger) project-submit">', pane) == ["primary", "primary", "danger"]
     # Each dialog is named by its heading and described by the sentence saying which project it is about.
     for kind in ("rename", "remove"):
         assert (f'<dialog id="dlg-project-{kind}" class="project-dialog" aria-labelledby="dlg-project-{kind}-title" '
@@ -1092,8 +1092,8 @@ def test_the_result_line_is_always_in_the_page_and_always_takes_the_same_room() 
     assert "height: var(--project-result-height);" in line and "overflow-y: auto;" in line
     assert "min-height" not in line and "max-height" not in line
     # The one exception is a window too short for a row between the bar above and the line: there the
-    # line does not stick, and nothing is kept clear of it.
-    short = ('    @media (max-height: 320px) {\n      :root[data-scope="registry"] { scroll-padding-bottom: 0; }\n'
+    # line does not stick, and nothing is kept clear of it (the failure banner included).
+    short = ('    @media (max-height: 320px) {\n      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }\n'
              "      .project-result { position: static; }\n    }\n")
     assert css.count(short) == 1 and css.count("@media (max-height") == 1
     unstuck = next(rule for rule in rules if "position: static" in rule)

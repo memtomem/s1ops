@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>s1ops · System 1 LLMOps Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA5NjlhMiIvPjx0ZXh0IHg9IjE2IiB5PSIyMS41IiBmb250LWZhbWlseT0iTWVubG8sQ29uc29sYXMsbW9ub3NwYWNlIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5zMTwvdGV4dD48L3N2Zz4=" />
   <style>
     /* Light by default; dark from the system unless the viewer picked light, or when picked. */
     :root {
@@ -28,6 +29,7 @@
       --ok-text: #06603f;
       --warn-text: #7f4703;
       --err-text: #9b1b12;
+      --danger-text: #ffffff;
       --info-text: #075485;
       --focus: #0969a2;
       /* Chart series: the dataviz categorical slots 1 to 3, never the status colors above. */
@@ -47,6 +49,12 @@
       --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
       --nav-width: 244px;
+      /* Type scale: every text size of the page is one of these (charts keep their own 10 px). */
+      --fs-xs: 11px;
+      --fs-sm: 12px;
+      --fs-ui: 13px;
+      --fs-body: 14px;
+      --fs-lg: 16px;
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -69,6 +77,7 @@
         --ok-text: var(--ok);
         --warn-text: var(--warn);
         --err-text: var(--err);
+        --danger-text: #061221;
         --info-text: var(--accent);
         --focus: #7dd3fc;
         --series-1: #3987e5;
@@ -103,6 +112,7 @@
       --ok-text: var(--ok);
       --warn-text: var(--warn);
       --err-text: var(--err);
+      --danger-text: #061221;
       --info-text: var(--accent);
       --focus: #7dd3fc;
       --series-1: #3987e5;
@@ -122,7 +132,7 @@
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
-      font-size: 14px;
+      font-size: var(--fs-body);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -144,7 +154,7 @@
       border-radius: var(--radius-sm);
       font-family: var(--font);
       font-weight: 600;
-      font-size: 13px;
+      font-size: var(--fs-ui);
       cursor: pointer;
       box-shadow: var(--shadow-md);
       transition: top 120ms ease;
@@ -155,7 +165,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 11px 22px;
+      padding: 8px 22px;
       background: var(--panel);
       border-bottom: 1px solid var(--border);
       box-shadow: var(--shadow-xs);
@@ -164,7 +174,9 @@
       display: flex;
       align-items: center;
       gap: 11px;
-      min-width: 0;
+      /* Never narrower than its content (the title wraps, the badge, beta and version do not): below
+         that, the version would spill over the project's link beside it. */
+      min-width: min-content;
     }
     .brand-badge {
       background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 82%, #000));
@@ -174,37 +186,40 @@
       letter-spacing: -0.02em;
       padding: 4px 10px;
       border-radius: var(--radius-sm);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-xs);
       flex: none;
     }
     .brand h1 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      white-space: nowrap;
       margin: 0;
-      font-size: 15px;
+      font-size: var(--fs-lg);
       font-weight: 650;
       letter-spacing: -0.015em;
       color: var(--text);
     }
-    .brand-beta {
-      border: 1px solid var(--border);
-      background: var(--panel-alt);
+    .brand-version {
       color: var(--muted);
-      padding: 1px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
+      font-family: var(--mono);
+      font-size: var(--fs-xs);
       white-space: nowrap;
       flex: none;
     }
+    .brand-version:empty { display: none; }
     .header-tools {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       align-items: center;
-      gap: 12px;
+      gap: 8px 12px;
       min-width: 0;
     }
     .meta-bar {
-      font-family: var(--mono);
-      font-size: 12px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       color: var(--muted);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
@@ -225,7 +240,7 @@
       padding: 6px 12px;
       min-height: 32px;
       font-family: var(--font);
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       font-weight: 550;
       line-height: 1.2;
       cursor: pointer;
@@ -234,6 +249,11 @@
       transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 80ms ease;
     }
     button.tool[hidden] { display: none; }
+    button.tool[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+      border-color: var(--accent);
+      color: var(--info-text);
+    }
     button.tool:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--surface-hover);
       border-color: var(--accent);
@@ -268,6 +288,46 @@
       background: transparent;
       box-shadow: inset -3px -1px 0 1px var(--accent);
     }
+    /* The narrow layout's menu button (policy.css shows it below 860px). */
+    .nav-toggle {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 16px;
+      background: var(--panel);
+      color: var(--text);
+      border: none;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font);
+      font-size: var(--fs-body);
+      text-align: left;
+      cursor: pointer;
+    }
+    .nav-toggle-label {
+      color: var(--muted);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+    }
+    .nav-toggle-current { font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
+    .nav-toggle::after {
+      content: "";
+      margin-left: auto;
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
+      transform: translateY(-2px) rotate(45deg);
+      transition: transform 140ms ease;
+    }
+    .nav-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(-135deg); }
+    .nav-toggle:hover { background: var(--surface-hover); }
+    /* Between a tablet and a laptop the list keeps its column but takes less of the width. */
+    @media (max-width: 1024px) {
+      :root { --nav-width: 208px; }
+    }
     .layout {
       display: grid;
       grid-template-columns: var(--nav-width) minmax(0, 1fr);
@@ -299,7 +359,7 @@
       padding: 8px 10px;
       cursor: pointer;
       font-family: var(--font);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       font-weight: 500;
       line-height: 1.35;
       transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -327,7 +387,7 @@
       border: 1px solid var(--border-subtle);
       color: var(--muted);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -348,7 +408,7 @@
       margin: 14px 8px 4px;
       padding: 10px 4px 0;
       border-top: 1px solid var(--border-subtle);
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 650;
       letter-spacing: 0.015em;
       color: var(--muted);
@@ -370,11 +430,12 @@
       box-shadow: var(--shadow-xs);
     }
     .filter-bar label {
-      font-size: 11.5px;
-      font-weight: 550;
+      font-size: var(--fs-sm);
+      font-weight: 600;
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .filter-bar select {
       flex: 0 1 240px;
@@ -384,7 +445,7 @@
     .filter-bar .filter-note {
       flex: 1 1 150px;
       min-width: 0;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       color: var(--muted);
       line-height: 1.35;
     }
@@ -395,9 +456,9 @@
       max-width: 100%;
       overflow-wrap: anywhere;
       margin-left: auto;
-      font-size: 11px;
+      font-size: var(--fs-xs);
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
@@ -418,7 +479,7 @@
     /* What a page shows around its views follows its scope (`applyScope`): a project's page names its
        project in the header, and a registry's list has no views to pick from and no groups. A rule here
        rather than a `hidden` attribute, which loses to these elements' own `display`. */
-    .project-tools { display: none; align-items: center; gap: 10px; min-width: 0; font-size: 12.5px; }
+    .project-tools { display: none; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-ui); }
     .project-tools a {
       color: var(--accent);
       font-weight: 550;
@@ -435,6 +496,7 @@
     :root[data-scope="project"] .only-project { display: inline; }
     :root[data-scope="registry"] .layout { grid-template-columns: minmax(0, 1fr); }
     :root[data-scope="registry"] nav.views,
+    :root[data-scope="registry"] .nav-toggle,
     :root[data-scope="registry"] .filter-bar label[for="flt-group"],
     :root[data-scope="registry"] #flt-group,
     :root[data-scope="registry"] #flt-note,
@@ -442,7 +504,7 @@
     /* A registry's list: the form that adds a project, the one line every change's outcome is
        written to, and the two dialogs a row's Rename and Remove open. */
     .project-form .project-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; align-items: center; margin-bottom: 14px; }
-    .project-form label { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+    .project-form label { font-size: var(--fs-ui); font-weight: 500; color: var(--muted); }
     .project-form input[type="text"] {
       background: var(--panel);
       color: var(--text);
@@ -450,7 +512,7 @@
       border-radius: var(--radius-sm);
       padding: 7px 10px;
       min-height: 34px;
-      font-size: 13px;
+      font-size: var(--fs-ui);
       font-family: var(--mono);
       min-width: 0;
       width: 100%;
@@ -462,30 +524,32 @@
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
     }
     .project-form .project-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    button.tool.project-submit,
-    button.tool[data-act="review-download"] {
+    /* Button variants: `tool` is the secondary button; `primary` is a view's one main action,
+       `danger` a step that removes something, and `danger-quiet` a button that opens one (red on
+       hover only, so a table of them does not shout). */
+    button.tool.primary {
       background: var(--accent);
       color: var(--accent-text);
       border-color: var(--accent);
       font-weight: 600;
     }
-    button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]),
-    button.tool[data-act="review-download"]:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.primary:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
     }
-    #dlg-project-remove button.tool.project-submit {
+    button.tool.danger {
       background: var(--err);
       border-color: var(--err);
-      color: #ffffff;
+      color: var(--danger-text);
+      font-weight: 600;
     }
-    #dlg-project-remove button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.danger:hover:not(:disabled):not([aria-disabled="true"]) {
       background: color-mix(in srgb, var(--err) 85%, #000);
       border-color: color-mix(in srgb, var(--err) 85%, #000);
-      color: #ffffff;
+      color: var(--danger-text);
     }
-    button.tool[data-act="project-remove-open"]:hover:not(:disabled) {
+    button.tool.danger-quiet:hover:not(:disabled):not([aria-disabled="true"]) {
       border-color: var(--err);
       color: var(--err);
       background: color-mix(in srgb, var(--err) 8%, transparent);
@@ -500,6 +564,8 @@
        a status is announced only when the element was already there before its text changed. */
     :root[data-scope="registry"] {
       --project-result-height: 80px;
+      /* The room the failure banner (states.css) leaves under itself for this line. */
+      --page-failure-offset: var(--project-result-height);
       scroll-padding-bottom: calc(var(--project-result-height) + 8px);
     }
     .project-result {
@@ -512,13 +578,13 @@
       overflow-y: auto;
       background: var(--panel);
       border-top: 1px solid var(--border);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       overflow-wrap: anywhere;
     }
     /* A window too short to show a row between the bar above and the line: there the line does not
        stick, and is read under the list as any paragraph. */
     @media (max-height: 320px) {
-      :root[data-scope="registry"] { scroll-padding-bottom: 0; }
+      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }
       .project-result { position: static; }
     }
     .project-result:focus-visible { outline-offset: -2px; }
@@ -540,10 +606,12 @@
       backdrop-filter: blur(3px);
       -webkit-backdrop-filter: blur(3px);
     }
-    dialog.project-dialog h3 { margin: 0 0 8px; font-size: 16px; font-weight: 650; }
-    dialog.project-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+    dialog.project-dialog h3 { margin: 0 0 8px; font-size: var(--fs-lg); font-weight: 650; }
+    dialog.project-dialog p { margin: 0 0 14px; font-size: var(--fs-ui); color: var(--muted); overflow-wrap: anywhere; }
     @media (max-width: 560px) {
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
+      /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
+      .filter-bar label { white-space: normal; min-width: 0; }
     }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }
@@ -575,7 +643,7 @@
     }
     .card h2, .card h3 {
       margin: 0 0 12px 0;
-      font-size: 15.5px;
+      font-size: var(--fs-lg);
       font-weight: 650;
       letter-spacing: -0.015em;
       color: var(--text);
@@ -593,7 +661,7 @@
       min-width: 0;
     }
     .kpi {
-      font-family: var(--mono);
+      font-family: var(--font);
       font-size: clamp(17px, 1.55vw, 22px);
       font-weight: 700;
       line-height: 1.25;
@@ -604,13 +672,14 @@
       color: var(--text);
     }
     .kpi .sub {
-      font-family: var(--mono);
+      font-family: var(--font);
       font-weight: 500;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
     }
     .sub {
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       color: var(--muted);
       line-height: 1.5;
     }
@@ -620,13 +689,16 @@
       gap: 4px;
       padding: 2px 8px;
       border-radius: 5px;
-      font-family: var(--mono);
-      font-size: 11px;
+      font-family: var(--font);
+      font-size: var(--fs-xs);
       font-weight: 600;
       line-height: 1.45;
       border: 1px solid transparent;
       vertical-align: middle;
+      font-variant-numeric: tabular-nums;
     }
+    /* A card's heading names its group, question or checkpoint by id: ids stay in the code face. */
+    h3 > .badge { font-family: var(--mono); }
     .badge-ok {
       background: color-mix(in srgb, var(--ok) 13%, transparent);
       border-color: color-mix(in srgb, var(--ok) 28%, transparent);
@@ -655,7 +727,7 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: var(--fs-ui);
     }
     th, td {
       text-align: left;
@@ -670,10 +742,14 @@
       background: var(--panel-alt);
       color: var(--muted);
       font-weight: 600;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       border-bottom: 1px solid var(--border);
     }
-    td.mono { font-family: var(--mono); font-size: 12.5px; }
+    td.mono { font-family: var(--mono); font-size: var(--fs-ui); }
+    /* Row density (header's Rows button): compact fits about half again as many rows on screen. */
+    :root[data-density="compact"] th,
+    :root[data-density="compact"] td { padding: 4px 10px; }
+    :root[data-density="compact"] td button.tool { min-height: 26px; padding: 2px 10px; }
     .controls {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
@@ -700,11 +776,12 @@
       max-width: 100%;
     }
     .control-group label {
-      font-size: 11.5px;
-      font-weight: 550;
+      font-size: var(--fs-sm);
+      font-weight: 600;
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       line-height: 1.3;
+      font-variant-numeric: tabular-nums;
     }
     .control-group label span {
       color: var(--accent);
@@ -762,10 +839,11 @@
       padding: 6px 10px;
       min-height: 34px;
       border-radius: var(--radius-sm);
-      font-family: var(--mono);
-      font-size: 12.5px;
+      font-family: var(--font);
+      font-size: var(--fs-ui);
       max-width: 100%;
       transition: border-color 140ms ease, box-shadow 140ms ease;
+      font-variant-numeric: tabular-nums;
     }
     select:hover:not(:disabled), input[type="number"]:hover:not(:disabled) {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
@@ -781,8 +859,8 @@
       border-radius: 8px;
       overflow: hidden;
       margin: 14px 0 16px;
-      font-family: var(--mono);
-      font-size: 12px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       font-weight: 650;
       font-variant-numeric: tabular-nums;
       border: 1px solid var(--border);
@@ -814,7 +892,7 @@
     .state-card strong { color: var(--text); }
     .state-card code, .sub code, .calib-note code {
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: var(--fs-sm);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
       border-radius: 4px;
@@ -924,6 +1002,7 @@
     .issue-info strong { margin-right: 8px; font-weight: 650; }
     .issue-info p { margin: 4px 0 0; }
     .issue-actions { gap: 8px; }
+    .table-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .table-scroll {
       overflow-x: auto;
       border: 1px solid var(--border);
@@ -939,13 +1018,44 @@
     }
     #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+    /* A failure no view caught: one banner at the window's lower edge, over everything but the tooltip. */
+    .page-failure:not([hidden]) {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 19;
+      width: min(720px, calc(100vw - 32px));
+      display: flex;
+      align-items: flex-start; /* centred, an overflowing message would start above where it scrolls from */
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--err);
+      border-left-width: 4px;
+      border-radius: var(--radius-md);
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: var(--shadow-lg);
+    }
+    .page-failure-text { margin: 0; flex: 1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .page-failure-actions { display: flex; gap: 8px; flex: none; }
+    /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
+    /* Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and
+       never taller than the window: what does not fit is scrolled inside the banner, buttons included. */
+    .page-failure:not([hidden]) {
+      bottom: calc(var(--page-failure-offset, 0px) + 16px);
+      max-height: calc(100vh - var(--page-failure-offset, 0px) - 32px);
+      overflow-y: auto;
+    }
+    @media (max-width: 560px) {
+      .page-failure:not([hidden]) { flex-direction: column; align-items: stretch; }
+    }
     /* Blind sheet review ergonomics. */
     .review-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
     .review-strip button {
       min-width: 40px;
       padding: 5px 9px;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: var(--fs-sm);
       font-variant-numeric: tabular-nums;
     }
     .review-strip button.is-answered {
@@ -969,7 +1079,7 @@
       padding: 14px 16px;
       margin: 10px 0 14px;
       font-family: var(--font);
-      font-size: 14px;
+      font-size: var(--fs-body);
       line-height: 1.65;
       color: var(--text);
     }
@@ -985,7 +1095,7 @@
     }
     .review-options legend {
       padding: 0 6px;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       font-weight: 600;
       color: var(--muted);
     }
@@ -1006,7 +1116,7 @@
       border: 1px solid var(--border);
       background: var(--panel-alt);
       color: var(--text);
-      font-size: 13.5px;
+      font-size: var(--fs-body);
       font-weight: 550;
       cursor: pointer;
       transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
@@ -1029,7 +1139,7 @@
     .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; }
     .review-options kbd, .card kbd {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 600;
       border: 1px solid var(--border);
       border-bottom-width: 2px;
@@ -1068,7 +1178,7 @@
     .viz .ser-2 { stroke: var(--series-2); }
     .viz .dot.ser-1, .viz .bar.ser-1, .legend .ser-1.fill { fill: var(--series-1); }
     .viz .dot.ser-2, .viz .bar.ser-2, .legend .ser-2.fill { fill: var(--series-2); }
-    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); color: var(--muted); margin: 0 0 10px; }
     .legend-item { display: inline-flex; align-items: center; gap: 6px; }
     .legend svg { overflow: visible; }
     .legend .key { fill: none; stroke-width: 2; }
@@ -1100,7 +1210,7 @@
       background: var(--text);
       color: var(--bg);
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: var(--fs-sm);
       line-height: 1.5;
       white-space: pre-line;
       box-shadow: var(--shadow-md);
@@ -1113,10 +1223,10 @@
     .tk { margin-top: 10px; }
     .tk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
     /* A title can hold a question id or a probe group's name: it wraps instead of widening the card. */
-    .tk-toolbar .tk-title { font-size: 13.5px; font-weight: 650; margin-right: auto; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+    .tk-toolbar .tk-title { font-size: var(--fs-body); font-weight: 650; margin-right: auto; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
     .tk-toolbar .tk-count {
-      font-family: var(--mono);
-      font-size: 11.5px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       font-variant-numeric: tabular-nums;
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
@@ -1130,7 +1240,7 @@
       border-radius: var(--radius-sm);
       padding: 5px 10px;
       min-height: 32px;
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       min-width: 0;
       width: 184px;
       transition: border-color 140ms ease, box-shadow 140ms ease, width 160ms ease;
@@ -1193,16 +1303,16 @@
     .tk td.mono.wide {
       max-width: 52ch;
       font-family: var(--font);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       line-height: 1.5;
     }
     .tk td.mono.keep-mono {
       font-family: var(--mono);
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
     }
-    .warn-row { margin: 0 0 8px; font-size: 13px; }
+    .warn-row { margin: 0 0 8px; font-size: var(--fs-ui); }
     .panel-block { margin-top: 16px; }
-    .calib-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.55; }
+    .calib-note { font-size: var(--fs-sm); color: var(--muted); margin-top: 8px; line-height: 1.55; }
     .calib-top { align-items: start; }
     .kpi-stack { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 0; }
     /* Policy simulator. */
@@ -1223,7 +1333,7 @@
       border-top: 1px solid var(--border-subtle);
     }
     /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
-    .card h4.block-head { margin: 20px 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    .card h4.block-head { margin: 20px 0 6px; font-size: var(--fs-ui); font-weight: 600; overflow-wrap: anywhere; }
     /* A card's buttons that open its group in the other views. */
     .group-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 12px; }
     .group-links .sub { margin-right: 2px; }
@@ -1236,7 +1346,7 @@
       border-radius: 8px;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
-      font-size: 12px;
+      font-size: var(--fs-sm);
     }
     table.facts {
       width: 100%;
@@ -1259,31 +1369,19 @@
     }
     @media (max-width: 860px) {
       header { flex-wrap: wrap; padding: 10px 16px; gap: 10px; }
-      .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content 1fr; }
-      nav.views {
+      /* The views' list becomes a menu under a full-width button naming the view shown. */
+      .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-content: start; }
+      .nav-toggle { display: flex; }
+      nav.views { display: none; }
+      .layout[data-nav-open] nav.views {
+        display: flex;
         position: static;
         max-height: none;
         min-height: 0;
-        flex-direction: row;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        padding: 8px 12px;
+        padding: 6px 10px 12px;
         border-right: none;
         border-bottom: 1px solid var(--border);
-        gap: 4px;
-      }
-      nav.views button { white-space: nowrap; flex: none; padding: 7px 10px; }
-      nav.views button[aria-selected="true"] {
-        box-shadow: inset 0 -3px 0 var(--accent);
-      }
-      :root[data-scope="registry"] .layout { grid-template-rows: 1fr; }
-      nav.views .nav-section {
-        align-self: center;
-        margin: 0 4px 0 10px;
-        padding: 0 0 0 12px;
-        border-top: none;
-        border-left: 1px solid var(--border);
-        white-space: nowrap;
+        box-shadow: var(--shadow-sm);
       }
       .filter-bar { padding: 8px 16px; }
       .filter-bar.filter-off:has(#btn-clear-group[hidden]) :is(label[for="flt-group"], #flt-group) { display: none; }
@@ -1312,18 +1410,19 @@
   <button type="button" class="skip-link" data-act="skip-main">Skip to main content</button>
   <header>
     <div class="brand">
-      <span class="brand-badge">s1ops</span>
-      <h1>System 1 Typed Decision LLMOps Workbench</h1>
-      <span class="brand-beta">Beta</span>
+      <h1><span class="brand-badge">s1ops</span> Workbench</h1>
+      <span class="brand-version" id="brand-version"></span>
     </div>
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
       <div class="meta-bar" id="overview-meta">Loading workspace...</div>
+      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together">Compact rows</button>
       <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark">Theme: system</button>
     </div>
   </header>
 
   <div class="layout">
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false"><span class="nav-toggle-label">Views</span><span class="nav-toggle-current" id="nav-toggle-current">Overview</span></button>
     <nav class="views" role="tablist" aria-label="Workbench views" aria-orientation="vertical">
       <button type="button" role="tab" id="nav-overview" data-view="overview" aria-controls="tab-overview" aria-selected="true" tabindex="0"><span class="nav-step">0</span>Overview</button>
       <span class="nav-section" id="navsec-route" aria-hidden="true">Calibrate &amp; route</span>
@@ -1471,7 +1570,7 @@
           <label for="inp-project-name">Name (optional: the slug when empty)</label>
           <input type="text" id="inp-project-name" autocomplete="off" autocapitalize="none" spellcheck="false">
         </div>
-        <div class="project-actions"><button type="submit" class="tool project-submit">Add project</button></div>
+        <div class="project-actions"><button type="submit" class="tool primary project-submit">Add project</button></div>
       </form>
       <div id="projects-container">Loading the projects...</div>
       <p id="projects-result" class="project-result" role="status" aria-label="Result of the last change" tabindex="0">No change sent yet: the registry's answer to one is written here.</p>
@@ -1484,7 +1583,7 @@
             <input type="text" id="inp-project-rename" autocomplete="off" autocapitalize="none" spellcheck="false">
           </div>
           <div class="project-actions">
-            <button type="submit" class="tool project-submit">Rename</button>
+            <button type="submit" class="tool primary project-submit">Rename</button>
             <button type="button" class="tool" data-act="project-dialog-cancel">Cancel</button>
           </div>
         </form>
@@ -1495,7 +1594,7 @@
           <p id="dlg-project-remove-what"></p>
           <div class="project-actions">
             <button type="button" class="tool" data-act="project-dialog-cancel" autofocus>Cancel</button>
-            <button type="submit" class="tool project-submit">Remove the registration</button>
+            <button type="submit" class="tool danger project-submit">Remove the registration</button>
           </div>
         </form>
       </dialog>
@@ -1504,12 +1603,60 @@
     </div>
   </div>
   <div id="chart-tip" role="tooltip" hidden></div>
+  <div id="page-failure" class="page-failure" role="alert" hidden>
+    <p class="page-failure-text"></p>
+    <div class="page-failure-actions">
+      <button type="button" class="tool" data-act="page-reload">Reload</button>
+      <button type="button" class="tool" data-act="page-failure-dismiss">Dismiss</button>
+    </div>
+  </div>
 
 
   <script>
+    // The first statements of the page's script, before any other part's: a failure anywhere after
+    // them is said in the banner, and the banner's own buttons work whatever else failed to start.
+    window.addEventListener("error", ev => showPageFailure(ev.error || {message: ev.message}));
+    window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
+    document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
+    document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
+
     // Every server-derived string goes through esc() before it reaches innerHTML.
     function esc(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+
+    // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
+    // rather than leaving a view half drawn. An aborted request is never one: it is an outdated one.
+    // The message is cut to 300 characters, so the banner stays a short block; the console keeps the
+    // whole of it. Each property is read once, and a reason that cannot be read or made a string is an
+    // unknown error.
+    function pageFailureText(reason) {
+      let shown = "";
+      try {
+        if (reason && reason.name === "AbortError") return "";
+        const message = reason && reason.message;
+        const text = (typeof message === "string" ? message : String(reason ?? "")).trim();
+        let n = 0;
+        for (const ch of text) {
+          if (n === 300) { shown += "\u2026"; break; }
+          shown += ch;
+          n += 1;
+        }
+      } catch (e) {
+        shown = "";
+      }
+      return "Something on this page failed: " + (shown || "an unknown error") +
+        ". Reload the page; if it happens again, the browser console has the details.";
+    }
+
+    function showPageFailure(reason) {
+      const text = pageFailureText(reason);
+      if (!text) return;
+      const box = document.getElementById("page-failure");
+      box.querySelector(".page-failure-text").textContent = text;
+      // A new failure is read from its start, wherever the last one was scrolled to.
+      box.scrollTop = 0;
+      box.hidden = false;
     }
 
     // Which page this is, from its address: the list of a registry's projects (/p/), one project's
@@ -1988,6 +2135,29 @@
       } catch (_) {}
     }
 
+    function nextDensity(mode) {
+      return mode === "compact" ? "comfortable" : "compact";
+    }
+
+    // Row density, like the theme, is a per-browser convenience; storage may be unavailable.
+    function readDensity() {
+      try {
+        return localStorage.getItem("s1ops:v1:density") === "compact" ? "compact" : "comfortable";
+      } catch (_) {
+        return "comfortable";
+      }
+    }
+
+    function applyDensity(mode) {
+      if (mode === "compact") document.documentElement.dataset.density = "compact";
+      else delete document.documentElement.dataset.density;
+      document.getElementById("btn-density").setAttribute("aria-pressed", mode === "compact" ? "true" : "false");
+      try {
+        if (mode === "compact") localStorage.setItem("s1ops:v1:density", "compact");
+        else localStorage.removeItem("s1ops:v1:density");
+      } catch (_) {}
+    }
+
     // Each workspace file the workbench reads (keys as /api/overview's `files`): its default name,
     // the views it feeds, and what writes it, shown when it is missing.
     function fileInfo() {
@@ -2433,7 +2603,8 @@
         if (c.whenKey && !r[c.whenKey]) return "<td></td>";
         const data = Object.entries(c.data || {}).map(([attr, key]) => `data-${esc(attr)}="${esc(r[key])}"`).join(" ");
         const label = c.labelKey ? ` aria-label="${esc(c.text + ": " + r[c.labelKey])}"` : "";
-        return `<td><button type="button" class="tool" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
+        const variant = c.variant ? " " + c.variant : "";
+        return `<td><button type="button" class="tool${esc(variant)}" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
       }
       return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}${c.mono ? " keep-mono" : ""}">${esc(cellText(c, r))}</td>`;
     }
@@ -2641,6 +2812,11 @@
         (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
     }
 
+    // The package version beside the name: the served string, or nothing when the answer has none.
+    function versionText(data) {
+      return data && typeof data.version === "string" && data.version ? "v" + data.version : "";
+    }
+
     // Only the latest header request writes (a Refresh can overtake an earlier one).
     let metaSeq = 0;
 
@@ -2650,6 +2826,7 @@
         const data = await fetchJson("/api/overview");
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = overviewMetaText(data);
+        document.getElementById("brand-version").textContent = versionText(data);
       } catch (err) {
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = `Workspace error: ${err.message}`;
@@ -2693,14 +2870,14 @@
         </div>
         <div class="card">
           <h3>Groups</h3>
-          ${groups.length ? `<div class="table-scroll"><table>
+          ${groups.length ? `<div class="table-scroll" role="region" aria-label="Groups" tabindex="0"><table>
             <thead><tr><th>Question ID</th><th>Model Served</th><th>Primitive</th><th>Records</th><th>Fit</th><th></th></tr></thead>
             <tbody>${groupRows}</tbody>
           </table></div>` : '<div class="sub">No records with a served model in this workspace.</div>'}
         </div>
         <div class="card">
           <h3>Workspace files</h3>
-          <div class="table-scroll"><table>
+          <div class="table-scroll" role="region" aria-label="Workspace files" tabindex="0"><table>
             <thead><tr><th>File</th><th>Status</th><th>Feeds</th><th>Written by</th></tr></thead>
             <tbody>${fileRows}</tbody>
           </table></div>
@@ -5464,7 +5641,7 @@
           {key: "open", name: "Open", kind: "button", act: "project-open", text: "Open", labelKey: "name", data: {id: "id"}},
           // Named by the slug, which no two projects share (a display name may be given twice).
           {key: "rename", name: "Rename", kind: "button", act: "project-rename-open", text: "Rename", labelKey: "slug", data: {id: "id"}},
-          {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", text: "Remove", labelKey: "slug", data: {id: "id"}},
+          {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", variant: "danger-quiet", text: "Remove", labelKey: "slug", data: {id: "id"}},
           {key: "name", name: "Name", kind: "text"},
           {key: "slug", name: "Slug", kind: "text"},
           {key: "workspace_path", name: "Workspace directory", kind: "text", wide: true, mono: true},
@@ -5795,7 +5972,7 @@
         <div class="sub">Keys: <kbd>j</kbd> next, <kbd>k</kbd> previous, <kbd>1</kbd>–<kbd>9</kbd> answer, <kbd>u</kbd> clear, <kbd>n</kbd> next unanswered.</div>
       </div>
       <div class="card">
-        <button type="button" class="tool" data-act="review-download">Download the sheet</button>
+        <button type="button" class="tool primary" data-act="review-download">Download the sheet</button>
         <div class="sub">${downloadNote}</div>
       </div>`;
     }
@@ -6417,29 +6594,28 @@
     function activateView(view) {
       document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
         const on = btn.dataset.view === view;
-        const reveal = on && btn.getAttribute("aria-selected") !== "true";
         btn.setAttribute("aria-selected", on ? "true" : "false");
         btn.tabIndex = on ? 0 : -1;
-        if (reveal) revealNavTab(btn);
+        // The narrow layout's menu button names the view it shows (the tab's text after its step).
+        if (on) document.getElementById("nav-toggle-current").textContent = btn.lastChild.textContent;
       });
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
     }
 
-    // Scroll only the horizontal tab strip. Restoring a link must not move the document vertically.
-    function revealNavTab(btn) {
-      const nav = btn.parentElement;
-      if (nav.getAttribute("aria-orientation") !== "horizontal") return;
-      const bounds = nav.getBoundingClientRect();
-      const tab = btn.getBoundingClientRect();
-      if (tab.left < bounds.left) nav.scrollLeft += tab.left - bounds.left - 4;
-      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right + 4;
+    // Below 860px the views' list is a menu that the button above it opens (CSS shows the list on
+    // `data-nav-open`; a wider window always shows it and hides the button). Closing it from inside
+    // the list gives the focus back to the button, since the tab that held it is hidden.
+    function setNavOpen(open, refocus) {
+      const toggle = document.getElementById("nav-toggle");
+      const layout = toggle.parentElement;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) layout.dataset.navOpen = "true";
+      else delete layout.dataset.navOpen;
+      if (!open && refocus) toggle.focus();
     }
 
-    function syncNavOrientation(media) {
-      const nav = document.querySelector("nav.views");
-      nav.setAttribute("aria-orientation", media.matches ? "horizontal" : "vertical");
-      const active = nav.querySelector('[aria-selected="true"]');
-      if (active && media.matches) revealNavTab(active);
+    function navMenuShown() {
+      return getComputedStyle(document.getElementById("nav-toggle")).display !== "none";
     }
 
     // A picker's value. An unresolved group gets an entry of its own, so the picker never shows
@@ -6879,16 +7055,29 @@
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
     }).observe(filterBar, {box: "border-box"});
     applyTheme(readTheme());
-    const narrowNav = window.matchMedia("(max-width: 860px)");
-    syncNavOrientation(narrowNav);
-    narrowNav.addEventListener("change", syncNavOrientation);
+    applyDensity(readDensity());
+    document.getElementById("nav-toggle").addEventListener("click", ev => {
+      const open = ev.currentTarget.getAttribute("aria-expanded") !== "true";
+      setNavOpen(open, false);
+      if (open) document.querySelector('nav.views [aria-selected="true"]').focus();
+    });
     document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
-      btn.addEventListener("click", () => commit({...STATE, view: btn.dataset.view}, "push"));
+      btn.addEventListener("click", () => {
+        commit({...STATE, view: btn.dataset.view}, "push");
+        if (navMenuShown()) setNavOpen(false, true);
+      });
+    });
+    document.querySelector("nav.views").addEventListener("keydown", ev => {
+      if (ev.key === "Escape" && navMenuShown()) {
+        ev.preventDefault();
+        setNavOpen(false, true);
+      }
     });
     document.querySelector("nav.views").addEventListener("keydown", navKey);
     document.getElementById("flt-group").addEventListener("change", ev => pickGroup(ev.target.value));
     document.getElementById("btn-clear-group").addEventListener("click", () => pickGroup(""));
     document.getElementById("btn-refresh").addEventListener("click", refresh);
+    document.getElementById("btn-density").addEventListener("click", () => applyDensity(nextDensity(document.documentElement.dataset.density || "comfortable")));
     document.getElementById("btn-theme").addEventListener("click", () => applyTheme(nextTheme(document.documentElement.dataset.theme || "system")));
     document.addEventListener("click", ev => {
       const el = ev.target.closest("[data-act]");

@@ -77,29 +77,28 @@
     function activateView(view) {
       document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
         const on = btn.dataset.view === view;
-        const reveal = on && btn.getAttribute("aria-selected") !== "true";
         btn.setAttribute("aria-selected", on ? "true" : "false");
         btn.tabIndex = on ? 0 : -1;
-        if (reveal) revealNavTab(btn);
+        // The narrow layout's menu button names the view it shows (the tab's text after its step).
+        if (on) document.getElementById("nav-toggle-current").textContent = btn.lastChild.textContent;
       });
       document.querySelectorAll(".tab-pane").forEach(pane => pane.classList.toggle("active", pane.id === "tab-" + view));
     }
 
-    // Scroll only the horizontal tab strip. Restoring a link must not move the document vertically.
-    function revealNavTab(btn) {
-      const nav = btn.parentElement;
-      if (nav.getAttribute("aria-orientation") !== "horizontal") return;
-      const bounds = nav.getBoundingClientRect();
-      const tab = btn.getBoundingClientRect();
-      if (tab.left < bounds.left) nav.scrollLeft += tab.left - bounds.left - 4;
-      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right + 4;
+    // Below 860px the views' list is a menu that the button above it opens (CSS shows the list on
+    // `data-nav-open`; a wider window always shows it and hides the button). Closing it from inside
+    // the list gives the focus back to the button, since the tab that held it is hidden.
+    function setNavOpen(open, refocus) {
+      const toggle = document.getElementById("nav-toggle");
+      const layout = toggle.parentElement;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) layout.dataset.navOpen = "true";
+      else delete layout.dataset.navOpen;
+      if (!open && refocus) toggle.focus();
     }
 
-    function syncNavOrientation(media) {
-      const nav = document.querySelector("nav.views");
-      nav.setAttribute("aria-orientation", media.matches ? "horizontal" : "vertical");
-      const active = nav.querySelector('[aria-selected="true"]');
-      if (active && media.matches) revealNavTab(active);
+    function navMenuShown() {
+      return getComputedStyle(document.getElementById("nav-toggle")).display !== "none";
     }
 
     // A picker's value. An unresolved group gets an entry of its own, so the picker never shows
@@ -539,16 +538,29 @@
       document.documentElement.style.setProperty("--filter-height", filterBar.getBoundingClientRect().height + "px");
     }).observe(filterBar, {box: "border-box"});
     applyTheme(readTheme());
-    const narrowNav = window.matchMedia("(max-width: 860px)");
-    syncNavOrientation(narrowNav);
-    narrowNav.addEventListener("change", syncNavOrientation);
+    applyDensity(readDensity());
+    document.getElementById("nav-toggle").addEventListener("click", ev => {
+      const open = ev.currentTarget.getAttribute("aria-expanded") !== "true";
+      setNavOpen(open, false);
+      if (open) document.querySelector('nav.views [aria-selected="true"]').focus();
+    });
     document.querySelectorAll("nav.views [role=tab]").forEach(btn => {
-      btn.addEventListener("click", () => commit({...STATE, view: btn.dataset.view}, "push"));
+      btn.addEventListener("click", () => {
+        commit({...STATE, view: btn.dataset.view}, "push");
+        if (navMenuShown()) setNavOpen(false, true);
+      });
+    });
+    document.querySelector("nav.views").addEventListener("keydown", ev => {
+      if (ev.key === "Escape" && navMenuShown()) {
+        ev.preventDefault();
+        setNavOpen(false, true);
+      }
     });
     document.querySelector("nav.views").addEventListener("keydown", navKey);
     document.getElementById("flt-group").addEventListener("change", ev => pickGroup(ev.target.value));
     document.getElementById("btn-clear-group").addEventListener("click", () => pickGroup(""));
     document.getElementById("btn-refresh").addEventListener("click", refresh);
+    document.getElementById("btn-density").addEventListener("click", () => applyDensity(nextDensity(document.documentElement.dataset.density || "comfortable")));
     document.getElementById("btn-theme").addEventListener("click", () => applyTheme(nextTheme(document.documentElement.dataset.theme || "system")));
     document.addEventListener("click", ev => {
       const el = ev.target.closest("[data-act]");

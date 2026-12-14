@@ -25,15 +25,42 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      current: ${{ steps.tip.outputs.current }}
       artifact: ${{ steps.bundle.outputs.artifact }}
       digest: ${{ steps.bundle.outputs.digest }}
     steps:
+      - name: Check public repository and current main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: &check_tip |
+          repo=$(gh api repos/memtomem/s1ops --jq 'select(.visibility=="public" and .private==false) | .id')
+          if [[ "$repo" != 1432832980 ]]; then
+            echo "::error::Expected the public Community repository"
+            exit 1
+          fi
+          tip=$(gh api repos/memtomem/s1ops/git/ref/heads/main --jq .object.sha)
+          if [[ ! "$tip" =~ ^[0-9a-f]{40}$ || ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Cannot verify main commit"
+            exit 1
+          fi
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            reason="Skipped Pages publication for $GITHUB_SHA because main is now $tip."
+            echo "::notice::$reason"
+            echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.tip.outputs.current == 'true'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check public history and package only the reviewed demo
+        if: steps.tip.outputs.current == 'true'
         id: bundle
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -41,6 +68,7 @@ jobs:
           echo "artifact=github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           python3 -I scripts/pages_artifact.py "$RUNNER_TEMP/artifact.tar" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tip.outputs.current == 'true'
         with:
           name: ${{ steps.bundle.outputs.artifact }}
           path: ${{ runner.temp }}/artifact.tar
@@ -49,6 +77,7 @@ jobs:
 
   deploy:
     needs: prepare
+    if: needs.prepare.outputs.current == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -63,18 +92,21 @@ jobs:
       id-token: write
     # No checkout, project code, or artifact extraction in the privileged job.
     steps:
-      - name: Reject stale runs and re-check public visibility
+      # main may advance while this job waits for a runner or the deployment lock.
+      - name: Re-check the commit immediately before publication
+        id: tip
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$(gh api repos/memtomem/s1ops --jq 'select(.visibility=="public" and .private==false) | .id')" = 1432832980
-          test "$(gh api repos/memtomem/s1ops/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+        shell: bash
+        run: *check_tip
       - name: Publish this run's verified artifact
+        if: steps.tip.outputs.current == 'true'
         id: publish
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: ${{ needs.prepare.outputs.artifact }}
       - name: Compare the live page with the reviewed HTML
+        if: steps.publish.outcome == 'success'
         env:
           EXPECTED: ${{ needs.prepare.outputs.digest }}
         run: |

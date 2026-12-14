@@ -16,6 +16,8 @@ ADDITIONS = {
     # v0.19.0 web A1 (PR #240): the workbench's security headers.
     "src/s1ops/web/security.py",
     "tests/test_web_security_headers.py",
+    # v0.19.0 web A2: the page's failure banner, icon and version.
+    "tests/test_web_page_failure.py",
     "docs/README.md",
     "docs/CLI.md",
     "docs/CONCEPTS.md",
@@ -30,6 +32,8 @@ ADDITIONS = {
     ".github/workflows/pages.yml",
     "scripts/pages_artifact.py",
     "e2e/test_pages_artifact.py",
+    # v0.19.0 web A3: the workbench in narrow windows.
+    "e2e/test_responsive.py",
     # v0.19.0 web D4: the page served with an ETag, 304 revalidation and gzip.
     "src/s1ops/web/page.py",
     "tests/test_web_page_cache.py",

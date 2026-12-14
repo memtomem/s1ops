@@ -21,6 +21,7 @@
       --ok-text: #06603f;
       --warn-text: #7f4703;
       --err-text: #9b1b12;
+      --danger-text: #ffffff;
       --info-text: #075485;
       --focus: #0969a2;
       /* Chart series: the dataviz categorical slots 1 to 3, never the status colors above. */
@@ -40,6 +41,12 @@
       --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
       --nav-width: 244px;
+      /* Type scale: every text size of the page is one of these (charts keep their own 10 px). */
+      --fs-xs: 11px;
+      --fs-sm: 12px;
+      --fs-ui: 13px;
+      --fs-body: 14px;
+      --fs-lg: 16px;
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -62,6 +69,7 @@
         --ok-text: var(--ok);
         --warn-text: var(--warn);
         --err-text: var(--err);
+        --danger-text: #061221;
         --info-text: var(--accent);
         --focus: #7dd3fc;
         --series-1: #3987e5;
@@ -96,6 +104,7 @@
       --ok-text: var(--ok);
       --warn-text: var(--warn);
       --err-text: var(--err);
+      --danger-text: #061221;
       --info-text: var(--accent);
       --focus: #7dd3fc;
       --series-1: #3987e5;
@@ -115,7 +124,7 @@
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
-      font-size: 14px;
+      font-size: var(--fs-body);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -137,7 +146,7 @@
       border-radius: var(--radius-sm);
       font-family: var(--font);
       font-weight: 600;
-      font-size: 13px;
+      font-size: var(--fs-ui);
       cursor: pointer;
       box-shadow: var(--shadow-md);
       transition: top 120ms ease;
@@ -148,7 +157,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 11px 22px;
+      padding: 8px 22px;
       background: var(--panel);
       border-bottom: 1px solid var(--border);
       box-shadow: var(--shadow-xs);
@@ -157,7 +166,9 @@
       display: flex;
       align-items: center;
       gap: 11px;
-      min-width: 0;
+      /* Never narrower than its content (the title wraps, the badge, beta and version do not): below
+         that, the version would spill over the project's link beside it. */
+      min-width: min-content;
     }
     .brand-badge {
       background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 82%, #000));
@@ -167,37 +178,40 @@
       letter-spacing: -0.02em;
       padding: 4px 10px;
       border-radius: var(--radius-sm);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-xs);
       flex: none;
     }
     .brand h1 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      white-space: nowrap;
       margin: 0;
-      font-size: 15px;
+      font-size: var(--fs-lg);
       font-weight: 650;
       letter-spacing: -0.015em;
       color: var(--text);
     }
-    .brand-beta {
-      border: 1px solid var(--border);
-      background: var(--panel-alt);
+    .brand-version {
       color: var(--muted);
-      padding: 1px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
+      font-family: var(--mono);
+      font-size: var(--fs-xs);
       white-space: nowrap;
       flex: none;
     }
+    .brand-version:empty { display: none; }
     .header-tools {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       align-items: center;
-      gap: 12px;
+      gap: 8px 12px;
       min-width: 0;
     }
     .meta-bar {
-      font-family: var(--mono);
-      font-size: 12px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       color: var(--muted);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
@@ -218,7 +232,7 @@
       padding: 6px 12px;
       min-height: 32px;
       font-family: var(--font);
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       font-weight: 550;
       line-height: 1.2;
       cursor: pointer;
@@ -227,6 +241,11 @@
       transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 80ms ease;
     }
     button.tool[hidden] { display: none; }
+    button.tool[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+      border-color: var(--accent);
+      color: var(--info-text);
+    }
     button.tool:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--surface-hover);
       border-color: var(--accent);
@@ -261,6 +280,46 @@
       background: transparent;
       box-shadow: inset -3px -1px 0 1px var(--accent);
     }
+    /* The narrow layout's menu button (policy.css shows it below 860px). */
+    .nav-toggle {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 16px;
+      background: var(--panel);
+      color: var(--text);
+      border: none;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font);
+      font-size: var(--fs-body);
+      text-align: left;
+      cursor: pointer;
+    }
+    .nav-toggle-label {
+      color: var(--muted);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+    }
+    .nav-toggle-current { font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
+    .nav-toggle::after {
+      content: "";
+      margin-left: auto;
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
+      transform: translateY(-2px) rotate(45deg);
+      transition: transform 140ms ease;
+    }
+    .nav-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(-135deg); }
+    .nav-toggle:hover { background: var(--surface-hover); }
+    /* Between a tablet and a laptop the list keeps its column but takes less of the width. */
+    @media (max-width: 1024px) {
+      :root { --nav-width: 208px; }
+    }
     .layout {
       display: grid;
       grid-template-columns: var(--nav-width) minmax(0, 1fr);
@@ -292,7 +351,7 @@
       padding: 8px 10px;
       cursor: pointer;
       font-family: var(--font);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       font-weight: 500;
       line-height: 1.35;
       transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -320,7 +379,7 @@
       border: 1px solid var(--border-subtle);
       color: var(--muted);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -341,7 +400,7 @@
       margin: 14px 8px 4px;
       padding: 10px 4px 0;
       border-top: 1px solid var(--border-subtle);
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 650;
       letter-spacing: 0.015em;
       color: var(--muted);
@@ -363,11 +422,12 @@
       box-shadow: var(--shadow-xs);
     }
     .filter-bar label {
-      font-size: 11.5px;
-      font-weight: 550;
+      font-size: var(--fs-sm);
+      font-weight: 600;
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .filter-bar select {
       flex: 0 1 240px;
@@ -377,7 +437,7 @@
     .filter-bar .filter-note {
       flex: 1 1 150px;
       min-width: 0;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       color: var(--muted);
       line-height: 1.35;
     }
@@ -388,9 +448,9 @@
       max-width: 100%;
       overflow-wrap: anywhere;
       margin-left: auto;
-      font-size: 11px;
+      font-size: var(--fs-xs);
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
@@ -411,7 +471,7 @@
     /* What a page shows around its views follows its scope (`applyScope`): a project's page names its
        project in the header, and a registry's list has no views to pick from and no groups. A rule here
        rather than a `hidden` attribute, which loses to these elements' own `display`. */
-    .project-tools { display: none; align-items: center; gap: 10px; min-width: 0; font-size: 12.5px; }
+    .project-tools { display: none; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-ui); }
     .project-tools a {
       color: var(--accent);
       font-weight: 550;
@@ -428,6 +488,7 @@
     :root[data-scope="project"] .only-project { display: inline; }
     :root[data-scope="registry"] .layout { grid-template-columns: minmax(0, 1fr); }
     :root[data-scope="registry"] nav.views,
+    :root[data-scope="registry"] .nav-toggle,
     :root[data-scope="registry"] .filter-bar label[for="flt-group"],
     :root[data-scope="registry"] #flt-group,
     :root[data-scope="registry"] #flt-note,
@@ -435,7 +496,7 @@
     /* A registry's list: the form that adds a project, the one line every change's outcome is
        written to, and the two dialogs a row's Rename and Remove open. */
     .project-form .project-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; align-items: center; margin-bottom: 14px; }
-    .project-form label { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+    .project-form label { font-size: var(--fs-ui); font-weight: 500; color: var(--muted); }
     .project-form input[type="text"] {
       background: var(--panel);
       color: var(--text);
@@ -443,7 +504,7 @@
       border-radius: var(--radius-sm);
       padding: 7px 10px;
       min-height: 34px;
-      font-size: 13px;
+      font-size: var(--fs-ui);
       font-family: var(--mono);
       min-width: 0;
       width: 100%;
@@ -455,30 +516,32 @@
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
     }
     .project-form .project-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    button.tool.project-submit,
-    button.tool[data-act="review-download"] {
+    /* Button variants: `tool` is the secondary button; `primary` is a view's one main action,
+       `danger` a step that removes something, and `danger-quiet` a button that opens one (red on
+       hover only, so a table of them does not shout). */
+    button.tool.primary {
       background: var(--accent);
       color: var(--accent-text);
       border-color: var(--accent);
       font-weight: 600;
     }
-    button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]),
-    button.tool[data-act="review-download"]:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.primary:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
     }
-    #dlg-project-remove button.tool.project-submit {
+    button.tool.danger {
       background: var(--err);
       border-color: var(--err);
-      color: #ffffff;
+      color: var(--danger-text);
+      font-weight: 600;
     }
-    #dlg-project-remove button.tool.project-submit:hover:not(:disabled):not([aria-disabled="true"]) {
+    button.tool.danger:hover:not(:disabled):not([aria-disabled="true"]) {
       background: color-mix(in srgb, var(--err) 85%, #000);
       border-color: color-mix(in srgb, var(--err) 85%, #000);
-      color: #ffffff;
+      color: var(--danger-text);
     }
-    button.tool[data-act="project-remove-open"]:hover:not(:disabled) {
+    button.tool.danger-quiet:hover:not(:disabled):not([aria-disabled="true"]) {
       border-color: var(--err);
       color: var(--err);
       background: color-mix(in srgb, var(--err) 8%, transparent);
@@ -493,6 +556,8 @@
        a status is announced only when the element was already there before its text changed. */
     :root[data-scope="registry"] {
       --project-result-height: 80px;
+      /* The room the failure banner (states.css) leaves under itself for this line. */
+      --page-failure-offset: var(--project-result-height);
       scroll-padding-bottom: calc(var(--project-result-height) + 8px);
     }
     .project-result {
@@ -505,13 +570,13 @@
       overflow-y: auto;
       background: var(--panel);
       border-top: 1px solid var(--border);
-      font-size: 13px;
+      font-size: var(--fs-ui);
       overflow-wrap: anywhere;
     }
     /* A window too short to show a row between the bar above and the line: there the line does not
        stick, and is read under the list as any paragraph. */
     @media (max-height: 320px) {
-      :root[data-scope="registry"] { scroll-padding-bottom: 0; }
+      :root[data-scope="registry"] { scroll-padding-bottom: 0; --page-failure-offset: 0px; }
       .project-result { position: static; }
     }
     .project-result:focus-visible { outline-offset: -2px; }
@@ -533,10 +598,12 @@
       backdrop-filter: blur(3px);
       -webkit-backdrop-filter: blur(3px);
     }
-    dialog.project-dialog h3 { margin: 0 0 8px; font-size: 16px; font-weight: 650; }
-    dialog.project-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+    dialog.project-dialog h3 { margin: 0 0 8px; font-size: var(--fs-lg); font-weight: 650; }
+    dialog.project-dialog p { margin: 0 0 14px; font-size: var(--fs-ui); color: var(--muted); overflow-wrap: anywhere; }
     @media (max-width: 560px) {
       .project-form .project-fields { grid-template-columns: minmax(0, 1fr); }
+      /* The group label is wider than a 320 px window: it wraps rather than scroll the page sideways. */
+      .filter-bar label { white-space: normal; min-width: 0; }
     }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }
@@ -568,7 +635,7 @@
     }
     .card h2, .card h3 {
       margin: 0 0 12px 0;
-      font-size: 15.5px;
+      font-size: var(--fs-lg);
       font-weight: 650;
       letter-spacing: -0.015em;
       color: var(--text);
@@ -586,7 +653,7 @@
       min-width: 0;
     }
     .kpi {
-      font-family: var(--mono);
+      font-family: var(--font);
       font-size: clamp(17px, 1.55vw, 22px);
       font-weight: 700;
       line-height: 1.25;
@@ -597,13 +664,14 @@
       color: var(--text);
     }
     .kpi .sub {
-      font-family: var(--mono);
+      font-family: var(--font);
       font-weight: 500;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
     }
     .sub {
-      font-size: 12.5px;
+      font-size: var(--fs-ui);
       color: var(--muted);
       line-height: 1.5;
     }
@@ -613,13 +681,16 @@
       gap: 4px;
       padding: 2px 8px;
       border-radius: 5px;
-      font-family: var(--mono);
-      font-size: 11px;
+      font-family: var(--font);
+      font-size: var(--fs-xs);
       font-weight: 600;
       line-height: 1.45;
       border: 1px solid transparent;
       vertical-align: middle;
+      font-variant-numeric: tabular-nums;
     }
+    /* A card's heading names its group, question or checkpoint by id: ids stay in the code face. */
+    h3 > .badge { font-family: var(--mono); }
     .badge-ok {
       background: color-mix(in srgb, var(--ok) 13%, transparent);
       border-color: color-mix(in srgb, var(--ok) 28%, transparent);
@@ -648,7 +719,7 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: var(--fs-ui);
     }
     th, td {
       text-align: left;
@@ -663,10 +734,14 @@
       background: var(--panel-alt);
       color: var(--muted);
       font-weight: 600;
-      font-size: 12px;
+      font-size: var(--fs-sm);
       border-bottom: 1px solid var(--border);
     }
-    td.mono { font-family: var(--mono); font-size: 12.5px; }
+    td.mono { font-family: var(--mono); font-size: var(--fs-ui); }
+    /* Row density (header's Rows button): compact fits about half again as many rows on screen. */
+    :root[data-density="compact"] th,
+    :root[data-density="compact"] td { padding: 4px 10px; }
+    :root[data-density="compact"] td button.tool { min-height: 26px; padding: 2px 10px; }
     .controls {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
@@ -693,11 +768,12 @@
       max-width: 100%;
     }
     .control-group label {
-      font-size: 11.5px;
-      font-weight: 550;
+      font-size: var(--fs-sm);
+      font-weight: 600;
       color: var(--muted);
-      font-family: var(--mono);
+      font-family: var(--font);
       line-height: 1.3;
+      font-variant-numeric: tabular-nums;
     }
     .control-group label span {
       color: var(--accent);
@@ -755,10 +831,11 @@
       padding: 6px 10px;
       min-height: 34px;
       border-radius: var(--radius-sm);
-      font-family: var(--mono);
-      font-size: 12.5px;
+      font-family: var(--font);
+      font-size: var(--fs-ui);
       max-width: 100%;
       transition: border-color 140ms ease, box-shadow 140ms ease;
+      font-variant-numeric: tabular-nums;
     }
     select:hover:not(:disabled), input[type="number"]:hover:not(:disabled) {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
@@ -774,8 +851,8 @@
       border-radius: 8px;
       overflow: hidden;
       margin: 14px 0 16px;
-      font-family: var(--mono);
-      font-size: 12px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
       font-weight: 650;
       font-variant-numeric: tabular-nums;
       border: 1px solid var(--border);

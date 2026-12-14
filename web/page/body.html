@@ -4,18 +4,19 @@
   <button type="button" class="skip-link" data-act="skip-main">Skip to main content</button>
   <header>
     <div class="brand">
-      <span class="brand-badge">s1ops</span>
-      <h1>System 1 Typed Decision LLMOps Workbench</h1>
-      <span class="brand-beta">Beta</span>
+      <h1><span class="brand-badge">s1ops</span> Workbench</h1>
+      <span class="brand-version" id="brand-version"></span>
     </div>
     <div class="project-tools"><a href="/p/">All projects</a><span class="project-name" id="project-name"></span></div>
     <div class="header-tools">
       <div class="meta-bar" id="overview-meta">Loading workspace...</div>
+      <button type="button" class="tool" id="btn-density" aria-pressed="false" title="Show table rows closer together">Compact rows</button>
       <button type="button" class="tool" id="btn-theme" title="Color theme: system, light or dark">Theme: system</button>
     </div>
   </header>
 
   <div class="layout">
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false"><span class="nav-toggle-label">Views</span><span class="nav-toggle-current" id="nav-toggle-current">Overview</span></button>
     <nav class="views" role="tablist" aria-label="Workbench views" aria-orientation="vertical">
       <button type="button" role="tab" id="nav-overview" data-view="overview" aria-controls="tab-overview" aria-selected="true" tabindex="0"><span class="nav-step">0</span>Overview</button>
       <span class="nav-section" id="navsec-route" aria-hidden="true">Calibrate &amp; route</span>
@@ -163,7 +164,7 @@
           <label for="inp-project-name">Name (optional: the slug when empty)</label>
           <input type="text" id="inp-project-name" autocomplete="off" autocapitalize="none" spellcheck="false">
         </div>
-        <div class="project-actions"><button type="submit" class="tool project-submit">Add project</button></div>
+        <div class="project-actions"><button type="submit" class="tool primary project-submit">Add project</button></div>
       </form>
       <div id="projects-container">Loading the projects...</div>
       <p id="projects-result" class="project-result" role="status" aria-label="Result of the last change" tabindex="0">No change sent yet: the registry's answer to one is written here.</p>
@@ -176,7 +177,7 @@
             <input type="text" id="inp-project-rename" autocomplete="off" autocapitalize="none" spellcheck="false">
           </div>
           <div class="project-actions">
-            <button type="submit" class="tool project-submit">Rename</button>
+            <button type="submit" class="tool primary project-submit">Rename</button>
             <button type="button" class="tool" data-act="project-dialog-cancel">Cancel</button>
           </div>
         </form>
@@ -187,7 +188,7 @@
           <p id="dlg-project-remove-what"></p>
           <div class="project-actions">
             <button type="button" class="tool" data-act="project-dialog-cancel" autofocus>Cancel</button>
-            <button type="submit" class="tool project-submit">Remove the registration</button>
+            <button type="submit" class="tool danger project-submit">Remove the registration</button>
           </div>
         </form>
       </dialog>
@@ -196,6 +197,13 @@
     </div>
   </div>
   <div id="chart-tip" role="tooltip" hidden></div>
+  <div id="page-failure" class="page-failure" role="alert" hidden>
+    <p class="page-failure-text"></p>
+    <div class="page-failure-actions">
+      <button type="button" class="tool" data-act="page-reload">Reload</button>
+      <button type="button" class="tool" data-act="page-failure-dismiss">Dismiss</button>
+    </div>
+  </div>
 
 
   <script>

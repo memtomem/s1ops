@@ -80,7 +80,8 @@
         if (c.whenKey && !r[c.whenKey]) return "<td></td>";
         const data = Object.entries(c.data || {}).map(([attr, key]) => `data-${esc(attr)}="${esc(r[key])}"`).join(" ");
         const label = c.labelKey ? ` aria-label="${esc(c.text + ": " + r[c.labelKey])}"` : "";
-        return `<td><button type="button" class="tool" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
+        const variant = c.variant ? " " + c.variant : "";
+        return `<td><button type="button" class="tool${esc(variant)}" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
       }
       return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}${c.mono ? " keep-mono" : ""}">${esc(cellText(c, r))}</td>`;
     }
@@ -288,6 +289,11 @@
         (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
     }
 
+    // The package version beside the name: the served string, or nothing when the answer has none.
+    function versionText(data) {
+      return data && typeof data.version === "string" && data.version ? "v" + data.version : "";
+    }
+
     // Only the latest header request writes (a Refresh can overtake an earlier one).
     let metaSeq = 0;
 
@@ -297,6 +303,7 @@
         const data = await fetchJson("/api/overview");
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = overviewMetaText(data);
+        document.getElementById("brand-version").textContent = versionText(data);
       } catch (err) {
         if (seq !== metaSeq) return;
         document.getElementById("overview-meta").textContent = `Workspace error: ${err.message}`;
@@ -340,14 +347,14 @@
         </div>
         <div class="card">
           <h3>Groups</h3>
-          ${groups.length ? `<div class="table-scroll"><table>
+          ${groups.length ? `<div class="table-scroll" role="region" aria-label="Groups" tabindex="0"><table>
             <thead><tr><th>Question ID</th><th>Model Served</th><th>Primitive</th><th>Records</th><th>Fit</th><th></th></tr></thead>
             <tbody>${groupRows}</tbody>
           </table></div>` : '<div class="sub">No records with a served model in this workspace.</div>'}
         </div>
         <div class="card">
           <h3>Workspace files</h3>
-          <div class="table-scroll"><table>
+          <div class="table-scroll" role="region" aria-label="Workspace files" tabindex="0"><table>
             <thead><tr><th>File</th><th>Status</th><th>Feeds</th><th>Written by</th></tr></thead>
             <tbody>${fileRows}</tbody>
           </table></div>

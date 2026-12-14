@@ -159,7 +159,7 @@
         <div class="sub">Keys: <kbd>j</kbd> next, <kbd>k</kbd> previous, <kbd>1</kbd>–<kbd>9</kbd> answer, <kbd>u</kbd> clear, <kbd>n</kbd> next unanswered.</div>
       </div>
       <div class="card">
-        <button type="button" class="tool" data-act="review-download">Download the sheet</button>
+        <button type="button" class="tool primary" data-act="review-download">Download the sheet</button>
         <div class="sub">${downloadNote}</div>
       </div>`;
     }

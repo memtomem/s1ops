@@ -13,12 +13,19 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import stat
 import subprocess
+import zipfile
 import sys
 import tarfile
 import tempfile
 import tomllib
 from pathlib import Path
+
+if __package__:
+    from .community_guard import Blocked, check_content
+else:
+    from community_guard import Blocked, check_content
 
 ROOT = Path(__file__).resolve().parent.parent
 TAG_REF = re.compile(r"refs/tags/v(\d+\.\d+\.\d+)")
@@ -89,7 +96,10 @@ def check_sdist_manifest(sdist: Path, version: str, expected: set[str]) -> None:
                 raise CheckError(f"{sdist.name}: {member.name} is not a regular file")
             if not member.name.startswith(prefix):
                 raise CheckError(f"{sdist.name}: member outside {prefix}: {member.name}")
-            names.add(member.name[len(prefix):])
+            name = member.name[len(prefix):]
+            if name in names:
+                raise CheckError("Duplicate sdist entry")
+            names.add(name)
     unexpected = sorted(names - expected)
     if unexpected:
         raise CheckError(f"{sdist.name}: unexpected files {unexpected}")
@@ -142,6 +152,37 @@ def check_install(artifact: Path, version: str) -> None:
         _run([str(venv / "bin" / "s1"), "lint", "check", str(demo / "questions.json")], work)
 
 
+def check_payloads(wheel: Path, sdist: Path, version: str, sources: set[str]) -> None:
+    """The wheel and sdist must contain only the reviewed source bytes and build metadata."""
+    prefix = f"s1ops-{version}.dist-info/"
+    metadata = {prefix + name for name in (
+        "METADATA", "WHEEL", "RECORD", "entry_points.txt", "licenses/LICENSE",
+    )}
+    files = {path[4:]: path for path in sources if path.startswith(("src/s1/", "src/s1ops/"))}
+
+    def verify(data: bytes, path: str | None) -> None:
+        try:
+            check_content(data)
+        except Blocked as exc:
+            raise CheckError("Unexpected distribution content") from exc
+        if path is not None and data != (ROOT / path).read_bytes():
+            raise CheckError("Distribution content differs from checkout")
+
+    with zipfile.ZipFile(wheel) as archive:
+        entries = archive.infolist()
+        if len(entries) != len(set(archive.namelist())) or set(archive.namelist()) != files.keys() | metadata:
+            raise CheckError("Unexpected wheel inventory")
+        for entry in entries:
+            if stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG):
+                raise CheckError("Wheel contains a non-regular entry")
+            verify(archive.read(entry), files.get(entry.filename))
+    with tarfile.open(sdist) as archive:
+        for entry in archive.getmembers():
+            if entry.isfile():
+                name = entry.name.split("/", 1)[1]
+                verify(archive.extractfile(entry).read(), None if name == "PKG-INFO" else name)
+
+
 def check_dist(dist: Path) -> str:
     version = check_version(None)
     wheels = sorted(dist.glob("*.whl"))
@@ -149,7 +190,12 @@ def check_dist(dist: Path) -> str:
     expected = ([f"s1ops-{version}-py3-none-any.whl"], [f"s1ops-{version}.tar.gz"])
     if ([w.name for w in wheels], [s.name for s in sdists]) != expected:
         raise CheckError(f"{dist}: expected {expected}, found {[p.name for p in wheels + sdists]}")
-    check_sdist_manifest(sdists[0], version, expected_sdist_files())
+    for entry in dist.iterdir():
+        if entry.is_symlink() or not entry.is_file() or (entry not in wheels + sdists and entry.name != ".gitignore"):
+            raise CheckError("Unexpected distribution directory entry")
+    sources = expected_sdist_files()
+    check_sdist_manifest(sdists[0], version, sources)
+    check_payloads(wheels[0], sdists[0], version, sources)
     for artifact in (wheels[0], sdists[0]):
         check_install(artifact.resolve(), version)
     return version
@@ -168,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             version = check_version(args.ref)
         else:
             version = check_dist(args.dist_dir)
-    except CheckError as exc:
+    except (CheckError, zipfile.BadZipFile, tarfile.TarError) as exc:
         print(f"release_check: {exc}", file=sys.stderr)
         return 1
     print(f"release_check: {args.command} ok ({version})")

@@ -38,6 +38,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from s1ops import __version__, registry
 from s1ops.contracts.records import surrogate_problem
 from s1ops.web.app import STATIC_DIR, create_app, loopback_request_allowed
+from s1ops.web.security import SECURITY_HEADERS, page_headers, with_security_headers
 
 REGISTRY_REFUSED = (
     "a project registry's workbench is served to this computer only: a loopback client address, a Host "
@@ -59,8 +60,8 @@ PATH_NOT_ABSOLUTE = (
     "the workbench takes an absolute workspace path (a relative one would be read from the server's "
     "working directory)"
 )
-NO_FRAMES = ((b"content-security-policy", b"frame-ancestors 'none'"), (b"x-frame-options", b"DENY"))
-"""On every response: no other site may put these pages in a frame."""
+NO_FRAMES = SECURITY_HEADERS
+"""On every response: no other site may put these pages in a frame (`security.SECURITY_HEADERS`)."""
 
 # Every positive integer SQLite holds has at most 19 digits. A key is compared as a Python integer and
 # never bound, so one past that range is only a project that does not exist.
@@ -153,7 +154,8 @@ async def _json_object(request: Request, required: frozenset[str], optional: fro
 
 
 def _page() -> HTMLResponse:
-    return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html, headers=page_headers(html))
 
 
 def _canonical(scope: Scope, address: str) -> bool:
@@ -205,7 +207,7 @@ class _LocalOnly:
 
         async def framed(message: Message) -> None:
             if message["type"] == "http.response.start":
-                message = {**message, "headers": [*message.get("headers", ()), *NO_FRAMES]}
+                message = {**message, "headers": with_security_headers(message.get("headers", ()))}
             await send(message)
 
         if not loopback_request_allowed(HTTPConnection(scope)):

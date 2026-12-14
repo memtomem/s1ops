@@ -2,12 +2,23 @@
 
 [Documentation](README.md) / [Repository](../README.md)
 
-Use a trusted machine. Create the [demo workspace](CLI.md#create-the-demo) first. These commands run the local workbench on loopback.
+## Try the browser demo
+
+[Launch the Community demo](https://memtomem.github.io/s1ops/) or open [the standalone HTML file](../demo/index.html)
+from a local checkout in a browser. No Python or local server is required.
+
+1. In **Routing**, change the confidence threshold. Only predictions at or above it are auto-routed.
+   Filter by **Auto-routing errors** to inspect incorrect predictions.
+2. In **Calibration**, compare confidence with observed accuracy. Each bar pair covers a five-point band.
+3. In **Drift**, compare baseline and shifted cohorts. Choose **After drift** to inspect the shifted tickets.
+   **Reset** restores the baseline and the 80% threshold.
+
+Each cohort contains 1,200 deterministic synthetic tickets. The demo runs in memory, accepts no uploads
+and makes no API calls. Reloading discards changes. The full local workbench below supports your own data.
 
 ## Open a workspace
 
-First visit? [Preview the workbench](../e2e/baseline/overview-light.png) or
-[follow the quickstart](../README.md#quickstart) to install s1ops and create the demo workspace.
+On a trusted machine, [follow the quickstart](../README.md#quickstart) to install s1ops and create the [demo workspace](CLI.md#create-the-demo).
 
 **Beta.** The web workbench can still change. See [Stability](REFERENCE.md#stability).
 

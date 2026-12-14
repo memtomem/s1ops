@@ -98,6 +98,15 @@ def registry_server(workspace: Path, tmp_path_factory: pytest.TempPathFactory) -
     yield from _serve(create_projects_app(db))
 
 
+@pytest.fixture()
+def own_registry(workspace: Path, tmp_path: Path) -> Iterator[tuple[str, Path]]:
+    """A registry of its own with no project, for a test that adds one through the page."""
+    db = tmp_path / "projects.db"
+    registry.init_registry(db)
+    for url in _serve(create_projects_app(db)):
+        yield url, db
+
+
 @pytest.fixture(scope="session")
 def browser() -> Iterator[object]:
     channel = os.environ.get("S1_E2E_CHANNEL") or None

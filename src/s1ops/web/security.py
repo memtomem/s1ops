@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import re
+from html.parser import HTMLParser
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -32,8 +32,33 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 )
 """On every response, in this order; a response that already names one (the page's own policy) keeps its own."""
 
-_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL | re.IGNORECASE)
-_SCRIPT_OPEN = re.compile(r"<script", re.IGNORECASE)
+
+
+class _Scripts(HTMLParser):
+    """Every `<script>` element of a page, its attributes and its text as written. The standard parser
+    knows the contexts a pattern does not: a comment, an attribute value, `<style>` text."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.found: list[tuple[list[tuple[str, str | None]], list[str]]] = []
+        self._open: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self._open = []
+            self.found.append((attrs, self._open))
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self.found.append((attrs, []))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            self._open = None
+
+    def handle_data(self, data: str) -> None:
+        if self._open is not None:
+            self._open.append(data)
 
 
 class PageScriptError(ValueError):
@@ -45,17 +70,12 @@ def page_csp(html: str) -> str:
 
     The page is one document with one inline `<script>` (`scripts/build_page.py`); anything else is a
     build error, refused here rather than served with a policy that would block it."""
-    # Tag names are case-insensitive in HTML, so `<SCRIPT src=...>` is a script too, and a tag inside a
-    # comment is counted, which refuses it. The one script is hashed from the page as written; its opening
-    # tag must not sit inside a comment, or the page runs no script at all.
-    found = len(_SCRIPT_OPEN.findall(html))
-    scripts = list(_SCRIPT.finditer(html))
-    if len(scripts) != 1 or found != 1:
-        raise PageScriptError(f"the page must hold exactly one inline <script>, found {found}")
-    before = html[: scripts[0].start()]
-    if before.rfind("<!--") > before.rfind("-->"):
-        raise PageScriptError("the page's one <script> is inside a comment")
-    script = scripts[0].group(1)
+    parser = _Scripts()
+    parser.feed(html)
+    parser.close()
+    if len(parser.found) != 1 or parser.found[0][0]:
+        raise PageScriptError(f"the page must hold exactly one inline <script> with no attributes, found {len(parser.found)}")
+    script = "".join(parser.found[0][1])
     digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
     return "; ".join([
         "default-src 'none'",

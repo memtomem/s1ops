@@ -143,8 +143,9 @@ def test_the_committed_page_has_one_inline_script_and_no_inline_handler() -> Non
     "<script>a()</script><script>b()</script>",
     '<script src="x.js"></script>',
     '<script>a()</script><SCRIPT src="x.js"></SCRIPT>',
-    "<script>a()</script><!-- <script>b()</script> -->",
     "<!-- <script>a()</script> -->",
+    "<style>/* <script>a()</script> */</style>",
+    "<script type=module>a()</script>",
 ])
 def test_a_page_that_is_not_one_inline_script_is_refused(html) -> None:
     with pytest.raises(PageScriptError):
@@ -156,6 +157,11 @@ def test_the_hash_is_of_the_script_as_written() -> None:
     script = 'const marker = "<!-- example -->";'
     policy = _directives(page_csp(f"<!-- a note --><p>x</p><script>{script}</script>"))
     assert policy["script-src"] == "'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode() + "'"
+
+
+@pytest.mark.parametrize("before", ['<style>.e::before{content:"<!--"}</style>', '<p title="<!--">x</p>', "<!-- a note -->", "<!-- <script>b()</script> -->"])
+def test_a_comment_marker_outside_a_comment_is_not_one(before) -> None:
+    assert _directives(page_csp(f"{before}<script>run()</script>"))["script-src"] == "'sha256-" + base64.b64encode(hashlib.sha256(b"run()").digest()).decode() + "'"
 
 
 def test_a_header_the_response_set_is_kept() -> None:

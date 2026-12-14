@@ -54,7 +54,9 @@ def _js_errors(page) -> list[str]:
 
 
 def _axe(page, axe_source: str) -> list[dict]:
-    page.add_script_tag(content=axe_source)
+    # Evaluated by the browser's debugger, not as a <script> of the page: the page's policy runs only
+    # its own script (`s1ops.web.security.page_csp`), so an added tag would be blocked, as it should be.
+    page.evaluate(axe_source + "\n;undefined")
     result = page.evaluate("async () => await axe.run(document, {resultTypes: ['violations']})")
     return [v for v in result["violations"] if v.get("impact") in SERIOUS]
 
@@ -109,6 +111,25 @@ def test_the_registry_list_and_a_project_page_load(page, registry_server: str, a
     assert project, "the list holds the project"
     page.goto(f"{registry_server}/p/{project}/#calib")
     _settled(page, CONTAINER["calib"])
+    assert _js_errors(page) == []
+
+
+def test_a_project_added_through_the_page_is_written(page, own_registry, workspace: Path) -> None:
+    # The browser's own write, under the page's headers (`Referrer-Policy: no-referrer` among them):
+    # the registry refuses a write whose `Origin` is not the page's, so a policy that made the browser
+    # send `Origin: null` would show here as a refusal.
+    from s1ops import registry
+
+    url, db = own_registry
+    page.goto(f"{url}/p/")
+    _settled(page, CONTAINER["projects"])
+    page.fill("#inp-project-slug", "added")
+    page.fill("#inp-project-path", str(workspace))
+    with page.expect_response(lambda r: r.url.endswith("/api/registry/projects") and r.request.method == "POST") as answer:
+        page.click("#form-project-add button[type=submit]")
+    assert answer.value.status == 201
+    assert [p.slug for p in registry.list_projects(db)] == ["added"]
+    page.wait_for_selector("#projects-container [data-id]")
     assert _js_errors(page) == []
 
 

@@ -1,0 +1,177 @@
+# Local workbench
+
+[Documentation](README.md) / [Repository](../README.md)
+
+## Try the browser demo
+
+[Launch the Community demo](https://memtomem.github.io/s1ops/) or open [the standalone HTML file](../demo/index.html)
+from a local checkout in a browser. No Python or local server is required.
+
+1. In **Routing**, change the confidence threshold. Only predictions at or above it are auto-routed.
+   Filter by **Auto-routing errors** to inspect incorrect predictions.
+2. In **Calibration**, compare confidence with observed accuracy. Each bar pair covers a five-point band.
+3. In **Drift**, compare baseline and shifted cohorts. Choose **After drift** to inspect the shifted tickets.
+   **Reset** restores the baseline and the 80% threshold.
+
+Each cohort contains 1,200 deterministic synthetic tickets. The demo runs in memory, accepts no uploads
+and makes no API calls. Reloading discards changes. The full local workbench below supports your own data.
+
+## Open a workspace
+
+On a trusted machine, [follow the quickstart](../README.md#quickstart) to install s1ops and create the [demo workspace](CLI.md#create-the-demo).
+
+**Beta.** The web workbench can still change. See [Stability](REFERENCE.md#stability).
+
+```bash
+s1 web --workspace s1-demo --host 127.0.0.1 --port 8765
+```
+
+Keep this terminal open. Once the server starts, paste `http://127.0.0.1:8765/` into a browser
+on the same computer. The address always points to the device running the browser.
+
+If the page does not open, check the terminal for an error.
+
+- **Connection refused.** Check that `s1 web` is still running and that the address matches the one in the terminal.
+- **Address already in use.** Run the command with `--port 8767` and open `http://127.0.0.1:8767/` instead.
+- **Remote terminal.** If you started the server over SSH, forward the port to your computer and keep the server bound to `127.0.0.1`.
+
+Stop the server with Ctrl+C before starting it again with the choice and score files.
+
+```bash
+s1 web --workspace s1-demo --records s1-demo/records_categorical.jsonl \
+  --fit s1-demo/fits_categorical.json --policy s1-demo/policy_categorical.json
+```
+
+`--records`, `--fit`, `--policy` and `--canary` each replace one of the workspace's file names (`records.jsonl`, `fits.json`, `policy.json`, `records_canary.jsonl`); a path is taken relative to the current directory, not `--workspace`, and the other files keep their default names.
+
+When you mix files from different runs, views match rows by their identifiers. For example, Drift compares the questions both record files hold and routes each group by its own policy, Compare pairs `records_kev.jsonl` with the records by `(dataset, item_id, question_id)`, and Slices looks each record's features up in `features.jsonl` by `(dataset, item_id)` (by `item_id` alone for a features row without a dataset), leaving a record without a features row in the default slice.
+
+The demo has no categorical canary, so with `--records s1-demo/records_categorical.jsonl` alone Drift compares it with the noul `records_canary.jsonl` and shows no shared question, and the label ranking in Slices is a 400, since it calibrates every ranked group and the workspace's `fits.json` has no fit for these: pass `--fit s1-demo/fits_categorical.json` too.
+
+## Read the workspace checks
+
+The Overview workspace checks panel lists failed checks first, then reports with attention items, then warnings. Retry keeps keyboard focus while the report is checked. If it fails again, Retry stays focused. When the action disappears, focus returns to Check all. The filter bar shows the active view's load result, including which report failed when Slices loads only partially.
+
+Open `http://127.0.0.1:8765`. The sidebar groups the views under four sections: Calibrate & route, Questions & labels, Models over time and Human review. The workbench opens on an **Overview** of the workspace: a status table of the views (Compare and its judge audit on two rows; the Simulator, a what-if, has no status), records, groups (with whether each has a fit), and the nine workspace files it reads, present or missing, with what writes a missing one.
+
+The status table requests nothing until you press *Check* on a row or *Check all*; each row then counts its view's items (groups, findings, questions, checkpoints, the judge audit) once each, at the worst status badge that view shows for it (Attention, Warnings, Other, OK; for a calibration group with a complete fit verdict, the after-fit floor stands in for the raw one), and says when nothing was there to count.
+
+A row not checked yet, or without data, is not OK. Calibration is not audited from the Overview past six labeled groups, as its own view lists them instead. A group filter applies to the Calibration, Simulator and Slices views (the label-audit ranking then covers that group's records only); Compare and Drift have a question picker of their own, since Compare's Holm adjustment and both views' summaries span the whole report's questions, and Checkpoints a checkpoint picker.
+
+Every chart has SVG and PNG buttons that download it with its legend, in the colors of the current theme, as a file that needs nothing from the page (the PNG at twice the chart's size). Each group's card in Calibration, the Simulator and Slices has buttons that open the same group in the other two, and its question in Compare and Drift; a Drift question opens its group the same way when the same one model answered it on both sides, and otherwise opens Compare, since it pools several models and is no one group.
+
+The view, the group, the question and the simulator's inputs are kept in the URL, so a link reopens the same view and Back restores the previous one. Light, dark or the system's theme. Its views:
+
+### Calibration & Noise Floor
+
+reliability diagram before the fit and, when the group has one, after it, each bin with its 95% Wilson interval (counted from the bin's labels) and its record count, in equal-mass or equal-width bins; the metrics with their bootstrap 95% intervals (the number of resamples is a control); the audit's warnings; the Monte Carlo 95th-percentile ECE noise floor and the tie-mass rounding detector.
+
+With no group chosen and more than six labeled groups, it lists the groups instead of bootstrapping every one. Its tables sort, filter and export the rows shown as CSV (a text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`) or JSON (values as served).
+
+### Threshold & Escalation Simulator
+
+Interactive `band_lo`, `band_hi`, `cost_s1`, `cost_sys2`, and `error_budget` controls, on raw or calibrated probabilities (a Probabilities control; Auto picks calibrated when any labeled, answered record of the group has `calib.p` for noul or `calib.probabilities` for choice and score).
+
+For every primitive, when any record of the group can be accepted: the threshold operating curve (error rate among accepted answers against coverage, shaded up to its Clopper-Pearson 95% upper bound, with the error budget marked, and the tuned threshold when one meets the budget) and the cost per 1,000 decisions with its System 2 and error parts; the caption states the error cost and the System 2 accuracy that cost assumes.
+
+For a noul group also: the live System 1 Auto vs System 2 Escalation split, the active band's confusion table and cost, the recommended band, and the 0.10 band sweep with its Pareto frontier as a chart and a table.
+
+Beside the simulation, the policy the workbench reads (`policy.json`, or `--policy`) for the same `(question_id, model_served, primitive)` group: for a band, its numbers counted as the active band's are, with the change between the two, and a button that sets the sliders to it when they can show it (inside their ranges, on their 0.05 step); a threshold policy's threshold and budget beside the simulator's; nothing compared when the policy routes another distribution than the simulated one (raw against calibrated, or another fit), only named.
+
+A malformed policy file is now an HTTP 400 naming it here too, as in the Drift and Checkpoints views. Under it, the `s1 policy tune` command that writes the simulation as a policy (the active band with `--band` for a noul group, the error-budget threshold for choice and score; the same distribution, budget and costs), with a Copy button: it is written for a POSIX shell, changes into the workspace, names the records file relative to it when it is inside, and writes `policy.<question_id>.<model>.json` there, never `policy.json`; every value is quoted, and `--question=` / `--model=` keep a name that starts with `-` from being read as an option.
+
+The curve and band tables sort, filter and export as CSV or JSON.
+
+### Question Lint & Probe Coherence
+
+Static `JL000`–`JL060` findings with their severity counts (suppressed ones counted), each finding's rule title, fix and evidence, and the rule catalog; a workspace without a questions file says so instead of showing 0 findings.
+
+Per probe group, the Noul/Choice twin gap and polarity inverse sum statistics, a scatter of each item's twin answer and of its inverse answer against the question as asked (with the line coherent answers lie on), and the items as a table (a group's first 2,000 items; `s1 lint probe-audit` prints them all).
+
+The tables sort, filter and export as CSV or JSON.
+
+### Slices & Blind Label Audit
+
+per group, a forest of each slice's accuracy against its null baseline (both with their Wilson 95% intervals) and a dumbbell of each tested feature's error rate inside and outside it (each chart draws its first 30 rows, the table holds every one), with Benjamini-Hochberg FDR error slices at a chosen `q` (0.01 to 0.20, default 0.10; the p- and q-values are in the table), both predicting from raw probabilities (`/api/slices?use_calib=true` for the calibrated ones).
+
+Below them, the top label disagreement candidates (15 to 100), with how many records were ranked and left out, and whether the margins are calibrated (a fit file was read) or raw. The tables sort, filter and export as CSV or JSON.
+
+### Shadow Compare & Judge Audit
+
+A dumbbell of each question's primary and shadow accuracy (`jev-1.13.0` vs `kev-1.0` in the demo) over its labeled pairs (the first 30 questions with labeled pairs; the table holds every compared question), a table of every compared question (flip rate, distances, exact McNemar p-values raw and Holm-adjusted, whether the shadow is replaceable and under which guard), and per question its flipped pairs (the report lists up to 50).
+
+With more than six questions the view lists them and opens the one you choose. The judge audit leads with the agreement over every graded item, then per-criterion quadratic-weighted κ, bias and pass agreement against the stated bar.
+
+The tables sort, filter and export as CSV or JSON.
+
+### Distribution & Model Drift
+
+Baseline vs Canary PSI with its permutation p-value and Jensen-Shannon Divergence on raw probabilities, mean/entropy/escalation rate shift, and silent `model_served` upgrade alerts (`CRITICAL` / `WARN` / `OK`); a table of every question, most severe first, and per question the two score distributions side by side in the PSI's bins, their quantiles, and every per-side statistic next to each other.
+
+### Checkpoints & Training Runs
+
+(read-only, `GET /api/checkpoints`)
+
+every name the workspace holds, as the `checkpoint` of a training manifest (`training_manifest*.json`) or of a training-run record (`trainrun*.json`) in the workspace folder, or as the `model_served` of a record in `records.jsonl`, `records_kev.jsonl` or `records_canary.jsonl` (or the files `--records` and `--canary` name).
+
+Per name: the size of its training set (inherited items included), its answered records per file and question with how many of their items it trained on, counted by `--training-manifest`'s rule (the workbench's other views read the records without a manifest, so this is where a trained item shows), the run record as it is on disk (trainer settings, summary metrics, weights digests) with one chart per step metric for the first six (the table holds every metric), and the policies for that model with whether each names the recorded run, and the reports `s1 promote` wrote for it (a `promotion*.json` file in the workspace folder, or the `promotion.json` of a `promotion*/` folder, as `-o promotion/` writes it): the report's own verdict, the models it was compared with, how many questions it found replaceable, drift's critical and warning counts, the fits and policies written, and whether it names the recorded run.
+
+It says when a run was recorded against another manifest file than the one here, when its parent's record is missing, and when a checkpoint answered no record; a model without a manifest has an unknown training set, never a count of zero.
+
+Two different run records for one checkpoint, or a malformed file under any of these names, is a 400 naming the file. Nothing is written and no training is started. See [Fine-Tuning](TRAINING.md).
+
+### Blind Sheet Review
+
+(`s1 web --sheet s1-demo/blind_sheet.md`, `GET /api/sheet`)
+
+answer a sheet from `s1 labelaudit sheet` one item at a time, by mouse or keys (`j` / `k` move, `1`–`9` answer, `u` clears, `n` finds the next unanswered item), then download the completed sheet for `s1 labelaudit estimate` and `patch`.
+
+Where the browser can store them, the answers are kept in it, keyed by the sheet's bytes (editing the file starts a new draft, and an identical copy shares one), and they stay there after the download: put every answer back as the sheet had it, or clear the site's stored data, to remove the draft.
+
+The sheet holds state text, so it is served to this computer only: `--sheet` needs `--host 127.0.0.1` or `localhost`, and the route refuses any request that is not from a loopback address, names another Host, or carries a proxy header.
+
+It is never looked for in the workspace, and the view requests nothing else, so the key's labels and the ranking stay out of sight. The web reads a sheet as `s1 labelaudit sheet` writes it: an item's answer stays on its `Answer: ` line with nothing below it, or the item is refused, naming it (a note above the line is kept with the state).
+
+`estimate` still scores an answer moved to the next line; neither takes a note under the answer. A sheet asks options joined with `, `, so a choice question with an option holding `, ` cannot be put on one (`patch` and `pull` still take it).
+
+## Keep several projects in a registry
+
+**Beta.** The project registry can still change. See [Stability](REFERENCE.md#stability).
+
+A project is a name for one workspace directory. `s1 project` keeps them in a SQLite file (standard library only):
+
+```bash
+s1 project init projects.db                     # refuses a path that exists
+s1 project add tickets --workspace s1-demo --name "Ticket triage" --db projects.db
+s1 project list --db projects.db                # {"projects": [{"id": 1, "slug": "tickets", ...}]}
+s1 project rename tickets "Ticket triage v2" --db projects.db
+s1 project remove tickets --db projects.db      # the registration only: the directory is not touched
+```
+
+The slug (1-63 of `a-z`, `0-9` and `-`, starting with a letter or digit) names a project on the command line and never changes; `rename` changes its display name. A display name is 1-80 characters with no leading or trailing space; neither it nor the directory's path may hold a lone surrogate, a control character (C0, DEL, C1), a bidirectional control or a line or paragraph separator, which could break or reorder the line it is shown on; anything else, joiners and emoji included, is kept as given.
+
+The directory must exist when it is added and is stored as given, made absolute by putting the working directory in front of a relative one (`..` and symbolic links are kept, so the filesystem resolves them when the directory is read).
+
+Each project also gets a registration number (`id`) that is never reused, so a slug removed and added again is a new registration. The file holds slugs, names and paths only, never records or `state` text. A command refuses a file that is not exactly what `s1 project init` writes, or a row edited by hand into something `add` would refuse, and commits no change to it.
+
+A file is opened as any SQLite client opens it: a transaction a crashed writer left in its journal is rolled back first (which is also how a registry recovers after a crash), and a file in WAL mode may be checkpointed when the connection closes.
+
+Each wait for a lock another process holds on the file lasts up to 5 s (a write can wait twice: to start and to commit); past that the command exits 1 and changes nothing. Paths are used as given (a relative one gets the working directory in front, nothing else), and a registry with a second hard link is refused.
+
+### Open the registry in the workbench
+
+`s1 web --db projects.db` serves every registered project instead of one workspace. `http://127.0.0.1:8765/` opens the list of projects, and Open shows a project's workbench at `/p/<id>/`: the same views over that project's directory, with the project named in the header beside a link back to the list.
+
+`<id>` is the registration number, so an address never comes to name another directory. Every request for a project's workspace (`/p/<id>/api/...`) reads the registry and that directory again, and the list reads the registry, so what `s1 project` or a pipeline step wrote shows on Refresh without a restart.
+
+An address of no project, or of one removed since, still opens the page: its header says `Not found: #<id>` and every request for that project's workspace (`/p/<id>/api/...`) answers `no project #<id>`; a directory that is gone is an error naming the project and the path.
+
+When the browser restores the list or a project's page on Back instead of loading it again, it shows what was read before, so press Refresh after `s1 project` changed something. The list also changes the registry, as `s1 project` does: its form adds a project (a slug, an absolute directory, optionally a name), and each row has Rename (the display name only) and Remove, which asks once more and takes out the registration only: the directory stays.
+
+What the server answered is written under the list, in its own words when it refused (`project 'tickets' already exists`), and the list is read again after a change. A script on this computer can send the same requests: `curl -X POST http://127.0.0.1:8765/api/registry/projects -H 'Content-Type: application/json' -d '{"slug": "returns", "workspace_path": "/data/returns"}'`, and `PATCH` (`{"name": ...}`) or `DELETE` on `/api/registry/projects/<id>`.
+
+A `POST` or `PATCH` body must be `application/json`, exactly, and at most 64 KiB (`DELETE` reads no body); a request other than a GET that names another site (an `Origin` other than the workbench's own address, or a `Sec-Fetch-Site` other than `same-origin`) is refused, so a page of another site, or of another port of this computer, cannot change the registry through the browser.
+
+Like a review sheet, all of it is served to this computer only: `--db` needs `--host 127.0.0.1` or `localhost`, and a request that is not from a loopback address, names another Host or carries a proxy header is refused (a local proxy that rewrites Host and strips its own headers cannot be told from a local client).
+
+It is served at the root of its address, never under a path prefix, no other site may frame its pages, and it takes neither `--workspace`, `--sheet` nor a file flag (`--records`, `--fit`, `--policy`, `--canary`): those are answered with one workspace, as in `s1 web --workspace DIR --sheet PATH`.

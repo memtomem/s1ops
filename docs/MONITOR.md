@@ -9,13 +9,13 @@ remain separate. This mode has no sharing service or external provider.
 
 ## Start locally
 
-Use the matching 0.21.0 checkout, an activated Python 3.11+ virtual environment
+Use the matching 0.22.0 checkout, an activated Python 3.11+ virtual environment
 and Docker on a trusted local machine. Run these commands from the checkout
 on macOS or Linux. The SDK works independently of Docker.
 
 ```bash
 python -m pip install .
-docker build -t s1ops-community:0.21.0 .
+docker build -t s1ops-community:0.22.0 .
 store_dir="$HOME/s1ops-local/monitor"
 mkdir -p -m 700 "$store_dir"
 secrets_dir=$(mktemp -d)
@@ -23,7 +23,7 @@ secrets_dir=$(mktemp -d)
 echo "Password file at $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  s1ops-community:0.21.0 s1 web --monitor --workspace /data \
+  s1ops-community:0.22.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -69,11 +69,55 @@ including any time paused or offline. It starts over when the page reloads.
 **Pause** stops automatic checks, **Refresh** reads once and **Resume** catches up.
 Background tabs suspend polling. A long transaction may defer checks until commit.
 
+## Compare periods in Workbench
+
+In the authenticated monitor, open **Connect data**. Choose CSV / JSONL to
+download a sample or import an existing file. For Python SDK, use the same
+host directory as the Docker mount. Check datasets, select one, then choose
+**Open analysis**. The read-only Overview also includes the startup command
+under **Connect a local SDK workspace**. It never opens the writer automatically.
+
+- **All time** includes legacy rows. The hour, day, week and 30-day presets
+  compare adjacent, equal-length windows ending at the end of the current
+  second. Dates display in browser local time. The first write of a batch
+  records its ingestion second, independent of model execution time. Replays
+  and later labels preserve that timestamp. Rows without a timestamp are
+  counted separately and excluded from both timed windows.
+- **Auto-accept** simulates a threshold on the highest class probability,
+  inclusive. Coverage divides accepted predictions by all filtered attempts,
+  including failures. Accuracy and accepted error counts use available labels.
+  A dash means there is no denominator. Changes are in percentage points.
+- Select a bar in either period to see those calls. Confidence bands include
+  the lower bound and exclude the upper bound except for 100%. Failures have
+  their own bar. **Clear drilldown** returns to the current interval.
+  The summary and exports below the analysis panel remain cumulative.
+- **Follow live** refreshes analysis after changes at most once every five
+  seconds and advances time windows roughly once a minute. Editing filters,
+  paging forward or drilling down stops following. **Search** takes a fresh
+  snapshot. New calls do not shift a frozen page. Labels may still be filled.
+- Applied search text, outcome, latency, sort, period and threshold are kept
+  per dataset in this tab's session storage if available. Use **Reset** to
+  clear them. Use opaque IDs only. Search terms also go to the local API.
+- The SDK method `store.analysis(dataset_id, seconds=3600, threshold=.8)`
+  returns at most eleven bins per period. Pass the returned `through`,
+  `start`, `end`, bucket number and matching filters to `store.logs`.
+  Aggregation runs in SQLite. Broad substring searches still scan candidates.
+
+### 한국어 빠른 시작
+
+**데이터 연결**에서 파일이나 Python SDK를 선택하세요. SDK는 Docker의
+`/data`에 연결한 호스트 폴더에 기록합니다. **데이터셋 확인** 후 데이터셋을
+선택하고 **분석 열기**를 누르세요. 수집 시각으로 기간을 선택하면 같은 길이의
+직전 기간과 비교합니다. 시각이 없는 이전 기록은 전체 기간에만 포함됩니다.
+신뢰도 막대를 선택하면 해당 호출과 트레이스를 볼 수 있습니다. **실시간 분석**을
+켜면 변경분을 반영하고, 막대를 누르면 그 시점의 호출 목록을 유지합니다.
+검색 조건은 같은 탭에서 데이터셋별로 유지됩니다. 내보내기는 누적 기준입니다.
+
 ## Investigate one dataset
 
 Use **Dataset** to limit the dashboard, incoming activity, logs, imports and
 report downloads. **All datasets** shows totals and separates model groups by
-dataset. Choose one dataset before opening **Explore logs**. While scoped, a
+dataset. Choose one dataset before opening **Analysis & logs**. While scoped, a
 file with any record from a different dataset is rejected as a single batch.
 CSV files without a dataset use `default`. To add a new dataset, import from
 **All datasets** or write it with the SDK.
@@ -118,8 +162,13 @@ Use the returned numeric ID with `store.report(dataset_id=...)`,
 ## Upgrade a local monitor
 
 Stop the previous writer and server before switching versions. Keep the matching
-SDK and Docker image together. On first open of a version 1 DecisionStore,
-The monitor saves a verified `s1ops-monitor-v1-<sha256>.sqlite3` beside the database,
+SDK and Docker image together. Back up 0.21.0 stores first. Version 0.22.0
+extends the v2 database in one transaction on first open. It reads old answers
+in batches of 64 to populate confidence and correctness. Allow time and disk
+space for indexes and the rollback journal. Older writers lack timestamps,
+so avoid mixing versions. Use the original backup to roll back.
+
+On first open of a version 1 DecisionStore, the monitor saves a verified `s1ops-monitor-v1-<sha256>.sqlite3` beside the database,
 then rebuilds the indexes and data in a single transaction. Allow space for
 the copy, new indexes and rollback journal. Backup failure blocks the upgrade.
 Migration failure rolls back the changes and leaves the backup in place.
@@ -149,7 +198,7 @@ mounted at `/data`. No password file or network access is required.
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$HOME/s1ops-local:/data" s1ops-community:0.21.0 sh -ec '
+  -v "$HOME/s1ops-local:/data" s1ops-community:0.22.0 sh -ec '
     snapshot=$(s1 store backup /data/monitor /data/backups)
     echo "$snapshot"
     s1 store verify "$snapshot"

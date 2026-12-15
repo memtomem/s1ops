@@ -451,11 +451,15 @@
     function connectSdkHtml() {
       const commands = [
         [uiText("Prepare the SDK and image", "SDK와 이미지 준비"), uiText("From this Community checkout in an active Python 3.11+ virtual environment on macOS or Linux.", "macOS 또는 Linux의 Community 소스 폴더에서 Python 3.11 이상 가상 환경을 활성화하세요."),
-          "python -m pip install . && docker build -t s1ops-community:0.21.0 ."],
+          "python -m pip install . && docker build -t s1ops-community:0.22.0 ."],
         [uiText("Write 40 synthetic decisions", "합성 예측 40건 기록"), uiText("Use a fresh folder for the sample. Running the same batch twice keeps 40 records.", "새 폴더를 사용하세요. 같은 배치를 두 번 실행해도 40건이 유지됩니다."),
           "python - <<'PY'\nimport s1ops as s1\n\nquestion = s1.NoulQuestion(instructions=\"Is this a refund request?\")\nbatch = [\n    s1.build_record(\n        dataset=\"refunds\", item_id=f\"sample-{i}\",\n        question_id=s1.question_id(question), primitive=\"noul\",\n        model_requested=\"refund-v1\", model_served=\"refund-v1\",\n        answer={\"p\": 0.8 if i % 2 else 0.2},\n        label=bool(i % 2) != (i % 5 == 0), latency_ms=30 + i,\n    )\n    for i in range(40)\n]\nprint(s1.sync_records(\"s1-data/refunds/records.jsonl\", batch))\nPY"],
         [uiText("Start a separate read-only workspace", "읽기 전용 작업 공간 따로 열기"), uiText("Keep this terminal open. Open 127.0.0.1:8775 in your browser and check for 40 records and 80% raw accuracy.", "터미널을 열어 두고 브라우저에서 127.0.0.1:8775를 여세요. 기록 40건과 보정 전 정확도 80%를 확인하세요."),
-          "docker run --rm --user \"$(id -u):$(id -g)\" -p 127.0.0.1:8775:8765 -v \"$PWD/s1-data/refunds:/data:ro\" s1ops-community:0.21.0 s1 web --workspace /data --host 0.0.0.0 --port 8765"],
+          "docker run --rm --user \"$(id -u):$(id -g)\" -p 127.0.0.1:8775:8765 -v \"$PWD/s1-data/refunds:/data:ro\" s1ops-community:0.22.0 s1 web --workspace /data --host 0.0.0.0 --port 8765"],
+        [uiText("Optional · Live Workbench", "선택 · 실시간 Workbench"),
+          uiText("In another terminal, start a dedicated writable monitor. Open 127.0.0.1:8776 as s1ops with the password from the printed file. Choose Connect data to import records.jsonl or use the SDK. Select a dataset for Analysis & logs.",
+            "다른 터미널에서 쓰기 가능한 전용 모니터를 시작하세요. 127.0.0.1:8776에서 s1ops와 출력된 파일의 비밀번호로 로그인하세요. 데이터 연결에서 records.jsonl을 가져오거나 SDK를 사용한 후 데이터셋을 선택해 분석 및 로그를 여세요."),
+          "(\nset -eu\nstore=\"$HOME/s1ops-local/monitor\"\nmkdir -p -m 700 \"$store\"\nkeys=$(mktemp -d)\ntrap 'rm -f \"$keys/password\"; rmdir \"$keys\"' EXIT\n(umask 077 && openssl rand -hex 32 > \"$keys/password\")\necho \"Password file: $keys/password\"\ndocker run --rm --user \"$(id -u):$(id -g)\" -p 127.0.0.1:8776:8765 -v \"$store:/data\" -v \"$keys/password:/run/key:ro\" s1ops-community:0.22.0 s1 web --monitor --workspace /data --host 0.0.0.0 --bridge-key-file /run/key\n)"],
       ];
       return `<details class="sdk-guide"><summary>${uiText("Connect a local SDK workspace", "로컬 SDK 작업 공간 연결")}</summary>
         <ol>${commands.map(([title, hint, cmd]) => `<li><strong>${title}</strong>

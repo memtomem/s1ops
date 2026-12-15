@@ -210,3 +210,65 @@ def test_delayed_requests_cannot_restore_old_selection(browser, tmp_path):
             assert "first" not in page.inner_text("#log-rows")
             assert page.input_value("#dataset") == "2"
             assert page.locator(".call").count() == 2
+
+
+@pytest.mark.parametrize("width,theme", [(320, "dark"), (1360, "light")])
+def test_analysis_guide_and_drilldown(browser, tmp_path, width, theme, axe_source):
+    from tests.test_monitor_datasets import make
+
+    store = DecisionStore(tmp_path)
+    store.sync([make("sales", i) for i in range(31)] + [make("other", 2)])
+    key = secrets.token_hex(32)
+    app = SecurityHeaders(BridgeAuth(create_monitor(tmp_path), key.encode()))
+    with closing(_serve(app)) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin},
+                                 color_scheme=theme, viewport={"width": width, "height": 860}) as ctx:
+            page = ctx.new_page()
+            page.set_default_timeout(9000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(origin)
+            page.click("#connect")
+            page.click("#via-sdk")
+            assert page.is_visible("#guide-sdk") and page.is_hidden("#guide-file")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.click("#via-file")
+            page.click("#pick")
+            assert page.is_visible("#dialog")
+            page.click("#close")
+            page.select_option("#dataset", "1")
+            page.click("#finish")
+            page.fill("#min-ms", "10")
+            page.select_option("#threshold", "0.7")
+            page.select_option("#period", "3600")
+            page.locator("#comparison").filter(has_text="29/29").wait_for()
+            page.click(".bin")
+            page.locator("#log-status").filter(has_text="1–25 of 29").wait_for()
+            store.sync([make("sales", 32)])
+            page.click("#log-next")
+            page.locator("#log-status").filter(has_text="26–29 of 29").wait_for()
+            page.select_option("#language", "ko")
+            assert "현재 기간" in page.inner_text("#slice")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            violations = _axe(page, axe_source)
+            assert not violations, _describe(violations)
+            page.click("#unslice")
+            page.select_option("#dataset", "2")
+            assert page.input_value("#min-ms") == ""
+            page.select_option("#dataset", "1")
+            assert page.input_value("#min-ms") == "10"
+            page.reload()
+            page.select_option("#dataset", "1")
+            page.click("#inspect")
+            assert page.input_value("#period") == "3600"
+            assert page.input_value("#threshold") == "0.7"
+            page.click("#reset-log")
+            assert page.input_value("#period") == "0"
+            page.click("#follow")
+            page.locator("#comparison").filter(has_text="31/31").wait_for()
+            store.sync([make("sales", 33)])
+            page.locator("#comparison").filter(has_text="32/32").wait_for(timeout=15000)
+            page.locator(".bin").last.click()
+            assert page.get_attribute("#follow", "aria-pressed") == "false"
+            assert not errors

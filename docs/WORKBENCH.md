@@ -114,6 +114,9 @@ stops the server. Downloads are yours to keep.
 
 For growing datasets use the [authenticated live monitor](MONITOR.md). It includes
 CSV and JSONL imports, automatic checks, and downloadable quality reports.
+In the 0.22.0 checkout, the last command in **Connect a local SDK workspace**
+starts a writable Live Workbench in a separate terminal. Use **Connect data**
+and [compare periods](MONITOR.md#compare-periods-in-workbench) without exporting a snapshot.
 
 Expand **Connect a local SDK workspace** on the temporary Overview. The commands
 run on your host in the same directory. The last command opens a separate read-only

@@ -22,6 +22,7 @@ def test_first_data(tmp_path, browser, width, axe_source):
         page.click(".sdk-guide summary")
         commands = page.locator(".sdk-guide code").all_text_contents()
         assert "s1.sync_records(" in commands[1] and "/data:ro" in commands[2]
+        assert "--monitor" in commands[3] and "--bridge-key-file" in commands[3] and "127.0.0.1:8776" in commands[3]
         page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
         page.locator(".sdk-guide button").nth(1).click()
         assert page.evaluate("getSelection().toString()") == commands[1]

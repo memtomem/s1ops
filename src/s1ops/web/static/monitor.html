@@ -111,6 +111,16 @@ select,.filters input{font:inherit;padding:8px 10px;color:var(--fg);background:v
 }
 html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 #language{width:auto;min-height:36px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px}
+#comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.period-card{background:var(--bg);padding:14px;border-radius:12px;margin:10px 0;overflow-wrap:anywhere;min-width:0}
+.period-card h3{margin:0}
+.period-card p,#analysis-status,#wizard .tools{margin-block:10px}
+.bin{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;margin-top:6px;min-height:44px;align-items:center}
+.bin progress{width:100%;accent-color:var(--green);height:12px}
+#wizard pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;background:var(--bg)}
+button[aria-pressed=true]{background:var(--tint);border-color:var(--blue)}
+#calls .tools label{max-width:100%}
+@media(max-width:500px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters button{min-height:44px}}
 </style>
 </head>
 <body>
@@ -118,18 +128,39 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 <main>
 <div class="row">
 <div><h1>Decision quality</h1><p id="updated">Reading local store…</p></div>
-<div class="tools"><button class="primary" id="open">Import file</button><a download href="/api/monitor/report/csv">Export CSV</a><a download href="/api/monitor/report/json">Export JSON</a></div>
+<div class="tools"><button id="connect">Connect data</button><button class="primary" id="open">Import file</button><a download href="/api/monitor/report/csv">Export CSV</a><a download href="/api/monitor/report/json">Export JSON</a></div>
 </div>
 <p id="error" role="alert"></p><p id="result" role="status"></p>
+<section id="wizard" hidden aria-labelledby="connect-title">
+<div class="row"><h2 id="connect-title">1 · Choose a source</h2><button id="dismiss">Close guide</button></div>
+<div class="tools"><button id="via-file" aria-pressed="true">CSV / JSONL</button><button id="via-sdk" aria-pressed="false">Python SDK</button></div>
+<h3>2 · Send data</h3>
+<div id="guide-file"><p>Import a local file. Clear the dataset selection first for mixed files.</p><button id="pick">Choose file</button><button id="example">Download sample CSV</button></div>
+<div id="guide-sdk" hidden><p>Install s1ops with pip. Use the host directory mounted at /data. Run this example to add one labeled prediction.</p>
+<pre>from pathlib import Path
+import s1ops as s1
+store = s1.DecisionStore(
+    Path.home() / "s1ops-local/monitor"
+)
+store.sync([s1.build_record(
+    dataset="tickets", item_id="sample-1",
+    question_id="refund", primitive="noul",
+    model_requested="v1", model_served="v1",
+    answer={"p": 0.81}, label=True
+)])</pre></div>
+<h3>3 · Verify the connection</h3>
+<p>Select a dataset below, then open analysis. The monitor checks for committed batches every two seconds while live.</p>
+<div class="tools"><button id="recheck">Check datasets</button><button id="finish" class="primary">Open analysis</button></div>
+</section>
 <div class="tools scope">
 <label for="dataset">Dataset</label>
 <select id="dataset"><option value="">All datasets</option></select>
 <button id="ds-back" hidden>Previous datasets</button><button id="ds-more" hidden>More datasets</button>
-<button id="inspect" aria-expanded="false" aria-controls="calls">Explore logs</button>
+<button id="inspect" aria-expanded="false" aria-controls="calls">Analysis &amp; logs</button>
 </div>
 <p id="scope-note" class="muted">Select a dataset to investigate calls and traces.</p>
 <section id="calls" hidden aria-labelledby="log-title">
-<div class="row"><h2 id="log-title">Decision logs</h2><button id="close-logs">Close logs</button></div>
+<div class="row"><h2 id="log-title">Analysis &amp; logs</h2><button id="close-logs">Close analysis</button></div>
 <div class="filters">
 <label>Search calls<input id="search" type="search" placeholder="ID, model, error or trace" maxlength="128"></label>
 <label>Outcome<select id="outcome"><option value="">All calls</option><option value="failed">Failures only</option></select></label>
@@ -137,6 +168,15 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 <label>Order<select id="order"><option value="new">Newest first</option><option value="slow">Slowest first</option></select></label>
 <button class="primary" id="apply">Search</button><button id="reset-log">Reset</button>
 </div>
+<div class="tools">
+<label>Compare by ingestion time <select id="period"><option value="0">All time</option><option value="3600">Last hour</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option><option value="2592000">Last 30 days</option></select></label>
+<label>Auto-accept at ≥ <select id="threshold"><option>0.5</option><option>0.7</option><option selected>0.8</option><option>0.9</option><option>0.95</option><option>1</option></select></label>
+</div>
+<button id="follow" aria-pressed="false">Follow live</button>
+<p id="analysis-status" role="status"></p>
+<div id="comparison"></div>
+<small>Choose a confidence bar to inspect calls. Accuracy uses labeled predictions. Dashboard and exports remain cumulative.</small>
+<div class="tools"><strong id="slice"></strong><button id="unslice" hidden>Clear drilldown</button></div>
 <p id="log-status" role="status"></p>
 <div id="log-rows"></div>
 <div class="row"><small>Search again to include later calls.</small><div class="tools"><button id="log-prev">Previous calls</button><button id="log-next">Next calls</button></div></div>
@@ -189,6 +229,44 @@ const el = id => document.getElementById(id);
 // Only authored interface labels enter this dictionary. Dataset names, trace
 // values, errors and uploaded content stay opaque even if they match a label.
 const korean={
+  "Connect data": "데이터 연결",
+  "1 \u00b7 Choose a source": "1 · 데이터 출처 선택",
+  "Close guide": "가이드 닫기",
+  "2 \u00b7 Send data": "2 · 데이터 전송",
+  "Import a local file. Clear the dataset selection first for mixed files.": "로컬 파일을 가져오세요. 여러 데이터셋이 섞인 파일은 먼저 모든 데이터셋을 선택하세요.",
+  "Choose file": "파일 선택",
+  "Install s1ops with pip. Use the host directory mounted at /data. Run this example to add one labeled prediction.": "pip로 s1ops를 설치하고 /data에 연결한 호스트 경로를 사용하세요. 예제를 실행하면 라벨이 있는 예측 한 건이 추가됩니다.",
+  "3 \u00b7 Verify the connection": "3 · 연결 확인",
+  "Select a dataset below, then open analysis. The monitor checks for committed batches every two seconds while live.": "아래에서 데이터셋을 선택하고 분석을 여세요. 실시간 모니터는 2초마다 저장된 배치를 확인합니다.",
+  "Check datasets": "데이터셋 확인",
+  "Open analysis": "분석 열기",
+  "Compare by ingestion time": "수집 시각 기준 비교",
+  "All time": "전체 기간",
+  "Last hour": "최근 1시간",
+  "Last 24 hours": "최근 24시간",
+  "Last 7 days": "최근 7일",
+  "Last 30 days": "최근 30일",
+  "Auto-accept at \u2265": "자동 승인 기준 ≥",
+  "Choose a confidence bar to inspect calls. Accuracy uses labeled predictions. Dashboard and exports remain cumulative.": "신뢰도 막대를 누르면 해당 호출을 봅니다. 정확도는 라벨이 있는 예측 기준이며 대시보드와 내보내기는 누적 기준입니다.",
+  "Clear drilldown": "드릴다운 해제",
+  "Current": "현재 기간",
+  "Auto-accepted": "자동 승인",
+  "Errors / labeled accepted": "오답 / 라벨 있는 승인",
+  "No ingestion time": "수집 시각 없음",
+  "Excluded without ingestion time": "수집 시각 미상으로 제외",
+  "Computing\u2026": "집계 중…",
+  "Analysis unavailable. Retry search.": "분석을 불러오지 못했습니다. 다시 검색하세요.",
+  "New data available. Search to refresh.": "새 데이터가 있습니다. 검색을 눌러 갱신하세요.",
+  "Confidence": "신뢰도",
+  "Failures": "실패",
+  "No matching calls": "일치하는 호출 없음",
+  "Analysis & logs": "분석 및 로그",
+  "Close analysis": "분석 닫기",
+  "Calls": "호출",
+  "Failure rate": "실패율",
+  "Change": "변화",
+  "pp": "%p",
+
   "/ Local monitor": "/ 로컬 모니터",
   "Connecting": "연결 중",
   "Pause": "일시 정지",
@@ -202,10 +280,8 @@ const korean={
   "All datasets": "모든 데이터셋",
   "Previous datasets": "이전 데이터셋",
   "More datasets": "다음 데이터셋",
-  "Explore logs": "로그 탐색",
+  "Follow live": "실시간 분석",
   "Select a dataset to investigate calls and traces.": "데이터셋을 선택하면 호출과 트레이스를 확인할 수 있습니다.",
-  "Decision logs": "예측 로그",
-  "Close logs": "로그 닫기",
   "Search calls": "호출 검색",
   "ID, model, error or trace": "ID, 모델, 오류 또는 트레이스",
   "Outcome": "결과",
@@ -363,6 +439,7 @@ el("language").onchange=()=>{
   for(const [id,format] of messages)el(id).textContent=format();
   if(current){draw(current);redrawActivity?.();}
   paintLogs?.();
+  paintAnalysis();
 };
 const count = n => n.toLocaleString("en-US");
 const rate = (a,b) => b ? (100*a/b).toFixed(1)+"%" : "—";
@@ -406,7 +483,175 @@ async function catalog(offset=0){
 }
 el("ds-back").onclick=()=>catalog(Math.max(0,catalogOffset-100));
 el("ds-more").onclick=()=>catalog(catalogOffset+100);
-function clearLogs(){
+const fields=["search","outcome","min-ms","order","period","threshold"];
+const storageKey=()=>"s1ops:analysis:"+location.pathname+":"+scope()+":"+el("dataset").selectedOptions[0].text;
+function remember(){
+  try{
+    sessionStorage.setItem(storageKey(),JSON.stringify(fields.map(id=>el(id).value)));
+  }catch{}
+}
+function restoreFilters(){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(storageKey()));
+    if(!Array.isArray(saved))return;
+    fields.forEach((id,i)=>{
+      const field=el(id),value=saved[i];
+      if(typeof value!=="string"||value.length>128)return;
+      if(field.tagName==="SELECT" && !Array.from(field.options).some(o=>o.value===value))return;
+      field.value=value;
+      if(!field.validity.valid)field.value="";
+    });
+  }catch{}
+}
+el("connect").onclick=()=>{
+  el("wizard").hidden=false;
+  el("via-file").focus();
+};
+el("dismiss").onclick=()=>{el("wizard").hidden=true;el("connect").focus();};
+for(const source of ["file","sdk"]){
+  el("via-"+source).onclick=()=>{
+    for(const mode of ["file","sdk"]){
+      el("via-"+mode).setAttribute("aria-pressed",String(mode===source));
+      el("guide-"+mode).hidden=mode!==source;
+    }
+  };
+}
+el("pick").onclick=()=>el("open").click();
+el("example").onclick=()=>el("sample").click();
+el("recheck").onclick=async()=>{await catalog(0);el("dataset").focus();};
+el("finish").onclick=()=>{
+  if(!scope()){el("inspect").click();return;}
+  el("wizard").hidden=true;
+  toggleLogs(true);
+};
+let analysis=null, baseQuery=null, drill=null, following=false, refreshing=false, lastAnalysis=0;
+function follow(value){
+  following=value;
+  el("follow").setAttribute("aria-pressed",String(value));
+}
+el("follow").onclick=()=>{
+  follow(!following);
+  if(following)analyze();
+};
+el("calls").oninput=()=>follow(false);
+async function updateAnalysis(){
+  if(!following || !analysis || refreshing || !active || document.hidden || el("trace").open)return;
+  const age=Date.now()-lastAnalysis;
+  if(age<5000 || (analysis.revision===current.revision && (!analysis.previous || age<60000)))return;
+  const ticket=logSeq;
+  const params=new URLSearchParams(baseQuery);
+  params.delete("slowest");
+  params.set("seconds",el("period").value);
+  params.set("threshold",el("threshold").value);
+  refreshing=true;
+  try{
+    const data=await getPage("analysis?"+params);
+    if(ticket!==logSeq || !following || !active || el("trace").open)return;
+    lastAnalysis=Date.now();
+    analysis=data;
+    paintAnalysis();
+    displayPeriod();
+  }catch{
+    if(ticket===logSeq)el("analysis-status").textContent=tr("Analysis unavailable. Retry search.");
+  }finally{refreshing=false;}
+}
+function analysisStatus(){
+  if(!analysis)return;
+  const stale=current && current.revision>analysis.revision;
+  const summary=(stale?tr("New data available. Search to refresh.")+" ":"")+
+    (analysis.unknown?tr(analysis.previous?"Excluded without ingestion time":"No ingestion time")+" · "+count(analysis.unknown):"");
+  if(el("analysis-status").textContent!==summary)el("analysis-status").textContent=summary;
+}
+function rangeName(bucket){
+  if(bucket===-1)return tr("Failures");
+  return bucket*10+(bucket===9?"–":"–<")+(bucket+1)*10+"%";
+}
+function showSlice(){
+  el("unslice").hidden=!drill;
+  el("slice").textContent=drill?tr(drill.title)+" · "+rangeName(drill.bucket):"";
+}
+function displayPeriod(period=analysis.current,bucket=null){
+  logQuery=new URLSearchParams(baseQuery);
+  if(period.start!==null){
+    logQuery.set("start",period.start);
+    logQuery.set("end",period.end);
+  }
+  if(bucket!==null)logQuery.set("bucket",bucket);
+  snapshot=analysis.through;
+  showSlice();
+  searchCalls(0);
+}
+el("unslice").onclick=()=>{drill=null;displayPeriod();};
+function paintAnalysis(){
+  if(!analysis)return;
+  analysisStatus();
+  showSlice();
+  const panel=el("comparison");
+  panel.replaceChildren();
+  const {current:now,previous:prior}=analysis;
+  const scale=Math.max(1,...now.bins.concat(prior?.bins||[]).map(b=>b.calls));
+  for(const [title,period] of [["Current",now],["Previous",prior]]){
+    if(!period)continue;
+    const block=node("div","","period-card");
+    const stamp=t=>new Date(t*1000).toLocaleString(language==="ko"?"ko-KR":"en-US");
+    block.append(node("h3",tr(prior?title:"All time")));
+    if(prior)block.append(node("small",stamp(period.start)+" → "+stamp(period.end)));
+    const failures=period.bins.find(b=>b.bucket===-1)?.calls||0;
+    block.append(node("p",tr("Calls")+" "+count(period.calls)+" · "+tr("Failure rate")+" "+rate(failures,period.calls)));
+    block.append(node("strong",tr("Accuracy")+" "+rate(period.correct,period.labeled)+" ("+count(period.correct)+"/"+count(period.labeled)+")"));
+    if(period===now && prior?.labeled && now.labeled){
+      const delta=100*(now.correct/now.labeled-prior.correct/prior.labeled);
+      block.append(node("span"," · "+tr("Change")+" "+(delta>0?"+":"")+delta.toFixed(1)+" "+tr("pp")));
+    }
+    block.append(node("p",tr("Auto-accepted")+" "+rate(period.accepted,period.calls)+" · "+tr("Errors / labeled accepted")+" "+count(period.mistakes)+"/"+count(period.reviewed)));
+    if(!period.calls)block.append(node("p",tr("No matching calls")));
+    else block.append(node("small",tr("Confidence")+" · "+tr("Calls")));
+    for(const b of period.bins){
+      const btn=node("button","","bin");
+      const bar=document.createElement("progress");
+      bar.max=scale;bar.value=b.calls;bar.setAttribute("aria-hidden","true");
+      btn.append(node("span",rangeName(b.bucket)),bar,node("span",count(b.calls)));
+      btn.onclick=()=>{
+        follow(false);
+        drill={title,bucket:b.bucket};
+        displayPeriod(period,b.bucket);
+        el("unslice").focus();
+      };
+      block.append(btn);
+    }
+    panel.append(block);
+  }
+}
+async function analyze(){
+  if(!scope()||!el("min-ms").reportValidity())return;
+  remember();
+  const query=new URLSearchParams({dataset_id:scope(),search:el("search").value,failed:el("outcome").value==="failed"});
+  if(el("min-ms").value!=="")query.set("min_ms",el("min-ms").value);
+  const params=new URLSearchParams(query);
+  params.set("seconds",el("period").value);
+  params.set("threshold",el("threshold").value);
+  query.set("slowest",el("order").value==="slow");
+  clearLogs(false);
+  const seq=logSeq;
+  el("analysis-status").textContent=tr("Computing…");
+  try{
+    const data=await getPage("analysis?"+params);
+    if(seq!==logSeq)return;
+    analysis=data;
+    lastAnalysis=Date.now();
+    baseQuery=query;
+    paintAnalysis();
+    displayPeriod();
+  }catch{
+    if(seq===logSeq)el("analysis-status").textContent=tr("Analysis unavailable. Retry search.");
+  }
+}
+function clearLogs(reset=true){
+  analysis=baseQuery=drill=null;
+  showSlice();
+  el("comparison").replaceChildren();
+  el("analysis-status").textContent="";
+  el("log-prev").disabled=el("log-next").disabled=true;
   ++logSeq;
   ++traceSeq;
   el("trace").close();
@@ -414,8 +659,13 @@ function clearLogs(){
   el("trace-summary").textContent="";
   el("log-rows").replaceChildren();
   setCopy("log-status",()=>"");
-  for(const id of ["search","outcome","min-ms"])el(id).value="";
-  el("order").value="new";
+  if(reset){
+    follow(false);
+    for(const id of ["search","outcome","min-ms"])el(id).value="";
+    el("order").value="new";
+    el("period").value="0";
+    el("threshold").value="0.8";
+  }
   paintLogs=null;
   snapshot=logQuery=selectedCall=null;
 }
@@ -423,7 +673,7 @@ function toggleLogs(open){
   clearLogs();
   el("calls").hidden=!open;
   el("inspect").setAttribute("aria-expanded",String(open));
-  if(open){searchCalls();el("search").focus();}else el("inspect").focus();
+  if(open){restoreFilters();analyze();el("search").focus();}else el("inspect").focus();
 }
 el("inspect").onclick=()=>{
   if(!scope()){
@@ -440,7 +690,7 @@ el("dataset").onchange=()=>{
   clearLogs();
   el("calls").hidden=!open;
   el("inspect").setAttribute("aria-expanded",String(open));
-  if(open)searchCalls();
+  if(open){restoreFilters();analyze();}
   setCopy("scope-note",()=>scope()?tr("Metrics, logs, imports and exports are limited to this dataset."):tr("Select a dataset to investigate calls and traces."));
   for(const a of document.querySelectorAll("a[download]"))a.search=suffix();
   el("overview").hidden=true;
@@ -455,17 +705,9 @@ function node(tag,text,cls=""){
   n.textContent=text;n.className=cls;
   return n;
 }
-async function searchCalls(offset=null){
-  const dataset=scope();
-  if(!dataset || !el("min-ms").reportValidity())return;
+async function searchCalls(offset){
+  if(!logQuery)return;
   const seq=++logSeq;
-  if(offset===null || !logQuery){
-    offset=0;
-    snapshot=null;
-    logQuery=new URLSearchParams({dataset_id:dataset,search:el("search").value,
-      failed:el("outcome").value==="failed",slowest:el("order").value==="slow"});
-    if(el("min-ms").value!=="")logQuery.set("min_ms",el("min-ms").value);
-  }
   const params=new URLSearchParams(logQuery);
   params.set("offset",offset);
   if(snapshot!==null)params.set("through",snapshot);
@@ -496,14 +738,14 @@ async function searchCalls(offset=null){
     el("log-prev").disabled=!offset;
     el("log-next").disabled=offset+25>=data.total;
     el("log-prev").onclick=()=>searchCalls(offset-25);
-    el("log-next").onclick=()=>searchCalls(offset+25);
+    el("log-next").onclick=()=>{follow(false);searchCalls(offset+25);};
   }catch{
     if(seq===logSeq)setCopy("log-status",()=>tr("Unable to load calls. Try Search again."));
   }
 }
-el("apply").onclick=()=>searchCalls();
-el("reset-log").onclick=()=>{clearLogs();searchCalls();};
-el("calls").onkeydown=e=>{if(e.key==="Enter" && e.target.tagName==="INPUT")searchCalls();};
+el("apply").onclick=el("period").onchange=el("threshold").onchange=analyze;
+el("reset-log").onclick=()=>{clearLogs();analyze();};
+el("calls").onkeydown=e=>{if(e.key==="Enter" && e.target.tagName==="INPUT")analyze();};
 el("trace-close").onclick=()=>el("trace").close();
 el("trace").onclose=()=>{++traceSeq;};
 async function openTrace(id,offset=0){
@@ -635,6 +877,8 @@ async function check(target=page,force=false){
     }
     plot(data);
     current=data;
+    analysisStatus();
+    updateAnalysis();
     setCopy("error",()=>"");
     if(active)status("Live · 2s");else status("Paused","idle");
   }catch{

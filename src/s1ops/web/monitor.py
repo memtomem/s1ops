@@ -43,12 +43,24 @@ def create_monitor(directory: Path) -> FastAPI:
     def datasets(offset: int = Query(0, ge=0, le=2**53-1)):
         return store.datasets(offset)
 
+    @app.get("/api/monitor/analysis")
+    def analysis(dataset_id: int = Query(gt=0, le=2**53-1), seconds: int = Query(0, ge=0, le=366*86400),
+                 threshold: float = Query(.8, ge=0, le=1, allow_inf_nan=False),
+                 search: str = Query("", max_length=128), failed: bool = False,
+                 min_ms: float | None = Query(None, ge=0, allow_inf_nan=False)):
+        return store.analysis(dataset_id, seconds=seconds, threshold=threshold, search=search,
+                              failed=failed, min_ms=min_ms)
+
     @app.get("/api/monitor/logs")
     def logs(dataset_id: int = Query(gt=0, le=2**53-1), search: str = Query("", max_length=128),
              failed: bool = False, slowest: bool = False, min_ms: float | None = Query(None, ge=0, allow_inf_nan=False),
+             start: int | None = Query(None, ge=0, le=2**53-1), end: int | None = Query(None, ge=0, le=2**53-1),
+             bucket: int | None = Query(None, ge=-1, le=9),
              offset: int = Query(0, ge=0, le=2**53-1), through: int | None = Query(None, ge=0, le=2**53-1)):
+        if (start is None) != (end is None) or (start is not None and start >= end):
+            raise HTTPException(422, "Invalid time window")
         return store.logs(dataset_id, search=search, failed=failed, min_ms=min_ms,
-                          slowest=slowest, offset=offset, through=through)
+                          slowest=slowest, offset=offset, through=through, start=start, end=end, bucket=bucket)
 
     @app.get("/api/monitor/trace/{call_id}")
     def trace(call_id: int, dataset_id: int = Query(gt=0, le=2**53-1), offset: int = Query(0, ge=0, le=2**53-1)):

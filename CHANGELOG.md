@@ -1,5 +1,13 @@
 # Community changelog
 
+## 0.22.0 (unreleased)
+
+- Connect SDK or file data in the authenticated Live Workbench, compare adjacent ingestion periods and explore confidence bands in English or Korean.
+- Follow new batches or freeze a filtered log page. SQLite computes bounded summaries and preserves earlier records in all-time results.
+- Back up before opening a store. See [monitor upgrades](docs/MONITOR.md#upgrade-a-local-monitor).
+
+실시간 Workbench에서 데이터 연결, 기간 비교, 자동 승인 기준 시뮬레이션과 호출 탐색을 지원합니다. [한국어 빠른 시작](docs/MONITOR.md#한국어-빠른-시작)
+
 ## 0.21.0
 
 - Switch between English and Korean in the installed Workbench and live monitor. The Workbench keeps your current view and practice answers when you change language.

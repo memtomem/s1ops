@@ -63,3 +63,15 @@ If a run fails before publication, the previous site stays in place. For a trans
 rerun the workflow for the current main commit. If the live comparison fails, check the published
 site and the deployment log. To restore a known version, revert the demo and its digest together
 through a reviewed PR.
+
+### Publish the Docker images on GHCR
+
+The manual [container workflow](../.github/workflows/container.yml) promotes the two
+reviewed Docker archives from a published GitHub Release. For each version, review
+the release commit and the SHA-256 of both files independently, update the three
+pins and the version, and merge the workflow through a pull request. Dispatch it
+on main. It loads the archives without running them, pushes architecture-specific
+tags and checks the combined version tag. It does not move a floating tag.
+
+For the first release, check visibility in the package settings. Verify both
+platforms with an unauthenticated client before advertising the pull command.

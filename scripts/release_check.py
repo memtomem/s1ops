@@ -31,8 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TAG_REF = re.compile(r"refs/tags/v(\d+\.\d+\.\d+)")
 # Hatch adds these to every sdist on top of the configured include list.
 HATCH_FORCED = {".gitignore", "PKG-INFO"}
-# Package data the installed wheel must carry; the web workbench fails without index.html.
-PACKAGE_DATA = ("s1ops/web/static/index.html", "s1ops/py.typed")
+PACKAGE_DATA = ("s1ops/py.typed",)
 
 
 class CheckError(Exception):
@@ -116,8 +115,27 @@ def _run(cmd: list[str], cwd: Path) -> str:
 
 
 _PROBE = """
-import importlib.metadata, importlib.resources, s1, s1ops
+import importlib.metadata, importlib.resources, importlib.util, s1, s1ops
+for module in ("s1ops.web", "s1ops.cli", "s1ops.demo", "s1ops.registry", "fastapi", "uvicorn"):
+    assert importlib.util.find_spec(module) is None, module
+assert not importlib.metadata.distribution("s1ops").entry_points
+assert s1.question_id(s1.NoulQuestion(instructions="Is this a request?")).startswith("q-")
 assert s1.__version__ == s1ops.__version__ and s1.DecisionGate is s1ops.DecisionGate
+row = s1.build_record(item_id="sample", question_id="q", primitive="noul", model_requested="m",
+                      model_served="m", answer=dict(p=.7))
+assert s1.sync_records("records.jsonl", [row, row]) == s1ops.SyncResult(1, 0, 1, 1)
+assert s1ops.sync_records("records.jsonl", [dict(row, label=False)]).labels_filled == 1
+assert s1.read_records("records.jsonl")[0].label is False
+store = s1ops.DecisionStore("local")
+assert store.import_file("records.jsonl").inserted == 1
+assert store.report()["groups"][0]["accuracy"] == 0
+ident = store.datasets()["items"][0]["id"]
+call = store.logs(ident)["rows"][0]
+assert store.trace(ident, call["id"])["total"] == 1
+snapshot = s1ops.DecisionStore.backup("local", "copies")
+assert s1ops.DecisionStore.verify_backup(snapshot)["attempted"] == 1
+s1ops.DecisionStore.restore(snapshot, "restored")
+assert s1ops.DecisionStore("restored").report() == store.report()
 print(importlib.metadata.version("s1ops"))
 print(s1ops.__file__)
 for path in {data!r}:
@@ -133,9 +151,9 @@ def check_install(artifact: Path, version: str) -> None:
         _run(["uv", "venv", "--quiet", "--python", sys.executable, str(venv)], work)
         python = venv / "bin" / "python"
         _run(["uv", "pip", "install", "--quiet", "--python", str(python), str(artifact)], work)
-        cli = _run([str(venv / "bin" / "s1"), "--version"], work)
-        if cli != f"s1 {version}":
-            raise CheckError(f"{artifact.name}: `s1 --version` printed {cli!r}")
+        for name in ("s1", "s1ops"):
+            if (python.parent / name).exists():
+                raise CheckError(f"{artifact.name}: unexpected CLI {name}")
         meta, location, *present = _run(
             [str(python), "-c", _PROBE.format(data=PACKAGE_DATA)], work
         ).splitlines()
@@ -146,18 +164,19 @@ def check_install(artifact: Path, version: str) -> None:
         absent = [p for p, ok in zip(PACKAGE_DATA, present) if ok != "True"]
         if absent:
             raise CheckError(f"{artifact.name}: installed package lacks {absent}")
-        # The README quickstart starts from `s1 demo`, so it must work from the installed package.
-        demo = work / "demo"
-        _run([str(venv / "bin" / "s1"), "demo", str(demo)], work)
-        _run([str(venv / "bin" / "s1"), "lint", "check", str(demo / "questions.json")], work)
 
 
 def check_payloads(wheel: Path, sdist: Path, version: str, sources: set[str]) -> None:
     """The wheel and sdist must contain only the reviewed source bytes and build metadata."""
     prefix = f"s1ops-{version}.dist-info/"
     metadata = {prefix + name for name in (
-        "METADATA", "WHEEL", "RECORD", "entry_points.txt", "licenses/LICENSE",
+        "METADATA", "WHEEL", "RECORD", "licenses/LICENSE",
     )}
+    for source in sources:
+        if source in {"src/s1ops/cli.py", "src/s1ops/registry.py", "src/s1ops/demo.py"} or source.startswith(
+            ("src/s1ops/web/", "web/", "scripts/", "tests/", "e2e/", "demo/")
+        ):
+            raise CheckError("Application files are not part of the SDK")
     files = {path[4:]: path for path in sources if path.startswith(("src/s1/", "src/s1ops/"))}
 
     def verify(data: bytes, path: str | None) -> None:

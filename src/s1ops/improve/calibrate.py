@@ -10,7 +10,6 @@ from pathlib import Path
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from scipy.special import expit, log_expit, log_softmax, logit, softmax
 
 from s1ops.contracts._validation import pydantic_errors, read_json_file
 from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, read_row, reparse, without_state
@@ -78,14 +77,20 @@ class Fit:
 
 
 def _z(p: np.ndarray) -> np.ndarray:
+    from scipy.special import logit
+
     return logit(np.clip(p, EPS, 1 - EPS))
 
 
 def _binary_nll(s: np.ndarray, y: np.ndarray) -> float:
+    from scipy.special import log_expit
+
     return float(-np.mean(np.where(y == 1, log_expit(s), log_expit(-s))))
 
 
 def transform(method: str, primitive: str, params: dict, P: np.ndarray) -> np.ndarray:
+    from scipy.special import expit, softmax
+
     if primitive == "noul":
         p = P[:, 1]
         if method == "temperature":
@@ -111,6 +116,7 @@ def _checked(Q: np.ndarray) -> np.ndarray:
 def _fit_params(method: str, primitive: str, P: np.ndarray, y: np.ndarray) -> tuple[dict, list[str]]:
     # Fitting only: importing these at the top would load them on `DecisionGate`'s path.
     from scipy.optimize import minimize, minimize_scalar
+    from scipy.special import log_softmax
     from sklearn.isotonic import IsotonicRegression
 
     warnings: list[str] = []

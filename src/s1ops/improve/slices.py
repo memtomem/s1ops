@@ -5,7 +5,6 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 
-from scipy.stats import fisher_exact
 
 from s1ops.contracts.records import GroupKey, Record, reparse
 
@@ -175,6 +174,8 @@ def mine_error_slices(
     total_n = len(items)
     if total_n == 0:
         return []
+    from scipy.stats import fisher_exact
+
     errors = [
         bool(r["error"]) if "error" in r else (str(r.get("predicted")) != str(r.get("label")))
         for r in items

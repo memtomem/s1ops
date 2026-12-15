@@ -1630,7 +1630,32 @@ WEB_FILE_FLAGS = ("records", "fit", "policy", "canary")
 
 
 def _check_web_args(args: argparse.Namespace) -> None:
-    """What `--db` does not go with; arguments only, no file is looked at."""
+    """Check the selected launch mode before looking at any files."""
+    if args.port is None:
+        args.port = 0 if args.demo else 8765
+    if not 0 <= args.port <= 65535:
+        raise CliError("--port must be between 0 and 65535 (0 chooses an available port)")
+    if args.monitor and (not args.bridge_key_file or args.workspace is None or args.db is not None
+                         or args.sharing_config is not None or args.sheet is not None or args.demo
+                         or any(getattr(args, flag) is not None for flag in WEB_FILE_FLAGS)):
+        raise CliError("--monitor requires a dedicated writable --workspace and --bridge-key-file only")
+    if args.sharing_config is not None and (args.bridge_key_file is None or args.workspace is None or args.db is not None):
+        raise CliError("--sharing-config requires an authenticated bridge with one --workspace")
+    if args.bridge_key_file is not None:
+        if args.demo or args.host != "0.0.0.0" or (args.db is None and args.workspace is None):
+            raise CliError("--bridge-key-file requires --host 0.0.0.0 and --workspace or --db, without --demo")
+        from s1ops.web.bridge import within_data
+        for flag in ("workspace", "sheet", *WEB_FILE_FLAGS):
+            value = getattr(args, flag)
+            if value is not None and not within_data(value):
+                raise CliError(f"--{flag} must be mounted under /data in bridge mode")
+    if args.demo:
+        for flag in ("workspace", "db", "sheet", *WEB_FILE_FLAGS):
+            if getattr(args, flag) is not None:
+                raise CliError(f"--demo uses temporary synthetic data and cannot be combined with --{flag}")
+        if args.host not in SHEET_HOSTS:
+            raise CliError("--demo runs on this computer only: --host must be 127.0.0.1 or localhost")
+        return
     if args.db is None:
         return
     if args.workspace is not None:
@@ -1640,29 +1665,146 @@ def _check_web_args(args: argparse.Namespace) -> None:
     for flag in WEB_FILE_FLAGS:
         if getattr(args, flag) is not None:
             raise CliError(f"--db does not take --{flag}: a file given by name is served with one workspace (`s1 web --workspace DIR --{flag} PATH`)")
-    if args.host not in SHEET_HOSTS:
+    if args.host not in SHEET_HOSTS and args.bridge_key_file is None:
         # The list holds absolute paths, and every request that is not this computer's is refused anyway.
         raise CliError(f"--db serves a registry's paths to this computer only: --host must be {' or '.join(SHEET_HOSTS)}, not {args.host!r}")
 
 
+def _demo_sheet(root: Path) -> Path:
+    """Seed a disposable workspace and a blind exercise. Never write the answer key."""
+    from s1ops.demo import generate_workspace
+
+    paths = generate_workspace(root)
+    records = read_records(paths["records"])
+    states = _load_jsonl_dicts(Path(paths["states_local"]), reject_duplicate_keys=True)
+    sheet = build_sheet(
+        records,
+        {(row.get("dataset", "default"), str(row["item_id"])): row["state"] for row in states},
+        6, 6,
+        question=_question_from_file(paths["questions"], records[0].question_id),
+        fit=load_fits(paths["fits"]),
+    )
+    path = root / "demo_review.md"
+    path.write_text(sheet.form, encoding="utf-8")
+    return path
+
+
+def _cmd_share(args: argparse.Namespace) -> int:
+    from s1ops.bridges.sharing import Quality, Sharing
+
+    client = Sharing(args.origin, args.org, args.project)
+    if args.action in ("preview", "send"):
+        if not args.source:
+            raise CliError("Provide the records JSONL path")
+        summary = Quality.summarize(read_records(args.source))
+        if args.action == "preview":
+            print(json.dumps(client.preview(summary), indent=2))
+            return 0
+        if not args.approve:
+            raise CliError("Use share preview first and supply its --approve value to share this report")
+    elif args.source or args.approve:
+        raise CliError("Status and revocation take no records or approval")
+    if not args.token_file:
+        raise CliError("Provide a private access token with --token-file")
+    path = Path(args.token_file)
+    if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077 or path.stat().st_size > 260:
+        raise CliError("Use a private token file (mode 0600)")
+    try:
+        token = path.read_text(encoding="ascii").strip()
+    except UnicodeError:
+        raise CliError("Invalid access token file") from None
+    if args.action == "send":
+        client.send(summary, approval=args.approve, token=token)
+        print("Shared one aggregate report. Future records will not be sent automatically.")
+    elif args.action == "revoke":
+        client.revoke(token=token)
+        print("Sharing revoked and the current report removed.")
+    else:
+        print(json.dumps(client.status(token=token), indent=2))
+    return 0
+
+
+def _cmd_store(args: argparse.Namespace) -> int:
+    import sqlite3
+    from .contracts.store import DecisionStore
+
+    try:
+        if args.store_action == "backup":
+            print(DecisionStore.backup(args.store_source, args.store_destination))
+        elif args.store_action == "verify":
+            print(json.dumps(DecisionStore.verify_backup(args.store_source)))
+        else:
+            print(DecisionStore.restore(args.store_source, args.store_destination))
+    except sqlite3.Error as exc:
+        raise CliError("Cannot read or copy the monitor database. Check integrity, locks and disk space.") from exc
+    return EXIT_OK
+
+
 def _cmd_web(args: argparse.Namespace) -> int:
-    if args.db is not None:
+    bridge_key = None
+    if args.bridge_key_file is not None:
+        from s1ops.web.bridge import read_key
+        try:
+            bridge_key = read_key(args.bridge_key_file)
+        except ValueError as error:
+            raise CliError(str(error)) from None
+
+    def serve(app):
         import uvicorn
 
+        if bridge_key is None:
+            uvicorn.run(app, host=args.host, port=args.port)
+            return
+        from s1ops.web.bridge import BridgeAuth
+        from s1ops.web.security import SecurityHeaders
+
+        print("Authenticated container. Publish only to 127.0.0.1. Sign in as s1ops with your key file's contents.",
+              file=sys.stderr, flush=True)
+        uvicorn.run(SecurityHeaders(BridgeAuth(app, bridge_key)), host=args.host, port=args.port,
+                    proxy_headers=False, access_log=False)
+
+    if args.demo:
+        from tempfile import TemporaryDirectory
+
+        import uvicorn
+
+        from s1ops.web.app import create_app
+        from s1ops.web.security import SecurityHeaders
+
+        with TemporaryDirectory(prefix="s1ops-demo-") as directory:
+            root = Path(directory)
+            sheet = _demo_sheet(root)
+            app = create_app(root, sheet_path=sheet, temporary_demo=True)
+            print("Temporary synthetic workspace. Open the local URL below. Stop with Ctrl+C to remove the workspace.",
+                  file=sys.stderr, flush=True)
+            # Bind once, on IPv4 loopback. With port 0 Uvicorn prints the port assigned by the OS.
+            uvicorn.run(SecurityHeaders(app), host="127.0.0.1", port=args.port)
+        return 0
+
+    if args.db is not None:
         from s1ops import registry
         from s1ops.web.projects import create_projects_app
 
         projects_app = create_projects_app(args.db)
         # A file that is not a usable registry is one line here, not a page of error cards.
         registry.check_registry(args.db)
-        uvicorn.run(projects_app, host=args.host, port=args.port)
+        serve(projects_app)
         return 0
 
     workspace = "." if args.workspace is None else args.workspace
     if not Path(workspace).is_dir():
         raise CliError(f"workspace directory not found: {workspace}")
 
-    import uvicorn
+    if args.monitor:
+        from s1ops.web.monitor import create_monitor
+        import sqlite3
+
+        try:
+            app = create_monitor(Path(workspace))
+        except sqlite3.Error:
+            raise CliError("Cannot open the local decision store") from None
+        serve(app)
+        return 0
 
     from s1ops.web.app import create_app
     from s1ops.web.security import SecurityHeaders
@@ -1670,7 +1812,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
     if args.sheet is not None:
         # The sheet holds state text, which `/api/sheet` serves to loopback requests only; any other
         # address would start a server whose Review view refuses every request.
-        if args.host not in SHEET_HOSTS:
+        if args.host not in SHEET_HOSTS and bridge_key is None:
             raise CliError(f"--sheet serves state text to this computer only: --host must be {' or '.join(SHEET_HOSTS)}, not {args.host!r}")
         if not stat.S_ISREG(os.stat(args.sheet).st_mode):
             raise CliError(f"review sheet is not a regular file: {args.sheet} (the workbench reads it again on every request)")
@@ -1680,6 +1822,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
             raise CliError(f"{_INPUTS[flag][0]} is not a regular file: {path} (the workbench reads it again on every request)")
     app = create_app(
         workspace_dir=workspace,
+        sharing_config=Path(args.sharing_config) if args.sharing_config else None,
         sheet_path=args.sheet,
         records_path=args.records,
         fits_path=args.fit,
@@ -1687,7 +1830,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
         canary_records_path=args.canary,
     )
     # Outermost, so a 500, which is written outside every middleware, carries the headers too.
-    uvicorn.run(SecurityHeaders(app), host=args.host, port=args.port)
+    serve(SecurityHeaders(app))
     return 0
 
 
@@ -2160,24 +2303,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--seed", type=int, default=42, help="random seed for the generated data")
     p_demo.set_defaults(func=_cmd_demo)
 
+    share = sub.add_parser("share", help="preview or explicitly share one aggregate quality report", **_FMT)
+    share.add_argument("action", choices=["preview", "send", "status", "revoke"], help="preview offline, send one approved report, check status or revoke")
+    share.add_argument("source", nargs="?", help="records JSONL for preview or send")
+    share.add_argument("--origin", required=True, help="trusted service HTTPS origin")
+    share.add_argument("--org", required=True, help="destination organization slug")
+    share.add_argument("--project", required=True, help="destination project slug")
+    share.add_argument("--approve", help="approval fingerprint from the reviewed preview")
+    share.add_argument("--token-file", help="separate access token file, never a command-line token")
+    share.set_defaults(func=_cmd_share)
+
+    recovery = sub.add_parser("store", help="Back up, verify or restore a local monitor database", **_FMT)
+    actions = recovery.add_subparsers(dest="store_action", required=True)
+    for action, help_text in (
+        ("backup", "Snapshot an existing store without upgrading it"),
+        ("verify", "Check a named snapshot and show its revision and record count"),
+        ("restore", "Restore a verified snapshot into a new directory"),
+    ):
+        command = actions.add_parser(action, help=help_text, description=help_text, **_FMT)
+        command.add_argument("store_source", metavar="STORE_DIR" if action == "backup" else "SNAPSHOT",
+                             help="existing monitor directory" if action == "backup" else "snapshot with its original filename")
+        if action != "verify":
+            command.add_argument("store_destination", metavar="BACKUP_DIR" if action == "backup" else "NEW_DIR",
+                                 help="local backup directory" if action == "backup" else "new directory to create")
+        command.set_defaults(func=_cmd_store)
+
     # web
     _h = "(beta) Launch local System 1 LLMOps Web Workbench (127.0.0.1)"
     p_web = sub.add_parser("web", help=_h, description=_h, **_FMT)
     p_web.add_argument("--workspace", default=None, help="directory holding records.jsonl, fits.json, policy.json, ... (default: .)")
+    p_web.add_argument("--demo", action="store_true", help="try a temporary synthetic workspace and review sheet on loopback, removed on exit (no file or registry arguments)")
+    p_web.add_argument("--monitor", action="store_true", help="live quality, CSV/JSONL imports and reports in a dedicated writable authenticated workspace")
+    p_web.add_argument("--sharing-config", help="owner-only reporting config for one authenticated bridge workspace. No automatic consent.")
+    p_web.add_argument("--bridge-key-file", help="Docker only: protect every route with a mounted key outside /data. "
+                       "Requires --host 0.0.0.0. Publish the port to 127.0.0.1 only.")
     p_web.add_argument("--host", default="127.0.0.1", help="bind address")
-    p_web.add_argument("--port", type=int, default=8765, help="bind port")
+    p_web.add_argument("--port", type=int, help="bind port (default: 8765, or 0 for --demo). Use 0 to choose an available port")
     p_web.add_argument(
         "--sheet",
         default=None,
         help="review sheet from `s1 labelaudit sheet` to answer in the Review view; it holds state text, so it is served "
-        "to this computer only (--host 127.0.0.1 or localhost), and never looked for in the workspace",
+        "locally (loopback or authenticated Docker bridge), and never looked for in the workspace",
     )
     p_web.add_argument(
         "--db",
         default=None,
         help="project registry made by `s1 project init`: serve every registered project under /p/<id>/ instead of one "
-        "workspace, and a list that adds, renames and removes projects, to this computer only (--host 127.0.0.1 or "
-        "localhost); takes neither --workspace, --sheet nor a file flag (--records, --fit, --policy, --canary)",
+        "workspace, and a list that adds, renames and removes projects, locally (loopback or authenticated Docker bridge); takes neither --workspace, --sheet nor a file flag (--records, --fit, --policy, --canary)",
     )
     _relative = "relative to the current directory, not --workspace"
     p_web.add_argument("--records", default=None, help=f"records file to serve instead of the workspace's records.jsonl ({_relative})")

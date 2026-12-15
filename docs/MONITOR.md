@@ -1,0 +1,255 @@
+# Live decision quality
+
+[Documentation](README.md) · [Python SDK](PYTHON.md) · [Workbench](WORKBENCH.md)
+
+Use the monitor for repeated batches, large files and live local analysis. The
+Python SDK and authenticated Docker Workbench share a dedicated directory containing
+`decisions.sqlite3`. The default read-only Workbench and the synthetic browser demo
+remain separate. This mode has no sharing service or external provider.
+
+## Start locally
+
+Use the matching 0.20.0 checkout, an activated Python 3.11+ virtual environment
+and Docker on a trusted local machine. Run these commands from the checkout
+on macOS or Linux. The SDK works independently of Docker.
+
+```bash
+python -m pip install .
+docker build -t s1ops-community:0.20.0 .
+store_dir="$HOME/s1ops-local/monitor"
+mkdir -p -m 700 "$store_dir"
+secrets_dir=$(mktemp -d)
+(umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
+echo "Password file at $secrets_dir/password"
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
+  -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
+  s1ops-community:0.20.0 s1 web --monitor --workspace /data \
+  --host 0.0.0.0 --bridge-key-file /run/key
+```
+
+Open `http://127.0.0.1:8776/` in a private browser window. Sign in as `s1ops` with
+the contents of the password file. The password is generated locally. Only publish
+on host loopback. Follow the [bridge precautions](WORKBENCH.md#authenticated-docker-bridge).
+This container can write to the mounted directory. Use a dedicated local disk with
+SQLite file locking. Avoid network drives, synced folders and unrelated files.
+
+For a dry run use a fresh directory. Choose **Download sample CSV** and then
+**Import file**. Select that CSV and confirm **Import decisions**. Expect 40
+answers, 80% accuracy and 67 ms p95. Import it again to see 40 unchanged rows.
+Stop the server with Ctrl+C. The database persists, including the sample.
+
+## Feed the monitor
+
+In another terminal with the same SDK, write a batch into that directory.
+
+```python
+from pathlib import Path
+import s1ops as s1
+
+store = s1.DecisionStore(Path.home() / "s1ops-local/monitor")
+row = s1.build_record(
+    dataset="tickets", item_id="example-1", question_id="refund",
+    primitive="noul", model_requested="classifier-v1", model_served="classifier-v1",
+    answer={"p": 0.81}, latency_ms=95,
+)
+print(store.sync([row]))
+print(store.sync([dict(row, label=True)]))
+print(store.report())
+```
+
+Pass a generator to `sync` for larger batches. Each batch is one transaction.
+The store indexes decision identities and durations on disk. Only committed
+changes advance the revision. One writer runs at a time. For continuous workloads,
+commit short batches so readers and other writers can proceed. Allow extra disk
+space for the SQLite journal and any temporary upload or download files.
+
+The active tab checks the local revision every two seconds. A check with no change
+returns no payload. The activity chart tracks increments since the previous check,
+including any time paused or offline. It starts over when the page reloads.
+**Pause** stops automatic checks, **Refresh** reads once and **Resume** catches up.
+Background tabs suspend polling. A long transaction may defer checks until commit.
+
+## Investigate one dataset
+
+Use **Dataset** to limit the dashboard, incoming activity, logs, imports and
+report downloads. **All datasets** shows totals and separates model groups by
+dataset. Choose one dataset before opening **Explore logs**. While scoped, a
+file with any record from a different dataset is rejected as a single batch.
+CSV files without a dataset use `default`. To add a new dataset, import from
+**All datasets** or write it with the SDK.
+
+The selector is an analysis filter. Anyone with the local bridge password
+can select any dataset in this directory. For independent access boundaries
+use separate directories, credentials and containers. Use opaque identifiers
+for items, datasets, questions and traces. Reports can include dataset names.
+
+Use **Failures only** and search for an error code such as `TIMEOUT`. Search
+matches literal substrings in item IDs, models, traces and error codes, with
+case-insensitive ASCII matching. **Minimum latency** includes the threshold
+and excludes unmeasured calls. Failed calls have no measured latency. Choose
+**Slowest first** and **Search** to review the longest answered calls.
+The log list holds its upper row boundary when paging. Select **Search** again
+to include new calls. **Reset** clears the filters.
+
+Use **View trace** to see calls with the same `trace_id` in this dataset,
+in insertion order. A standalone call has **View call** instead. Long traces
+show 25 steps per page. The view includes requested and served models, error
+codes, prediction summaries, labels and latency. It omits raw state and hashes.
+The trace records ingestion order, without reconstructing timing or parent spans.
+
+```python
+# Use the store from the example above. Each attempt needs its own item ID.
+store.sync([
+    s1.build_record(dataset="tickets", item_id="try-1", question_id="refund",
+                    primitive="noul", model_requested="classifier-v1", model_served=None,
+                    error_code="TIMEOUT", trace_id="request-7"),
+    s1.build_record(dataset="tickets", item_id="try-2", question_id="refund",
+                    primitive="noul", model_requested="classifier-v1", model_served="classifier-v1",
+                    answer={"p": 0.7}, latency_ms=290, trace_id="request-7"),
+])
+print(store.datasets())  # Up to 100 names and numeric IDs. Use offset for more.
+```
+
+Use the returned numeric ID with `store.report(dataset_id=...)`,
+`store.logs(dataset_id, search="TIMEOUT", failed=True)`,
+`store.trace(dataset_id, call_id)` and the optional `dataset_id` on
+`export_report` and `export_records`. Numeric IDs are local to this store.
+
+## Upgrade a local monitor
+
+Stop the previous writer and server before switching versions. Keep the matching
+SDK and Docker image together. On first open of a version 1 DecisionStore,
+0.20.0 saves a verified `s1ops-monitor-v1-<sha256>.sqlite3` beside the database,
+then rebuilds the indexes and data in a single transaction. Allow space for
+the copy, new indexes and rollback journal. Backup failure blocks the upgrade.
+Migration failure rolls back the changes and leaves the backup in place.
+`store.upgrade_backup` gives its path on the opening instance. A new or
+already upgraded store returns `None`. This only applies to DecisionStore.
+
+### Back up and restore
+
+Before upgrading, also keep a separate copy on trusted storage. This SDK
+example snapshots an existing store without opening it for migration.
+It works for either database version. Choose a fresh destination for each
+restore. Keep the original directory untouched until you have checked the copy.
+
+```python
+from pathlib import Path
+from s1ops import DecisionStore
+
+home = Path.home() / "s1ops-local"
+snapshot = DecisionStore.backup(home / "monitor", home / "backups")
+print(snapshot)
+print(DecisionStore.verify_backup(snapshot))  # version, revision, attempted, sha256
+print(DecisionStore.restore(snapshot, home / "recovered"))
+```
+
+Alternatively, use the Docker CLI with the directory containing `monitor`
+mounted at `/data`. No password file or network access is required.
+
+```bash
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$HOME/s1ops-local:/data" s1ops-community:0.20.0 sh -ec '
+    snapshot=$(s1 store backup /data/monitor /data/backups)
+    echo "$snapshot"
+    s1 store verify "$snapshot"
+    s1 store restore "$snapshot" /data/restored-monitor
+  '
+```
+
+- A live backup captures one committed revision across all datasets. Large
+  copies can delay writers. Only the monitor database is included. Keep
+  access credentials separate. Use a local filesystem with hard-link support.
+- Keep the filename unchanged. Verification checks the SHA-256 digest, SQLite
+  integrity, store version and row counts. The digest detects accidental
+  corruption. Anyone able to replace a file can also change its name.
+- Restore preserves the original database version and refuses an existing
+  directory. Compare the reported revision and decision count before switching
+  writers. To downgrade, use a version 1 snapshot and open the restored directory
+  with the previous build. Opening it with the new build upgrades it again.
+  Changes after the snapshot are absent.
+- Copies contain full records in plaintext with owner-only permissions.
+  Use encrypted storage, restrict access and remove old copies manually
+  when they are no longer needed. Deleting a live record does not remove
+  it from existing copies.
+
+## Run a bounded local check
+
+From the checkout with development dependencies installed, run
+`uv run --locked python scripts/monitor_soak.py --seconds 300` on macOS or
+Linux with `ps` and, on macOS, `lsof`. It creates a temporary store with
+100,000 synthetic decisions in 18 datasets and starts its own authenticated
+server on an automatically chosen loopback port. Each cycle adds 18 decisions
+and runs four concurrent visits, including a check that foreign calls are
+inaccessible in each selected dataset. The script checks a concurrent backup
+during the first cycle and restores the final revision after the last write.
+The command prints periodic resident
+memory and file descriptor counts and stops its own server when finished.
+A successful run covers only the selected interval and workload.
+
+## Import existing files
+
+Use **Import file** for an uncompressed UTF-8 CSV or JSONL file up to 64 MiB.
+The browser sends the selected file to this authenticated local container. The
+server stages the bytes in temporary storage and validates one line at a time.
+For larger files use the SDK directly, including for a previous SDK workspace.
+
+```python
+print(store.import_file("predictions.csv"))
+print(store.import_file("s1-data/tickets/records.jsonl"))
+```
+
+- Use one physical line per record, up to 1 MiB per line. CSV fields are also
+  subject to Python's CSV field size limit. Empty lines are ignored.
+- JSONL accepts [build_record](PYTHON.md#bring-your-own-records) rows. Keep application
+  payloads, raw state and derived calibration fields out of this input.
+- CSV requires the header fields `item_id`, `question_id`, `model_served`. A binary
+  answer uses `p` in [0, 1]. A blank label means unknown. Use true/false or 1/0.
+  Optional columns include `trace_id`, `dataset`, `split`, `model_requested`, `latency_ms`,
+  `state_sha256`, `schema` and `primitive`. A failed call has an empty served
+  model, an explicit requested model and an `error_code`. Leave answer and latency blank.
+- Use 1–128 ASCII characters for `trace_id`. Start with a letter or digit and use letters, digits, `.`, `_`, `:` or `-` for the rest. Supply it on the original row and on retries.
+- For `choice` or `score`, supply the matching answer column, `confidence` and a
+  CSV-quoted JSON `probabilities` object. Choice labels are text and scores are integers.
+
+```csv
+item_id,question_id,model_requested,model_served,p,label,latency_ms,error_code
+a1,refund,model-v1,model-v1,0.81,true,95,
+a2,refund,model-v1,model-v1,0.23,,160,
+a3,refund,model-v1,,,,,timeout
+```
+
+The [SDK replay rules](PYTHON.md#sync-a-batch-and-add-labels-later) apply across formats.
+Use stable opaque identifiers. A conflict or malformed record cancels the whole file.
+Correct the indicated line and retry. The original source file is never changed.
+
+## Export a report
+
+**Export CSV** and **Export JSON** download all groups in the selected scope at one database revision,
+including groups beyond the visible page. Accuracy uses the first highest-probability
+class on labeled answers. p95 is the nearest rank among answered calls with latency.
+A missing metric appears as a dash, a blank CSV cell or JSON null. CSV prefixes
+formula-like identifiers with an apostrophe. Use JSON for exact identifiers.
+Reports include model and question IDs, counts, revision and last write time.
+Review these identifiers before sharing a report.
+
+```python
+with open("quality.csv", "x", encoding="utf-8", newline="") as out:
+    store.export_report(out, "csv")
+with open("quality.json", "x", encoding="utf-8") as out:
+    store.export_report(out, "json")
+```
+
+For deeper calibration or routing analysis, export a separate snapshot into a fresh
+directory. This snapshot includes individual decisions. Protect it like the database.
+The standard Workbench loads a snapshot into memory, so choose a manageable collection.
+
+```python
+snapshot = Path("s1-data/snapshot")
+snapshot.mkdir(parents=True, mode=0o700)
+with (snapshot / "records.jsonl").open("x", encoding="utf-8") as out:
+    store.export_records(out)
+```
+
+Mount this snapshot directory read-only using the
+[Workbench instructions](WORKBENCH.md#open-a-workspace).

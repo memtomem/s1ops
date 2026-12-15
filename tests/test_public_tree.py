@@ -2,7 +2,7 @@
 operator account.
 
 The test reads `git ls-files` of the checkout this file is in (a clone or a worktree, whose `.git` is
-a file) and skips in an unpacked sdist, which ships `tests/` but has no `.git`. The names are written
+a file) and skips outside Git. The names are written
 in pieces so this file does not match itself.
 """
 

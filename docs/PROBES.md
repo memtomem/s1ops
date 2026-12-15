@@ -8,11 +8,16 @@ Live probes send item state to the configured service and can incur charges. Rev
 
 ## Optional clients
 
+These pip extras add Python clients to the SDK environment. They do not modify the
+Community image. The default container supports the mock walkthrough. For live CLI probes,
+use [a development checkout](../CONTRIBUTING.md#development-setup) with the extras installed
+and replace `s1` with `uv run --all-extras scripts/s1`. Review costs before running live probes.
+
 ```bash
 pip install s1ops                # or: uv add s1ops
 pip install "s1ops[langfuse]"    # optional: the Langfuse client, for your own upload of `s1 export` files
-pip install "s1ops[typesafe]"    # optional: live `s1 probe --backend systemone`
-pip install "s1ops[openai]"      # optional: live `s1 probe --backend openai`
+pip install "s1ops[typesafe]"    # optional: Python System One client
+pip install "s1ops[openai]"      # optional: Python OpenAI client
 ```
 
 ## Backend selection

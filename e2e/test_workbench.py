@@ -192,14 +192,16 @@ def test_the_copied_tune_command_writes_the_simulated_band(page, own_workbench) 
     assert page.text_content("#policy-command-status") == "Copied."
     command = page.evaluate("() => navigator.clipboard.readText()")
     assert command == page.text_content("#policy-command")
-    env = {**os.environ, "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")}
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    path = os.pathsep.join([str(scripts), os.path.dirname(sys.executable), os.environ.get("PATH", "")])
+    env = {**os.environ, "PATH": path}
     subprocess.run(["sh", "-c", command], check=True, env=env, capture_output=True)
     argv = shlex.split(command.split(" && ", 1)[1])
     written = json.loads((root / argv[argv.index("-o") + 1]).read_text(encoding="utf-8"))["policies"]
     question = next(a.split("=", 1)[1] for a in argv if a.startswith("--question="))
     model = next(a.split("=", 1)[1] for a in argv if a.startswith("--model="))
     expected = root / "expected.json"
-    subprocess.run([os.path.join(os.path.dirname(sys.executable), "s1"), "policy", "tune", str(root / "records.jsonl"), "--question", question,
+    subprocess.run([sys.executable, "-P", "-m", "s1ops.cli", "policy", "tune", str(root / "records.jsonl"), "--question", question,
                     "--model", model, "--band", "0.35", "0.6", "--use-calib", "-o", str(expected)], check=True, env=env, capture_output=True)
     (want,) = json.loads(expected.read_text(encoding="utf-8"))["policies"]
     assert [p["policy_sha256"] for p in written] == [want["policy_sha256"]]
@@ -426,3 +428,46 @@ def test_a_failure_no_view_caught_is_said_in_one_banner(page, workbench: str) ->
     # The thrown errors were this test's own.
     assert all(any(w in e for w in ("bug", "stale", "nobody awaited")) for e in _js_errors(page))
     assert page.failed_responses == []
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_temporary_workbench_guides_and_ephemeral_review(page, temporary_workbench, axe_source, width):
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(temporary_workbench + "/#overview")
+    _settled(page, CONTAINER["overview"])
+    page.wait_for_function("() => document.querySelector('#overview-meta').textContent.startsWith('Demo')")
+    assert "temporary workspace" in page.locator("#overview-next").inner_text()
+    assert not _axe(page, axe_source)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for view in ("calib", "policy", "drift", "review"):
+        page.locator(f'#overview-next [data-view="{view}"]').click()
+        _settled(page, CONTAINER[view])
+        assert page.locator(f"#nav-{view}").get_attribute("aria-selected") == "true"
+        if view != "review":
+            page.go_back()
+            _settled(page, CONTAINER["overview"])
+    assert "Practice answers reset" in page.locator("#review-container").inner_text()
+    before = page.evaluate("JSON.stringify(localStorage)")
+    page.locator('label[for="review-opt-0"]').click()
+    assert page.locator("#review-opt-0").is_checked()
+    assert page.evaluate("JSON.stringify(localStorage)") == before
+    page.go_back()
+    _settled(page, CONTAINER["overview"])
+    page.locator('#overview-next [data-view="review"]').click()
+    _settled(page, CONTAINER["review"])
+    assert page.locator("#review-opt-0").is_checked()
+    page.reload()
+    _settled(page, CONTAINER["review"])
+    assert not page.locator("#review-opt-0").is_checked()
+    assert _js_errors(page) == []
+
+
+
+def test_reload_keeps_cached_workspace_and_registry_pages_usable(page, workbench, registry_server):
+    for url, view in [(workbench + "/", "overview"), (registry_server + "/p/", "projects"),
+                      (registry_server + "/p/1/", "overview")]:
+        page.goto(url)
+        _settled(page, CONTAINER[view])
+        page.reload()
+        _settled(page, CONTAINER[view])
+        assert _js_errors(page) == []

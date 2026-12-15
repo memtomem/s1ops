@@ -25,6 +25,28 @@ HTML = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 ROUTES = {"audit": "/api/audit?n_boot=20", "lint": "/api/lint", "slices": "/api/slices", "compare": "/api/compare", "drift": "/api/drift", "checkpoints": "/api/checkpoints"}
 
 
+def test_first_records_have_separate_summaries_without_exposing_inputs(tmp_path):
+    from s1ops import build_record
+
+    def example(i, served, **extra):
+        return build_record(item_id=f"opaque-item-{i}", question_id="q", model_requested="m",
+                            model_served=served, primitive="noul", **extra)
+
+    rows = [
+        example(1, "m", answer={"p": .2}, label=False, latency_ms=0),
+        example(2, "m", answer={"p": .8}, label=False, latency_ms=350),
+        dict(example(3, "m", answer={"p": .7}), latency_ms="invalid-value"),
+        example(4, "m2", answer={"p": .1}),
+        example(5, None, error_code="timeout"),
+    ]
+    (tmp_path / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    data = _get(tmp_path, "/api/overview")
+    assert data["n_records"] == 5
+    assert all(value not in json.dumps(data) for value in ("opaque-item", "invalid-value", "timeout"))
+    assert [(g["n_records"], g["labeled"], g["correct"], g["measured"], g["p95_ms"])
+            for g in data["groups"]] == [(3, 2, 1, 2, 350), (1, 0, 0, 0, None)]
+
+
 def _get(root: Path, url: str) -> dict:
     r = TestClient(create_app(workspace_dir=root)).get(url)
     assert r.status_code == 200, r.text

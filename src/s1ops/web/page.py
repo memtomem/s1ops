@@ -30,9 +30,11 @@ class _Page:
 
 
 @lru_cache(maxsize=4)
-def _load(path: str, mtime_ns: int, size: int) -> _Page:
+def _load(path: str, mtime_ns: int, size: int, sharing: bool = False) -> _Page:
     """The page at `path` as it is now: read once per version of the file (its mtime and size)."""
     body = Path(path).read_bytes()
+    if sharing:
+        body = body.replace(b"<body>", b'<body data-sharing="enabled">', 1)
     # The policy hashes the script as the browser receives it: these bytes, decoded, no newline
     # translation.
     headers = page_headers(body.decode("utf-8"))
@@ -76,16 +78,17 @@ def _matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-def page_response(path: Path, accept_encoding: str | None, if_none_match: str | None) -> Response:
+def page_response(path: Path, accept_encoding: str | None, if_none_match: str | None, *, sharing: bool = False) -> Response:
     """The page's response to one GET: 304 when the client holds this encoding of this version."""
     st = path.stat()
-    page = _load(str(path), st.st_mtime_ns, st.st_size)
+    page = _load(str(path), st.st_mtime_ns, st.st_size, sharing)
     gz = accepts_gzip(accept_encoding)
     etag = f'"{page.tag}-gz"' if gz else f'"{page.tag}"'
-    common = {"ETag": etag, "Cache-Control": CACHE_CONTROL, "Vary": "Accept-Encoding"}
+    # A browser merges 304 headers into its cached page. Preserve the page's script
+    # hash here too, before the middleware supplies the API policy for other responses.
+    headers = {**page.headers, "ETag": etag, "Cache-Control": CACHE_CONTROL, "Vary": "Accept-Encoding"}
     if _matches(if_none_match, etag):
-        return Response(status_code=304, headers=common)
-    headers = {**page.headers, **common}
+        return Response(status_code=304, headers=headers)
     if gz:
         headers["Content-Encoding"] = "gzip"
     return Response(page.gzipped if gz else page.body, media_type="text/html; charset=utf-8", headers=headers)

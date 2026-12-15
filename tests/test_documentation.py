@@ -1,4 +1,4 @@
-"""Check navigation in the checkout and the examples packaged with the source."""
+"""Check navigation and examples in the source checkout."""
 from pathlib import Path
 import re
 from urllib.parse import unquote, urlsplit

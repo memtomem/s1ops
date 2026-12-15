@@ -104,16 +104,22 @@
         && ["slug", "name", "workspace_path"].every(k => typeof p[k] === "string");
     }
 
-    // A change to the registry (`s1 web --db`): the project the server answers with. An error
-    // without a `status` is a change whose outcome is not known: no answer at all, a redirect (the
-    // answer of another address says nothing about this request, so none is followed), or a 2xx
-    // that does not hold the project.
-    async function sendJson(method, url, body) {
+    // All local writes use the page scope, same-origin credentials and no redirects.
+    async function writeJson(method, url, body) {
       const init = body === undefined
         ? {method, redirect: "error"}
         : {method, redirect: "error", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
       const res = await fetch(requestUrl(url, location.pathname), init);
       if (!res.ok) throw await responseError(res);
+      return res;
+    }
+
+    // A change to the registry (`s1 web --db`): the project the server answers with. An error
+    // without a `status` is a change whose outcome is not known: no answer at all, a redirect (the
+    // answer of another address says nothing about this request, so none is followed), or a 2xx
+    // that does not hold the project.
+    async function sendJson(method, url, body) {
+      const res = await writeJson(method, url, body);
       let project = null;
       try {
         project = (await res.json()).project;
@@ -195,7 +201,7 @@
       }
       const hint = {
         input: "A file or directory could not be used: fix the one named above, then Refresh.",
-        forbidden: "The review sheet, and every page of <code>s1 web --db</code>, is served to this computer only (a loopback address and Host, no proxy headers): open the workbench at http&#58;//127.0.0.1 or localhost on this computer.",
+        forbidden: "The review sheet, and every page of <code>s1 web --db</code>, is served to this computer only (a loopback address and Host, no proxy headers). Open the workbench at http&#58;//127.0.0.1 or localhost. Docker bridge mode requires --bridge-key-file for file-backed sheets and registries. See the Workbench guide.",
         busy: "The project registry was busy (another process was writing it): Refresh to try again.",
         server: "The server failed on this request; the terminal running <code>s1 web</code> has the traceback.",
         network: "No answer from the server: is <code>s1 web</code> still running?",

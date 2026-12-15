@@ -1069,6 +1069,9 @@
 
     /* The overview's Next steps card: the main path's missing steps, each with its command. */
     .next-steps { border-left: 3px solid var(--accent); }
+    .next-steps summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+    .sdk-guide code.next-cmd { white-space: pre-wrap; margin-bottom: 6px; }
+    .next-steps .table-scroll { margin: 12px 0; }
     .next-steps ol { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 12px; }
     .next-steps li { line-height: 1.5; }
     .next-steps li strong { margin-right: 6px; }
@@ -1478,6 +1481,47 @@
         outline-offset: 1px;
       }
     }
+    #sharing-banner:not([hidden]), .sharing-line {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    #sharing-banner {
+      padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--panel); margin: 0 0 16px; font-size: var(--fs-body);
+    }
+    #sharing-badge { padding: 3px 9px; margin-left: 5px; border-radius: 14px; background: var(--accent-soft); color: var(--info-text); font-size: var(--fs-sm); }
+    #sharing-summary, #sharing-dialog { font-size: var(--fs-ui); line-height: 1.55; }
+    #sharing-summary { color: var(--muted); margin-top: 4px; }
+    #sharing-dialog { width: min(580px,94vw); max-height: 92dvh; overflow-y: auto; box-sizing: border-box; padding: clamp(16px,4vw,26px); }
+    #sharing-dialog h2 { margin: 0; font-size: 20px; }
+    .sharing-target, #sharing-live:not([hidden]) {
+      background: var(--panel-alt); border-radius: 10px; padding: 14px; margin: 16px 0;
+      display: grid; gap: 4px; overflow-wrap: anywhere;
+    }
+    .sharing-target small { color: var(--muted); font-weight: 700; letter-spacing: .09em; }
+    #sharing-source { color: var(--muted); }
+    #sharing-options > label { font-weight: 600; }
+    #sharing-frequency { width: 100%; margin: 6px 0 0; min-height: 38px; }
+    #sharing-metrics { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin: 14px 0; }
+    #sharing-metrics span { min-width: 0; border: 1px solid var(--border); border-radius: 9px; padding: 9px; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+    #sharing-metrics strong { display: block; font-variant-numeric: tabular-nums; color: var(--text); font-size: 19px; }
+    .sharing-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 12px; background: var(--accent-soft); border-radius: 9px; }
+    #sharing-consent { margin: 2px 0 0; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+    #sharing-feedback { margin: 12px 0; color: var(--muted); }
+    #sharing-feedback.problem, #sharing-revoke { color: var(--err-text); }
+    #sharing-dialog #sharing-foot { margin: 12px 0 0; font-size: var(--fs-sm); }
+    .sharing-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-weight:600}
+    #sharing-days {width:100%; min-height:38px; margin-top:6px}
+    #sharing-dialog [hidden] {display:none!important}
+    #sharing-dialog details {margin:12px 0}
+    #sharing-dialog summary {cursor:pointer; font-weight:600}
+    #sharing-notice {margin:10px 0;overflow-wrap:anywhere}
+    #sharing-events {overflow-wrap:anywhere; max-height:265px; overflow-y:auto}
+    #sharing-events > div {padding:12px 0; border-bottom:1px solid var(--border)}
+    #sharing-events button {margin-top:6px}
+    @media(max-width:480px) {
+      #sharing-metrics { grid-template-columns: repeat(2,1fr); }
+      #sharing-dialog .tool { white-space: normal; height: auto; min-height: 34px; }
+    }
   </style>
 </head>
 <body>
@@ -1544,6 +1588,57 @@
   <main id="main-content">
     <section id="tab-overview" class="tab-pane active" role="tabpanel" aria-labelledby="nav-overview">
       <div id="check-announcement" class="sr-only" role="status"></div>
+      <div id="sharing-banner" hidden>
+        <div><strong>Data sharing</strong> <span id="sharing-badge">Local only</span>
+          <div id="sharing-summary">No reports are sent without your approval.</div>
+        </div>
+        <button type="button" class="tool" id="sharing-open" aria-haspopup="dialog">Manage sharing</button>
+      </div>
+      <dialog id="sharing-dialog" class="project-dialog" aria-labelledby="sharing-title">
+        <div class="sharing-line"><h2 id="sharing-title">Data sharing</h2>
+          <button type="button" class="tool" data-act="project-dialog-cancel">Close</button></div>
+        <div class="sharing-target"><small>RECIPIENT</small><strong id="sharing-to"></strong>
+          <span id="sharing-source"></span></div>
+        <p><strong>Optional quality reporting</strong> · Project writers use six counts from the entire file to compare quality. Filters do not apply. No prompts, item IDs, model names or review answers are shared.</p>
+        <details id="sharing-disclosure"><summary>Privacy and withdrawal · Notice v2</summary>
+          <p>The recipient processes your account, project, connection details and timestamps. Reports can reveal changes in small groups. They are for quality monitoring only.</p>
+          <p>Declining has no effect on local analysis. Revoke here at any time. Access ends at expiry. The recipient deletes live reports at its next cleanup, normally within one minute. Audit events and replay protection remain. Existing backups and downloads are unaffected.</p>
+        </details>
+        <div id="sharing-options">
+          <div class="sharing-fields"><div><label for="sharing-frequency">Send a report</label>
+          <select id="sharing-frequency">
+            <option value="0">Once</option>
+            <option value="3600">Every hour</option>
+            <option value="86400">Every day</option>
+            <option value="604800">Every week</option>
+          </select>
+          </div><div><label for="sharing-days">Keep for up to</label>
+          <select id="sharing-days">
+            <option value="1">1 day</option><option value="7">7 days</option>
+            <option value="14">14 days</option><option value="30" selected>30 days</option>
+          </select></div></div>
+          <div id="sharing-metrics" aria-label="Local preview"></div>
+          <p id="sharing-terms"></p>
+          <button type="button" id="sharing-review" class="tool">Review policy</button>
+          <div id="sharing-notice" class="sharing-target" hidden></div>
+          <label for="sharing-consent" class="sharing-check" id="sharing-accept" hidden><input type="checkbox" id="sharing-consent">
+            <span id="sharing-confirm"></span></label>
+        </div>
+        <div id="sharing-live" hidden></div>
+        <div role="status" id="sharing-feedback"></div>
+        <div class="sharing-line">
+          <button type="button" class="tool" id="sharing-reload">Preview again</button>
+          <button type="button" class="tool primary" id="sharing-approve" disabled>Send once</button>
+          <button type="button" class="tool" id="sharing-revoke" hidden>Revoke and remove reports</button>
+        </div>
+        <p id="sharing-foot">Revoking removes shared reports. Local records are unchanged.</p>
+        <details id="sharing-log"><summary>Consent history</summary>
+          <p>Request this account’s history for the recipient project. This sends no counts.</p>
+          <button id="sharing-history" type="button" class="tool">Load my history</button>
+          <div id="sharing-events" role="status"></div>
+          <button id="sharing-older" type="button" class="tool" hidden>Older events</button>
+        </details>
+      </dialog>
       <div id="overview-next"></div>
       <div id="overview-status"></div>
       <div id="overview-container">Loading overview...</div>
@@ -1814,16 +1909,22 @@
         && ["slug", "name", "workspace_path"].every(k => typeof p[k] === "string");
     }
 
-    // A change to the registry (`s1 web --db`): the project the server answers with. An error
-    // without a `status` is a change whose outcome is not known: no answer at all, a redirect (the
-    // answer of another address says nothing about this request, so none is followed), or a 2xx
-    // that does not hold the project.
-    async function sendJson(method, url, body) {
+    // All local writes use the page scope, same-origin credentials and no redirects.
+    async function writeJson(method, url, body) {
       const init = body === undefined
         ? {method, redirect: "error"}
         : {method, redirect: "error", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
       const res = await fetch(requestUrl(url, location.pathname), init);
       if (!res.ok) throw await responseError(res);
+      return res;
+    }
+
+    // A change to the registry (`s1 web --db`): the project the server answers with. An error
+    // without a `status` is a change whose outcome is not known: no answer at all, a redirect (the
+    // answer of another address says nothing about this request, so none is followed), or a 2xx
+    // that does not hold the project.
+    async function sendJson(method, url, body) {
+      const res = await writeJson(method, url, body);
       let project = null;
       try {
         project = (await res.json()).project;
@@ -1905,7 +2006,7 @@
       }
       const hint = {
         input: "A file or directory could not be used: fix the one named above, then Refresh.",
-        forbidden: "The review sheet, and every page of <code>s1 web --db</code>, is served to this computer only (a loopback address and Host, no proxy headers): open the workbench at http&#58;//127.0.0.1 or localhost on this computer.",
+        forbidden: "The review sheet, and every page of <code>s1 web --db</code>, is served to this computer only (a loopback address and Host, no proxy headers). Open the workbench at http&#58;//127.0.0.1 or localhost. Docker bridge mode requires --bridge-key-file for file-backed sheets and registries. See the Workbench guide.",
         busy: "The project registry was busy (another process was writing it): Refresh to try again.",
         server: "The server failed on this request; the terminal running <code>s1 web</code> has the traceback.",
         network: "No answer from the server: is <code>s1 web</code> still running?",
@@ -2944,10 +3045,15 @@
         .catch(err => { if (seq === groupsSeq) groupsFailed(err); });
     }
 
-    // The header line: counts and the missing files. Text only (textContent).
+    // New workspaces show collection progress. The file inventory stays in Overview.
     function overviewMetaText(data) {
+      if (!data.temporary_demo && data.files && !data.files.fits && !data.files.policy) {
+        if (!data.n_records) return "No records yet · Connect a local SDK workspace in Overview";
+        const labeled = (data.groups || []).reduce((n, g) => n + g.labeled, 0);
+        return `Records: ${data.n_records} | Groups: ${data.n_groups} | Labeled answers: ${labeled}`;
+      }
       const missing = data.missing_files || [];
-      return `Records: ${data.n_records} | Groups: ${data.n_groups}` +
+      return (data.temporary_demo ? "Demo · " : "") + `Records: ${data.n_records} | Groups: ${data.n_groups}` +
         (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
     }
 
@@ -2995,7 +3101,7 @@
       if (!core.length) return "";
       const optional = absent.length - core.length;
       const demo = absent.includes("records")
-        ? `<p class="sub">To look around first, write a sample workspace and open it: <code>s1 demo s1-demo</code>, then <code>s1 web --workspace s1-demo</code>.</p>`
+        ? `<p class="sub">Try <code>s1 web --demo</code> in a new terminal. To keep the sample files, run <code>s1 demo s1-demo</code> and <code>s1 web --workspace s1-demo</code>.</p>`
         : "";
       return `
         <div class="card next-steps">
@@ -3062,6 +3168,92 @@
         </div>`;
     }
 
+    // Only fixed examples go to the clipboard. Keep workspace paths and record values out of shell commands.
+    function connectSdkHtml() {
+      const commands = [
+        ["Prepare the SDK and image", "From this Community checkout in an active Python 3.11+ virtual environment on macOS or Linux.",
+          "python -m pip install . && docker build -t s1ops-community:0.20.0 ."],
+        ["Write 40 synthetic decisions", "Use a fresh folder for the sample. Running the same batch twice keeps 40 records.",
+          "python - <<'PY'\nimport s1ops as s1\n\nquestion = s1.NoulQuestion(instructions=\"Is this a refund request?\")\nbatch = [\n    s1.build_record(\n        dataset=\"refunds\", item_id=f\"sample-{i}\",\n        question_id=s1.question_id(question), primitive=\"noul\",\n        model_requested=\"refund-v1\", model_served=\"refund-v1\",\n        answer={\"p\": 0.8 if i % 2 else 0.2},\n        label=bool(i % 2) != (i % 5 == 0), latency_ms=30 + i,\n    )\n    for i in range(40)\n]\nprint(s1.sync_records(\"s1-data/refunds/records.jsonl\", batch))\nPY"],
+        ["Start a separate read-only workspace", "Keep this terminal open. Open 127.0.0.1:8775 in your browser and check for 40 records and 80% raw accuracy.",
+          "docker run --rm --user \"$(id -u):$(id -g)\" -p 127.0.0.1:8775:8765 -v \"$PWD/s1-data/refunds:/data:ro\" s1ops-community:0.20.0 s1 web --workspace /data --host 0.0.0.0 --port 8765"],
+      ];
+      return `<details class="sdk-guide"><summary>Connect a local SDK workspace</summary>
+        <ol>${commands.map(([title, hint, cmd]) => `<li><strong>${title}</strong>
+          <span class="sub">${hint}</span>
+          <code class="next-cmd">${esc(cmd)}</code>
+          <button type="button" class="tool" data-act="copy-sdk" aria-label="Copy command for ${title}">Copy command</button>
+          <span role="status" class="sub"></span></li>`).join("")}</ol>
+        <p class="sub">For your app, use a separate directory and stable, opaque item IDs. Replay a row with its label when known. Press Refresh in that workspace after each batch. Sharing stays off by default.</p></details>`;
+    }
+
+    async function copySdkCommand(button) {
+      const code = button.previousElementSibling;
+      const status = button.nextElementSibling;
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        status.textContent = "Copied";
+      } catch {
+        const selection = window.getSelection();
+        selection.selectAllChildren(code);
+        status.textContent = "Command selected. Press Ctrl+C or ⌘C.";
+      }
+    }
+
+    function recordHealthHtml(data) {
+      const groups = data.groups || [];
+      const answered = groups.reduce((n, g) => n + g.n_records, 0);
+      const labeled = groups.reduce((n, g) => n + g.labeled, 0);
+      const failed = data.n_records - answered;
+      const guidance = !answered ? "Check failed calls before fitting a model."
+        : !labeled ? "Add known labels to unlock Calibration. Replay the same SDK decisions with label set, then press Refresh."
+        : "Open a labeled group in Calibration to compare confidence with accuracy. No fit is required.";
+      return `<div class="card next-steps" id="record-health">
+        <h3>Decision quality</h3>
+        <p>${answered} answered · ${failed} failed · ${answered - labeled} awaiting labels</p>
+        <p class="sub">${guidance}</p>
+        ${groups.length ? `<div class="table-scroll" role="region" aria-label="Decision quality by group" tabindex="0">
+          <table><thead><tr><th>Model / question</th><th>Labeled</th><th>Raw accuracy</th><th>Latency p95</th><th>Analysis</th></tr></thead>
+          <tbody>${groups.map(g => `<tr>
+            <td>${esc(g.model_served)} · ${esc(g.primitive)}<br><span class="sub mono">${esc(g.question_id)}</span></td>
+            <td>${g.labeled} / ${g.n_records}</td>
+            <td>${g.labeled ? fmtRate(g.correct / g.labeled) : "N/A"}</td>
+            <td>${fmtMs(g.p95_ms)} <span class="sub">(${g.measured} measured)</span></td>
+            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">Calibration</button>` : "Needs labels"}</td>
+          </tr>`).join("")}</tbody></table></div>
+          <p class="sub">Raw accuracy uses the highest probability among labeled answers. Latency uses the nearest rank among measured answers.</p>` : ""}
+      </div>`;
+    }
+
+    function overviewGuide(data) {
+      if (data.temporary_demo) return demoStepsHtml();
+      const steps = nextStepsHtml(overviewAbsent(data));
+      if (!data.n_records) return `<div class="card next-steps"><h3>Start with local decisions</h3>
+        <p class="sub">Collect predictions without a model call or API key, then open the sample in its own workspace.</p>
+        ${connectSdkHtml()}</div>` + steps;
+      if (data.files && data.files.fits && data.files.policy) return steps;
+      return recordHealthHtml(data) + `<div class="card next-steps">${connectSdkHtml()}
+        <details><summary>Advanced CLI steps</summary>${steps}</details></div>`;
+    }
+
+    function demoStepsHtml() {
+      const steps = [
+        ["calib", "Calibration", "Compare reported confidence with measured accuracy."],
+        ["policy", "Simulator", "Move the thresholds to compare errors, escalations and cost."],
+        ["drift", "Drift", "Check what changed in the synthetic canary sample."],
+        ["review", "Blind review", "Try a twelve-item review. Answers reset when you reload this page."],
+      ];
+      return `<div class="card next-steps">
+        <h3>Explore the Community demo</h3>
+        <p class="sub">Synthetic data only. Stop the server with Ctrl+C to remove this temporary workspace.</p>
+        <ol>${steps.map(([view, title, hint]) => `
+          <li><button type="button" class="tool" data-act="ov-open" data-from="demo" data-view="${view}">${title}</button>
+            <span class="sub">${hint}</span></li>`).join("")}</ol>
+        <p class="sub">Keep a sample workspace with <code>s1 demo s1-demo</code>.</p>
+        ${connectSdkHtml()}
+      </div>`;
+    }
+
     async function loadOverview(ctx = {}) {
       let data;
       try {
@@ -3074,7 +3266,7 @@
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
       // Above the checks, so it is the first thing a new workspace shows.
-      document.getElementById("overview-next").innerHTML = nextStepsHtml(overviewAbsent(data));
+      document.getElementById("overview-next").innerHTML = overviewGuide(data);
     }
 
     // --- overview: each view's status -------------------------------------------------------------
@@ -6041,8 +6233,14 @@
       return out;
     }
 
+    // Practice answers live only in this page, including across view changes.
+    let demoAnswers = null;
+
     // The draft of this sheet's bytes; storage may be unavailable, or hold anything.
     function readReviewDraft(sheet) {
+      if (sheet.temporary_demo || sheet.memory_only) {
+        return demoAnswers && demoAnswers.hash === sheet.sheet_sha256 ? demoAnswers.answers : {};
+      }
       let raw = null;
       try {
         raw = localStorage.getItem(reviewDraftKey(sheet));
@@ -6055,6 +6253,10 @@
     // Stored is only what differs from the file (a restored entry equal to it is dropped too), and an
     // empty draft removes its key.
     function writeReviewDraft(sheet, answers) {
+      if (sheet.temporary_demo || sheet.memory_only) {
+        demoAnswers = {hash: sheet.sheet_sha256, answers};
+        return;
+      }
       const kept = {};
       Object.keys(answers).forEach(k => {
         const own = sheet.items[Number(k) - 1] && typeof sheet.items[Number(k) - 1].answer === "string" ? sheet.items[Number(k) - 1].answer : null;
@@ -6135,7 +6337,11 @@
       const downloadNote = [
         unanswered ? `${unanswered} of ${count} items are not answered yet: <code>s1 labelaudit estimate</code> needs every item answered.` : "Every item is answered.",
         sheet.question_id === null ? "This sheet does not name its question (s1ops 0.6.0): <code>s1 labelaudit estimate</code> scores it, <code>s1 labelaudit patch</code> needs a sheet from 0.7.0 or later." : "",
-        "Answers are kept in this browser until you download; editing the sheet file starts a new draft.",
+        sheet.memory_only
+          ? "Bridge session. Download answers before closing or reloading this tab. Drafts stay in memory only."
+          : sheet.temporary_demo
+          ? "Practice answers reset on page reload. Download a copy to keep them."
+          : "When browser storage is available, answers stay on this device even after download. Editing the sheet file starts a new draft.",
       ].filter(Boolean).join(" ");
       return `<div class="card">
         <h3>Blind label review: ${esc(sheet.file_name)}</h3>
@@ -6701,6 +6907,203 @@
       return picker + summary + none + overview + shown.map(c => checkpointCardHtml(c, all.indexOf(c), tstate, Boolean(ck))).join("");
     }
 
+    function workspaceSharing() {
+      const get = name => document.getElementById("sharing-" + name);
+      const dialog = get("dialog"), cadence = get("frequency"), consent = get("consent");
+      const days = get("days"), review = get("review"), note = get("notice");
+      const duration = n => n === 1 ? "1 day" : n + " days";
+      const when = n => n ? new Date(n * 1000).toLocaleString() : "—";
+      const labels = {0:"Once", 3600:"Hourly", 86400:"Daily", 604800:"Weekly"};
+      let approved = "", current = {}, busy = false, seq = 0;
+      const live = () => ["active", "pending", "stopping", "expired"].includes(current.mode);
+      function paint(data) {
+        current = data;
+        const stopped = data.mode === "stopping";
+        const scheduled = data.mode === "active" && data.cadence;
+        const text = {active: scheduled ? labels[data.cadence] : "Sent once", pending:"Unconfirmed",
+          stopping:"Stopped locally", expired:"Expired", stopped:"Inactive"};
+        get("badge").textContent = text[data.mode] || "Local only";
+        const line = {active: scheduled && data.due && data.due < data.expires ? "Next report " + when(data.due) : "No more reports scheduled.",
+          pending:"Check the receipt or withdraw before trying again.", stopping:"Remote removal unconfirmed. Retry withdrawal.",
+          expired:"Approval expired. No more reports will be sent.", stopped:"No active sharing for this workspace. Preview again to start a new approval."};
+        get("summary").textContent = data.issue || line[data.mode] || "No reports are sent without your approval.";
+        get("to").textContent = data.destination;
+        get("source").textContent = "Source · " + data.source;
+        get("live").hidden = !live();
+        get("options").hidden = live();
+        get("approve").hidden = live();
+        get("revoke").hidden = !live();
+        get("revoke").textContent = stopped ? "Retry withdrawal" : "Revoke and remove reports";
+        get("reload").textContent = live() ? "Check status" : "Preview again";
+        get("reload").hidden = stopped;
+        get("live").replaceChildren();
+        for (const value of [get("badge").textContent, get("summary").textContent,
+          data.revision ? "Notice v2 · Project policy " + data.revision + " · Up to " + duration(data.days) : "",
+          data.received ? "Last sent " + when(data.received) : "", data.expires ? "Access ends " + when(data.expires) : ""]) {
+          if (value) get("live").appendChild(document.createElement("div")).textContent = value;
+        }
+      }
+      async function call(action, args = {}) {
+        const response = await writeJson("POST", "/api/sharing", {action, ...args});
+        return response.json();
+      }
+      function resetPreview() {
+        approved = "";
+        consent.checked = false;
+        get("approve").disabled = consent.disabled = true;
+        get("metrics").replaceChildren();
+        get("accept").hidden = note.hidden = true;
+        note.replaceChildren();
+        review.hidden = false;
+      }
+      async function run(action) {
+        if (busy) return;
+        const frequency = Number(cadence.value), proof = approved, period = Number(days.value);
+        if (action === "approve" && !(consent.checked && proof)) return;
+        const request = ++seq;
+        busy = true;
+        resetPreview();
+        get("feedback").className = "";
+        get("feedback").textContent = action === "preview" ? "Calculating locally…" : "Working…";
+        days.disabled = review.disabled = cadence.disabled = get("reload").disabled = get("revoke").disabled = true;
+        const recurring = frequency !== 0;
+        get("approve").textContent = recurring ? "Start sharing" : "Send once";
+        get("terms").textContent = (recurring ? "Send now and repeat while the Workbench runs. Keep up to 30 snapshots." : "Send once.") +
+          " Replaces your prior dashboard reports. Timed and labeled totals below 20 appear as zero.";
+        get("confirm").textContent = recurring ? "I approve these counts and future updates on the selected schedule."
+          : "I approve sharing these counts once with the project above.";
+        try {
+          if (action === "preview" || action === "review") {
+            const data = await call(action, action === "preview" ? {cadence:frequency} : {cadence:frequency, days:period});
+            paint(data);
+            const names = {attempted:"Attempts", failed:"Failed", measured:"Timed", slow:"At least 1 s", labeled:"Labeled", errors:"Incorrect"};
+            for (const [field,label] of Object.entries(names)) {
+              const tile = document.createElement("span");
+              tile.textContent = label;
+              tile.appendChild(document.createElement("strong")).textContent = data.counts[field].toLocaleString();
+              get("metrics").appendChild(tile);
+            }
+            if (action === "review") {
+              const policy = data.policy;
+              days.value = String(data.days);
+              for (const option of days.options) option.disabled = Number(option.value) > policy.days;
+              note.hidden = get("accept").hidden = false;
+              review.hidden = true;
+              note.appendChild(document.createElement("strong")).textContent =
+                "Notice v2 · Project policy " + policy.revision + " · " + labels[frequency];
+              note.appendChild(document.createElement("div")).textContent =
+                "Automatic deletion after " + duration(data.days) + " from approval, or sooner if revoked or the project limit is shortened. No automatic renewal.";
+              if (frequency >= data.days * 86400) {
+                note.appendChild(document.createElement("div")).textContent =
+                  "Only the first report fits this period. Choose a shorter interval for repeat reports.";
+                get("confirm").textContent = "I approve the single report within this period.";
+              }
+              if (policy.note) note.appendChild(document.createElement("div")).textContent = "Project note · " + policy.note;
+              approved = data.approval;
+              consent.disabled = false;
+              get("feedback").textContent = period > data.days ? "Reduced to the project limit of " + duration(data.days) + ". Review before approving." : "Policy loaded. No counts sent.";
+            } else {
+              get("feedback").textContent = "Local preview. Review policy contacts the recipient without sending counts.";
+            }
+          } else {
+            clearHistory();
+            paint(await call(action, action === "approve" ? {approval:proof, confirmed:true, cadence:frequency, days:period} : {}));
+            get("feedback").textContent = action === "withdraw" ? "Sharing stopped. Remote removal confirmed." :
+              action === "approve" ? "First report received." : "Status checked.";
+          }
+        } catch (error) {
+          get("feedback").className = "problem";
+          get("feedback").textContent = error.status === 409 ? "The preview changed or expired. Preview again before approving." :
+            action === "preview" ? "Need at least 20 valid records. Check your file and preview again." :
+            action === "review" ? "Cannot load the recipient policy. No counts sent. Check the service and your access." :
+            "Request unconfirmed. Policy or access may have changed. Check status before retrying.";
+          try { paint(await call("status")); } catch (_) { /* keep the last known state */ }
+        } finally {
+          if (request === seq) busy = days.disabled = review.disabled = cadence.disabled = get("reload").disabled = get("revoke").disabled = false;
+        }
+      }
+      get("open").onclick = () => {
+        if (!live() && !busy) {
+          cadence.value = "0";
+          for (const option of days.options) option.disabled = false;
+          days.value = "30";
+          run("preview");
+        }
+        dialog.showModal();
+      };
+      consent.onchange = () => { get("approve").disabled = busy || !approved || !consent.checked; };
+      review.onclick = () => run("review");
+      days.onchange = cadence.onchange = () => run("preview");
+      get("reload").onclick = () => run(live() ? "sync" : "preview");
+      get("approve").onclick = () => run("approve");
+      get("revoke").onclick = () => run("withdraw");
+      let historySeq = 0;
+      function clearHistory() {
+        historySeq++;
+        get("events").replaceChildren();
+        get("older").disabled = false;
+        get("older").hidden = true;
+        get("history").disabled = false;
+      }
+      async function history(before = 0) {
+        if (!before) clearHistory();
+        const epoch = ++historySeq;
+        get("history").disabled = get("older").disabled = true;
+        const list = get("events");
+        try {
+          const res = await call("history", {before});
+          if (epoch !== historySeq) return;
+          const names = {approved:"Personal report approved", revoked:"Personal report revoked",
+            personal_deleted:"Personal report expired and deleted", dashboard_deleted:"Dashboard reports expired and deleted",
+            dashboard_withdrawn:"Sharing withdrawn and reports deleted", dashboard_replaced:"Dashboard approval replaced",
+            personal_replaced:"Personal report replaced", schedule_enabled:"Schedule approved", dashboard_approved:"One-time approval",
+            policy_changed:"Project policy changed"};
+          if (!res.events.length) list.textContent = "No history yet.";
+          for (const e of res.events) {
+            const row = list.appendChild(document.createElement("div"));
+            row.appendChild(document.createElement("strong")).textContent = names[e.event] || "Sharing event";
+            row.appendChild(document.createElement("div")).textContent = [new Date(e.at).toLocaleString(),
+              labels[e.cadence], e.days ? duration(e.days) : ""].filter(Boolean).join(" · ");
+            if (e.revision) {
+              const button = row.appendChild(document.createElement("button"));
+              button.className = "tool";
+              button.textContent = "View policy " + e.revision;
+              button.onclick = async () => {
+                button.disabled = true;
+                try {
+                  const p = await call("notice", {revision:e.revision});
+                  row.appendChild(document.createElement("div")).textContent = "Notice v2 · Limit " + duration(p.days) +
+                    (p.note ? " · " + p.note : " · No additional note");
+                  button.remove();
+                } catch (_) { button.textContent = "Retry policy"; button.disabled = false; }
+              };
+            }
+          }
+          get("older").hidden = !res.before;
+          get("older").onclick = () => history(res.before);
+        } catch (_) {
+          clearHistory();
+          list.textContent = "Could not load your history. Check access and retry.";
+        } finally {
+          if (epoch === historySeq) get("history").disabled = get("older").disabled = false;
+        }
+      }
+      get("history").onclick = () => history();
+      dialog.onclose = () => { clearHistory(); get("log").open = false; resetPreview(); };
+      async function refresh() {
+        if (busy || (dialog.open && !live()) || document.hidden) return;
+        const epoch = seq;
+        try {
+          const state = await call("status");
+          if (epoch === seq) {
+            paint(state);
+            get("banner").hidden = false;
+          }
+        } catch (_) { get("summary").textContent = "Unable to check local status. Refresh to retry."; }
+      }
+      refresh();
+      setInterval(refresh, 30000);
+    }
     // --- shell ------------------------------------------------------------------------------------
     // The state in force, and per view: the latest request's number (an older response or error is
     // dropped), the signature of what is shown (parameters and refresh generation; the same
@@ -7338,6 +7741,7 @@
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "open-question") openQuestion(el.dataset.qid, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
+      if (el.dataset.act === "copy-sdk") copySdkCommand(el);
       if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();
@@ -7350,7 +7754,8 @@
       if (el.dataset.act === "project-dialog-cancel") el.closest("dialog").close();
       if (el.dataset.act === "ov-open" && viewNames().includes(el.dataset.view)) {
         commit({...STATE, view: el.dataset.view}, "push");
-        document.getElementById("nav-" + el.dataset.view).focus();
+        if (el.dataset.from === "demo") skipToMain();
+        else document.getElementById("nav-" + el.dataset.view).focus();
       }
       if (el.dataset.act === "drift-show") {
         commit({...STATE, dq: el.dataset.qid}, "push");
@@ -7398,6 +7803,7 @@
     });
     document.addEventListener("keydown", reviewKey);
     document.addEventListener("keydown", shortcutKey);
+    if (document.body?.dataset?.sharing === "enabled") workspaceSharing();
     document.getElementById("btn-shortcuts").addEventListener("click", openShortcuts);
     // A table's filter box: one listener for every table.
     document.addEventListener("input", ev => {

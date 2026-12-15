@@ -6,8 +6,6 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 
-from sklearn.exceptions import UndefinedMetricWarning
-from sklearn.metrics import cohen_kappa_score
 
 
 @dataclass(frozen=True)
@@ -41,6 +39,9 @@ def agreement(
         raise ValueError("need two non-empty sequences of the same length")
     if levels < 2 or any(not 0 <= x < levels for x in (*jev, *reference)):
         raise ValueError(f"levels must be >= 2 and every grade in [0, {levels})")
+    from sklearn.exceptions import UndefinedMetricWarning
+    from sklearn.metrics import cohen_kappa_score
+
     n = len(jev)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UndefinedMetricWarning)

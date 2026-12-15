@@ -635,6 +635,7 @@
       if (el.dataset.act === "open-group") openGroup(el.dataset.qid, el.dataset.model, el.dataset.prim, el.dataset.view);
       if (el.dataset.act === "open-question") openQuestion(el.dataset.qid, el.dataset.view);
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
+      if (el.dataset.act === "copy-sdk") copySdkCommand(el);
       if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();
@@ -647,7 +648,8 @@
       if (el.dataset.act === "project-dialog-cancel") el.closest("dialog").close();
       if (el.dataset.act === "ov-open" && viewNames().includes(el.dataset.view)) {
         commit({...STATE, view: el.dataset.view}, "push");
-        document.getElementById("nav-" + el.dataset.view).focus();
+        if (el.dataset.from === "demo") skipToMain();
+        else document.getElementById("nav-" + el.dataset.view).focus();
       }
       if (el.dataset.act === "drift-show") {
         commit({...STATE, dq: el.dataset.qid}, "push");
@@ -695,6 +697,7 @@
     });
     document.addEventListener("keydown", reviewKey);
     document.addEventListener("keydown", shortcutKey);
+    if (document.body?.dataset?.sharing === "enabled") workspaceSharing();
     document.getElementById("btn-shortcuts").addEventListener("click", openShortcuts);
     // A table's filter box: one listener for every table.
     document.addEventListener("input", ev => {

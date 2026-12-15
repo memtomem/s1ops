@@ -5,6 +5,7 @@ css/review.css
 css/charts.css
 css/tables.css
 css/policy.css
+css/sharing.css
 body.html
 js/core.js
 js/view-state.js
@@ -20,5 +21,6 @@ js/views/drift.js
 js/views/projects.js
 js/views/review.js
 js/views/checkpoints.js
+js/sharing.js
 js/shell.js
 tail.html

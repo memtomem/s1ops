@@ -73,6 +73,17 @@ def test_a_client_holding_the_page_gets_a_304_without_a_body(clients) -> None:
             assert other.status_code == 200 and body
 
 
+@pytest.mark.parametrize("encoding", ["gzip", "identity"])
+def test_revalidation_keeps_the_script_policy_of_the_cached_page(clients, encoding) -> None:
+    for client, path in clients:
+        first, _ = _get(client, path, **{"Accept-Encoding": encoding})
+        again, body = _get(client, path, **{"Accept-Encoding": encoding, "If-None-Match": first.headers["etag"]})
+        assert again.status_code == 304 and not body
+        assert "script-src 'sha256-" in first.headers["content-security-policy"]
+        for header in ("content-security-policy", "x-frame-options", "vary", "etag", "cache-control"):
+            assert again.headers.get_list(header) == first.headers.get_list(header), (path, header)
+
+
 def test_a_new_page_file_gets_a_new_tag(tmp_path: Path) -> None:
     page = tmp_path / "index.html"
     page.write_bytes(PAGE)

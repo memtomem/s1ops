@@ -1112,17 +1112,15 @@ wheels = [
 
 [[package]]
 name = "s1ops"
-version = "0.19.0"
+version = "0.20.0"
 source = { editable = "." }
 dependencies = [
-    { name = "fastapi" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pydantic" },
     { name = "scikit-learn" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -1138,16 +1136,21 @@ typesafe = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "pytest" },
+    { name = "uvicorn" },
 ]
 e2e = [
     { name = "playwright" },
 ]
+workbench = [
+    { name = "fastapi" },
+    { name = "uvicorn" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", specifier = ">=0.110" },
     { name = "langfuse", marker = "extra == 'langfuse'", specifier = ">=2.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=3.32,<4" },
@@ -1155,16 +1158,21 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.9" },
     { name = "scipy", specifier = ">=1.11" },
     { name = "typesafe-sdk", marker = "extra == 'typesafe'", specifier = ">=0.7.1,<0.8" },
-    { name = "uvicorn", specifier = ">=0.29" },
 ]
 provides-extras = ["langfuse", "typesafe", "openai"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "fastapi", specifier = ">=0.110" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pytest", specifier = ">=8.0" },
+    { name = "uvicorn", specifier = ">=0.29" },
 ]
 e2e = [{ name = "playwright", specifier = ">=1.49" }]
+workbench = [
+    { name = "fastapi", specifier = ">=0.110" },
+    { name = "uvicorn", specifier = ">=0.29" },
+]
 
 [[package]]
 name = "scikit-learn"

@@ -42,8 +42,14 @@
       return out;
     }
 
+    // Practice answers live only in this page, including across view changes.
+    let demoAnswers = null;
+
     // The draft of this sheet's bytes; storage may be unavailable, or hold anything.
     function readReviewDraft(sheet) {
+      if (sheet.temporary_demo || sheet.memory_only) {
+        return demoAnswers && demoAnswers.hash === sheet.sheet_sha256 ? demoAnswers.answers : {};
+      }
       let raw = null;
       try {
         raw = localStorage.getItem(reviewDraftKey(sheet));
@@ -56,6 +62,10 @@
     // Stored is only what differs from the file (a restored entry equal to it is dropped too), and an
     // empty draft removes its key.
     function writeReviewDraft(sheet, answers) {
+      if (sheet.temporary_demo || sheet.memory_only) {
+        demoAnswers = {hash: sheet.sheet_sha256, answers};
+        return;
+      }
       const kept = {};
       Object.keys(answers).forEach(k => {
         const own = sheet.items[Number(k) - 1] && typeof sheet.items[Number(k) - 1].answer === "string" ? sheet.items[Number(k) - 1].answer : null;
@@ -136,7 +146,11 @@
       const downloadNote = [
         unanswered ? `${unanswered} of ${count} items are not answered yet: <code>s1 labelaudit estimate</code> needs every item answered.` : "Every item is answered.",
         sheet.question_id === null ? "This sheet does not name its question (s1ops 0.6.0): <code>s1 labelaudit estimate</code> scores it, <code>s1 labelaudit patch</code> needs a sheet from 0.7.0 or later." : "",
-        "Answers are kept in this browser until you download; editing the sheet file starts a new draft.",
+        sheet.memory_only
+          ? "Bridge session. Download answers before closing or reloading this tab. Drafts stay in memory only."
+          : sheet.temporary_demo
+          ? "Practice answers reset on page reload. Download a copy to keep them."
+          : "When browser storage is available, answers stay on this device even after download. Editing the sheet file starts a new draft.",
       ].filter(Boolean).join(" ");
       return `<div class="card">
         <h3>Blind label review: ${esc(sheet.file_name)}</h3>

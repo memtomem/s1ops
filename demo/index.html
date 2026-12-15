@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZMqrAZgOPgJoJ4S9DxLKprA0kG5+NRWu7iKWR/Je5ZA='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TQY7R/E0Ounw3sf/bIS8/I9+aVLqAyUPP71X+epcBpg='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
@@ -115,6 +115,9 @@ td .wrong{color:var(--warn)}
 meter{width:65px;height:10px;margin-right:10px;vertical-align:middle}
 .pages{border-top:1px solid var(--line);padding:12px 24px}
 .pages button{padding:6px 10px;min-height:34px}
+#local-guide{overflow-wrap:anywhere;line-height:1.6;margin-top:16px}
+#local-guide summary{font-weight:600;color:var(--accent)}
+#local-guide ol{padding-left:22px;margin-bottom:0}
 footer{display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;font-size:var(--sm);margin:24px auto 36px}
 noscript{display:block;padding:30px;text-align:center}
 .compact td{padding-block:5px}
@@ -208,6 +211,58 @@ noscript{display:block;padding:30px;text-align:center}
   .metric .label .icon{display:none}
 }
 
+.ticket-link{font:600 var(--sm) ui-monospace,monospace;color:var(--accent);background:transparent;border:0;min-height:28px;padding:3px 0;gap:4px}
+.ticket-link:hover{text-decoration:underline}
+.ticket-link .icon{width:13px;height:13px}
+#ticket{width:min(570px,96%);max-height:92dvh;overscroll-behavior:contain}
+#ticket h2{font:650 18px ui-monospace,monospace}
+#ticket .context{margin:5px 0 16px}
+#ticket .context strong{color:var(--ink)}
+.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.comparison section{padding:14px;background:var(--bg);border-radius:10px;border:1px solid var(--line)}
+.comparison .active{border-color:var(--accent);background:var(--tint)}
+.comparison h3{margin:0;font-size:var(--body);font-weight:600;line-height:1.4}
+.comparison h3 small{font-weight:500;display:block;font-size:var(--sm)}
+.comparison .prediction{font-weight:600;color:var(--ink);font-size:16px;margin:10px 0 0}
+.comparison .prediction small{display:block;font-weight:400}
+.comparison .correct{color:var(--green)}
+.comparison .wrong{color:var(--warn)}
+.comparison .score{margin:14px 0 0;color:var(--ink);font-size:20px;font-weight:650}
+.comparison .track{height:7px;background:var(--line);border-radius:5px;margin:7px 0 10px;position:relative}
+.track span{display:block;height:100%;background:var(--blue);border-radius:5px}
+.track i{position:absolute;top:-4px;bottom:-4px;border-left:2px solid var(--ink)}
+.comparison .accepted .track span{background:var(--teal)}
+.comparison .decision{font-weight:600;color:var(--ink);margin:0}
+.preview{margin:15px 0 18px}
+.preview label{font-weight:600}
+.preview output{font-size:18px}
+#ticket .paging{border-top:1px solid var(--line);padding-top:14px}
+#ticket button{min-height:36px}
+@media(max-width:520px){
+  #ticket{padding:14px}
+  .comparison{gap:7px}
+  .comparison section{padding:10px}
+  #ticket .paging small{width:100%;text-align:center}
+  #ticket .paging .row{width:100%}
+  .comparison .prediction{font-size:var(--body)}
+}
+#inspectChanges{margin-top:10px;color:var(--accent)}
+#changes{padding:0 24px 16px}
+#changes h3{font-size:var(--ui);margin:0 0 8px}
+#changeOptions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#changeOptions button{justify-content:space-between;gap:6px;text-align:left;line-height:1.35;padding:9px 10px}
+#changeOptions button[aria-pressed=true]{border-color:var(--accent)}
+#changeOptions strong{font-size:var(--body)}
+#changeHelp{font-size:var(--ui);margin-top:8px}
+#clearTicketFilters{margin-top:8px}
+@media(max-width:1140px){
+  #changeOptions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+  #changes{padding:0 12px 12px}
+  #changeOptions{gap:6px}
+  #changeOptions button{font-size:var(--sm);padding:7px 8px;min-height:46px}
+}
 </style>
 </head>
 <body>
@@ -225,13 +280,37 @@ noscript{display:block;padding:30px;text-align:center}
 </header>
 <dialog id="keys" aria-labelledby="keysTitle">
   <div class="row"><h2 id="keysTitle">Keyboard shortcuts</h2><button id="close" autofocus>Close</button></div>
-  <p>Shortcuts pause while you adjust a control or open this dialog.</p>
+  <p>View shortcuts pause while you adjust a control or use a dialog.</p>
   <div class="row key">Show shortcuts <kbd>?</kbd></div>
   <div class="row key">Previous or next view <span><kbd>[</kbd> <kbd>]</kbd></span></div>
   <div class="row key">Focus ticket filter <kbd>/</kbd></div>
   <div class="row key">Move in the views list <span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
   <div class="row key">First or last view <span><kbd>Home</kbd> <kbd>End</kbd></span></div>
+  <div class="row key">Browse ticket comparisons <span><kbd>←</kbd> <kbd>→</kbd></span></div>
   <div class="row key">Close menu or dialog <kbd>Esc</kbd></div>
+</dialog>
+<dialog id="ticket" aria-labelledby="ticketTitle" aria-describedby="ticketContext">
+  <div class="row">
+    <h2 id="ticketTitle"></h2>
+    <button id="dismissTicket" autofocus>Close</button>
+  </div>
+  <p id="ticketContext" class="context">Actual category <strong id="actual"></strong></p>
+  <div class="comparison" id="comparison"></div>
+  <div class="preview">
+    <div class="row">
+      <label for="previewCut">Preview threshold</label>
+      <output id="previewValue" for="previewCut"></output>
+    </div>
+    <input id="previewCut" type="range" min="50" max="100" step="1" aria-describedby="previewHelp">
+    <small id="previewHelp">Tickets at or above this score route automatically. Only the preview changes.</small>
+  </div>
+  <div class="row paging">
+    <small id="position" role="status"></small>
+    <div class="row">
+      <button id="previousTicket" aria-keyshortcuts="ArrowLeft">← Previous</button>
+      <button id="nextTicket" aria-keyshortcuts="ArrowRight">Next →</button>
+    </div>
+  </div>
 </dialog>
 <noscript>Enable JavaScript to run this demo locally in your browser.</noscript>
 <div class="shell">
@@ -298,7 +377,7 @@ noscript{display:block;padding:30px;text-align:center}
         <div class="split"><div id="autoPart"></div></div>
         <div id="splitLabel" class="row"></div>
       </div>
-      <div class="note"><strong id="noteTitle"></strong><p id="note"></p></div>
+      <div class="note"><strong id="noteTitle"></strong><p id="note"></p><button id="inspectChanges" hidden>Inspect changed tickets ↓</button></div>
     </section>
   </div>
   <section class="panel records" aria-labelledby="tableTitle">
@@ -314,6 +393,16 @@ noscript{display:block;padding:30px;text-align:center}
         </select>
       </div>
     </div>
+    <div id="changes" hidden>
+      <h3 id="changeTitle">Impact of drift</h3>
+      <div id="changeOptions" role="group" aria-labelledby="changeTitle" aria-describedby="changeHelp">
+        <button data-change="all">All matches <strong></strong></button>
+        <button data-change="error">New errors <strong></strong></button>
+        <button data-change="review">Moved to review <strong></strong></button>
+        <button data-change="both">Both changes <strong></strong></button>
+      </div>
+      <p id="changeHelp"></p>
+    </div>
     <div class="tablewrap" tabindex="0" role="region" aria-label="Ticket results">
       <table role="table" aria-labelledby="tableTitle">
         <thead><tr><th>Ticket</th><th>Prediction</th><th>True label</th><th>Confidence</th><th>Decision</th></tr></thead>
@@ -328,6 +417,15 @@ noscript{display:block;padding:30px;text-align:center}
       </div>
     </div>
   </section>
+  <details class="panel" id="local-guide">
+    <summary>Try this with your own decisions</summary>
+    <p>This demo only uses synthetic tickets. Keep your records on your machine.</p>
+    <ol>
+      <li>Open the Community checkout on macOS or Linux. In a Python 3.11+ virtual environment run <code>python -m pip install .</code>.</li>
+      <li>Follow the Docker quickstart in README.md. Open Overview and expand <strong>Connect a local SDK workspace</strong> to test 40 sample decisions.</li>
+      <li>Use a separate directory for your own data. Collect predictions with <code>build_record</code> and <code>sync_records</code>. Add known labels to compare accuracy and confidence in Calibration.</li>
+    </ol>
+  </details>
   <footer data-icon="lock">Synthetic tickets only. All calculations run in this tab. Refresh to reset.</footer>
 </main>
 </div>
@@ -335,6 +433,7 @@ noscript{display:block;padding:30px;text-align:center}
 "use strict";
 const $ = id => document.getElementById(id);
 const paths = {
+  inspect: "M9 5l7 7-7 7",
   help: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1",
   rows: "M4 4h16v16H4zM4 9h16M4 15h16",
   route: "M5 20V7m-4 4 4-4 4 4m-4 9c0-9 13-4 13-16m-4 4 4-4 4 4",
@@ -452,6 +551,7 @@ function dashboard(m, base, after, cut) {
     $("note").textContent = "Confidence and accuracy fall after drift. The dataset selector changes the routing split and ticket list.";
   }
   if (view === "routing" && cut >= 95) $("noteTitle").textContent = "Try a lower threshold";
+  $("inspectChanges").hidden = view !== "drift";
   $("thresholdValue").textContent = cut + "%";
   $("threshold").setAttribute("aria-valuetext", cut + "%");
   $("autoPart").style.width = m.coverage * 100 + "%";
@@ -556,10 +656,114 @@ function drill(start) {
   $("band").focus({preventScroll:true});
   $("tableTitle").scrollIntoView({block:"center"});
 }
+// Keep the filtered list and dashboard page intact while comparing the same ID in both cohorts.
+const ticketId = id => "TKT-" + String(id).padStart(4, "0");
+let matchingTickets = [], ticketIndex = 0;
+function previewTicket() {
+  const id = matchingTickets[ticketIndex].id;
+  const cut = Number($("previewCut").value);
+  $("previewValue").textContent = cut + "%";
+  $("previewCut").setAttribute("aria-valuetext", cut + "%");
+  $("comparison").innerHTML = cohorts.map((data, i) => {
+    const t = data[id - 1];
+    const gap = t.confidence - cut;
+    const selected = i === $("sample").selectedIndex;
+    const distance = gap === 0 ? "At threshold" : Math.abs(gap) + (Math.abs(gap) === 1 ? " point " : " points ") + (gap > 0 ? "above" : "below");
+    return `<section class="${selected ? "active" : ""} ${gap >= 0 ? "accepted" : ""}">
+      <h3>${$("sample").options[i].textContent}<small>${selected ? "Active dataset" : "Comparison"}</small></h3>
+      <p class="prediction"><small>Prediction</small><span>${t.prediction}</span></p>
+      <small class="${t.correct ? "correct" : "wrong"}">${t.correct ? "Correct" : "Incorrect"}</small>
+      <p class="score">${t.confidence}%</p>
+      <small>Confidence</small>
+      <div class="track" aria-hidden="true"><span style="width:${t.confidence}%"></span><i style="left:${cut}%"></i></div>
+      <p class="decision">${gap >= 0 ? "Auto-routed" : "Needs review"}</p>
+      <small>${distance}</small>
+    </section>`;
+  }).join("");
+}
+function showTicket(index) {
+  if (index < 0 || index >= matchingTickets.length) return;
+  ticketIndex = index;
+  const t = matchingTickets[index];
+  $("ticketTitle").textContent = ticketId(t.id);
+  $("actual").textContent = t.truth;
+  $("position").textContent = number(index + 1) + " of " + number(matchingTickets.length) + " matching tickets";
+  previewTicket();
+  const previous = $("previousTicket"), next = $("nextTicket");
+  const focused = document.activeElement;
+  previous.disabled = index === 0;
+  next.disabled = index === matchingTickets.length - 1;
+  if (focused === previous && previous.disabled) next.focus();
+  if (focused === next && next.disabled) previous.focus();
+}
+$("rows").onclick = event => {
+  if (event.target.id === "clearTicketFilters") {
+    clearBand();
+    changeFilter = "all";
+    $("filter").value = "all";
+    restartTable();
+    $("filter").focus();
+    return;
+  }
+  const button = event.target.closest(".ticket-link");
+  if (!button) return;
+  $("previewCut").value = $("threshold").value;
+  showTicket(Number(button.dataset.index));
+  $("ticket").showModal();
+};
+$("dismissTicket").onclick = () => $("ticket").close();
+$("previousTicket").onclick = () => showTicket(ticketIndex - 1);
+$("nextTicket").onclick = () => showTicket(ticketIndex + 1);
+$("previewCut").oninput = previewTicket;
+$("ticket").onkeydown = event => {
+  if (event.target === $("previewCut") || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  showTicket(ticketIndex + (event.key === "ArrowRight" ? 1 : -1));
+};
+// Score and decision filters refer to the selected dataset. Changes compare the same IDs in both.
+let changeFilter = "all";
+function filterChanges(tickets, cut) {
+  const groups = {all: tickets, error: [], review: [], both: []};
+  for (const ticket of tickets) {
+    const before = cohorts[0][ticket.id - 1], after = cohorts[1][ticket.id - 1];
+    const error = before.correct && !after.correct;
+    const review = before.confidence >= cut && after.confidence < cut;
+    if (error) groups.error.push(ticket);
+    if (review) groups.review.push(ticket);
+    if (error && review) groups.both.push(ticket);
+  }
+  for (const button of $("changeOptions").querySelectorAll("button")) {
+    const key = button.dataset.change;
+    button.setAttribute("aria-pressed", key === changeFilter);
+    button.querySelector("strong").textContent = number(groups[key].length);
+  }
+  const sample = $("sample").value === "1" ? "predictions after drift" : "baseline predictions";
+  const descriptions = {
+    all: "Compare prediction and routing changes for the same tickets. Open an ID to see both outcomes.",
+    error: "Correct at baseline, incorrect after drift. Includes tickets sent for review.",
+    review: `Auto-routed at baseline, below the ${cut}% threshold after drift.`,
+    both: `Correctly auto-routed before drift, now incorrect and below the ${cut}% threshold.`
+  };
+  $("changeHelp").textContent = descriptions[changeFilter] + " Rows show " + sample + ".";
+  return groups[changeFilter];
+}
+$("inspectChanges").onclick = () => {
+  $("changeOptions").querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+  $("tableTitle").scrollIntoView({block:"start"});
+};
+$("changeOptions").onclick = event => {
+  const button = event.target.closest("[data-change]");
+  if (!button) return;
+  changeFilter = button.dataset.change;
+  page = 0;
+  results(cohorts[Number($("sample").value)], Number($("threshold").value));
+  progress();
+};
 function results(data, cut) {
   const pageSize = Number($("size").value);
   const filter = $("filter").value;
-  const matches = data.filter(t => {
+  const candidates = data.filter(t => {
     if (band !== null && (t.confidence < band || t.confidence >= band + (view === "routing" ? 1 : 5))) return false;
     const accepted = t.confidence >= cut;
     if (filter === "review") return !accepted;
@@ -567,18 +771,23 @@ function results(data, cut) {
     if (filter === "error") return accepted && !t.correct;
     return true;
   });
+  $("changes").hidden = view !== "drift";
+  const matches = view === "drift" ? filterChanges(candidates, cut) : candidates;
+  matchingTickets = matches;
   const start = page * pageSize;
   const slice = matches.slice(start, start + pageSize);
-  $("rows").innerHTML = slice.map(t => {
+  $("rows").innerHTML = slice.map((t, i) => {
     const accepted = t.confidence >= cut;
     return `<tr>
-      <td>TKT-${String(t.id).padStart(4, "0")}</td>
+      <td><button class="ticket-link" data-index="${start+i}" aria-haspopup="dialog"
+        aria-label="Compare ${ticketId(t.id)} before and after drift">${ticketId(t.id)}${icon("inspect")}</button></td>
       <td data-label="Predicted "><strong>${t.prediction}</strong></td>
       <td data-label="Actual " class="${t.correct ? "" : "wrong"}">${t.truth}</td>
       <td data-label="Confidence "><meter aria-label="Confidence" min="0" max="100" value="${t.confidence}"></meter>${t.confidence}%</td>
       <td>${accepted ? '<span class="tag auto">Auto-routed</span>' : '<span class="tag">Review</span>'}</td>
     </tr>`;
-  }).join("") || '<tr><td colspan="5">No matching tickets. Adjust the filters or threshold.</td></tr>';
+  }).join("") || `<tr><td colspan="5">No matching tickets. Adjust the filters or threshold.
+    <button id="clearTicketFilters">Clear ticket filters</button></td></tr>`;
   $("ticketSample").textContent = $("sample").selectedOptions[0].textContent;
   $("summary").textContent = matches.length
     ? `${start+1}–${start+slice.length} of ${number(matches.length)} tickets` : "0 tickets";
@@ -645,6 +854,7 @@ narrow.onchange = () => {
 function selectView(name, close = true) {
   if (view !== name) {
     view = name;
+    changeFilter = "all";
     clearBand();
     $("details").open = false;
     page = 0;
@@ -666,7 +876,7 @@ document.querySelector("nav").onkeydown = event => {
 $("help").onclick = () => $("keys").showModal();
 $("close").onclick = () => $("keys").close();
 document.addEventListener("keydown", event => {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || $("keys").open) return;
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || $("keys").open || $("ticket").open) return;
   const key = event.key;
   if (key === "Escape") $("plotTip").hidden = true;
   if (key === "Escape" && narrow.matches && $("menu").getAttribute("aria-expanded") === "true") {
@@ -703,6 +913,7 @@ function progress() {
   });
 }
 function guide(name, filter, target) {
+  changeFilter = "all";
   clearBand();
   page = 0;
   $("filter").value = filter;
@@ -751,6 +962,7 @@ $("reset").onclick = () => {
   $("guide").open = true;
   clearBand();
   completed.clear();
+  changeFilter = "all";
   view = "routing";
   page = 0;
   if (narrow.matches) closeMenu();

@@ -17,21 +17,79 @@ Full workbench screenshots · [Overview](https://github.com/memtomem/s1ops/blob/
 
 ## Quickstart
 
-To run the full workbench on your computer, install s1ops and start the local server.
-Use Python 3.11 or newer in a virtual environment. Choose an empty or new directory for the demo.
+### Python SDK
+
+Use Python 3.11 or newer in a virtual environment. Docker is optional for Python applications.
 
 ```bash
 python -m pip install s1ops
-s1 demo s1-demo
-s1 web --workspace s1-demo --host 127.0.0.1 --port 8765
+python -c 'import s1ops as s1; print(s1.__version__, s1.question_id(s1.NoulQuestion(instructions="Is this a question?")))'
 ```
 
-Leave `s1 web` running. On the **same computer**, paste `http://127.0.0.1:8765/` into your browser
-once the terminal shows the server address. [Trouble opening the workbench?](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#open-a-workspace)
+**Upgrading to 0.20.0** removes the `s1` and `s1ops` terminal commands from the Python
+distribution. Python imports (`import s1` and `import s1ops`) still work. Update scripts that
+run the CLI to use the Community image. Earlier Python packages include the old CLI.
 
-Start in **Calibration** to compare confidence with observed accuracy. Then open **Drift** to see
-the model change planted in the demo. Press Ctrl+C in the terminal to stop the server.
-Keep the workbench on a trusted local machine.
+### Workbench and CLI in Docker
+
+From the root of a clean Community checkout, build the image locally. The build downloads
+dependencies. The synthetic workspace needs no model, account, database or API key.
+
+```bash
+docker build -t s1ops-community:0.20.0 .
+docker run --rm -p 127.0.0.1:8765:8765 s1ops-community:0.20.0
+```
+
+Open `http://127.0.0.1:8765/` on the same computer. Explore **Calibration**, **Simulator**,
+**Drift** and **Blind review**. Practice answers reset on reload. Stop the temporary
+workspace with Ctrl+C. Keep the port bound to 127.0.0.1. The app has no sign-in.
+
+### From SDK to first analysis
+
+For the 0.20.0 checkout, use the matching SDK. From the project root on macOS or Linux,
+activate a virtual environment, build the image above and use a fresh data directory.
+
+```bash
+python -m pip install .
+python examples/collect.py s1-data/refunds
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 -v "$PWD/s1-data/refunds:/data:ro" s1ops-community:0.20.0 s1 web --workspace /data --host 0.0.0.0 --port 8765
+```
+
+Open `http://127.0.0.1:8775/`. In **Decision quality**, expect 40 labeled answers
+and 80% raw accuracy. Open **Calibration** to inspect confidence. Run the example
+again in another terminal with the same environment and directory, then press
+**Refresh** to see 80 answers. Each example run generates fresh item IDs.
+
+The temporary demo also offers **Connect a local SDK workspace**. Its copyable
+sample uses fixed IDs so retries keep the same 40 decisions.
+See [Sync a batch and add labels later](https://github.com/memtomem/s1ops/blob/main/docs/PYTHON.md#sync-a-batch-and-add-labels-later).
+
+### Monitor a growing dataset
+
+[Run the live quality monitor](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md)
+to import CSV or JSONL, track new decisions every two seconds and export a CSV or JSON
+report. Use `s1ops.DecisionStore` from the matching SDK for large files and ongoing
+batches. [Explore logs and traces](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md#investigate-one-dataset)
+by dataset, error code and latency. The writable monitor requires an authenticated
+local workspace. [Back up, verify and restore an existing monitor](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md#upgrade-a-local-monitor).
+
+### Keep a workspace
+
+These commands use a dedicated data directory on macOS or Linux. Only mount data you
+want the process to read. The CLI creates a new sample and the Workbench reads it.
+
+```bash
+mkdir -p s1-data
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-data:/data" s1ops-community:0.20.0 s1 demo s1-demo
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8765:8765 -v "$PWD/s1-data:/data:ro" s1ops-community:0.20.0 s1 web --workspace /data/s1-demo --host 0.0.0.0 --port 8765
+```
+
+The server listens on the container interface. Docker publishes the port only on the
+host's loopback address. For real review sheets and project management, follow the
+[authenticated Docker bridge guide](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#authenticated-docker-bridge).
+[Accumulate SDK records and preview optional sharing](https://github.com/memtomem/s1ops/blob/main/docs/SHARING.md).
+Sharing defaults to off. In a configured Workbench, preview six counts and approve
+one report or opt into scheduled updates. Revoke from Overview at any time.
 
 ## Where to go next
 

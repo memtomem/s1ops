@@ -17,10 +17,10 @@ Start at [the documentation index](docs/README.md). Historical design notes in K
 uv sync --all-extras                          # install (extras: langfuse, typesafe)
 uv run pytest                                 # full suite, fully offline, no API keys
 uv run pytest tests/test_drift_runner_and_gate.py::test_runtime_decision_gate_and_cli_web
-uv run s1 demo examples/data                  # seeded demo workspace (new or empty dir only)
-uv run s1 web --workspace examples/data --host 127.0.0.1 --port 8765
-uv run s1 web --workspace examples/data --records examples/data/records_categorical.jsonl --fit examples/data/fits_categorical.json --policy examples/data/policy_categorical.json   # the demo's choice/score files
-uv run s1 web --db projects.db                # every project of a registry (`s1 project`) under /p/<id>/, loopback only; its list adds, renames and removes
+uv run scripts/s1 demo examples/data                  # seeded demo workspace (new or empty dir only)
+uv run scripts/s1 web --workspace examples/data --host 127.0.0.1 --port 8765
+uv run scripts/s1 web --workspace examples/data --records examples/data/records_categorical.jsonl --fit examples/data/fits_categorical.json --policy examples/data/policy_categorical.json   # the demo's choice/score files
+uv run scripts/s1 web --db projects.db                # every project of a registry (`s1 project`) under /p/<id>/, loopback only; its list adds, renames and removes
 ```
 
 The full end-to-end CLI pipeline over the demo workspace (lint → fit → apply → audit → policy tune → slice → labelaudit → compare/judge → drift → probe/gate → export) is spelled out in `docs/CLI.md`; later steps consume `fits.json`/`policy.json` produced by earlier ones.

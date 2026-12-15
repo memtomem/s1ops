@@ -10,7 +10,7 @@ Serves an interactive System 1 LLMOps console on `127.0.0.1`, an Overview and ei
 7. Checkpoints & Training Runs (manifests, `s1-trainrun/1` records, trained items among the records)
 8. Review (answering a blind review sheet from `s1 labelaudit sheet`, given as `s1 web --sheet`)
 
-`GET /api/sheet` is the one response that carries state text, so it answers loopback requests only.
+`GET /api/sheet` is the one response that carries state text, so file-backed sheets require loopback or the authenticated bridge. The container demo serves only a synthetic snapshot.
 """
 
 from __future__ import annotations
@@ -23,11 +23,14 @@ import os
 import re
 import shlex
 import stat
+import sys
 from pathlib import Path
 from collections.abc import Sequence
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
+
+from s1ops.web.bridge import authenticated
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.requests import HTTPConnection
 
@@ -114,6 +117,10 @@ def loopback_request_allowed(request: HTTPConnection) -> bool:
     cannot be told from a local client: the app has no authentication."""
     if request.client is None or request.client.host not in LOOPBACK_CLIENTS:
         return False
+    return _local_authority(request)
+
+
+def _local_authority(request: HTTPConnection) -> bool:
     hosts = request.headers.getlist("host")
     if len(hosts) != 1:
         return False
@@ -189,6 +196,26 @@ def _load_or_400(what: str | Path, fn: Any, *args: Any, **kwargs: Any) -> Any:
         message = f"cannot read: {e.strerror or e}"
     prefix = f"{what}: "
     raise HTTPException(status_code=400, detail=message if message.startswith(prefix) else prefix + message) from None
+
+
+def _record_health(records: list[Record]) -> dict[str, Any]:
+    """Describe one answered group, even before a fit or any labels exist."""
+    labeled = correct = 0
+    durations = []
+    for rec in records:
+        if rec.label is not None:
+            labeled += 1
+            top = max(range(len(rec.probs)), key=rec.probs.__getitem__)
+            correct += int(rec.classes[top] == rec.label)
+        # Legacy files can carry arbitrary metadata. Never return its raw values.
+        ms = rec.raw.get("latency_ms")
+        if type(ms) in (int, float) and 0 <= ms <= sys.float_info.max:
+            durations.append(ms)
+    durations.sort()
+    return {
+        "labeled": labeled, "correct": correct, "measured": len(durations),
+        "p95_ms": durations[(95 * len(durations) - 1) // 100] if durations else None,
+    }
 
 
 def _present(path: Path) -> bool:
@@ -296,6 +323,9 @@ def create_app(
     training_run_paths: Sequence[str | Path] | None = None,
     promotion_paths: Sequence[str | Path] | None = None,
     sheet_path: str | Path | None = None,
+    temporary_demo: bool = False,
+    synthetic_review: bytes | None = None,
+    sharing_config: Path | None = None,
 ) -> FastAPI:
     """Create the s1ops FastAPI application bound to a local workspace.
 
@@ -305,8 +335,7 @@ def create_app(
 
     `sheet_path` is a review sheet from `s1 labelaudit sheet` for the Review view; it is never looked
     for in the workspace, since the sheet holds state text. `GET /api/sheet` answers only loopback
-    requests (`loopback_request_allowed`), but the address the app is served on is the caller's: `s1 web
-    --sheet` refuses any but 127.0.0.1 and localhost."""
+    requests or requests authenticated by the opt-in bridge."""
     named = {"records_path": records_path, "fits_path": fits_path, "policy_path": policy_path, "canary_records_path": canary_records_path}
     for kwarg, path in named.items():
         # `s1 web`'s file flags: /api/overview and the Checkpoints view put the path in a response,
@@ -349,6 +378,8 @@ def create_app(
     def _canary_file() -> Path:
         return _resolve(canary_records_path, "records_canary.jsonl")
 
+    if synthetic_review is not None and (not temporary_demo or sheet_path is not None):
+        raise ValueError("A synthetic review requires an isolated demo without a sheet path")
     sheet_file = Path(sheet_path) if sheet_path is not None else None
 
     def _matching(explicit: Sequence[str | Path] | None, pattern: str) -> list[Path]:
@@ -403,7 +434,15 @@ def create_app(
 
     # No generated API pages: FastAPI's /docs and /redoc load scripts from a CDN, which would run on the
     # workbench's origin, where `/api/sheet` serves state text to a loopback browser.
+    reports = None
+    if sharing_config is not None:
+        from s1ops.web.sharing import Reports
+
+        if temporary_demo:
+            raise ValueError("Sharing is disabled for temporary demos")
+        reports = Reports(sharing_config, rec_file)
     app = FastAPI(
+        lifespan=reports.lifespan if reports else None,
         title="s1ops Workbench",
         description="System 1 Typed Decision Model LLMOps Workbench",
         version=__version__,
@@ -413,6 +452,8 @@ def create_app(
     )
     # Every answer a route writes; `s1 web` also wraps the app in it, which covers a 500 as well.
     app.add_middleware(SecurityHeaders)
+    if reports:
+        app.add_api_route("/api/sharing", reports.endpoint, methods=["POST"])
 
     def _get_records(use_calib: bool = False) -> list[Record]:
         if not _present(rec_file):
@@ -430,7 +471,7 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request) -> Response:
-        return page_response(STATIC_DIR / "index.html", request.headers.get("accept-encoding"), request.headers.get("if-none-match"))
+        return page_response(STATIC_DIR / "index.html", request.headers.get("accept-encoding"), request.headers.get("if-none-match"), sharing=reports is not None)
 
     @app.get("/api/groups")
     def api_groups() -> dict[str, Any]:
@@ -462,12 +503,12 @@ def create_app(
             "records_canary": _canary_file(),
             "policy": _policy_file(),
         }
-        groups_map: dict[GroupKey, int] = {}
+        groups_map: dict[GroupKey, list[Record]] = {}
         calibrated_count = 0
         for r in records:
             if r.model_served is None:
                 continue
-            groups_map[r.key] = groups_map.get(r.key, 0) + 1
+            groups_map.setdefault(r.key, []).append(r)
             if isinstance(r.raw.get("calib"), dict):
                 calibrated_count += 1
 
@@ -476,13 +517,15 @@ def create_app(
                 "question_id": qid,
                 "model_served": model,
                 "primitive": prim,
-                "n_records": count,
+                "n_records": len(rows),
+                **_record_health(rows),
                 "has_fit": (qid, model, prim) in fit_keys,
             }
-            for (qid, model, prim), count in sorted(groups_map.items())
+            for (qid, model, prim), rows in sorted(groups_map.items())
         ]
         present = {name: _present(path) for name, path in optional_files.items()}
         return {
+            **({"temporary_demo": True} if temporary_demo else {}),
             "workspace": str(base),
             "files": {name: str(path) if present[name] else None for name, path in optional_files.items()},
             "missing_files": [path.name for name, path in optional_files.items() if not present[name]],
@@ -974,19 +1017,27 @@ def create_app(
         """The review sheet to answer, as `read_sheet` reads it: its items' state text, the options, and
         the pieces the page joins with the answers into the completed sheet (`SheetForm.fill`). The
         secret key is never read, so nothing here says which items are flags or what they are labeled."""
-        if not loopback_request_allowed(request):
-            raise HTTPException(status_code=403, detail=SHEET_REFUSED, headers=NO_STORE)
-        if sheet_file is None:
-            return JSONResponse({"sheet": None}, headers=NO_STORE)
-        if not _present(sheet_file):
-            raise HTTPException(status_code=400, detail=f"{sheet_file}: not found", headers=NO_STORE)
-        # One read: the hash and the items are of the same bytes.
-        raw = _load_or_400(sheet_file, sheet_file.read_bytes)
-        form = _load_or_400(sheet_file, read_sheet, _load_or_400(sheet_file, _decoded, raw))
+        # Docker forwards a bridge address. Only the in-memory exercise generated at
+        # startup can cross the bridge. Never open a file on this path.
+        if synthetic_review is not None and _local_authority(request):
+            raw = synthetic_review
+            source = Path("demo_review.md")
+        else:
+            if not (authenticated(request.scope) or loopback_request_allowed(request)):
+                raise HTTPException(status_code=403, detail=SHEET_REFUSED, headers=NO_STORE)
+            if sheet_file is None:
+                return JSONResponse({"sheet": None}, headers=NO_STORE)
+            if not _present(sheet_file):
+                raise HTTPException(status_code=400, detail=f"{sheet_file}: not found", headers=NO_STORE)
+            source = sheet_file
+            raw = _load_or_400(source, source.read_bytes)
+        form = _load_or_400(source, read_sheet, _load_or_400(source, _decoded, raw))
         return JSONResponse(
             {
                 "sheet": {
-                    "file_name": sheet_file.name,
+                    **({"temporary_demo": True} if temporary_demo else {}),
+                    **({"memory_only": True} if authenticated(request.scope) else {}),
+                    "file_name": source.name,
                     "sheet_sha256": hashlib.sha256(raw).hexdigest(),
                     "question_id": form.question_id,
                     "header": form.header,

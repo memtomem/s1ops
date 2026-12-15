@@ -1,0 +1,41 @@
+    #sharing-banner:not([hidden]), .sharing-line {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    #sharing-banner {
+      padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--panel); margin: 0 0 16px; font-size: var(--fs-body);
+    }
+    #sharing-badge { padding: 3px 9px; margin-left: 5px; border-radius: 14px; background: var(--accent-soft); color: var(--info-text); font-size: var(--fs-sm); }
+    #sharing-summary, #sharing-dialog { font-size: var(--fs-ui); line-height: 1.55; }
+    #sharing-summary { color: var(--muted); margin-top: 4px; }
+    #sharing-dialog { width: min(580px,94vw); max-height: 92dvh; overflow-y: auto; box-sizing: border-box; padding: clamp(16px,4vw,26px); }
+    #sharing-dialog h2 { margin: 0; font-size: 20px; }
+    .sharing-target, #sharing-live:not([hidden]) {
+      background: var(--panel-alt); border-radius: 10px; padding: 14px; margin: 16px 0;
+      display: grid; gap: 4px; overflow-wrap: anywhere;
+    }
+    .sharing-target small { color: var(--muted); font-weight: 700; letter-spacing: .09em; }
+    #sharing-source { color: var(--muted); }
+    #sharing-options > label { font-weight: 600; }
+    #sharing-frequency { width: 100%; margin: 6px 0 0; min-height: 38px; }
+    #sharing-metrics { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin: 14px 0; }
+    #sharing-metrics span { min-width: 0; border: 1px solid var(--border); border-radius: 9px; padding: 9px; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+    #sharing-metrics strong { display: block; font-variant-numeric: tabular-nums; color: var(--text); font-size: 19px; }
+    .sharing-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 12px; background: var(--accent-soft); border-radius: 9px; }
+    #sharing-consent { margin: 2px 0 0; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+    #sharing-feedback { margin: 12px 0; color: var(--muted); }
+    #sharing-feedback.problem, #sharing-revoke { color: var(--err-text); }
+    #sharing-dialog #sharing-foot { margin: 12px 0 0; font-size: var(--fs-sm); }
+    .sharing-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-weight:600}
+    #sharing-days {width:100%; min-height:38px; margin-top:6px}
+    #sharing-dialog [hidden] {display:none!important}
+    #sharing-dialog details {margin:12px 0}
+    #sharing-dialog summary {cursor:pointer; font-weight:600}
+    #sharing-notice {margin:10px 0;overflow-wrap:anywhere}
+    #sharing-events {overflow-wrap:anywhere; max-height:265px; overflow-y:auto}
+    #sharing-events > div {padding:12px 0; border-bottom:1px solid var(--border)}
+    #sharing-events button {margin-top:6px}
+    @media(max-width:480px) {
+      #sharing-metrics { grid-template-columns: repeat(2,1fr); }
+      #sharing-dialog .tool { white-space: normal; height: auto; min-height: 34px; }
+    }

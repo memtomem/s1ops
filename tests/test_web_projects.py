@@ -661,8 +661,7 @@ let location = {pathname: "/p/3/"};
 })();
 """ % _all_functions(exclude=())
     assert _node(js) == ["/p/3/api/groups", "/api/registry/projects", "/api/groups", "/api/registry/projects"]
-    # Nothing else in the page requests anything, but the one sender of a change to the registry
-    # (`sendJson`: tests/test_web_project_writes.py).
+    # The only other request site is writeJson, shared by registry and sharing actions.
     assert PAGE.count("fetch(") == 2
 
 

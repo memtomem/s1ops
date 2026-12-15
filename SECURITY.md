@@ -33,16 +33,22 @@ s1ops is beta (`0.x`); only the latest published minor receives security fixes.
 
 ### Web workbench (`s1 web`)
 
-- Binds to `127.0.0.1` by default; it has no authentication, so do not expose it on another
-  interface.
-- `GET /api/sheet` (under `s1 web --sheet`), the only response that carries state text, answers
+- The default loopback mode has no authentication. Keep Docker port mappings on 127.0.0.1.
+- [Authenticated bridge mode](docs/WORKBENCH.md#authenticated-docker-bridge) requires a private
+  random key for every request and a matching Origin on writes. Use only on a trusted local
+  host and network. HTTP Basic has no transport encryption. Only mount reviewed directories.
+- [Quality reports](docs/SHARING.md) are opt-in, scoped to one aggregate and destination.
+  Keep the recipient access token separate from Docker login credentials.
+- Outside authenticated bridge mode, `GET /api/sheet` (under `s1 web --sheet`), which carries state text, answers
   only a loopback client that names `127.0.0.1` or `localhost` as its `Host` and sends no proxy
   header (`Forwarded`, `Via`, `X-Real-IP`, `X-Forwarded-*`); `--sheet` refuses any other `--host`.
 - Every server-derived string is escaped before it reaches the page's markup.
 
 ### Network
 
-- s1ops makes no network call except a live `s1 probe` (`--backend systemone` / `openai`), through
+Explicit report delivery uses HTTPS. Plain HTTP is limited to 127.0.0.1 for local tests.
+
+- In addition to explicit sharing, s1ops can run a live `s1 probe` (`--backend systemone` / `openai`), through
   that backend's SDK, to the endpoint configured by `--base-url`, else `TYPESAFE_BASE_URL` /
   `OPENAI_BASE_URL`, else the SDK's own hosted default. The SDK's HTTP client may follow a redirect
   the server answers with. `s1 labelaudit pull` reads a Langfuse response you fetched yourself.

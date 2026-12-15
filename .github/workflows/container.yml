@@ -1,0 +1,68 @@
+name: Publish Community container
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: community-container-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'memtomem/s1ops' && github.repository_id == '1432832980' &&
+      github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: 0.20.0
+      RELEASE_COMMIT: 0d164ee4e00dbacd00889ddc649677b8b0eb78ff
+      IMAGE: ghcr.io/memtomem/s1ops-community
+    steps:
+      # No checkout or build. Only the two independently reviewed release files
+      # can reach the registry. Re-pin both checksums for each new version.
+      - name: Check the published release and download pinned images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq .object.sha)" = "$RELEASE_COMMIT"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq '.draft or .prerelease')" = false
+          for arch in amd64 arm64; do
+            file="s1ops-community-$VERSION-linux-$arch.tar.gz"
+            gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$file"
+          done
+          sha256sum --check --strict <<'SUMS'
+          ee0f9e7e6f05f84ebd3face9a33a4517afab77d1304659553ac851bde67ceb0d  s1ops-community-0.20.0-linux-amd64.tar.gz
+          f602418cf2bf7a600383f34d21726354be98d3f694e26ab1aeabec8819881ff7  s1ops-community-0.20.0-linux-arm64.tar.gz
+          SUMS
+      - name: Verify platforms without running image code
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            docker load -i "s1ops-community-$VERSION-linux-$arch.tar.gz"
+            source="s1ops-community:$VERSION-$arch"
+            test "$(docker image inspect "$source" --format '{{.Os}}/{{.Architecture}}')" = "linux/$arch"
+            docker tag "$source" "$IMAGE:$VERSION-$arch"
+          done
+      - name: Publish and verify the versioned multi-platform manifest
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/publish-config"
+          mkdir -m 700 -p "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          for arch in amd64 arm64; do
+            docker push --platform "linux/$arch" "$IMAGE:$VERSION-$arch"
+          done
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION" --raw |
+            jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'

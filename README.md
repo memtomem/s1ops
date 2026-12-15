@@ -70,7 +70,7 @@ source .venv/bin/activate
 python -m pip install s1ops==0.22.0
 ```
 
-Starting with 0.21.0, pip installs the SDK only. Both `import s1` and
+Starting with 0.20.0, pip installs the SDK only. Both `import s1` and
 `import s1ops` work. Run the `s1` and `s1ops` commands through Docker.
 
 **2. Write 40 synthetic refund predictions and their known labels.**

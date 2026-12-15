@@ -3,7 +3,7 @@
 [Documentation](README.md) / [Repository](../README.md)
 
 Build the [Community image](../README.md#workbench-and-cli-in-docker) and open a shell
-in it. The `s1` and `s1ops` commands are provided by Docker starting in 0.21.0. Your
+in it. The `s1` and `s1ops` commands are provided by Docker starting in 0.20.0. Your
 Python SDK installation is independent of this shell. Mount a fresh scratch directory
 for the walkthrough. Files created under `/data` persist in that directory.
 

@@ -107,7 +107,16 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
                 slug = f"checkout-{n:02}"
                 assert slug+"-30" in page.inner_text("#log-rows")
                 assert page.locator(".call").count() == 1
+            page.select_option("#language", "ko")
+            assert page.locator("h1").inner_text() == "예측 품질"
+            assert page.input_value("#dataset") == "1"
+            assert page.input_value("#search") == "timeout"
+            assert page.input_value("#outcome") == "failed"
+            assert "checkout-00-30" in page.inner_text("#log-rows")
+            assert page.locator("#log-rows button").inner_text() == "트레이스 보기"
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.click("#log-rows button")
+            assert page.locator("#trace-title").inner_text() == "트레이스 상세"
             page.wait_for_selector("#steps li")
             assert "checkout-00-0" in page.inner_text("#steps")
             assert "checkout-01" not in page.inner_text("#steps")
@@ -118,6 +127,7 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
             assert not violations, _describe(violations)
             assert page.eval_on_selector("#trace", "t => t.scrollWidth <= t.clientWidth + 1")
             page.keyboard.press("Escape")
+            page.select_option("#language", "en")
             page.click("#reset-log")
             page.fill("#min-ms", "250")
             page.select_option("#order", "slow")

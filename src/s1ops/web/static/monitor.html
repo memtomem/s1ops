@@ -73,6 +73,11 @@ footer{padding:16px 0;font-size:13px;color:var(--muted)}
   td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px}
   meter{display:none}
 }
+@media(max-width:520px){
+  header .tools{flex:1 0 100%;gap:8px}
+  header button{flex:1}
+  header strong{display:none}
+}
 @media(max-width:440px){
   header strong{display:none}
   header button,main>.row .tools>*{padding-inline:8px}
@@ -104,10 +109,12 @@ select,.filters input{font:inherit;padding:8px 10px;color:var(--fg);background:v
   .filters label{display:flex;flex-direction:column;justify-content:flex-end}
   #dataset{min-width:0;max-width:calc(100% - 72px);flex:1}
 }
+html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
+#language{width:auto;min-height:36px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px}
 </style>
 </head>
 <body>
-<header><div><span id="brand">s1ops</span><strong>Workbench</strong><span class="muted">/ Local monitor</span><span id="state" class="push">Connecting</span><button id="pause">Pause</button><button id="refresh">Refresh</button></div></header>
+<header><div><span id="brand">s1ops</span><strong>Workbench</strong><span class="muted">/ Local monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
 <main>
 <div class="row">
 <div><h1>Decision quality</h1><p id="updated">Reading local store…</p></div>
@@ -178,6 +185,182 @@ select,.filters input{font:inherit;padding:8px 10px;color:var(--fg);background:v
 <script>
 "use strict";
 const el = id => document.getElementById(id);
+
+// Only authored interface labels enter this dictionary. Dataset names, trace
+// values, errors and uploaded content stay opaque even if they match a label.
+const korean={
+  "/ Local monitor": "/ 로컬 모니터",
+  "Connecting": "연결 중",
+  "Pause": "일시 정지",
+  "Refresh": "새로고침",
+  "Decision quality": "예측 품질",
+  "Reading local store…": "로컬 저장소 읽는 중…",
+  "Import file": "파일 가져오기",
+  "Export CSV": "CSV 내보내기",
+  "Export JSON": "JSON 내보내기",
+  "Dataset": "데이터셋",
+  "All datasets": "모든 데이터셋",
+  "Previous datasets": "이전 데이터셋",
+  "More datasets": "다음 데이터셋",
+  "Explore logs": "로그 탐색",
+  "Select a dataset to investigate calls and traces.": "데이터셋을 선택하면 호출과 트레이스를 확인할 수 있습니다.",
+  "Decision logs": "예측 로그",
+  "Close logs": "로그 닫기",
+  "Search calls": "호출 검색",
+  "ID, model, error or trace": "ID, 모델, 오류 또는 트레이스",
+  "Outcome": "결과",
+  "All calls": "모든 호출",
+  "Failures only": "실패만",
+  "Minimum latency (ms)": "최소 지연 시간 (ms)",
+  "Any": "제한 없음",
+  "Order": "정렬",
+  "Newest first": "최신순",
+  "Slowest first": "느린 순",
+  "Search": "검색",
+  "Reset": "초기화",
+  "Search again to include later calls.": "새 호출을 포함하려면 다시 검색하세요.",
+  "Previous calls": "이전 호출",
+  "Next calls": "다음 호출",
+  "Trace details": "트레이스 상세",
+  "Close": "닫기",
+  "Previous steps": "이전 단계",
+  "Next steps": "다음 단계",
+  "Attempts": "시도",
+  "All models": "모든 모델",
+  "Answered": "응답",
+  "Served predictions": "모델이 반환한 예측",
+  "Failed": "실패",
+  "Of all attempts": "전체 시도 기준",
+  "Label coverage": "정답 보유율",
+  "Of answered calls": "응답한 호출 기준",
+  "Incoming decisions": "새 예측",
+  "New attempts between checks in this tab": "이 탭에서 확인 사이에 추가된 시도",
+  "Awaiting first check": "첫 확인 대기 중",
+  "Last 30 checks": "최근 30회",
+  "Model performance": "모델 성능",
+  "Raw predictions · grouped by model, question and primitive": "보정 전 예측 · 모델, 질문, 예측 방식별",
+  "Start with a CSV or JSONL file": "CSV 또는 JSONL 파일로 시작하세요",
+  "Or write decisions to this directory with the Python SDK.": "Python SDK로 이 폴더에 예측을 기록할 수도 있습니다.",
+  "Download sample CSV": "예제 CSV 다운로드",
+  "Group metrics": "그룹별 지표",
+  "Model / question": "모델 / 질문",
+  "Labeled": "정답 있음",
+  "Accuracy": "정확도",
+  "Latency p95": "지연 시간 p95",
+  "Previous": "이전",
+  "Next": "다음",
+  "Accuracy uses labeled answers. Latency uses measured answers. Reports include all groups and their identifiers. Individual records stay in this workspace.": "정확도는 정답이 있는 응답, 지연 시간은 측정한 응답을 사용합니다. 보고서에는 모든 그룹과 식별자가 포함됩니다. 개별 기록은 이 작업 공간에 남습니다.",
+  "Import decisions": "예측 가져오기",
+  "Choose a UTF-8 CSV or JSONL file up to 64 MiB. Only import data approved for this local store.": "최대 64 MiB의 UTF-8 CSV 또는 JSONL 파일을 선택하세요. 이 로컬 저장소에서 사용을 승인한 데이터만 가져오세요.",
+  "Decision file": "예측 파일",
+  "File format and limits": "파일 형식 및 제한",
+  "CSV requires item_id, question_id and model_served. For binary predictions include p and optionally label (true or false) and latency_ms. JSONL accepts one SDK build_record row per line.": "CSV에는 item_id, question_id, model_served가 필요합니다. 이진 예측은 p를 포함하고 선택적으로 label(true 또는 false)과 latency_ms를 추가하세요. JSONL은 SDK build_record 기록을 한 줄에 하나씩 사용합니다.",
+  "For larger files run DecisionStore.import_file in Python. Use an opaque ID for each attempt.": "큰 파일은 Python에서 DecisionStore.import_file을 실행하세요. 시도마다 익명 ID를 사용하세요.",
+  "Exact retries are skipped. Missing labels can be filled. Any conflicting or invalid row cancels the entire batch.": "같은 기록은 건너뛰며 누락된 정답을 채울 수 있습니다. 충돌하거나 잘못된 행이 하나라도 있으면 전체 배치를 취소합니다.",
+  "Cancel": "취소",
+  "Dataset list unavailable. Press Refresh to retry.": "데이터셋 목록을 불러오지 못했습니다. 새로고침하세요.",
+  "Choose one dataset above to open its logs.": "데이터셋 하나를 선택하면 로그를 열 수 있습니다.",
+  "Metrics, logs, imports and exports are limited to this dataset.": "지표, 로그, 가져오기와 내보내기에 선택한 데이터셋만 사용합니다.",
+  "Loading selection…": "선택 항목 불러오는 중…",
+  "Reading calls…": "호출 읽는 중…",
+  "No matching calls. Try resetting the filters.": "일치하는 호출이 없습니다. 필터를 초기화하세요.",
+  "View trace": "트레이스 보기",
+  "View call": "호출 보기",
+  "Unable to load calls. Try Search again.": "호출을 불러올 수 없습니다. 다시 검색하세요.",
+  "Reading steps…": "단계 읽는 중…",
+  "Call details": "호출 상세",
+  "Standalone call": "단일 호출",
+  " calls · ": "건 · 실패 ",
+  " failed · In ingestion order": "건 · 수집 순서",
+  "Requested ": "요청 모델 ",
+  " · Served ": " · 응답 모델 ",
+  "Prediction ": "예측 ",
+  " · Confidence ": " · 신뢰도 ",
+  " · Label ": " · 정답 ",
+  "Cannot load this call in the selected dataset.": "선택한 데이터셋에서 이 호출을 불러올 수 없습니다.",
+  " of attempts": " (전체 시도 기준)",
+  " awaiting labels": "건 정답 대기",
+  " group": "개 그룹",
+  " groups": "개 그룹",
+  "Last write ": "마지막 기록 ",
+  " · Revision ": " · 버전 ",
+  "Waiting for the first batch": "첫 배치 대기 중",
+  "All attempts failed. Check the requested model and error codes.": "모든 시도가 실패했습니다. 요청 모델과 오류 코드를 확인하세요.",
+  " of ": " / ",
+  "Raw accuracy": "보정 전 정확도",
+  " measured": "건 측정",
+  " new attempts": "건 추가",
+  "Last ": "최근 ",
+  " check": "회 확인",
+  " checks": "회 확인",
+  " · Peak +": " · 최대 +",
+  "Checked ": "확인 시각 ",
+  " since last check": "건 증가",
+  "Baseline recorded": "기준 데이터 기록 완료",
+  "Live · 2s": "실시간 · 2초",
+  "Paused": "일시 정지",
+  "Offline": "오프라인",
+  "Cannot refresh. Showing the last successful check. Verify the local server and sign-in.": "새로고침 실패. 마지막으로 확인한 결과입니다. 로컬 서버와 로그인 상태를 확인하세요.",
+  "Resume": "재개",
+  "Every row must belong to ": "모든 행이 다음 데이터셋에 속해야 합니다. ",
+  "Each record uses its own dataset. Omitted CSV datasets use default.": "각 기록의 데이터셋을 사용합니다. CSV에 데이터셋을 생략하면 default를 사용합니다.",
+  "Ready to import.": "가져올 준비가 됐습니다.",
+  "Choose a non-empty CSV or JSONL up to 64 MiB.": "비어 있지 않은 64 MiB 이하 CSV 또는 JSONL을 선택하세요.",
+  "Validating and importing…": "검증 및 가져오는 중…",
+  "Import failed.": "가져오기 실패.",
+  " added · ": "건 추가 · 정답 ",
+  " labels filled · ": "건 보완 · ",
+  " unchanged": "건 유지",
+  "Connection interrupted. Refresh to check the result. Replaying the file is safe.": "연결이 끊겼습니다. 새로고침해 확인하세요. 같은 파일을 다시 가져와도 됩니다.",
+  " calls": "건",
+  "(unnamed)": "(이름 없음)",
+  "unknown": "미확인",
+  "Language": "언어"
+};
+const tr=key=>language==="ko" && Object.hasOwn(korean,key)?korean[key]:key;
+const explicit=new URLSearchParams(location.search).get("lang");
+let language=explicit;
+if(explicit===null){
+  try{language=localStorage.getItem("s1ops:v1:language");}catch{}
+}
+const labels=[], messages=new Map();
+let paintLogs=null, redrawActivity=null;
+function setCopy(id,format){
+  messages.set(id,format);
+  el(id).textContent=format();
+}
+const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+while(walker.nextNode()){
+  const n=walker.currentNode;
+  if(n.parentElement.tagName==="SCRIPT")continue;
+  const original=n.data,key=original.trim();
+  if(Object.hasOwn(korean,key))labels.push(()=>{n.data=original.replace(key,tr(key));});
+}
+for(const attr of ["aria-label","placeholder","title"]){
+  for(const n of document.querySelectorAll("["+attr+"]")){
+    const key=n.getAttribute(attr);
+    labels.push(()=>n.setAttribute(attr,tr(key)));
+  }
+}
+function localize(lang){
+  language=document.documentElement.lang=el("language").value=lang==="ko"?"ko":"en";
+  document.title=language==="ko"?"실시간 예측 품질 · s1ops Workbench":"Live quality · s1ops Workbench";
+  for(const label of labels)label();
+}
+localize(language);
+el("language").onchange=()=>{
+  localize(el("language").value);
+  try{localStorage.setItem("s1ops:v1:language",language);}catch{}
+  const url=new URL(location.href);
+  url.searchParams.set("lang",language);
+  history.replaceState(history.state,"",url);
+  el("dataset").options[0].text=tr("All datasets");
+  el("pause").textContent=tr(active?"Pause":"Resume");
+  if(status.key)el("state").textContent=tr(status.key);
+  for(const [id,format] of messages)el(id).textContent=format();
+  if(current){draw(current);redrawActivity?.();}
+  paintLogs?.();
+};
 const count = n => n.toLocaleString("en-US");
 const rate = (a,b) => b ? (100*a/b).toFixed(1)+"%" : "—";
 let page=0, current=null, active=true, busy=false, pending=false, uploading=false, timer;
@@ -197,8 +380,8 @@ async function catalog(offset=0){
     const data=await getPage("datasets?offset="+offset);
     if(seq!==catalogSeq)return;
     const chosen=scope(), select=el("dataset");
-    const options=[new Option("All datasets","")];
-    for(const ds of data.items)options.push(new Option((ds.name??"(unnamed)")+" · #"+ds.id,ds.id));
+    const options=[new Option(tr("All datasets"),"")];
+    for(const ds of data.items)options.push(new Option((ds.name??tr("(unnamed)"))+" · #"+ds.id,ds.id));
     if(chosen && !options.some(o=>o.value===chosen))options.push(new Option(select.selectedOptions[0].text,chosen));
     select.replaceChildren(...options);
     select.value=chosen;
@@ -206,7 +389,7 @@ async function catalog(offset=0){
     el("ds-back").hidden=!offset;
     el("ds-more").hidden=!data.more;
   }catch{
-    if(seq===catalogSeq)el("scope-note").textContent="Dataset list unavailable. Press Refresh to retry.";
+    if(seq===catalogSeq)setCopy("scope-note",()=>tr("Dataset list unavailable. Press Refresh to retry."));
   }
 }
 el("ds-back").onclick=()=>catalog(Math.max(0,catalogOffset-100));
@@ -218,9 +401,10 @@ function clearLogs(){
   el("steps").replaceChildren();
   el("trace-summary").textContent="";
   el("log-rows").replaceChildren();
-  el("log-status").textContent="";
+  setCopy("log-status",()=>"");
   for(const id of ["search","outcome","min-ms"])el(id).value="";
   el("order").value="new";
+  paintLogs=null;
   snapshot=logQuery=selectedCall=null;
 }
 function toggleLogs(open){
@@ -231,7 +415,7 @@ function toggleLogs(open){
 }
 el("inspect").onclick=()=>{
   if(!scope()){
-    el("scope-note").textContent="Choose one dataset above to open its logs.";
+    setCopy("scope-note",()=>tr("Choose one dataset above to open its logs."));
     el("dataset").focus();
     return;
   }
@@ -245,12 +429,12 @@ el("dataset").onchange=()=>{
   el("calls").hidden=!open;
   el("inspect").setAttribute("aria-expanded",String(open));
   if(open)searchCalls();
-  el("scope-note").textContent=scope()?"Metrics, logs, imports and exports are limited to this dataset.":"Select a dataset to investigate calls and traces.";
+  setCopy("scope-note",()=>scope()?tr("Metrics, logs, imports and exports are limited to this dataset."):tr("Select a dataset to investigate calls and traces."));
   for(const a of document.querySelectorAll("a[download]"))a.search=suffix();
   el("overview").hidden=true;
   el("rows").replaceChildren();
-  el("result").textContent=el("error").textContent="";
-  el("updated").textContent="Loading selection…";
+  setCopy("result",()=>"");setCopy("error",()=>"");
+  setCopy("updated",()=>tr("Loading selection…"));
   page=0;current=null;samples.length=0;
   check(0,true);
 };
@@ -273,31 +457,36 @@ async function searchCalls(offset=null){
   const params=new URLSearchParams(logQuery);
   params.set("offset",offset);
   if(snapshot!==null)params.set("through",snapshot);
+  paintLogs=null;
   const list=el("log-rows");
   list.replaceChildren();
-  el("log-status").textContent="Reading calls…";
+  setCopy("log-status",()=>tr("Reading calls…"));
   el("log-prev").disabled=el("log-next").disabled=true;
   try{
     const data=await getPage("logs?"+params);
     if(seq!==logSeq)return;
     snapshot=data.through;
-    el("log-status").textContent=data.total?(offset+1)+"–"+(offset+data.rows.length)+" of "+count(data.total)+" calls":"No matching calls. Try resetting the filters.";
-    for(const r of data.rows){
-      const row=node("div","","call");
-      const item=node("div",r.item_id);
-      item.append(node("small",r.model+(r.trace_id?" · "+r.trace_id:"")));
-      const action=node("button",r.trace_id?"View trace":"View call");
-      action.onclick=()=>openTrace(r.id);
-      row.append(item,node("span",r.error_code||"Answered",r.error_code?"warn":""),
-                 node("span",r.latency===null?"—":count(r.latency)+" ms"),action);
-      list.append(row);
-    }
+    setCopy("log-status",()=>data.total?(offset+1)+"–"+(offset+data.rows.length)+tr(" of ")+count(data.total)+tr(" calls"):tr("No matching calls. Try resetting the filters."));
+    paintLogs=()=>{
+      list.replaceChildren();
+      for(const r of data.rows){
+        const row=node("div","","call");
+        const item=node("div",r.item_id);
+        item.append(node("small",r.model+(r.trace_id?" · "+r.trace_id:"")));
+        const action=node("button",r.trace_id?tr("View trace"):tr("View call"));
+        action.onclick=()=>openTrace(r.id);
+        row.append(item,node("span",r.error_code||tr("Answered"),r.error_code?"warn":""),
+                   node("span",r.latency===null?"—":count(r.latency)+" ms"),action);
+        list.append(row);
+      }
+    };
+    paintLogs();
     el("log-prev").disabled=!offset;
     el("log-next").disabled=offset+25>=data.total;
     el("log-prev").onclick=()=>searchCalls(offset-25);
     el("log-next").onclick=()=>searchCalls(offset+25);
   }catch{
-    if(seq===logSeq)el("log-status").textContent="Unable to load calls. Try Search again.";
+    if(seq===logSeq)setCopy("log-status",()=>tr("Unable to load calls. Try Search again."));
   }
 }
 el("apply").onclick=()=>searchCalls();
@@ -310,20 +499,20 @@ async function openTrace(id,offset=0){
   selectedCall=id;
   el("steps").replaceChildren();
   el("trace-prev").disabled=el("trace-next").disabled=true;
-  el("trace-summary").textContent="Reading steps…";
+  el("trace-summary").textContent=tr("Reading steps…");
   if(!el("trace").open)el("trace").showModal();
   try{
     const data=await getPage("trace/"+id+suffix()+"&offset="+offset);
     if(seq!==traceSeq)return;
-    el("trace-title").textContent=data.trace_id?"Trace details":"Call details";
-    el("trace-summary").textContent=(data.trace_id||"Standalone call")+" · "+data.total+" calls · "+data.failed+" failed · In ingestion order";
+    el("trace-title").textContent=data.trace_id?tr("Trace details"):tr("Call details");
+    el("trace-summary").textContent=(data.trace_id||tr("Standalone call"))+" · "+data.total+tr(" calls · ")+data.failed+tr(" failed · In ingestion order");
     el("steps").start=offset+1;
     for(const r of data.steps){
       const step=node("li","",r.id===selectedCall?"selected":"");
       step.append(node("strong",r.item_id+" · "+r.question_id),
-        node("p","Requested "+r.model_requested+" · Served "+(r.model_served??"—")));
-      const answer=r.p!==undefined?"p = "+r.p:"Prediction "+(r.choice??r.score)+" · Confidence "+r.confidence;
-      step.append(node("p",r.error_code||answer+" · Label "+(r.label??"unknown")+
+        node("p",tr("Requested ")+r.model_requested+tr(" · Served ")+(r.model_served??"—")));
+      const answer=r.p!==undefined?"p = "+r.p:tr("Prediction ")+(r.choice??r.score)+tr(" · Confidence ")+r.confidence;
+      step.append(node("p",r.error_code||answer+tr(" · Label ")+(r.label??tr("unknown"))+
         (r.latency_ms!==undefined?" · "+count(r.latency_ms)+" ms":""),r.error_code?"warn":""));
       el("steps").append(step);
     }
@@ -332,7 +521,7 @@ async function openTrace(id,offset=0){
     el("trace-prev").onclick=()=>openTrace(id,offset-25);
     el("trace-next").onclick=()=>openTrace(id,offset+25);
   }catch{
-    if(seq===traceSeq)el("trace-summary").textContent="Cannot load this call in the selected dataset.";
+    if(seq===traceSeq)el("trace-summary").textContent=tr("Cannot load this call in the selected dataset.");
   }
 }
 
@@ -342,23 +531,23 @@ function draw(data){
   el("answered").textContent=count(answered);
   el("failed").textContent=count(data.failed);
   el("failed").className=data.failed?"warn":"";
-  el("failrate").textContent=rate(data.failed,data.attempted)+" of attempts";
+  el("failrate").textContent=rate(data.failed,data.attempted)+tr(" of attempts");
   el("coverage").textContent=rate(data.labeled,answered);
-  el("waiting").textContent=count(answered-data.labeled)+" awaiting labels";
-  el("groups").textContent=count(data.groups_count)+(data.groups_count===1?" group":" groups");
-  el("updated").textContent=data.updated_at?"Last write "+new Date(data.updated_at).toLocaleString()+" · Revision "+data.revision:"Waiting for the first batch";
+  el("waiting").textContent=count(answered-data.labeled)+tr(" awaiting labels");
+  el("groups").textContent=count(data.groups_count)+(data.groups_count===1?tr(" group"):tr(" groups"));
+  el("updated").textContent=data.updated_at?tr("Last write ")+new Date(data.updated_at).toLocaleString()+tr(" · Revision ")+data.revision:tr("Waiting for the first batch");
   el("empty").hidden=!!data.groups_count;
-  el("empty").querySelector("strong").textContent=data.failed?"All attempts failed. Check the requested model and error codes.":"Start with a CSV or JSONL file";
+  el("empty").querySelector("strong").textContent=data.failed?tr("All attempts failed. Check the requested model and error codes."):tr("Start with a CSV or JSONL file");
   el("table").hidden=!data.groups_count;
   el("pager").hidden=!data.groups_count;
-  el("range").textContent=(page*25+1)+"–"+(page*25+data.groups.length)+" of "+count(data.groups_count)+" groups";
+  el("range").textContent=(page*25+1)+"–"+(page*25+data.groups.length)+tr(" of ")+count(data.groups_count)+tr(" groups");
   el("rows").replaceChildren();
   for(const g of data.groups){
     const row=el("rows").insertRow();
     const name=row.insertCell();
     name.textContent=g.model_served;
     const sub=document.createElement("small");
-    sub.textContent=g.question_id+" · "+g.primitive+("dataset" in g?" · "+(g.dataset??"(unnamed)"):"");
+    sub.textContent=g.question_id+" · "+g.primitive+("dataset" in g?" · "+(g.dataset??tr("(unnamed)")):"");
     name.append(sub);
     row.insertCell().textContent=count(g.answered);
     row.insertCell().textContent=count(g.labeled);
@@ -366,14 +555,14 @@ function draw(data){
     if(g.accuracy!==null){
       const meter=document.createElement("meter");
       meter.value=g.accuracy;
-      meter.setAttribute("aria-label","Raw accuracy");
+      meter.setAttribute("aria-label",tr("Raw accuracy"));
       accuracy.append(meter);
     }
     accuracy.append(rate(g.correct,g.labeled));
     const latency=row.insertCell();
     latency.textContent=g.p95_ms===null?"—":count(g.p95_ms)+" ms";
     const measured=document.createElement("small");
-    measured.textContent=count(g.measured)+" measured";
+    measured.textContent=count(g.measured)+tr(" measured");
     latency.append(measured);
     row.setAttribute("role","row");
     for(const cell of row.cells){
@@ -386,22 +575,27 @@ function plot(data){
   const delta=current?data.attempted-current.attempted:0;
   samples.push(Math.max(0,delta));
   if(samples.length>30)samples.shift();
-  const max=Math.max(...samples,1);
-  const chart=el("activity");
-  chart.replaceChildren();
-  for(const value of Array(30-samples.length).fill(0).concat(samples)){
-    const bar=document.createElement("span");
-    bar.style.height=(100*value/max)+"%";
-    bar.className=value?"":"zero";
-    bar.title=count(value)+" new attempts";
-    chart.append(bar);
-  }
-  el("history").textContent="Last "+samples.length+(samples.length===1?" check":" checks")+" · Peak +"+count(Math.max(...samples));
-  el("last").textContent="Checked "+new Date().toLocaleTimeString();
-  el("delta").textContent=current?"+"+count(delta)+" since last check":"Baseline recorded";
+  const checked=new Date(), baseline=!current;
+  redrawActivity=()=>{
+    const max=Math.max(...samples,1);
+    const chart=el("activity");
+    chart.replaceChildren();
+    for(const value of Array(30-samples.length).fill(0).concat(samples)){
+      const bar=document.createElement("span");
+      bar.style.height=(100*value/max)+"%";
+      bar.className=value?"":"zero";
+      bar.title=count(value)+tr(" new attempts");
+      chart.append(bar);
+    }
+    el("history").textContent=tr("Last ")+samples.length+(samples.length===1?tr(" check"):tr(" checks"))+tr(" · Peak +")+count(Math.max(...samples));
+    el("last").textContent=tr("Checked ")+checked.toLocaleTimeString(language==="ko"?"ko-KR":"en-US");
+    el("delta").textContent=!baseline?"+"+count(delta)+tr(" since last check"):tr("Baseline recorded");
+  };
+  redrawActivity();
 }
 function status(text,style=""){
-  el("state").textContent=text;
+  status.key=text;
+  el("state").textContent=tr(text);
   el("state").className="push "+style;
 }
 function schedule(){
@@ -429,12 +623,12 @@ async function check(target=page,force=false){
     }
     plot(data);
     current=data;
-    el("error").textContent="";
+    setCopy("error",()=>"");
     if(active)status("Live · 2s");else status("Paused","idle");
   }catch{
     if(ticket!==generation)return;
     status("Offline","warn");
-    el("error").textContent="Cannot refresh. Showing the last successful check. Verify the local server and sign-in.";
+    setCopy("error",()=>tr("Cannot refresh. Showing the last successful check. Verify the local server and sign-in."));
   }finally{
     busy=false;
     el("prev").disabled=page===0;
@@ -447,7 +641,7 @@ el("next").onclick=()=>check(page+1);
 el("refresh").onclick=()=>check(page,true);
 el("pause").onclick=()=>{
   active=!active;
-  el("pause").textContent=active?"Pause":"Resume";
+  el("pause").textContent=active?tr("Pause"):tr("Resume");
   clearTimeout(timer);
   if(active)check(page,true);else status("Paused","idle");
 };
@@ -469,7 +663,7 @@ el("open").onclick=()=>{
   file.value="";
   el("message").textContent="";
   el("submit").disabled=true;
-  el("target").textContent=scope()?"Every row must belong to "+el("dataset").selectedOptions[0].text+".":"Each record uses its own dataset. Omitted CSV datasets use default.";
+  el("target").textContent=scope()?tr("Every row must belong to ")+el("dataset").selectedOptions[0].text+".":tr("Each record uses its own dataset. Omitted CSV datasets use default.");
   dialog.showModal();
 };
 el("close").onclick=()=>dialog.close();
@@ -477,7 +671,7 @@ dialog.oncancel=e=>{if(uploading)e.preventDefault();};
 file.onchange=()=>{
   const f=file.files[0];
   const ok=f && /\.(csv|jsonl)$/i.test(f.name) && f.size>0 && f.size<=64*1024*1024;
-  el("message").textContent=ok?"Ready to import.":"Choose a non-empty CSV or JSONL up to 64 MiB.";
+  el("message").textContent=ok?tr("Ready to import."):tr("Choose a non-empty CSV or JSONL up to 64 MiB.");
   el("submit").disabled=!ok;
 };
 el("submit").onclick=async ()=>{
@@ -485,22 +679,22 @@ el("submit").onclick=async ()=>{
   if(!f || uploading)return;
   uploading=true;
   el("submit").disabled=el("close").disabled=file.disabled=true;
-  el("message").textContent="Validating and importing…";
-  el("result").textContent="";
+  el("message").textContent=tr("Validating and importing…");
+  setCopy("result",()=>"");
   try{
     const response=await fetch("/api/monitor/import/"+f.name.split(".").pop().toLowerCase()+suffix(),{
       method:"POST",headers:{"Content-Type":"application/octet-stream"},body:f
     });
     const data=await response.json();
     if(!response.ok){
-      el("message").textContent=typeof data.detail==="string"?data.detail:"Import failed.";
+      el("message").textContent=typeof data.detail==="string"?data.detail:tr("Import failed.");
       return;
     }
     dialog.close();
-    el("result").textContent=count(data.inserted)+" added · "+count(data.labels_filled)+" labels filled · "+count(data.unchanged)+" unchanged";
+    setCopy("result",()=>count(data.inserted)+tr(" added · ")+count(data.labels_filled)+tr(" labels filled · ")+count(data.unchanged)+tr(" unchanged"));
     check(page,true);
   }catch{
-    el("message").textContent="Connection interrupted. Refresh to check the result. Replaying the file is safe.";
+    el("message").textContent=tr("Connection interrupted. Refresh to check the result. Replaying the file is safe.");
   }finally{
     uploading=false;
     el("submit").disabled=el("close").disabled=file.disabled=false;

@@ -2,6 +2,19 @@
 
 [Documentation](README.md) / [Repository](../README.md)
 
+## Language / 언어
+
+Choose **English** or **한국어** in the Workbench header. The choice stays in this browser
+when storage is available. To share a view in a specific language, put `?lang=ko` or
+`?lang=en` before its hash, for example `/?lang=ko#/policy`. An explicit link takes
+precedence over the saved choice. The default is English.
+
+상단에서 **한국어**를 선택하세요. 언어를 바꿔도 현재 탭과 검토 답변이 유지됩니다.
+모델 이름, 질문, 서버 진단 원문과 실행 명령은 원래 표기를 유지합니다.
+[한국어 데모](https://memtomem.github.io/s1ops/?lang=ko)의 자동 분류, 신뢰도 보정,
+드리프트를 설치형의 **자동 분류 시뮬레이터**, **신뢰도 보정 및 잡음 기준**,
+**드리프트 및 카나리 모니터**에서 더 자세히 분석할 수 있습니다.
+
 ## Try the browser demo
 
 [Launch the Community demo](https://memtomem.github.io/s1ops/) or open [the standalone HTML file](../demo/index.html)

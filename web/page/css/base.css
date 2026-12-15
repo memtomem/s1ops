@@ -923,3 +923,10 @@
       text-align: center;
       line-height: 1.5;
     }
+
+    html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
+    #language { width: auto; min-height: 34px; padding: 5px 6px; font: inherit; font-size: var(--fs-ui); }
+    @media (max-width: 560px) {
+      #language { order: 1; }
+      .meta-bar { flex: 1 1 150px; }
+    }

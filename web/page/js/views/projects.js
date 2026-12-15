@@ -3,15 +3,15 @@
     // An id is a decimal string: shown, sorted (the kit's natural order) and passed on as text.
     function projectsTable(d) {
       return {
-        spec: {id: "projects:all", caption: "Registered projects", file: "projects", columns: [
+        spec: {id: "projects:all", caption: uiText("Registered projects", "등록된 프로젝트"), file: "projects", columns: [
           {key: "id", name: "ID", kind: "text"},
-          {key: "open", name: "Open", kind: "button", act: "project-open", text: "Open", labelKey: "name", data: {id: "id"}},
+          {key: "open", name: uiText("Open", "열기"), kind: "button", act: "project-open", text: uiText("Open", "열기"), labelKey: "name", data: {id: "id"}},
           // Named by the slug, which no two projects share (a display name may be given twice).
-          {key: "rename", name: "Rename", kind: "button", act: "project-rename-open", text: "Rename", labelKey: "slug", data: {id: "id"}},
-          {key: "remove", name: "Remove", kind: "button", act: "project-remove-open", variant: "danger-quiet", text: "Remove", labelKey: "slug", data: {id: "id"}},
-          {key: "name", name: "Name", kind: "text"},
-          {key: "slug", name: "Slug", kind: "text"},
-          {key: "workspace_path", name: "Workspace directory", kind: "text", wide: true, mono: true},
+          {key: "rename", name: uiText("Rename", "이름 변경"), kind: "button", act: "project-rename-open", text: uiText("Rename", "이름 변경"), labelKey: "slug", data: {id: "id"}},
+          {key: "remove", name: uiText("Remove", "등록 해제"), kind: "button", act: "project-remove-open", variant: "danger-quiet", text: uiText("Remove", "등록 해제"), labelKey: "slug", data: {id: "id"}},
+          {key: "name", name: uiText("Name", "이름"), kind: "text"},
+          {key: "slug", name: uiText("Slug", "슬러그"), kind: "text"},
+          {key: "workspace_path", name: uiText("Workspace directory", "작업 공간 폴더"), kind: "text", wide: true, mono: true},
         ]},
         rows: Array.isArray(d.projects) ? d.projects : [],
       };
@@ -27,13 +27,13 @@
       const o = opts || {};
       const t = projectsTable(d || {});
       const file = d && d.registry && typeof d.registry.path === "string" ? d.registry.path : null;
-      const where = file === null ? "" : ` Registry file: <code>${esc(file)}</code>.`;
-      const how = "Register a workspace directory with the form above, or with <code>s1 project add SLUG --workspace DIR --db FILE</code>, then Refresh.";
+      const where = file === null ? "" : `${uiText(" Registry file: ", " 레지스트리 파일 ")}<code>${esc(file)}</code>.`;
+      const how = `${uiText("Register a workspace directory with the form above, or with ", "위 양식이나 다음 명령으로 폴더를 등록하세요. ")}<code>s1 project add SLUG --workspace DIR --db FILE</code>${uiText(", then Refresh.", ". 이후 새로고침하세요.")}`;
       if (!t.rows.length) {
-        return `<div class="card state-card"><strong>No project is registered.</strong> ${how}${where}</div>`;
+        return `<div class="card state-card"><strong>${uiText("No project is registered.", "등록된 프로젝트가 없습니다.")}</strong> ${how}${where}</div>`;
       }
-      return `<div class="card"><h3>Projects of this registry</h3>
-        <div class="sub">Open shows a project's workbench: its own workspace directory, read on every request. Rename changes the display name only; Remove takes the registration out and leaves the directory. ${how}${where}</div>
+      return `<div class="card"><h3>${uiText("Projects of this registry", "프로젝트 목록")}</h3>
+        <div class="sub">${uiText("Open shows a project's workbench: its own workspace directory, read on every request. Rename changes the display name only; Remove takes the registration out and leaves the directory. {0}{1}", "열기를 누르면 요청마다 해당 폴더를 읽습니다. 이름 변경은 표시 이름만 바꾸며 등록 해제 후에도 폴더는 남습니다. {0}{1}", how, where)}</div>
         ${tableHtml(t.spec, t.rows, o.tstate)}</div>`;
     }
 
@@ -66,10 +66,10 @@
 
     // What a change did, from the project the server answered with. Text for `textContent`.
     function projectResultText(act, project) {
-      const who = "project #" + project.id + ": " + project.name + " (" + project.slug + ")";
-      if (act === "project-add") return "Added " + who + ".";
-      if (act === "project-rename") return "Renamed " + who + ".";
-      return "Removed " + who + " from the registry. The workspace directory stays: " + project.workspace_path;
+      const who = uiText("project #", "프로젝트 #") + project.id + ": " + project.name + " (" + project.slug + ")";
+      if (act === "project-add") return uiText("Added ", "등록 완료 ") + who + ".";
+      if (act === "project-rename") return uiText("Renamed ", "이름 변경 완료 ") + who + ".";
+      return uiText("Removed ", "등록 해제 완료 ") + who + uiText(" from the registry. The workspace directory stays: ", " . 작업 공간 폴더는 유지됩니다 ") + project.workspace_path;
     }
 
     // A change that did not succeed: `refused` when the server said why with a 4xx or a 503 (it
@@ -82,8 +82,8 @@
     }
 
     function projectFailureText(err) {
-      if (projectOutcome(err) === "refused") return "Nothing was changed: " + err.detail;
-      return "No usable answer from the server: the registry may or may not have been changed. Refresh to see it before trying again.";
+      if (projectOutcome(err) === "refused") return uiText("Nothing was changed: ", "변경 사항 없음 ") + err.detail;
+      return uiText("No usable answer from the server: the registry may or may not have been changed. Refresh to see it before trying again.", "서버 응답을 확인하지 못했습니다. 새로고침으로 변경 여부를 확인한 후 다시 시도하세요.");
     }
 
     // The one line every change's wait and outcome are written to (a status: announced wherever the
@@ -100,17 +100,17 @@
     // dialog, and that one is closed as the change is sent.
     function openProjectDialog(kind, id) {
       if (document.getElementById("tab-projects").dataset.writing) {
-        setProjectResult("waiting", "Still waiting for the registry's answer to the last change.");
+        setProjectResult("waiting", uiText("Still waiting for the registry's answer to the last change.", "마지막 변경에 대한 응답을 기다리는 중입니다."));
         return;
       }
       const d = viewData.projects;
       const found = d && Array.isArray(d.projects) ? d.projects.find(p => p && p.id === id) : null;
       if (!found || projectUrl(id) === null) return;
       const dialog = document.getElementById("dlg-project-" + kind);
-      const who = "Project #" + id + ": " + String(found.name) + " (" + String(found.slug) + ")";
+      const who = uiText("Project #", "프로젝트 #") + id + ": " + String(found.name) + " (" + String(found.slug) + ")";
       dialog.dataset.id = id;
       document.getElementById("dlg-project-" + kind + "-what").textContent = kind === "remove"
-        ? who + ". Only the registration is removed; the workspace directory stays: " + String(found.workspace_path)
+        ? who + uiText(". Only the registration is removed; the workspace directory stays: ", ". 등록만 해제하고 작업 공간 폴더는 유지합니다 ") + String(found.workspace_path)
         : who;
       if (kind === "rename") document.getElementById("inp-project-rename").value = String(found.name);
       dialog.showModal();
@@ -140,7 +140,7 @@
       // Once sent, a change cannot be taken back: its dialog goes at once, so nothing on screen
       // offers to cancel it, and the wait is said where the answer will be.
       if (dialog && dialog.open) dialog.close();
-      setProjectResult("waiting", "Sent: waiting for the registry's answer.");
+      setProjectResult("waiting", uiText("Sent: waiting for the registry's answer.", "전송했습니다. 응답을 기다리는 중입니다."));
       let kind = "unconfirmed";
       let text = "";
       try {

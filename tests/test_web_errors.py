@@ -152,9 +152,9 @@ def test_web_escapes_hostile_identifiers(ws) -> None:
 def test_the_scan_exempts_an_error_message_only_where_it_is_text() -> None:
     html = (STATIC_DIR / "index.html").read_text()
     script = html[html.index("<script>"):]
-    old = 'getElementById("overview-meta").textContent = `Workspace error: ${err.message}`'
+    old = 'getElementById("overview-meta").textContent = `${uiText("Workspace error: ", "작업 공간 오류 ")}${err.message}`'
     assert script.count(old) == 1
-    as_markup = script.replace(old, 'getElementById("overview-meta").innerHTML = `Workspace error: ${err.message}`')
+    as_markup = script.replace(old, 'getElementById("overview-meta").innerHTML = `${uiText("Workspace error: ", "작업 공간 오류 ")}${err.message}`')
     assert _leaks(as_markup) == ["err.message"]
 
 

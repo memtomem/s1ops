@@ -311,8 +311,10 @@ def _hostile_routes(routes: dict[str, dict]) -> dict[str, dict]:
 
 @needs_node
 @pytest.mark.parametrize("case", sorted(LOADERS))
-def test_every_tab_renders_hostile_strings_as_text(payloads, case) -> None:
-    html = "".join(_render(LOADERS[case], _hostile_routes(payloads[case])))
+@pytest.mark.parametrize("language", ["en", "ko"])
+def test_every_tab_renders_hostile_strings_as_text(payloads, case, language) -> None:
+    functions = _all_functions() + f'\nuiText.language = "{language}";'
+    html = "".join(_render(LOADERS[case], _hostile_routes(payloads[case]), functions=functions))
     assert "<img" not in html
     # The hostile strings did reach the page, escaped: the case exercised its rendering.
     assert ESCAPED in html
@@ -335,10 +337,10 @@ def _mutated(old: str, new: str) -> str:
 @pytest.mark.parametrize(
     "case, old, new",
     [
-        pytest.param("drift", "Drift Monitor: <span class=\"badge badge-info badge-id\">${esc(q.question_id)}</span>",
-                     "Drift Monitor: <span class=\"badge badge-info badge-id\">${q.question_id}</span>", id="string-value"),
-        pytest.param("policy-noul", "On ${esc(d.distribution || 'unknown')} probabilities",
-                     "On ${d.distribution || 'unknown'} probabilities", id="policy-value"),
+        pytest.param("drift", '드리프트 모니터 ")}<span class="badge badge-info badge-id">${esc(q.question_id)}',
+                     '드리프트 모니터 ")}<span class="badge badge-info badge-id">${q.question_id}', id="string-value"),
+        pytest.param("policy-noul", """확률 유형 {0}", esc(d.distribution || 'unknown'))""",
+                     """확률 유형 {0}", d.distribution || 'unknown')""", id="policy-value"),
         # Empty or null in the demo: caught only by the filled cases.
         pytest.param("drift-filled", "margin:4px 0;\">${esc(n)}</div>", "margin:4px 0;\">${n}</div>", id="drift-note"),
         # The calibration view's kits: a table cell (metric names are mapping keys), the chart's
@@ -363,40 +365,40 @@ def _mutated(old: str, new: str) -> str:
         pytest.param("slices", 'r="10" data-tip="${esc(p.tip)}" />', 'r="10" data-tip="${p.tip}" />', id="slices-mark-tip"),
         pytest.param("slices", "<title>${esc(spec.title)}</title>", "<title>${spec.title}</title>", id="slices-chart-title"),
         pytest.param("slices-categorical", "${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>", id="slices-table-cell"),
-        pytest.param("slices", "Margins from ${esc(l.distribution)} probabilities.", "Margins from ${l.distribution} probabilities.", id="slices-ranking-distribution"),
-        pytest.param("slices-categorical", "Predictions from ${esc(o.dist || 'unknown')} probabilities.", "Predictions from ${o.dist || 'unknown'} probabilities.", id="slices-distribution"),
+        pytest.param("slices", 'esc(l.distribution)', 'l.distribution', id="slices-ranking-distribution"),
+        pytest.param("slices-categorical", "esc(o.dist || 'unknown')", "o.dist || 'unknown'", id="slices-distribution"),
         # The compare view: a lane's name and a mark's tooltip (both hold a question id), a flipped
         # pair's cell (an option name), and a model's name in a card.
         pytest.param("compare", 'text-anchor="end">${esc(text)}</text>', 'text-anchor="end">${text}</text>', id="compare-lane-name"),
         pytest.param("compare", 'r="10" data-tip="${esc(p.tip)}" />', 'r="10" data-tip="${p.tip}" />', id="compare-mark-tip"),
         pytest.param("compare-categorical", "${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>", id="compare-table-cell"),
-        pytest.param("compare", '<div class="sub">${esc(q.primary_model)} vs', '<div class="sub">${q.primary_model} vs', id="compare-model"),
+        pytest.param("compare", 'esc(q.primary_model), esc(q.shadow_model)', 'q.primary_model, esc(q.shadow_model)', id="compare-model"),
         # The lint view: a probe item's tooltip, a table cell, the questions file's path and a probe
         # group's name in its block heading.
         pytest.param("lint", 'r="10" data-tip="${esc(s.tip)}" />', 'r="10" data-tip="${s.tip}" />', id="lint-point-tip"),
         pytest.param("lint-file-level", "${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>", id="lint-table-cell"),
-        pytest.param("lint", 'File: <span class="mono">${esc(d.questions_file)}</span>', 'File: <span class="mono">${d.questions_file}</span>', id="lint-file-path"),
-        pytest.param("lint", "Group ${Number(index) + 1}: ${esc(p.probe_question)}", "Group ${Number(index) + 1}: ${p.probe_question}", id="lint-probe-name"),
+        pytest.param("lint", '<span class="mono">${esc(d.questions_file)}</span>', '<span class="mono">${d.questions_file}</span>', id="lint-file-path"),
+        pytest.param("lint", 'Number(index) + 1, esc(p.probe_question)', 'Number(index) + 1, p.probe_question', id="lint-probe-name"),
         # The checkpoint view: a name in a card's heading, a note's item, a picker's option, a step
         # metric's name (a mapping key) as an axis name, and a table cell.
-        pytest.param("checkpoints", 'Checkpoint: <span class="badge badge-info badge-id">${esc(c.checkpoint)}</span>',
-                     'Checkpoint: <span class="badge badge-info badge-id">${c.checkpoint}</span>', id="checkpoint-name"),
-        pytest.param("checkpoints", "first <span class=\"mono\">${esc(itemText(hit.first_trained_hit))}</span>",
-                     "first <span class=\"mono\">${itemText(hit.first_trained_hit)}</span>", id="checkpoint-trained-item"),
+        pytest.param("checkpoints", '<span class="badge badge-info badge-id">${esc(c.checkpoint)}</span>',
+                     '<span class="badge badge-info badge-id">${c.checkpoint}</span>', id="checkpoint-name"),
+        pytest.param("checkpoints", '<span class="mono">${esc(itemText(hit.first_trained_hit))}</span>',
+                     '<span class="mono">${itemText(hit.first_trained_hit)}</span>', id="checkpoint-trained-item"),
         pytest.param("checkpoints", "${selected}>${esc(name)}</option>", "${selected}>${name}</option>", id="checkpoint-picker"),
         pytest.param("checkpoints", 'text-anchor="middle">${esc(ax.yName)}</text>', 'text-anchor="middle">${ax.yName}</text>', id="checkpoint-metric-name"),
-        pytest.param("checkpoints", "names ${esc(p.trainrun_id)}, and", "names ${p.trainrun_id}, and", id="checkpoint-policy-run"),
-        pytest.param("checkpoints", "the record of ${esc(p.trainrun_id)}, while", "the record of ${p.trainrun_id}, while", id="checkpoint-promotion-run"),
-        pytest.param("checkpoints", "replaceable against ${esc((p.current_models || []).map(String).join(\", \"))}",
-                     "replaceable against ${(p.current_models || []).map(String).join(\", \")}", id="checkpoint-promotion-current"),
+        pytest.param("checkpoints", 'esc(p.question_id), esc(p.trainrun_id)', 'esc(p.question_id), p.trainrun_id', id="checkpoint-policy-run"),
+        pytest.param("checkpoints", 'esc(baseName(p.path)), esc(p.trainrun_id)', 'esc(baseName(p.path)), p.trainrun_id', id="checkpoint-promotion-run"),
+        pytest.param("checkpoints", 'esc((p.current_models || []).map(String).join(", "))',
+                     '(p.current_models || []).map(String).join(", ")', id="checkpoint-promotion-current"),
         pytest.param("checkpoints-demo", "${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>", id="checkpoint-table-cell"),
         # The review view: an item's state text, the sheet's header and file name, an option's label
         # (a radio names its option by position), and the shown answer (only in a sheet that has one).
         pytest.param("review", '<pre class="review-state">\\n${esc(it.state)}</pre>', '<pre class="review-state">\\n${it.state}</pre>', id="review-state"),
         pytest.param("review", '<pre class="review-state">\\n${esc(sheet.header)}</pre>', '<pre class="review-state">\\n${sheet.header}</pre>', id="review-header"),
-        pytest.param("review", "Blind label review: ${esc(sheet.file_name)}</h3>", "Blind label review: ${sheet.file_name}</h3>", id="review-file-name"),
+        pytest.param("review", 'esc(sheet.file_name)', 'sheet.file_name', id="review-file-name"),
         pytest.param("review", '` : ""}${esc(opt)}</label>`', '` : ""}${opt}</label>`', id="review-option-label"),
-        pytest.param("review-answered", "Your answer: <strong>${esc(answer)}</strong>", "Your answer: <strong>${answer}</strong>", id="review-answer"),
+        pytest.param("review-answered", '<strong>${esc(answer)}</strong>', '<strong>${answer}</strong>', id="review-answer"),
     ],
 )
 def test_the_hostile_check_catches_a_dropped_esc(payloads, case, old, new) -> None:

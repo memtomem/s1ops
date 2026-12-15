@@ -5,12 +5,12 @@
 
     // A price per call as JavaScript prints it (0.00004, never 0.0000); "N/A" when not a number.
     function fmtPrice(v) {
-      return typeof v === "number" && Number.isFinite(v) ? "$" + String(v) : "N/A";
+      return typeof v === "number" && Number.isFinite(v) ? "$" + String(v) : uiText("N/A", "해당 없음");
     }
 
     // An amount in dollars to `digits` places (4 by default); "N/A" when not a number.
     function fmtUsd(v, digits) {
-      return typeof v === "number" && Number.isFinite(v) ? "$" + v.toFixed(digits === undefined ? 4 : digits) : "N/A";
+      return typeof v === "number" && Number.isFinite(v) ? "$" + v.toFixed(digits === undefined ? 4 : digits) : uiText("N/A", "해당 없음");
     }
 
     // The decimal places that tell these ticks apart: 0 for a step of 1 or more, 1 for 0.2, 2 for
@@ -87,43 +87,43 @@
       ];
       const out = {
         curve: {
-          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", allRows: true, caption: "Threshold operating curve", file: `policy-curve-${file}`, columns: [
+          spec: {id: "policy:curve:" + key, domId: "policy-curve-table", allRows: true, caption: uiText("Threshold operating curve", "신뢰도 기준별 성능 곡선"), file: `policy-curve-${file}`, columns: [
             ...groupCols,
-            {key: "threshold", name: "Threshold", kind: "num", digits: 4},
-            {key: "tuned", name: "Tuned", kind: "text"},
-            {key: "accepted", name: "Accepted", kind: "num", digits: 0},
-            {key: "coverage", name: "Coverage", kind: "num", digits: 4},
-            {key: "errors", name: "Errors", kind: "num", digits: 0},
-            {key: "error_rate", name: "Error rate", kind: "num", digits: 4},
-            {key: "cp_upper_95", name: "CP upper 95%", kind: "num", digits: 4},
-            {key: "cost_per_1k_usd", name: "Cost / 1k ($)", kind: "num", digits: 4},
-            {key: "s1_per_1k_usd", name: "System 1 / 1k ($)", kind: "num", digits: 4},
-            {key: "delegate_per_1k_usd", name: "System 2 / 1k ($)", kind: "num", digits: 4},
-            {key: "error_per_1k_usd", name: "Errors / 1k ($)", kind: "num", digits: 4},
+            {key: "threshold", name: uiText("Threshold", "신뢰도 기준"), kind: "num", digits: 4},
+            {key: "tuned", name: uiText("Tuned", "최적 기준"), kind: "text"},
+            {key: "accepted", name: uiText("Accepted", "자동 분류"), kind: "num", digits: 0},
+            {key: "coverage", name: uiText("Coverage", "자동 분류 비율"), kind: "num", digits: 4},
+            {key: "errors", name: uiText("Errors", "오류"), kind: "num", digits: 0},
+            {key: "error_rate", name: uiText("Error rate", "오류율"), kind: "num", digits: 4},
+            {key: "cp_upper_95", name: uiText("CP upper 95%", "CP 95% 상한"), kind: "num", digits: 4},
+            {key: "cost_per_1k_usd", name: uiText("Cost / 1k ($)", "천 건당 비용 ($)"), kind: "num", digits: 4},
+            {key: "s1_per_1k_usd", name: uiText("System 1 / 1k ($)", "천 건당 System 1 ($)"), kind: "num", digits: 4},
+            {key: "delegate_per_1k_usd", name: uiText("System 2 / 1k ($)", "천 건당 System 2 ($)"), kind: "num", digits: 4},
+            {key: "error_per_1k_usd", name: uiText("Errors / 1k ($)", "천 건당 오류 비용 ($)"), kind: "num", digits: 4},
           ]},
           rows: policyCurve(d).rows,
         },
       };
       if (d && d.band_supported) {
         out.bands = {
-          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", allRows: true, caption: "Bands: the 0.10 sweep and the active band", file: `policy-bands-${file}`, columns: [
+          spec: {id: "policy:bands:" + key, domId: "policy-bands-table", allRows: true, caption: uiText("Bands: the 0.10 sweep and the active band", "0.10 간격 구간과 선택 구간"), file: `policy-bands-${file}`, columns: [
             ...groupCols,
-            {key: "band", name: "Band [lo, hi)", kind: "text"},
+            {key: "band", name: uiText("Band [lo, hi)", "구간 [하한, 상한)"), kind: "text"},
             {key: "lo", name: "lo", kind: "num", digits: 2, exportOnly: true},
             {key: "hi", name: "hi", kind: "num", digits: 2, exportOnly: true},
-            {key: "role", name: "Role", kind: "text"},
+            {key: "role", name: uiText("Role", "역할"), kind: "text", labels: {active: "선택", recommended: "추천", frontier: "파레토 경계"}},
             {key: "n", name: "n", kind: "num", digits: 0, exportOnly: true},
-            {key: "escalated", name: "Escalated", kind: "num", digits: 0, exportOnly: true},
-            {key: "escalation_rate", name: "Escalation rate", kind: "num", digits: 3},
+            {key: "escalated", name: uiText("Escalated", "이관"), kind: "num", digits: 0, exportOnly: true},
+            {key: "escalation_rate", name: uiText("Escalation rate", "이관율"), kind: "num", digits: 3},
             {key: "tp", name: "TP", kind: "num", digits: 0},
             {key: "fp", name: "FP", kind: "num", digits: 0},
             {key: "fn", name: "FN", kind: "num", digits: 0},
             {key: "tn", name: "TN", kind: "num", digits: 0},
-            {key: "precision", name: "Precision", kind: "num", digits: 3},
-            {key: "recall", name: "Recall", kind: "num", digits: 3},
+            {key: "precision", name: uiText("Precision", "정밀도"), kind: "num", digits: 3},
+            {key: "recall", name: uiText("Recall", "재현율"), kind: "num", digits: 3},
             {key: "f1", name: "F1", kind: "num", digits: 3},
-            {key: "accuracy", name: "Accuracy", kind: "num", digits: 3},
-            {key: "cost_usd", name: "Batch cost ($)", kind: "num", digits: 4},
+            {key: "accuracy", name: uiText("Accuracy", "정확도"), kind: "num", digits: 3},
+            {key: "cost_usd", name: uiText("Batch cost ($)", "배치 비용 ($)"), kind: "num", digits: 4},
           ]},
           rows: policyBands(d),
         };
@@ -132,10 +132,10 @@
     }
 
     function curveTip(p) {
-      return `threshold ${fmtNum(p.threshold, 4)}${p.tuned ? " (tuned)" : ""}\n` +
-        `accepted ${fmtNum(p.accepted, 0)}, coverage ${fmtNum(p.coverage, 4)}\n` +
-        `errors ${fmtNum(p.errors, 0)}, error rate ${fmtNum(p.error_rate, 4)}, CP upper 95% ${fmtNum(p.cp_upper_95, 4)}\n` +
-        `per 1,000: ${fmtUsd(p.cost_per_1k_usd)} = System 1 ${fmtUsd(p.s1_per_1k_usd)} + System 2 ${fmtUsd(p.delegate_per_1k_usd)} + errors ${fmtUsd(p.error_per_1k_usd)}`;
+      return uiText("threshold {0}{1}\n", "기준 {0}{1}\n", fmtNum(p.threshold, 4), p.tuned ? uiText(" (tuned)", " (최적)") : "") +
+        uiText("accepted {0}, coverage {1}\n", "자동 분류 {0}건, 비율 {1}\n", fmtNum(p.accepted, 0), fmtNum(p.coverage, 4)) +
+        uiText("errors {0}, error rate {1}, CP upper 95% {2}\n", "오류 {0}건, 오류율 {1}, CP 95% 상한 {2}\n", fmtNum(p.errors, 0), fmtNum(p.error_rate, 4), fmtNum(p.cp_upper_95, 4)) +
+        uiText("per 1,000: {0} = System 1 {1} + System 2 {2} + errors {3}", "천 건당 {0} = System 1 {1} + System 2 {2} + 오류 {3}", fmtUsd(p.cost_per_1k_usd), fmtUsd(p.s1_per_1k_usd), fmtUsd(p.delegate_per_1k_usd), fmtUsd(p.error_per_1k_usd));
     }
 
     // What the two curve charts share: the plot box and the x scale over coverage. The left margin
@@ -170,7 +170,7 @@
       const y = scaleLinear(0, yTop, f.bottom, f.top);
       const yTicks = niceTicks(0, yTop, 5);
       let body = svgAxes({x: f.x, y, xTicks: f.xTicks, yTicks, left: f.left, right: f.right, top: f.top, bottom: f.bottom,
-        digits: tickDigits(f.xTicks), yDigits: tickDigits(yTicks), nameGap: 46, xName: "coverage (share of the group's records accepted)", yName: "error rate among accepted"});
+        digits: tickDigits(f.xTicks), yDigits: tickDigits(yTicks), nameGap: 46, xName: uiText("coverage (share of the group's records accepted)", "자동 분류 비율"), yName: uiText("error rate among accepted", "자동 분류 오류율")});
       body += svgBand(rows.map(p => ({x: f.x(finite(p.coverage)), y0: y(finite(p.error_rate)), y1: y(finite(p.cp_upper_95))})), "ser-1");
       if (Number.isFinite(budget)) body += `<line class="ref" x1="${px(f.left)}" y1="${px(y(budget))}" x2="${px(f.right)}" y2="${px(y(budget))}" />`;
       const pts = rows.map(p => ({x: f.x(finite(p.coverage)), y: y(finite(p.error_rate))}));
@@ -178,8 +178,8 @@
       if (rows.length <= curveDotLimit()) body += svgDots(pts, "ser-1", "circle");
       body += curveMarks(curve, f, y, "error_rate");
       const g = d.group || {};
-      return svgFrame({w: f.W, h: f.H, details, title: "Threshold operating curve of " + [g.question_id, g.model_served, g.primitive].join(" · "),
-        desc: `Error rate among accepted records against coverage over ${rows.length} thresholds, shaded up to the Clopper-Pearson 95% upper bound, with the error budget ${fmtNum(budget, 2)}${curve.tuned >= 0 ? " and the tuned threshold" : ""}.`}, body);
+      return svgFrame({w: f.W, h: f.H, details, title: uiText("Threshold operating curve of ", "신뢰도 기준별 성능 곡선 ") + [g.question_id, g.model_served, g.primitive].join(" · "),
+        desc: uiText("Error rate among accepted records against coverage over {0} thresholds, shaded up to the Clopper-Pearson 95% upper bound, with the error budget {1}{2}.", "기준 {0}개에 대한 자동 분류 비율과 오류율입니다. 음영은 Clopper-Pearson 95% 상한까지이며 허용 오류율은 {1}{2}입니다.", rows.length, fmtNum(budget, 2), curve.tuned >= 0 ? uiText(" and the tuned threshold", " 및 최적 기준") : "")}, body);
     }
 
     // Cost per 1,000 decisions against coverage: the total and its two parts that vary.
@@ -192,21 +192,21 @@
       const pts = key => rows.map(p => ({x: f.x(finite(p.coverage)), y: y(finite(p[key]))}));
       const yTicks = niceTicks(0, yTop, 5);
       let body = svgAxes({x: f.x, y, xTicks: f.xTicks, yTicks, left: f.left, right: f.right, top: f.top, bottom: f.bottom,
-        digits: tickDigits(f.xTicks), yDigits: tickDigits(yTicks), nameGap: 50, xName: "coverage (share of the group's records accepted)", yName: "USD per 1,000 decisions"});
+        digits: tickDigits(f.xTicks), yDigits: tickDigits(yTicks), nameGap: 50, xName: uiText("coverage (share of the group's records accepted)", "자동 분류 비율"), yName: uiText("USD per 1,000 decisions", "천 건당 비용 (USD)")});
       body += svgLine(pts("delegate_per_1k_usd"), "ser-2", true);
       body += svgLine(pts("error_per_1k_usd"), "ser-3 dotted", false);
       body += svgLine(pts("cost_per_1k_usd"), "ser-1", false);
       if (rows.length <= curveDotLimit()) body += svgDots(pts("cost_per_1k_usd"), "ser-1", "circle");
       body += curveMarks(curve, f, y, "cost_per_1k_usd");
       const g = d.group || {};
-      return svgFrame({w: f.W, h: f.H, details, title: "Cost per 1,000 decisions of " + [g.question_id, g.model_served, g.primitive].join(" · "),
-        desc: `Total cost per 1,000 decisions against coverage over ${rows.length} thresholds, with its System 2 delegation part and its expected error part.`}, body);
+      return svgFrame({w: f.W, h: f.H, details, title: uiText("Cost per 1,000 decisions of ", "천 건당 비용 ") + [g.question_id, g.model_served, g.primitive].join(" · "),
+        desc: uiText("Total cost per 1,000 decisions against coverage over {0} thresholds, with its System 2 delegation part and its expected error part.", "기준 {0}개에 대한 자동 분류 비율별 총비용과 System 2 이관 비용, 예상 오류 비용입니다.", rows.length)}, body);
     }
 
     // One band as a tooltip line. Plain concatenation: the builder that takes it escapes it.
     function bandTip(b) {
-      return String(b.band ?? "") + (b.role ? " (" + b.role + ")" : "") + ": F1 " + fmtNum(b.f1, 3) + ", accuracy " + fmtNum(b.accuracy, 3) +
-        ", escalated " + fmtRate(b.escalation_rate) + ", cost " + fmtUsd(b.cost_usd);
+      return String(b.band ?? "") + (b.role ? " (" + b.role + ")" : "") + ": F1 " + fmtNum(b.f1, 3) + uiText(", accuracy ", ", 정확도 ") + fmtNum(b.accuracy, 3) +
+        uiText(", escalated ", ", 이관 ") + fmtRate(b.escalation_rate) + uiText(", cost ", ", 비용 ") + fmtUsd(b.cost_usd);
     }
 
     // Items grouped by where they are drawn ({x, y, items}), in first-seen order: items at one
@@ -243,7 +243,7 @@
       const at = b => ({x: x(finite(b.cost_usd)), y: y(finite(b.f1))});
       const xTicks = niceTicks(0, xTop, 5);
       let body = svgAxes({x, y, xTicks, yTicks: niceTicks(0, 1, 5), left: ml, right: W - mr, top: mt, bottom: mt + ph,
-        digits: tickDigits(xTicks), yDigits: 1, xName: "batch cost (USD)", yName: "F1"});
+        digits: tickDigits(xTicks), yDigits: 1, xName: uiText("batch cost (USD)", "배치 비용 (USD)"), yName: "F1"});
       const frontier = bands.filter(b => b.frontier).sort((a, b) => finite(a.cost_usd) - finite(b.cost_usd));
       body += svgDots(bands.filter(b => !b.frontier && !b.active && !b.recommended).map(at), "ctx", "small");
       body += svgLine(frontier.map(at), "ser-1", false);
@@ -251,10 +251,10 @@
       body += svgDots(bands.filter(b => b.recommended && !b.active).map(at), "ser-3", "diamond");
       body += svgDots(bands.filter(b => b.active).map(at), "ser-2", "square");
       body += svgHits(bandSpots(bands, at).map(s => ({x: s.x, y: s.y,
-        tip: s.bands.slice(0, 8).map(bandTip).join("\n") + (s.bands.length > 8 ? `\n+${s.bands.length - 8} more at this point (all are in the table)` : "")})));
+        tip: s.bands.slice(0, 8).map(bandTip).join("\n") + (s.bands.length > 8 ? uiText("\n+{0} more at this point (all are in the table)", "\n외 {0}개 (표에서 모두 확인)", s.bands.length - 8) : "")})));
       const g = d.group || {};
-      return svgFrame({w: W, h: mt + ph + 40, details, title: "Bands of " + [g.question_id, g.model_served].join(" · ") + " by cost and F1",
-        desc: `F1 against batch cost for ${bands.length} escalation bands: the 0.10 sweep, its Pareto frontier, the active band and the recommended band.`}, body);
+      return svgFrame({w: W, h: mt + ph + 40, details, title: uiText("Bands of ", "이관 구간 ") + [g.question_id, g.model_served].join(" · ") + uiText(" by cost and F1", " 비용과 F1 기준"),
+        desc: uiText("F1 against batch cost for {0} escalation bands: the 0.10 sweep, its Pareto frontier, the active band and the recommended band.", "{0}개 구간의 비용별 F1입니다. 0.10 간격 탐색, 파레토 경계, 선택 및 추천 구간을 표시합니다.", bands.length)}, body);
     }
 
     // The threshold curve's two charts and its table: every primitive has them.
@@ -262,38 +262,38 @@
       const curve = policyCurve(d);
       if (!curve.rows.length) {
         return `
-            <h3 class="section-head">Threshold Operating Curve</h3>
-            <div class="sub">No curve: no record of this group can be accepted at any threshold (every one is a tie at the top, which an error-budget policy escalates).</div>`;
+            <h3 class="section-head">${uiText("Threshold Operating Curve", "신뢰도 기준별 성능 곡선")}</h3>
+            <div class="sub">${uiText("No curve: no record of this group can be accepted at any threshold (every one is a tie at the top, which an error-budget policy escalates).", "모든 기록에서 최고점이 동점이므로 허용 오류율 정책이 전부 이관합니다. 곡선을 표시할 수 없습니다.")}</div>`;
       }
       const costs = (d.display && d.display.costs) || {};
       const dom = tables.curve.spec.domId;
       const tuned = curve.tuned >= 0 ? curve.rows[curve.tuned] : null;
-      const mark = tuned ? [{name: "tuned threshold", cls: "mark", shape: "diamond", noLine: true}] : [];
+      const mark = tuned ? [{name: uiText("tuned threshold", "최적 기준"), cls: "mark", shape: "diamond", noLine: true}] : [];
       const tunedNote = tuned
-        ? `The marked point is the threshold the server tuned (${fmtNum(tuned.threshold, 4)}): the last point whose error rate is within the error budget, as s1 policy tune selects it.`
-        : "No point is marked: no threshold meets the error budget.";
+        ? uiText("The marked point is the threshold the server tuned ({0}): the last point whose error rate is within the error budget, as s1 policy tune selects it.", "표시한 점은 s1 policy tune이 허용 오류율 안에서 마지막으로 선택한 기준입니다 ({0}).", fmtNum(tuned.threshold, 4))
+        : uiText("No point is marked: no threshold meets the error budget.", "허용 오류율을 만족하는 기준이 없습니다.");
       const hoverNote = curve.rows.length > curveHoverLimit()
-        ? ` Hover reads ${curveHoverLimit()} evenly spaced points and the tuned one; the table below holds all ${curve.rows.length}.`
-        : " Hover a point for its numbers; the same values are in the table below.";
+        ? uiText(" Hover reads {0} evenly spaced points and the tuned one; the table below holds all {1}.", " 균등하게 고른 {0}개 점과 최적 기준에 마우스를 올려 보세요. 표에는 {1}개를 모두 표시합니다.", curveHoverLimit(), curve.rows.length)
+        : uiText(" Hover a point for its numbers; the same values are in the table below.", " 점에 마우스를 올리거나 아래 표에서 값을 확인하세요.");
       const errLegend = svgLegend([
-        {name: "error rate among accepted", cls: "ser-1"},
-        {name: "up to its Clopper-Pearson 95% upper bound", cls: "ser-1", shape: "area", noLine: true},
-        {name: `error budget (${fmtNum(d.tuned_threshold ? d.tuned_threshold.error_budget : NaN, 2)})`, cls: "ref"},
+        {name: uiText("error rate among accepted", "자동 분류 오류율"), cls: "ser-1"},
+        {name: uiText("up to its Clopper-Pearson 95% upper bound", "Clopper-Pearson 95% 상한까지"), cls: "ser-1", shape: "area", noLine: true},
+        {name: uiText("error budget ({0})", "허용 오류율 ({0})", fmtNum(d.tuned_threshold ? d.tuned_threshold.error_budget : NaN, 2)), cls: "ref"},
         ...mark,
       ]);
       const costLegend = svgLegend([
         {name: "total", cls: "ser-1"},
-        {name: "System 2 delegation", cls: "ser-2", dashed: true},
-        {name: "expected error cost", cls: "ser-3", dotted: true},
+        {name: uiText("System 2 delegation", "System 2 이관"), cls: "ser-2", dashed: true},
+        {name: uiText("expected error cost", "예상 오류 비용"), cls: "ser-3", dotted: true},
         ...mark,
       ]);
-      const costNote = `Per 1,000 decisions at each threshold: System 1 on every record (${fmtPrice(costs.cost_s1)} a call, the same at every threshold and not drawn), ` +
-        `System 2 on every record not accepted (${fmtPrice(costs.cost_sys2)} a call), and ${fmtPrice(costs.c_error)} per wrong answer, ` +
-        `counting the accepted errors and System 2's own at an assumed accuracy of ${fmtNum(costs.delegate_accuracy, 2)}.`;
+      const costNote = uiText("Per 1,000 decisions at each threshold: System 1 on every record ({0} a call, the same at every threshold and not drawn), ", "천 건 기준으로 모든 기록의 System 1 비용 (호출당 {0}, 고정이므로 생략), ", fmtPrice(costs.cost_s1)) +
+        uiText("System 2 on every record not accepted ({0} a call), and {1} per wrong answer, ", "이관된 기록의 System 2 비용 (호출당 {0}), 오답당 {1}을 합산합니다. ", fmtPrice(costs.cost_sys2), fmtPrice(costs.c_error)) +
+        uiText("counting the accepted errors and System 2's own at an assumed accuracy of {0}.", "자동 분류 오류와 정확도를 {0}로 가정한 System 2 오류를 포함합니다.", fmtNum(costs.delegate_accuracy, 2));
       return `
-            <h3 class="section-head">Threshold Operating Curve</h3>
+            <h3 class="section-head">${uiText("Threshold Operating Curve", "신뢰도 기준별 성능 곡선")}</h3>
             <div class="grid-2 policy-charts">
-              <div>${chartFigure({legend: errLegend, svg: thresholdCurveChartHtml(d, curve, dom), caption: `One point per distinct confidence, most confident first. ${tunedNote}${hoverNote}`})}</div>
+              <div>${chartFigure({legend: errLegend, svg: thresholdCurveChartHtml(d, curve, dom), caption: uiText("One point per distinct confidence, most confident first. {0}{1}", "신뢰도가 높은 순으로 값마다 점 하나를 표시합니다. {0}{1}", tunedNote, hoverNote)})}</div>
               <div>${chartFigure({legend: costLegend, svg: costCurveChartHtml(d, curve, dom), caption: costNote})}</div>
             </div>
             <div class="panel-block scroll-table">${tableHtml(tables.curve.spec, tables.curve.rows, tstate)}</div>`;
@@ -309,54 +309,54 @@
       const count = v => esc(fmtNum(v, 0));
       const s1 = finite(band.n) * finite(costs.cost_s1), s2 = finite(band.escalated) * finite(costs.cost_sys2);
       const legend = svgLegend([
-        {name: "swept band (0.10 grid)", cls: "ctx", shape: "small", noLine: true},
-        {name: "Pareto frontier", cls: "ser-1", shape: "circle"},
-        {name: "active band", cls: "ser-2", shape: "square", noLine: true},
-        ...(rec ? [{name: "recommended band", cls: "ser-3", shape: "diamond", noLine: true}] : []),
+        {name: uiText("swept band (0.10 grid)", "탐색 구간 (0.10 간격)"), cls: "ctx", shape: "small", noLine: true},
+        {name: uiText("Pareto frontier", "파레토 경계"), cls: "ser-1", shape: "circle"},
+        {name: uiText("active band", "선택 구간"), cls: "ser-2", shape: "square", noLine: true},
+        ...(rec ? [{name: uiText("recommended band", "추천 구간"), cls: "ser-3", shape: "diamond", noLine: true}] : []),
       ]);
       const bounds = bandSliderBounds();
       const recLo = rec ? finite(rec.lo) : NaN, recHi = rec ? finite(rec.hi) : NaN;
       const recAction = !rec ? ""
-        : sameBand(rec, band) ? `<span class="badge badge-ok">Active in simulator</span>`
+        : sameBand(rec, band) ? `<span class="badge badge-ok">${uiText("Active in simulator", "시뮬레이터에서 사용 중")}</span>`
         : (recLo >= bounds.loMin && recLo <= bounds.loMax && recHi >= bounds.hiMin && recHi <= bounds.hiMax && recLo <= recHi)
-          ? `<button type="button" class="tool" data-act="policy-apply-band" data-lo="${Number(recLo)}" data-hi="${Number(recHi)}">Apply recommended band</button>`
+          ? `<button type="button" class="tool" data-act="policy-apply-band" data-lo="${Number(recLo)}" data-hi="${Number(recHi)}">${uiText("Apply recommended band", "추천 구간 적용")}</button>`
           : "";
       const recHtml = rec
         ? `<div class="kpi">${esc(rec.band)}</div>
-                <div class="sub">F1 ${esc(fmtNum(rec.f1, 3))} · accuracy ${esc(fmtNum(rec.accuracy, 3))} · escalated ${esc(fmtRate(rec.escalation_rate))} · cost ${esc(fmtUsd(rec.cost_usd))}</div>
+                <div class="sub">${uiText("F1 {0} · accuracy {1} · escalated {2} · cost {3}", "F1 {0} · 정확도 {1} · 이관 {2} · 비용 {3}", esc(fmtNum(rec.f1, 3)), esc(fmtNum(rec.accuracy, 3)), esc(fmtRate(rec.escalation_rate)), esc(fmtUsd(rec.cost_usd)))}</div>
                 ${recAction}`
-        : `<div class="sub">No band of the 0.10 grid escalates 35% or less.</div>`;
+        : `<div class="sub">${uiText("No band of the 0.10 grid escalates 35% or less.", "0.10 간격 탐색에서 이관율 35% 이하인 구간이 없습니다.")}</div>`;
       return `
           <div class="grid-2 policy-charts">
             <div>
-              <h3>Confusion of the Active Band</h3>
+              <h3>${uiText("Confusion of the Active Band", "선택 구간의 혼동 행렬")}</h3>
               <table class="facts">
-                <thead><tr><td></td><th scope="col">Answered true</th><th scope="col">Answered false</th></tr></thead>
+                <thead><tr><td></td><th scope="col">${uiText("Answered true", "참으로 응답")}</th><th scope="col">${uiText("Answered false", "거짓으로 응답")}</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row">Label true</th><td class="mono num">${count(band.tp)}</td><td class="mono num">${count(band.fn)}</td></tr>
-                  <tr><th scope="row">Label false</th><td class="mono num">${count(band.fp)}</td><td class="mono num">${count(band.tn)}</td></tr>
+                  <tr><th scope="row">${uiText("Label true", "실제 참")}</th><td class="mono num">${count(band.tp)}</td><td class="mono num">${count(band.fn)}</td></tr>
+                  <tr><th scope="row">${uiText("Label false", "실제 거짓")}</th><td class="mono num">${count(band.fp)}</td><td class="mono num">${count(band.tn)}</td></tr>
                 </tbody>
               </table>
-              <div class="sub">Precision ${esc(fmtNum(band.precision, 3))} · recall ${esc(fmtNum(band.recall, 3))} · unresolved ${count(band.unresolved)}. An escalated record counts as answered with its label (the simulation takes System 2 to be right), so every error here is a System 1 auto-answer.</div>
+              <div class="sub">${uiText("Precision {0} · recall {1} · unresolved {2}. An escalated record counts as answered with its label (the simulation takes System 2 to be right), so every error here is a System 1 auto-answer.", "정밀도 {0} · 재현율 {1} · 미해결 {2}. 이관된 기록은 System 2가 정답을 맞힌다고 가정하므로 모든 오류는 System 1의 자동 응답에서 발생합니다.", esc(fmtNum(band.precision, 3)), esc(fmtNum(band.recall, 3)), count(band.unresolved))}</div>
             </div>
             <div>
-              <h3>Cost of the Active Band</h3>
+              <h3>${uiText("Cost of the Active Band", "선택 구간 비용")}</h3>
               <table class="facts">
                 <tbody>
                   <tr><th scope="row">System 1</th><td class="mono num">${count(band.n)} × ${esc(fmtPrice(costs.cost_s1))}</td><td class="mono num">${esc(fmtUsd(s1))}</td></tr>
                   <tr><th scope="row">System 2</th><td class="mono num">${count(band.escalated)} × ${esc(fmtPrice(costs.cost_sys2))}</td><td class="mono num">${esc(fmtUsd(s2))}</td></tr>
-                  <tr><th scope="row">Total (as served)</th><td></td><td class="mono num">${esc(fmtUsd(band.cost_usd))}</td></tr>
+                  <tr><th scope="row">${uiText("Total (as served)", "총비용 (실제 처리 기준)")}</th><td></td><td class="mono num">${esc(fmtUsd(band.cost_usd))}</td></tr>
                 </tbody>
               </table>
-              <div class="sub">Every record is answered by System 1; the escalated ones by System 2 as well. No error cost is counted here (the threshold curve's cost below counts one).</div>
+              <div class="sub">${uiText("Every record is answered by System 1; the escalated ones by System 2 as well. No error cost is counted here (the threshold curve's cost below counts one).", "모두 System 1이 응답하고 이관 시 System 2도 응답합니다. 이 값은 아래 곡선과 달리 오류 비용을 제외합니다.")}</div>
             </div>
           </div>
-          <h3 class="section-head">Pareto Frontier (Cost vs F1)</h3>
+          <h3 class="section-head">${uiText("Pareto Frontier (Cost vs F1)", "파레토 경계 (비용과 F1)")}</h3>
           <div class="grid-2 policy-charts">
             <div>${chartFigure({legend, svg: paretoChartHtml(d, rows, tables.bands.spec.domId),
-              caption: "Every band of the 0.10 sweep, and the active band. The frontier: each band whose F1 no band of the sweep costing the same or less reaches. Hover a mark for its bands; the same values are in the Bands table below."})}</div>
+              caption: uiText("Every band of the 0.10 sweep, and the active band. The frontier: each band whose F1 no band of the sweep costing the same or less reaches. Hover a mark for its bands; the same values are in the Bands table below.", "선택 구간과 0.10 간격의 모든 구간입니다. 같은 비용 이하에서 F1이 가장 높은 구간이 경계를 이룹니다. 점에 마우스를 올리거나 아래 표를 확인하세요.")})}</div>
             <div class="policy-rec">
-              <div class="sub">Recommended band: the best F1 on the 0.10 grid with at most 35% escalated</div>
+              <div class="sub">${uiText("Recommended band: the best F1 on the 0.10 grid with at most 35% escalated", "추천 구간은 이관율 35% 이하에서 F1이 가장 높은 구간입니다 (0.10 간격)")}</div>
               ${recHtml}
             </div>
           </div>
@@ -366,7 +366,7 @@
     // A served difference with its sign; "N/A" when either side is not a number.
     function fmtChange(a, b, digits) {
       const v = finite(a) - finite(b);
-      return Number.isFinite(v) ? (v > 0 ? "+" : v < 0 ? "\u2212" : "\u00b1") + Math.abs(v).toFixed(digits) : "N/A";
+      return Number.isFinite(v) ? (v > 0 ? "+" : v < 0 ? "\u2212" : "\u00b1") + Math.abs(v).toFixed(digits) : uiText("N/A", "해당 없음");
     }
 
     // Whether the band sliders can show this band: inside their ranges and on their 0.05 step.
@@ -382,59 +382,59 @@
     // as the active band is; the only arithmetic here is the change between the two served rows.
     function currentPolicyHtml(d) {
       const cp = d.current_policy;
-      const head = `<h3 class="section-head">Current Policy</h3>`;
+      const head = `<h3 class="section-head">${uiText("Current Policy", "현재 정책")}</h3>`;
       if (!cp || typeof cp !== "object") {
-        return `${head}<div class="sub">No policy file was read, so there is no current policy to compare with.</div>`;
+        return `${head}<div class="sub">${uiText("No policy file was read, so there is no current policy to compare with.", "정책 파일이 없어 비교할 수 없습니다.")}</div>`;
       }
       const p = cp.policy;
       if (!p || typeof p !== "object") {
-        return `${head}<div class="sub">${esc(cp.file)} has no policy for this group.</div>`;
+        return `${head}<div class="sub">${uiText("{0} has no policy for this group.", "{0}에 이 그룹의 정책이 없습니다.", esc(cp.file))}</div>`;
       }
-      const fitOf = sha => (sha ? ` (fit ${esc(sha)})` : "");
-      const facts = `<div class="sub">${esc(cp.file)}: mode ${esc(p.mode)}, policy_sha256 <code>${esc(p.policy_sha256)}</code>, tuned on ${p.calibrated ? "calibrated" : "raw"} probabilities${p.calibrated ? fitOf(p.fit_sha256) : ""}.</div>`;
+      const fitOf = sha => (sha ? uiText(" (fit {0})", " (보정 {0})", esc(sha)) : "");
+      const facts = `<div class="sub">${uiText("{0}: mode {1}, policy_sha256 ", "{0} 모드 {1}, policy_sha256 ", esc(cp.file), esc(p.mode))}<code>${esc(p.policy_sha256)}</code>${uiText(", tuned on {0} probabilities{1}.", ", 기준 확률 {0}{1}.", p.calibrated ? "calibrated" : "raw", p.calibrated ? fitOf(p.fit_sha256) : "")}</div>`;
       if (cp.same_distribution !== true) {
         return `${head}${facts}
-            <div><span class="badge badge-warn">Not compared</span> This simulation is on ${esc(d.distribution || "unknown")} probabilities${d.distribution === "calibrated" ? fitOf(cp.group_fit_sha256) : ""}, which the policy does not route, so its numbers are not set beside the simulator's.</div>`;
+            <div><span class="badge badge-warn">${uiText("Not compared", "비교 제외")}</span>${uiText(" This simulation is on {0} probabilities{1}, which the policy does not route, so its numbers are not set beside the simulator's.", " 시뮬레이션의 확률 유형({0}{1})이 정책과 달라 비교하지 않습니다.", esc(d.distribution || "unknown"), d.distribution === "calibrated" ? fitOf(cp.group_fit_sha256) : "")}</div>`;
       }
       if (p.mode !== "escalation_band") {
         const t = d.tuned_threshold || {};
         return `${head}${facts}
             <table class="facts">
-              <thead><tr><td></td><th scope="col">Current policy</th><th scope="col">Simulator</th></tr></thead>
+              <thead><tr><td></td><th scope="col">${uiText("Current policy", "현재 정책")}</th><th scope="col">${uiText("Simulator", "자동 분류 시뮬레이터")}</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Threshold</th><td class="mono num">${esc(fmtNum(p.threshold, 4))}</td><td class="mono num">${esc(fmtNum(t.threshold, 4))}</td></tr>
-                <tr><th scope="row">Error budget</th><td class="mono num">${esc(fmtNum(p.error_budget, 2))}</td><td class="mono num">${esc(fmtNum(t.error_budget, 2))}</td></tr>
+                <tr><th scope="row">${uiText("Threshold", "신뢰도 기준")}</th><td class="mono num">${esc(fmtNum(p.threshold, 4))}</td><td class="mono num">${esc(fmtNum(t.threshold, 4))}</td></tr>
+                <tr><th scope="row">${uiText("Error budget", "허용 오류율")}</th><td class="mono num">${esc(fmtNum(p.error_budget, 2))}</td><td class="mono num">${esc(fmtNum(t.error_budget, 2))}</td></tr>
               </tbody>
             </table>
-            <div class="sub">The policy routes by its threshold (mode error_budget); the simulator's is the one tuned for the budget set above.</div>`;
+            <div class="sub">${uiText("The policy routes by its threshold (mode error_budget); the simulator's is the one tuned for the budget set above.", "현재 정책은 error_budget 모드이며 시뮬레이터는 위 허용 오류율로 기준을 정합니다.")}</div>`;
       }
       const cutoff = typeof p.band_lo === "number" && p.band_lo === p.band_hi;
       const what = cutoff
-        ? `One cutoff at ${esc(fmtNum(p.band_lo, 4))} (as <code>--max-false-pass</code> writes it): it passes p &ge; ${esc(fmtNum(p.band_lo, 4))} and escalates nothing.`
-        : `Band [${esc(fmtNum(p.band_lo, 4))}, ${esc(fmtNum(p.band_hi, 4))}): escalates p in it.`;
+        ? `${uiText("One cutoff at {0} (as ", "단일 기준 {0} ( ", esc(fmtNum(p.band_lo, 4)))}<code>--max-false-pass</code>${uiText(" writes it): it passes p &ge; {0} and escalates nothing.", " 적용). p ≥ {0}이면 통과하며 이관하지 않습니다.", esc(fmtNum(p.band_lo, 4)))}`
+        : uiText("Band [{0}, {1}): escalates p in it.", "구간 [{0}, {1}) 안의 p를 이관합니다.", esc(fmtNum(p.band_lo, 4)), esc(fmtNum(p.band_hi, 4)));
       const sliders = bandOnSliders(p.band_lo, p.band_hi)
-        ? `<button type="button" class="tool" data-act="policy-apply-band" data-lo="${Number(p.band_lo)}" data-hi="${Number(p.band_hi)}">Set the sliders to the current band</button>`
-        : `<div class="sub">The sliders cannot show this band: they cover lo 0.05 to 0.90 and hi 0.10 to 0.95 in steps of 0.05.</div>`;
+        ? `<button type="button" class="tool" data-act="policy-apply-band" data-lo="${Number(p.band_lo)}" data-hi="${Number(p.band_hi)}">${uiText("Set the sliders to the current band", "현재 구간으로 슬라이더 설정")}</button>`
+        : `<div class="sub">${uiText("The sliders cannot show this band: they cover lo 0.05 to 0.90 and hi 0.10 to 0.95 in steps of 0.05.", "슬라이더 범위를 벗어났습니다. 하한 0.05~0.90, 상한 0.10~0.95, 간격 0.05입니다.")}</div>`;
       const cur = cp.band, act = d.active_band;
       if (!cur || typeof cur !== "object" || !act || typeof act !== "object") {
-        return `${head}${facts}<div class="sub">${what}</div><div class="sub">No band result to compare.</div>${sliders}`;
+        return `${head}${facts}<div class="sub">${what}</div><div class="sub">${uiText("No band result to compare.", "비교할 구간 결과가 없습니다.")}</div>${sliders}`;
       }
       const row = (name, key, digits, fmt) => `<tr><th scope="row">${name}</th><td class="mono num">${esc(fmt(cur[key]))}</td><td class="mono num">${esc(fmt(act[key]))}</td><td class="mono num">${esc(fmtChange(act[key], cur[key], digits))}</td></tr>`;
       const num = digits => v => fmtNum(v, digits);
       return `${head}${facts}
             <div class="sub">${what}</div>
             <table class="facts">
-              <thead><tr><td></td><th scope="col">Current policy</th><th scope="col">Active band</th><th scope="col">Change</th></tr></thead>
+              <thead><tr><td></td><th scope="col">${uiText("Current policy", "현재 정책")}</th><th scope="col">${uiText("Active band", "선택 구간")}</th><th scope="col">${uiText("Change", "변화")}</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Band [lo, hi)</th><td class="mono">${esc(cur.band)}</td><td class="mono">${esc(act.band)}</td><td></td></tr>
-                ${row("Escalation rate", "escalation_rate", 3, num(3))}
-                ${row("Escalated", "escalated", 0, num(0))}
-                ${row("Accuracy", "accuracy", 3, num(3))}
+                <tr><th scope="row">${uiText("Band [lo, hi)", "구간 [하한, 상한)")}</th><td class="mono">${esc(cur.band)}</td><td class="mono">${esc(act.band)}</td><td></td></tr>
+                ${row(uiText("Escalation rate", "이관율"), "escalation_rate", 3, num(3))}
+                ${row(uiText("Escalated", "이관"), "escalated", 0, num(0))}
+                ${row(uiText("Accuracy", "정확도"), "accuracy", 3, num(3))}
                 ${row("F1", "f1", 3, num(3))}
-                ${row("Batch cost ($)", "cost_usd", 4, num(4))}
+                ${row(uiText("Batch cost ($)", "배치 비용 ($)"), "cost_usd", 4, num(4))}
               </tbody>
             </table>
-            <div class="sub">Both bands counted on this group's records at the costs set above; the change is the active band's value less the current policy's.</div>
+            <div class="sub">${uiText("Both bands counted on this group's records at the costs set above; the change is the active band's value less the current policy's.", "같은 그룹과 비용에서 계산한 선택 구간 값에서 현재 정책 값을 뺀 차이입니다.")}</div>
             ${sliders}`;
     }
 
@@ -443,12 +443,12 @@
     function tuneCommandHtml(d) {
       const cmd = d.display && typeof d.display.tune_command === "string" ? d.display.tune_command : "";
       if (!cmd) return "";
-      const what = d.band_supported ? "the active band" : "the error-budget threshold";
+      const what = d.band_supported ? uiText("the active band", "선택 구간") : uiText("the error-budget threshold", "허용 오류율 기준");
       return `
-            <h3 class="section-head">Reproduce with the CLI</h3>
-            <div class="sub">The command that writes ${what} of this simulation as a policy, from ${esc(d.distribution || "unknown")} probabilities at the costs and budget set above. It runs in a POSIX shell from the workspace and writes its own file there, not policy.json.</div>
+            <h3 class="section-head">${uiText("Reproduce with the CLI", "CLI로 재현")}</h3>
+            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above. It runs in a POSIX shell from the workspace and writes its own file there, not policy.json.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다. 작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다.", what, esc(d.distribution || "unknown"))}</div>
             <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
-            <button type="button" class="tool" data-act="policy-copy-command">Copy command</button>
+            <button type="button" class="tool" data-act="policy-copy-command">${uiText("Copy command", "명령 복사")}</button>
             <span id="policy-command-status" class="sub" role="status"></span>`;
     }
 
@@ -465,12 +465,12 @@
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
-        status.textContent = "Could not copy: the command is selected instead.";
+        status.textContent = uiText("Could not copy: the command is selected instead.", "복사하지 못해 명령을 선택했습니다.");
         return false;
       };
       if (!(navigator.clipboard && navigator.clipboard.writeText)) return Promise.resolve(fallback());
       return navigator.clipboard.writeText(cmd).then(() => {
-        status.textContent = "Copied.";
+        status.textContent = uiText("Copied.", "복사했습니다.");
         return true;
       }, fallback);
     }
@@ -511,18 +511,18 @@
       }
       if (seq !== policySeq) return;
       const t = d.tuned_threshold;
-      const distLine = `<div class="sub">On ${esc(d.distribution || 'unknown')} probabilities</div>`;
+      const distLine = `<div class="sub">${uiText("On {0} probabilities", "확률 유형 {0}", esc(d.distribution || 'unknown'))}</div>`;
       // The simulator's threshold is the one `s1 policy tune` writes for the same group, budget and
       // distribution (by empirical error rate; the simulator has no --use-cp-upper). A noul policy
       // routes by it only under --noul-routing threshold; the default band is not bounded by it.
       const tuneFlags = (d.band_supported ? " --noul-routing threshold" : "") + (d.distribution === "calibrated" ? " --use-calib" : "");
-      const thresholdNote = `The cutoff <code>s1 policy tune${tuneFlags}</code> writes for this group and budget (empirical error rate)${d.band_supported ? "; it does not bound the escalation band" : ""}.`;
+      const thresholdNote = `${uiText("The cutoff ", "결정 기준 ")}<code>s1 policy tune${tuneFlags}</code>${uiText(" writes for this group and budget (empirical error rate){0}.", " 에서 이 그룹의 허용 오류율에 맞춰 선택합니다 (경험적 오류율){0}.", d.band_supported ? uiText("; it does not bound the escalation band", ". 이관 구간을 제한하지 않습니다") : "")}`;
       const thresholdHtml = `
             <div>
-              <div class="sub">Error-Budget Threshold (budget ≤ ${(budget*100).toFixed(0)}%)</div>
-              <div class="kpi">${t.threshold !== null ? 'τ = ' + t.threshold.toFixed(3) : 'Delegate All'}</div>
+              <div class="sub">${uiText("Error-Budget Threshold (budget ≤ {0}%)", "허용 오류율 기준 (≤ {0}%)", (budget*100).toFixed(0))}</div>
+              <div class="kpi">${t.threshold !== null ? 'τ = ' + t.threshold.toFixed(3) : uiText("Delegate All", "모두 이관")}</div>
               <span class="badge ${t.threshold !== null ? 'badge-ok' : 'badge-warn'}">
-                ${t.threshold !== null ? 'Feasible' : 'No threshold meets error budget'}
+                ${t.threshold !== null ? uiText("Feasible", "적용 가능") : uiText("No threshold meets error budget", "허용 오류율을 만족하는 기준이 없습니다")}
               </span>
               <div class="sub">${thresholdNote}</div>
             </div>`;
@@ -535,10 +535,10 @@
         // Choice and score policies are error_budget only: show the threshold and its operating curve.
         document.getElementById("policy-container").innerHTML = `
           <div class="card">
-            <h3>Error-Budget Threshold on ${esc(d.group.question_id)} (${esc(d.group.model_served)}, ${esc(d.group.primitive)})</h3>
+            <h3>${uiText("Error-Budget Threshold on {0} ({1}, {2})", "허용 오류율 기준 {0} ({1}, {2})", esc(d.group.question_id), esc(d.group.model_served), esc(d.group.primitive))}</h3>
             ${groupLinksHtml(d.group, "policy")}
             ${distLine}
-            <div class="sub">${d.band_supported ? 'No band result for this group.' : 'Escalation bands are noul-only; this group routes by an error-budget threshold on its top probability.'}</div>
+            <div class="sub">${d.band_supported ? uiText("No band result for this group.", "그룹의 구간 결과가 없습니다.") : uiText("Escalation bands are noul-only; this group routes by an error-budget threshold on its top probability.", "이관 구간은 noul에만 적용됩니다. 이 그룹은 최고 확률에 허용 오류율 기준을 적용합니다.")}</div>
             <div class="grid-3">${thresholdHtml}</div>
             ${currentPolicyHtml(d)}
             ${tuneCommandHtml(d)}
@@ -555,23 +555,23 @@
 
       document.getElementById("policy-container").innerHTML = `
         <div class="card">
-          <h3>Active Escalation Band ${esc(b.band)} on ${esc(d.group.question_id)} (${esc(d.group.model_served)})</h3>
+          <h3>${uiText("Active Escalation Band {0} on {1} ({2})", "선택 이관 구간 {0} · {1} ({2})", esc(b.band), esc(d.group.question_id), esc(d.group.model_served))}</h3>
           ${groupLinksHtml(d.group, "policy")}
           ${distLine}
           <div class="band-bar">
-            <div class="band-seg band-auto" style="width:${autoPct}%">System 1 Auto (${autoPct}%)</div>
-            <div class="band-seg band-escalate" style="width:${escPct}%">Escalate to System 2 (${escPct}%)</div>
+            <div class="band-seg band-auto" style="width:${autoPct}%">${uiText("System 1 Auto ({0}%)", "System 1 자동 분류 ({0}%)", autoPct)}</div>
+            <div class="band-seg band-escalate" style="width:${escPct}%">${uiText("Escalate to System 2 ({0}%)", "System 2 이관 ({0}%)", escPct)}</div>
           </div>
           <div class="grid-3">
             <div>
-              <div class="sub">Hybrid System 1+2 Accuracy</div>
+              <div class="sub">${uiText("Hybrid System 1+2 Accuracy", "System 1+2 결합 정확도")}</div>
               <div class="kpi">${(b.accuracy * 100).toFixed(2)}%</div>
               <span class="sub">F1: ${b.f1.toFixed(3)}</span>
             </div>
             <div>
-              <div class="sub">Total Batch Cost (${b.n} items)</div>
+              <div class="sub">${uiText("Total Batch Cost ({0} items)", "배치 총비용 ({0}건)", b.n)}</div>
               <div class="kpi">$${b.cost_usd.toFixed(4)}</div>
-              <span class="sub">Escalated: ${b.escalated} / ${b.n}</span>
+              <span class="sub">${uiText("Escalated: {0} / {1}", "이관 {0} / {1}", b.escalated, b.n)}</span>
             </div>
             ${thresholdHtml}
           </div>

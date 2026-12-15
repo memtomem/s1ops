@@ -9,13 +9,13 @@ remain separate. This mode has no sharing service or external provider.
 
 ## Start locally
 
-Use the matching 0.20.0 checkout, an activated Python 3.11+ virtual environment
+Use the matching 0.21.0 checkout, an activated Python 3.11+ virtual environment
 and Docker on a trusted local machine. Run these commands from the checkout
 on macOS or Linux. The SDK works independently of Docker.
 
 ```bash
 python -m pip install .
-docker build -t s1ops-community:0.20.0 .
+docker build -t s1ops-community:0.21.0 .
 store_dir="$HOME/s1ops-local/monitor"
 mkdir -p -m 700 "$store_dir"
 secrets_dir=$(mktemp -d)
@@ -23,7 +23,7 @@ secrets_dir=$(mktemp -d)
 echo "Password file at $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  s1ops-community:0.20.0 s1 web --monitor --workspace /data \
+  s1ops-community:0.21.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -119,7 +119,7 @@ Use the returned numeric ID with `store.report(dataset_id=...)`,
 
 Stop the previous writer and server before switching versions. Keep the matching
 SDK and Docker image together. On first open of a version 1 DecisionStore,
-0.20.0 saves a verified `s1ops-monitor-v1-<sha256>.sqlite3` beside the database,
+The monitor saves a verified `s1ops-monitor-v1-<sha256>.sqlite3` beside the database,
 then rebuilds the indexes and data in a single transaction. Allow space for
 the copy, new indexes and rollback journal. Backup failure blocks the upgrade.
 Migration failure rolls back the changes and leaves the backup in place.
@@ -149,7 +149,7 @@ mounted at `/data`. No password file or network access is required.
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$HOME/s1ops-local:/data" s1ops-community:0.20.0 sh -ec '
+  -v "$HOME/s1ops-local:/data" s1ops-community:0.21.0 sh -ec '
     snapshot=$(s1 store backup /data/monitor /data/backups)
     echo "$snapshot"
     s1 store verify "$snapshot"

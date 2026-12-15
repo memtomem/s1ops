@@ -5,8 +5,8 @@
       const duration = n => n === 1 ? uiText("1 day", "1일") : n + uiText(" days", "일");
       const when = n => n ? new Date(n * 1000).toLocaleString() : "—";
       const labels = () => ({0:uiText("Once", "한 번"), 3600:uiText("Hourly", "매시간"), 86400:uiText("Daily", "매일"), 604800:uiText("Weekly", "매주")});
-      let approved = "", current = {}, busy = false, seq = 0;
-      const live = () => ["active", "pending", "stopping", "expired"].includes(current.mode);
+      let approved = "", current = null, busy = false, seq = 0;
+      const live = () => ["active", "pending", "stopping", "expired"].includes(current?.mode);
       function paint(data) {
         current = data;
         const stopped = data.mode === "stopping";
@@ -180,7 +180,13 @@
         }
       }
       get("history").onclick = () => history();
-      dialog.onclose = () => { clearHistory(); get("log").open = false; resetPreview(); };
+      dialog.onclose = () => {
+        clearHistory();
+        get("log").open = false;
+        resetPreview();
+        get("feedback").textContent = "";
+        get("feedback").className = "";
+      };
       async function refresh() {
         if (busy || (dialog.open && !live()) || document.hidden) return;
         const epoch = seq;
@@ -193,6 +199,6 @@
         } catch (_) { get("summary").textContent = uiText("Unable to check local status. Refresh to retry.", "로컬 상태를 확인하지 못했습니다. 새로고침하세요."); }
       }
       refresh();
-      document.addEventListener("workbench-language", () => { if (current.mode) paint(current); });
+      document.addEventListener("workbench-language", () => { if (current) paint(current); });
       setInterval(refresh, 30000);
     }

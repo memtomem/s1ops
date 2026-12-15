@@ -40,7 +40,7 @@
       const name = key.join(" · ");
       const buttons = groupLinkViews().filter(([view]) => view !== here).map(([view, text]) =>
         `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}" data-view="${view}" aria-label="${esc(text + ": " + name)}">${text}</button>`);
-      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open ", "열기 ") + name + uiText(" in another view", " 다른 화면에서"))}"><span class="sub">${uiText("Open in", "다른 화면에서 열기")}</span>${buttons.join("")}</div>`;
+      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", name))}"><span class="sub">${uiText("Open in", "다른 화면에서 열기")}</span>${buttons.join("")}</div>`;
     }
 
     // The same for a drift question, which pools its models: the group views only when the report
@@ -55,8 +55,8 @@
         if (links) return links;
       }
       if (typeof q.question_id !== "string" || !q.question_id) return "";
-      const count = n => n + (n === 1 ? " model" : " models");
-      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open ", "열기 ") + q.question_id + uiText(" in another view", " 다른 화면에서"))}"><span class="sub">${esc(uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length)))}</span>` +
+      const count = n => uiText(n + (n === 1 ? " model" : " models"), "모델 " + n + "개");
+      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", q.question_id))}"><span class="sub">${esc(uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length)))}</span>` +
         `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc(uiText("Compare: ", "비교 ") + q.question_id)}">${uiText("Compare", "비교")}</button></div>`;
     }
 

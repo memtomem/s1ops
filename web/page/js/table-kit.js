@@ -130,12 +130,12 @@
 
     // A per-card table keeps its visible caption short and includes the card in its accessible name.
     function tableName(spec) {
-      return spec.context ? spec.caption + " for " + spec.context : spec.caption;
+      return spec.context ? spec.caption + uiText(" for ", " · ") + spec.context : spec.caption;
     }
 
     // Group fields can contain the separator, so include the group's position in this report.
     function tableGroupContext(g, index) {
-      return "group " + (index + 1) + ": " + [g.question_id, g.model_served, g.primitive].join(" · ");
+      return uiText("group ", "그룹 ") + (index + 1) + ": " + [g.question_id, g.model_served, g.primitive].join(" · ");
     }
 
     // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
@@ -254,11 +254,11 @@
     // complete fit verdict its after-fit floor badge stands for the group, not the raw one (the
     // raw distribution's miscalibration is what a fit is for).
     function calibStatusBadges(g) {
-      const out = (g.warnings || []).map(() => ({cls: "badge-warn", name: "warning"}));
+      const out = (g.warnings || []).map(() => ({cls: "badge-warn", name: uiText("warning", "경고")}));
       const v = fitVerdict(g);
       if (!v) {
         const raw = rawFloorVerdict(g);
-        out.push(raw.above ? {cls: "badge-warn", name: "miscalibrated"} : {cls: "badge-ok", name: uiText("within floor", "잡음 범위 내")});
+        out.push(raw.above ? {cls: "badge-warn", name: uiText("miscalibrated", "보정 오차 큼")} : {cls: "badge-ok", name: uiText("within floor", "잡음 범위 내")});
         return out;
       }
       if (v.inSample) out.push({cls: "badge-warn", name: uiText("not held out", "학습 표본 중복")});
@@ -380,7 +380,7 @@
       if (!core.length) return "";
       const optional = absent.length - core.length;
       const demo = absent.includes("records")
-        ? `<p class="sub">${uiText("Try ", "새 터미널에서 ")}<code>s1 web --demo</code>${uiText(" in a new terminal. To keep the sample files, run ", " 실행. 예제 파일을 보관하려면 다음을 실행하세요. ")}<code>s1 demo s1-demo</code> and <code>s1 web --workspace s1-demo</code>.</p>`
+        ? `<p class="sub">${uiText("Try ", "새 터미널에서 ")}<code>s1 web --demo</code>${uiText(" in a new terminal. To keep the sample files, run ", " 실행. 예제 파일을 보관하려면 다음을 실행하세요. ")}<code>s1 demo s1-demo</code>${uiText(" and ", " 및 ")}<code>s1 web --workspace s1-demo</code>.</p>`
         : "";
       return `
         <div class="card next-steps">
@@ -391,7 +391,7 @@
               <code class="next-cmd">${esc(steps[k].cmd)}</code></li>`).join("")}
           </ol>
           ${demo}
-          ${optional ? `<p class="sub">${uiText("{0} other workspace file{1} missing; each feeds one view (see Workspace files below).", "다른 파일 {0}개 누락{1}. 아래 작업 공간 파일에서 용도를 확인하세요.", optional, optional === 1 ? " is" : "s are")}</p>` : ""}
+          ${optional ? `<p class="sub">${uiText("{0} other workspace file{1} missing; each feeds one view (see Workspace files below).", "다른 파일 {0}개 누락. 아래 작업 공간 파일에서 용도를 확인하세요.", optional, optional === 1 ? " is" : "s are")}</p>` : ""}
         </div>`;
     }
 
@@ -411,7 +411,7 @@
               <td class="mono">${esc(g.model_served)}</td>
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
-              <td>${g.has_fit ? '<span class="badge badge-ok">fitted</span>' : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">run <code>s1 fit</code></span>`}</td>
+              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit</code></span>`}</td>
               <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `

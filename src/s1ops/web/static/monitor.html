@@ -354,7 +354,10 @@ el("language").onchange=()=>{
   const url=new URL(location.href);
   url.searchParams.set("lang",language);
   history.replaceState(history.state,"",url);
-  el("dataset").options[0].text=tr("All datasets");
+  for(const option of el("dataset").options){
+    if(!option.value)option.text=tr("All datasets");
+    else if(option.hasAttribute("data-unnamed"))option.text=unnamedLabel(option.value);
+  }
   el("pause").textContent=tr(active?"Pause":"Resume");
   if(status.key)el("state").textContent=tr(status.key);
   for(const [id,format] of messages)el(id).textContent=format();
@@ -374,6 +377,9 @@ async function getPage(path){
   if(!response.ok)throw Error();
   return response.json();
 }
+function unnamedLabel(id){
+  return tr("(unnamed)")+" · #"+id;
+}
 async function catalog(offset=0){
   const seq=++catalogSeq;
   try{
@@ -381,8 +387,14 @@ async function catalog(offset=0){
     if(seq!==catalogSeq)return;
     const chosen=scope(), select=el("dataset");
     const options=[new Option(tr("All datasets"),"")];
-    for(const ds of data.items)options.push(new Option((ds.name??tr("(unnamed)"))+" · #"+ds.id,ds.id));
-    if(chosen && !options.some(o=>o.value===chosen))options.push(new Option(select.selectedOptions[0].text,chosen));
+    for(const ds of data.items){
+      const unnamed=ds.name==null;
+      const option=new Option(unnamed?unnamedLabel(ds.id):ds.name+" · #"+ds.id,ds.id);
+      // A user may literally name a dataset "(unnamed)". Only translate the fallback.
+      option.toggleAttribute("data-unnamed",unnamed);
+      options.push(option);
+    }
+    if(chosen && !options.some(o=>o.value===chosen))options.push(select.selectedOptions[0]);
     select.replaceChildren(...options);
     select.value=chosen;
     catalogOffset=offset;

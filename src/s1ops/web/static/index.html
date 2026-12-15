@@ -2091,7 +2091,7 @@
       const name = key.join(" · ");
       const buttons = groupLinkViews().filter(([view]) => view !== here).map(([view, text]) =>
         `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}" data-view="${view}" aria-label="${esc(text + ": " + name)}">${text}</button>`);
-      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open ", "열기 ") + name + uiText(" in another view", " 다른 화면에서"))}"><span class="sub">${uiText("Open in", "다른 화면에서 열기")}</span>${buttons.join("")}</div>`;
+      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", name))}"><span class="sub">${uiText("Open in", "다른 화면에서 열기")}</span>${buttons.join("")}</div>`;
     }
 
     // The same for a drift question, which pools its models: the group views only when the report
@@ -2106,8 +2106,8 @@
         if (links) return links;
       }
       if (typeof q.question_id !== "string" || !q.question_id) return "";
-      const count = n => n + (n === 1 ? " model" : " models");
-      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open ", "열기 ") + q.question_id + uiText(" in another view", " 다른 화면에서"))}"><span class="sub">${esc(uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length)))}</span>` +
+      const count = n => uiText(n + (n === 1 ? " model" : " models"), "모델 " + n + "개");
+      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", q.question_id))}"><span class="sub">${esc(uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length)))}</span>` +
         `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc(uiText("Compare: ", "비교 ") + q.question_id)}">${uiText("Compare", "비교")}</button></div>`;
     }
 
@@ -2860,12 +2860,12 @@
 
     // A per-card table keeps its visible caption short and includes the card in its accessible name.
     function tableName(spec) {
-      return spec.context ? spec.caption + " for " + spec.context : spec.caption;
+      return spec.context ? spec.caption + uiText(" for ", " · ") + spec.context : spec.caption;
     }
 
     // Group fields can contain the separator, so include the group's position in this report.
     function tableGroupContext(g, index) {
-      return "group " + (index + 1) + ": " + [g.question_id, g.model_served, g.primitive].join(" · ");
+      return uiText("group ", "그룹 ") + (index + 1) + ": " + [g.question_id, g.model_served, g.primitive].join(" · ");
     }
 
     // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
@@ -2984,11 +2984,11 @@
     // complete fit verdict its after-fit floor badge stands for the group, not the raw one (the
     // raw distribution's miscalibration is what a fit is for).
     function calibStatusBadges(g) {
-      const out = (g.warnings || []).map(() => ({cls: "badge-warn", name: "warning"}));
+      const out = (g.warnings || []).map(() => ({cls: "badge-warn", name: uiText("warning", "경고")}));
       const v = fitVerdict(g);
       if (!v) {
         const raw = rawFloorVerdict(g);
-        out.push(raw.above ? {cls: "badge-warn", name: "miscalibrated"} : {cls: "badge-ok", name: uiText("within floor", "잡음 범위 내")});
+        out.push(raw.above ? {cls: "badge-warn", name: uiText("miscalibrated", "보정 오차 큼")} : {cls: "badge-ok", name: uiText("within floor", "잡음 범위 내")});
         return out;
       }
       if (v.inSample) out.push({cls: "badge-warn", name: uiText("not held out", "학습 표본 중복")});
@@ -3110,7 +3110,7 @@
       if (!core.length) return "";
       const optional = absent.length - core.length;
       const demo = absent.includes("records")
-        ? `<p class="sub">${uiText("Try ", "새 터미널에서 ")}<code>s1 web --demo</code>${uiText(" in a new terminal. To keep the sample files, run ", " 실행. 예제 파일을 보관하려면 다음을 실행하세요. ")}<code>s1 demo s1-demo</code> and <code>s1 web --workspace s1-demo</code>.</p>`
+        ? `<p class="sub">${uiText("Try ", "새 터미널에서 ")}<code>s1 web --demo</code>${uiText(" in a new terminal. To keep the sample files, run ", " 실행. 예제 파일을 보관하려면 다음을 실행하세요. ")}<code>s1 demo s1-demo</code>${uiText(" and ", " 및 ")}<code>s1 web --workspace s1-demo</code>.</p>`
         : "";
       return `
         <div class="card next-steps">
@@ -3121,7 +3121,7 @@
               <code class="next-cmd">${esc(steps[k].cmd)}</code></li>`).join("")}
           </ol>
           ${demo}
-          ${optional ? `<p class="sub">${uiText("{0} other workspace file{1} missing; each feeds one view (see Workspace files below).", "다른 파일 {0}개 누락{1}. 아래 작업 공간 파일에서 용도를 확인하세요.", optional, optional === 1 ? " is" : "s are")}</p>` : ""}
+          ${optional ? `<p class="sub">${uiText("{0} other workspace file{1} missing; each feeds one view (see Workspace files below).", "다른 파일 {0}개 누락. 아래 작업 공간 파일에서 용도를 확인하세요.", optional, optional === 1 ? " is" : "s are")}</p>` : ""}
         </div>`;
     }
 
@@ -3141,7 +3141,7 @@
               <td class="mono">${esc(g.model_served)}</td>
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
-              <td>${g.has_fit ? '<span class="badge badge-ok">fitted</span>' : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">run <code>s1 fit</code></span>`}</td>
+              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit</code></span>`}</td>
               <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
@@ -4610,7 +4610,7 @@
     // A probe group's name for a caption or a chart's title (plain text): its place in the report
     // first, since two names joined by a separator could be another group's.
     function probeGroupName(p, index) {
-      return "group " + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
+      return uiText("group ", "그룹 ") + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
     }
 
     // A probe group's shown items. The id holds the group as a JSON pair, for the same reason.
@@ -6935,8 +6935,8 @@
       const duration = n => n === 1 ? uiText("1 day", "1일") : n + uiText(" days", "일");
       const when = n => n ? new Date(n * 1000).toLocaleString() : "—";
       const labels = () => ({0:uiText("Once", "한 번"), 3600:uiText("Hourly", "매시간"), 86400:uiText("Daily", "매일"), 604800:uiText("Weekly", "매주")});
-      let approved = "", current = {}, busy = false, seq = 0;
-      const live = () => ["active", "pending", "stopping", "expired"].includes(current.mode);
+      let approved = "", current = null, busy = false, seq = 0;
+      const live = () => ["active", "pending", "stopping", "expired"].includes(current?.mode);
       function paint(data) {
         current = data;
         const stopped = data.mode === "stopping";
@@ -7110,7 +7110,13 @@
         }
       }
       get("history").onclick = () => history();
-      dialog.onclose = () => { clearHistory(); get("log").open = false; resetPreview(); };
+      dialog.onclose = () => {
+        clearHistory();
+        get("log").open = false;
+        resetPreview();
+        get("feedback").textContent = "";
+        get("feedback").className = "";
+      };
       async function refresh() {
         if (busy || (dialog.open && !live()) || document.hidden) return;
         const epoch = seq;
@@ -7123,7 +7129,7 @@
         } catch (_) { get("summary").textContent = uiText("Unable to check local status. Refresh to retry.", "로컬 상태를 확인하지 못했습니다. 새로고침하세요."); }
       }
       refresh();
-      document.addEventListener("workbench-language", () => { if (current.mode) paint(current); });
+      document.addEventListener("workbench-language", () => { if (current) paint(current); });
       setInterval(refresh, 30000);
     }
     // --- shell ------------------------------------------------------------------------------------

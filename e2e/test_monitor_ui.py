@@ -147,6 +147,33 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
             assert not errors, errors
 
 
+def test_unnamed_dataset_switch_preserves_selection_and_literal_names(browser, tmp_path):
+    from tests.test_monitor_datasets import make
+
+    records = [make(None, 1), make("(unnamed)", 2), *(make(f"ds-{i}", i) for i in range(3, 102))]
+    DecisionStore(tmp_path).sync(records)
+    key = secrets.token_hex(32)
+    app = SecurityHeaders(BridgeAuth(create_monitor(tmp_path), key.encode()))
+    with closing(_serve(app)) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin}) as ctx:
+            page = ctx.new_page()
+            page.set_default_timeout(8000)
+            page.goto(origin)
+            page.select_option("#dataset", "1")
+            page.select_option("#language", "ko")
+            assert page.locator("#dataset option:checked").text_content() == "(이름 없음) · #1"
+            assert page.locator('#dataset option[value="2"]').text_content() == "(unnamed) · #2"
+            page.click("#ds-more")
+            page.wait_for_selector('#dataset option[value="101"]', state="attached")
+            for lang, label in (("en", "(unnamed)"), ("ko", "(이름 없음)")):
+                page.select_option("#language", lang)
+                assert page.input_value("#dataset") == "1"
+                page.click("#open")
+                assert f"{label} · #1" in page.inner_text("#target")
+                page.click("#close")
+
+
 def test_delayed_requests_cannot_restore_old_selection(browser, tmp_path):
     from tests.test_monitor_datasets import make
 

@@ -97,7 +97,7 @@
     // A probe group's name for a caption or a chart's title (plain text): its place in the report
     // first, since two names joined by a separator could be another group's.
     function probeGroupName(p, index) {
-      return "group " + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
+      return uiText("group ", "그룹 ") + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
     }
 
     // A probe group's shown items. The id holds the group as a JSON pair, for the same reason.

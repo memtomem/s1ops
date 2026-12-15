@@ -332,6 +332,21 @@ def test_the_overview_names_each_missing_file_and_what_writes_it(tmp_path: Path)
 
 
 @needs_node
+@pytest.mark.parametrize("count", [1, 2])
+def test_korean_missing_files_and_group_labels(count):
+    absent = ["records", "questions", "features"][:count + 1]
+    ko = 'uiText.language = "ko";'
+    card = _js(f"nextStepsHtml({json.dumps(absent)})", ko)
+    assert f"다른 파일 {count}개 누락." in card
+    assert " and " not in card
+    assert _js('tableName({caption:"점수", context:tableGroupContext({question_id:"group"},0)})', ko).startswith(
+        "점수 · 그룹 1: group"
+    )
+    links = _js('driftLinksHtml({question_id:"A", ref_models:["M"], cur_models:["M","N"]})', ko)
+    assert "모델 1개" in links and "모델 2개" in links
+
+
+@needs_node
 def test_the_overview_leads_with_the_main_paths_missing_steps(tmp_path: Path) -> None:
     ws = generate_workspace(tmp_path / "ws")
     client = TestClient(create_app(tmp_path / "ws"))

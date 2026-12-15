@@ -1970,7 +1970,7 @@
     // accuracy CI's lower end is above the null CI's upper end. Every other case is worded for what
     // decided it, since "below" was false for a slice above the null whose CIs overlap.
     function answerabilityVerdict(m, minN) {
-      if (m.answerable) return {cls: "badge-ok", text: "ANSWERABLE"};
+      if (m.answerable) return {cls: "badge-ok", text: uiText("ANSWERABLE", "응답 가능")};
       if (m.n < minN) return {cls: "badge-info", text: uiText("TOO FEW (n < ", "표본 부족 (n < ") + Number(minN) + ")"};
       if (m.ci[1] < m.null_ci[0]) return {cls: "badge-err", text: uiText("BELOW NULL", "귀무 기준 미만")};
       return {cls: "badge-warn", text: uiText("NOT DISTINGUISHABLE FROM NULL", "귀무 기준과 구분 불가")};
@@ -3314,11 +3314,12 @@
     // A counted row from each item's status badges ({cls, name}): the four buckets, which add up
     // to the items, and a sentence naming how many items carry each badge.
     function countedSummary(items, unit) {
+      const unitName = uiText(unit, {groups: "그룹", questions: "질문", checkpoints: "체크포인트", audit: "감사"}[unit] || unit);
       const counts = {attention: 0, warnings: 0, ok: 0, other: 0};
       items.forEach(badges => { counts[badgeBucket(badges.map(b => b.cls))] += 1; });
       const names = [];
       items.forEach(badges => badges.forEach(b => { if (!names.includes(b.name)) names.push(b.name); }));
-      const parts = names.map(name => uiText("{0} of {1} {2}: {3}", "{2} {1}개 중 {0}개 · {3}", items.filter(badges => badges.some(b => b.name === name)).length, items.length, unit, name));
+      const parts = names.map(name => uiText("{0} of {1} {2}: {3}", "{2} {1}개 중 {0}개 · {3}", items.filter(badges => badges.some(b => b.name === name)).length, items.length, unitName, name));
       return {state: "counted", ...counts, n_items: items.length, detail: parts.join("; ")};
     }
 
@@ -3426,7 +3427,22 @@
       renderOverviewStatusIfShown();
       let out;
       try {
-        out = def.summarize(await fetchJson(def.url(STATE)));
+        const data = await fetchJson(def.url(STATE));
+        out = def.summarize(data);
+        // Keep just the two short summaries, not the report. A language change
+        // must not re-run a check or discard its original result and timestamp.
+        const language = uiText.language;
+        try {
+          uiText.language = language === "ko" ? "en" : "ko";
+          const alternate = def.summarize(data);
+          for (const row of def.rows) {
+            out[row].details = language === "ko"
+              ? [alternate[row].detail, out[row].detail]
+              : [out[row].detail, alternate[row].detail];
+          }
+        } finally {
+          uiText.language = language;
+        }
       } catch (err) {
         out = Object.fromEntries(def.rows.map(r => [r, {state: "error", detail: err.message, kind: errorKind(err)}]));
       }
@@ -3462,6 +3478,7 @@
         const e = (entries || {})[r.row] || null;
         let state = e ? e.state : "none";
         let detail = e && typeof e.detail === "string" ? e.detail : "";
+        if (e?.details) detail = uiText(...e.details);
         if (!r.route) {
           state = "nostatus";
           detail = uiText("A what-if over one group: open it to try a policy.", "그룹 하나를 열어 정책을 시험하세요.");
@@ -5327,7 +5344,7 @@
     function compareJudgeTable(j) {
       const rows = Object.entries((j && j.by_criterion) || {}).map(([criterion, st]) => ({
         criterion, n: st.n, exact: st.exact, within_one: st.within_one, weighted_kappa: st.weighted_kappa, bias: st.bias,
-        pass_agreement: st.pass_agreement, passes_text: st.passes_bar === true ? "PASS" : uiText("BELOW BAR", "기준 미달"), passes_bar: st.passes_bar,
+        pass_agreement: st.pass_agreement, passes_text: st.passes_bar === true ? uiText("PASS", "통과") : uiText("BELOW BAR", "기준 미달"), passes_bar: st.passes_bar,
       }));
       return {
         spec: {id: "compare:judge", caption: uiText("Judge agreement by criterion", "기준별 평가 일치도"), file: "judge-criteria", columns: [
@@ -5401,7 +5418,7 @@
 
     // The judge audit's status badge, from the served `passes_bar`.
     function judgeBadge(o) {
-      return o.passes_bar === true ? {cls: "badge-ok", text: "PASS"} : {cls: "badge-warn", text: uiText("BELOW BAR", "기준 미달")};
+      return o.passes_bar === true ? {cls: "badge-ok", text: uiText("PASS", "통과")} : {cls: "badge-warn", text: uiText("BELOW BAR", "기준 미달")};
     }
 
     function compareCardHtml(q, o) {

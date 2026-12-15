@@ -513,3 +513,19 @@ def test_language_switch_keeps_practice_answers(page, temporary_workbench):
     assert page.locator("#language").input_value() == "en"
     assert not page.js_errors
     assert not page.failed_responses
+
+
+def test_checked_report_switches_language_without_rechecking(page, workbench):
+    requests = []
+    page.on("request", lambda req: requests.append(req.url) if "/api/lint" in req.url else None)
+    page.goto(workbench + "/?lang=en")
+    _settled(page, CONTAINER["overview"])
+    page.locator('[data-act="ov-check"][data-row="lint"]').click()
+    report = page.locator("#overview-status")
+    report.filter(has_text="unsuppressed findings").wait_for()
+    page.select_option("#language", "ko")
+    report.filter(has_text="숨김").wait_for()
+    page.select_option("#language", "en")
+    report.filter(has_text="unsuppressed findings").wait_for()
+    assert len(requests) == 1
+    assert not page.js_errors

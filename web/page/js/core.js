@@ -154,7 +154,7 @@
     // accuracy CI's lower end is above the null CI's upper end. Every other case is worded for what
     // decided it, since "below" was false for a slice above the null whose CIs overlap.
     function answerabilityVerdict(m, minN) {
-      if (m.answerable) return {cls: "badge-ok", text: "ANSWERABLE"};
+      if (m.answerable) return {cls: "badge-ok", text: uiText("ANSWERABLE", "응답 가능")};
       if (m.n < minN) return {cls: "badge-info", text: uiText("TOO FEW (n < ", "표본 부족 (n < ") + Number(minN) + ")"};
       if (m.ci[1] < m.null_ci[0]) return {cls: "badge-err", text: uiText("BELOW NULL", "귀무 기준 미만")};
       return {cls: "badge-warn", text: uiText("NOT DISTINGUISHABLE FROM NULL", "귀무 기준과 구분 불가")};

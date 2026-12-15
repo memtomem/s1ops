@@ -332,4 +332,4 @@ def test_a_nan_odds_ratio_is_null() -> None:
 def test_the_ui_formats_odds_ratio_only_when_it_is_a_number() -> None:
     html = STATIC.read_text(encoding="utf-8")
     uses = re.findall(r"\$\{[^}]*odds_ratio[^}]*\}", html)
-    assert uses == ["${e.odds_ratio !== null ? e.odds_ratio.toFixed(2) : 'N/A'}"]
+    assert uses == ['${e.odds_ratio !== null ? e.odds_ratio.toFixed(2) : uiText("N/A", "해당 없음")}']

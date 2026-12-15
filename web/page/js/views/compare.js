@@ -184,7 +184,7 @@
     function compareJudgeTable(j) {
       const rows = Object.entries((j && j.by_criterion) || {}).map(([criterion, st]) => ({
         criterion, n: st.n, exact: st.exact, within_one: st.within_one, weighted_kappa: st.weighted_kappa, bias: st.bias,
-        pass_agreement: st.pass_agreement, passes_text: st.passes_bar === true ? "PASS" : uiText("BELOW BAR", "기준 미달"), passes_bar: st.passes_bar,
+        pass_agreement: st.pass_agreement, passes_text: st.passes_bar === true ? uiText("PASS", "통과") : uiText("BELOW BAR", "기준 미달"), passes_bar: st.passes_bar,
       }));
       return {
         spec: {id: "compare:judge", caption: uiText("Judge agreement by criterion", "기준별 평가 일치도"), file: "judge-criteria", columns: [
@@ -258,7 +258,7 @@
 
     // The judge audit's status badge, from the served `passes_bar`.
     function judgeBadge(o) {
-      return o.passes_bar === true ? {cls: "badge-ok", text: "PASS"} : {cls: "badge-warn", text: uiText("BELOW BAR", "기준 미달")};
+      return o.passes_bar === true ? {cls: "badge-ok", text: uiText("PASS", "통과")} : {cls: "badge-warn", text: uiText("BELOW BAR", "기준 미달")};
     }
 
     function compareCardHtml(q, o) {

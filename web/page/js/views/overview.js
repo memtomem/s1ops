@@ -34,11 +34,12 @@
     // A counted row from each item's status badges ({cls, name}): the four buckets, which add up
     // to the items, and a sentence naming how many items carry each badge.
     function countedSummary(items, unit) {
+      const unitName = uiText(unit, {groups: "그룹", questions: "질문", checkpoints: "체크포인트", audit: "감사"}[unit] || unit);
       const counts = {attention: 0, warnings: 0, ok: 0, other: 0};
       items.forEach(badges => { counts[badgeBucket(badges.map(b => b.cls))] += 1; });
       const names = [];
       items.forEach(badges => badges.forEach(b => { if (!names.includes(b.name)) names.push(b.name); }));
-      const parts = names.map(name => uiText("{0} of {1} {2}: {3}", "{2} {1}개 중 {0}개 · {3}", items.filter(badges => badges.some(b => b.name === name)).length, items.length, unit, name));
+      const parts = names.map(name => uiText("{0} of {1} {2}: {3}", "{2} {1}개 중 {0}개 · {3}", items.filter(badges => badges.some(b => b.name === name)).length, items.length, unitName, name));
       return {state: "counted", ...counts, n_items: items.length, detail: parts.join("; ")};
     }
 
@@ -146,7 +147,22 @@
       renderOverviewStatusIfShown();
       let out;
       try {
-        out = def.summarize(await fetchJson(def.url(STATE)));
+        const data = await fetchJson(def.url(STATE));
+        out = def.summarize(data);
+        // Keep just the two short summaries, not the report. A language change
+        // must not re-run a check or discard its original result and timestamp.
+        const language = uiText.language;
+        try {
+          uiText.language = language === "ko" ? "en" : "ko";
+          const alternate = def.summarize(data);
+          for (const row of def.rows) {
+            out[row].details = language === "ko"
+              ? [alternate[row].detail, out[row].detail]
+              : [out[row].detail, alternate[row].detail];
+          }
+        } finally {
+          uiText.language = language;
+        }
       } catch (err) {
         out = Object.fromEntries(def.rows.map(r => [r, {state: "error", detail: err.message, kind: errorKind(err)}]));
       }
@@ -182,6 +198,7 @@
         const e = (entries || {})[r.row] || null;
         let state = e ? e.state : "none";
         let detail = e && typeof e.detail === "string" ? e.detail : "";
+        if (e?.details) detail = uiText(...e.details);
         if (!r.route) {
           state = "nostatus";
           detail = uiText("A what-if over one group: open it to try a policy.", "그룹 하나를 열어 정책을 시험하세요.");

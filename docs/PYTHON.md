@@ -47,6 +47,29 @@ print(decision.action, decision.escalated, decision.p_calibrated)  # -> 'ESCALAT
 # gate.evaluate_score(question_id=..., model_served=..., probs_raw={"0": 0.1, "1": 0.2, "2": 0.7})
 ```
 
+## Handle an escalation
+
+Continue with the `decision` from the example above. Your application owns the
+handoff. The gate returns a routing decision and makes no System 2 request.
+
+```python
+def next_step(decision):
+    if decision.escalated:
+        return "review"
+    return "yes" if decision.predicted else "no"
+
+print(next_step(decision))  # review for the fresh binary demo above
+```
+
+For a binary question, check `escalated` before using `predicted`. Even an
+escalated result carries a candidate prediction. Send the item to a reasoning
+model or a review queue in the review branch. For choice or score questions,
+use the selected label instead of converting it to a boolean.
+
+Keep the original System 1 prediction for evaluation. Track the review outcome,
+latency and cost separately. Use a verified label to assess quality and measure
+how often the reviewer corrects the initial prediction.
+
 ## Sync a batch and add labels later
 
 For large files and ongoing ingestion use [DecisionStore](MONITOR.md#feed-the-monitor).

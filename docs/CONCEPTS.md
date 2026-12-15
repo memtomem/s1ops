@@ -2,12 +2,46 @@
 
 [Documentation](README.md) / [Repository](../README.md)
 
-A model answers one question about each item. For example, a support ticket can have a binary
-urgency flag (`noul`), a suggested queue (`choice`), or a severity rating (`score`).
-A routing policy uses the answer and its confidence to decide whether to escalate.
+## System 1 and System 2
 
-Keep the question wording and label order fixed. Fit a calibrator on one set of items,
-then measure the result on a different set. The [CLI walkthrough](CLI.md) uses both sets.
+In s1ops, these names describe roles in your application. A single model can
+play both roles if the second call gets more context or time to reason.
+
+- **System 1** answers a repeatable question on every item. It might detect
+  refund intent (`noul`), pick a queue (`choice`) or rate severity (`score`).
+- **System 2** investigates a case that needs more evidence. For example,
+  a reasoning model can read earlier messages to distinguish a refund request
+  from a question about a refund already in progress. A human can also review it.
+
+### Route a refund question
+
+Ask “Is the customer requesting a refund?” The binary model returns `p`, the
+probability of **yes**. A low value can mean a confident **no**. For this
+example, use a binary escalation band with `band_lo=0.20` and `band_hi=0.80`.
+
+| Probability used by the gate | Action | What the application does |
+| --- | --- | --- |
+| Below 0.20 | `BLOCK` | Keep the ticket out of the new refund queue. |
+| 0.20 up to but excluding 0.80 | `ESCALATE` | Ask System 2 to inspect the conversation. |
+| 0.80 or above | `ALLOW` | Route the ticket to the new refund queue. |
+
+These illustrative settings classify intent only. They give no authority to
+issue a refund. A calibrated policy uses the transformed probability here.
+The [browser demo](WORKBENCH.md#compare-two-routing-policies) instead compares
+confidence in the predicted queue against a single cutoff.
+
+### Choose a policy for real traffic
+
+Keep the wording and label order fixed. Fit on calibration data, choose a rule
+on a tuning split, then evaluate it on untouched labeled items. Track both
+**coverage** (the fraction handled automatically) and **accepted error**
+(the fraction of automatic answers that are wrong). Record failed calls separately.
+When nothing is accepted, accepted error is undefined.
+
+Check how many cases your reviewers can handle and measure their actual accuracy
+on escalated cases. If the mix of tickets changes, compare a new labeled sample
+with the baseline before reusing the cutoff. See the [CLI walkthrough](CLI.md)
+and [routing rules](REFERENCE.md#safety-and-statistical-guardrails).
 
 ## What the reports measure
 

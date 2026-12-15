@@ -2,16 +2,24 @@
 
 [PyPI](https://pypi.org/project/s1ops/) · [Documentation](https://github.com/memtomem/s1ops/blob/main/docs/README.md) · [Contributing](https://github.com/memtomem/s1ops/blob/main/CONTRIBUTING.md) · [Apache 2.0](https://github.com/memtomem/s1ops/blob/main/LICENSE)
 
-s1ops helps you decide **which model predictions to trust and which to escalate**. Check whether
-confidence matches accuracy, test a routing policy, and watch for drift after deployment.
+**s1ops is an LLMOps toolkit for System 1 models.** It helps you decide which
+predictions to automate and which to send for a second look.
 
-It works with binary decisions (`noul`), multiple choices (`choice`) and ordered ratings (`score`).
-The Python SDK and CLI run locally. The demo uses synthetic data and needs no account or API key.
+| Role | What it does | Example from a support inbox |
+| --- | --- | --- |
+| **System 1** | Makes a fast prediction with a confidence score. | Suggests a queue for each ticket. |
+| **System 2** | Examines uncertain cases in more depth. | A reasoning model checks the conversation and order history, or a person reviews the ticket. |
 
-**[Try the interactive Community demo](https://memtomem.github.io/s1ops/)** · No install or sign-in.
-Switch from **Balanced** to **Strict** to see how many errors you avoid and how many more tickets
-need review. Choose **After drift** to test the same policy on a different distribution.
-The demo generates synthetic tickets and computes results in your browser.
+For binary decisions, multiple choices and ordered ratings, s1ops compares
+confidence with accuracy, tests routing rules on labeled examples and tracks drift. Your application uses the SDK's `DecisionGate` result
+to act on the prediction or call System 2. You choose the reviewer.
+
+**[Try the interactive Community demo](https://memtomem.github.io/s1ops/)** · English or Korean · No install or sign-in.
+
+Switch from **Balanced** to **Strict**. On 1,200 synthetic tickets, automatic routing
+errors drop from **71 to 4**, while **551 more tickets** need review.
+[Walk through the trade-off](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#compare-two-routing-policies)
+or [learn how System 1 and System 2 work together](https://github.com/memtomem/s1ops/blob/main/docs/CONCEPTS.md#system-1-and-system-2).
 
 Full workbench screenshots · [Overview](https://github.com/memtomem/s1ops/blob/main/e2e/baseline/overview-light.png) · [Calibration](https://github.com/memtomem/s1ops/blob/main/e2e/baseline/calib-light.png) · [Drift](https://github.com/memtomem/s1ops/blob/main/e2e/baseline/drift-light.png)
 
@@ -101,7 +109,8 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
 Open `http://127.0.0.1:8775/`. Under **Decision quality**, check for **40 answered**,
 **0 awaiting labels** and **80.0%** raw accuracy. The example deliberately misses
 8 of 40 predictions. Choose **Calibration** to compare confidence with observed
-accuracy. After writing new decisions with new IDs, press **Refresh**. Ctrl+C
+accuracy. [Try two confidence thresholds](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#test-the-refund-example)
+to see which cases would reach System 2. After adding new IDs, press **Refresh**. Ctrl+C
 stops the server. Your records remain in `s1-data/refunds/records.jsonl`.
 
 ### Monitor a growing dataset

@@ -34,6 +34,10 @@ def test_demo_offline(page, width):
     page.context.set_offline(True)
     page.goto(HTML.as_uri())
     assert page.locator("h1").inner_text() == "Routing simulator"
+    page.locator("#local-guide summary").click()
+    assert "sync_records" in page.locator("#local-guide").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#local-guide summary").click()
     original = page.locator("#cards").inner_text()
     assert "731 of 1,200" in original
     assert page.locator("#plot rect").count() == 51
@@ -76,9 +80,14 @@ def test_demo_accessibility(page, axe_source):
     for mode in ("light", "dark"):
         if mode == "dark":
             page.locator("#theme").click()
-        violations = page.evaluate("async () => (await axe.run()).violations")
-        assert not [(v["id"], n["target"]) for v in violations if v["impact"] in {"serious", "critical"}
-                    for n in v["nodes"]]
+        for compare in (False, True):
+            if compare:
+                page.locator(".ticket-link").first.click()
+            violations = page.evaluate("async () => (await axe.run()).violations")
+            assert not [(v["id"], n["target"]) for v in violations if v["impact"] in {"serious", "critical"}
+                        for n in v["nodes"]]
+            if compare:
+                page.locator("#dismissTicket").click()
 
 
 @pytest.mark.parametrize("width", [320, 390, 960, 1280])
@@ -103,11 +112,11 @@ def test_workbench_controls_and_drilldown(page, width):
     assert page.locator("h1").inner_text() == "Drift"
     page.keyboard.press("Home")
     page.keyboard.press("?")
-    assert page.locator("dialog").is_visible()
+    assert page.locator("#keys").is_visible()
     page.keyboard.press("]")
     assert page.locator("h1").inner_text() == "Routing simulator"
     page.keyboard.press("Escape")
-    assert not page.locator("dialog").is_visible()
+    assert not page.locator("#keys").is_visible()
     page.keyboard.press("]")
     assert page.locator("h1").inner_text() == "Calibration"
     page.keyboard.press("/")
@@ -158,4 +167,169 @@ def test_workbench_controls_and_drilldown(page, width):
     page.locator("#reset").click()
     assert page.locator("#progress").text_content() == "0 / 3"
     assert requests == [HTML.as_uri()]
+    assert not page.js_errors
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_ticket_comparison_is_an_isolated_preview(page, width):
+    requests = []
+    page.on("request", lambda req: requests.append(req.url))
+    page.set_viewport_size({"width": width, "height": 700})
+    page.context.set_offline(True)
+    page.goto(HTML.as_uri())
+    page.locator("#filter").select_option("error")
+    page.locator("#next").click()
+    first_on_second = page.locator(".ticket-link").first.inner_text()
+    page.locator("#prev").click()
+    original = page.locator(".ticket-link").last
+    last_on_first = original.inner_text()
+    rows = page.locator("#rows").inner_text()
+    cards = page.locator("#cards").inner_text()
+    original.press("Enter")
+    ticket = page.locator("#ticket")
+    assert ticket.is_visible()
+    assert ticket.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert page.locator("#ticketTitle").inner_text() == last_on_first
+    assert page.locator("#position").inner_text() == "6 of 71 matching tickets"
+    assert page.locator("#comparison .active .wrong").count() == 1
+    assert page.locator("#comparison .active .decision").inner_text() == "Auto-routed"
+    page.keyboard.press("ArrowRight")
+    assert page.locator("#ticketTitle").inner_text() == first_on_second
+    page.locator("#previousTicket").click()
+    assert page.locator("#ticketTitle").inner_text() == last_on_first
+    page.keyboard.press("]")
+    page.keyboard.press("?")
+    page.keyboard.press("/")
+    assert not page.locator("#keys").is_visible()
+    assert page.locator("h1").inner_text() == "Routing simulator"
+    assert ticket.evaluate("el => el.contains(document.activeElement)")
+    slider = page.locator("#previewCut")
+    slider.press("End")
+    assert page.locator("#comparison .decision").all_inner_texts() == ["Needs review"] * 2
+    slider.press("ArrowLeft")
+    assert slider.input_value() == "99"
+    assert page.locator("#ticketTitle").inner_text() == last_on_first
+    slider.press("Home")
+    assert page.locator("#comparison .decision").all_inner_texts() == ["Auto-routed"] * 2
+    page.keyboard.press("Escape")
+    assert not ticket.is_visible()
+    assert original.evaluate("b => b === document.activeElement")
+    assert page.locator("#filter").input_value() == "error"
+    assert page.locator("#threshold").input_value() == "80"
+    assert page.locator("#cards").inner_text() == cards
+    assert page.locator("#rows").inner_text() == rows
+    page.locator(".ticket-link").first.click()
+    assert slider.input_value() == "80"
+    assert page.locator("#previousTicket").is_disabled()
+    page.locator("#dismissTicket").click()
+    assert requests == [HTML.as_uri()]
+    assert not page.js_errors
+
+
+def test_comparison_matches_chart_band_and_active_cohort(page):
+    page.context.set_offline(True)
+    page.goto(HTML.as_uri())
+    page.locator("#sample").select_option("1")
+    page.locator("#details summary").click()
+    page.locator('[data-start="80"]').click()
+    page.locator("#size").select_option("50")
+    ids = page.locator(".ticket-link").all_inner_texts()
+    assert 1 < len(ids) < 50
+    active_row = page.locator("#rows tr").last
+    prediction = active_row.locator("strong").inner_text()
+    truth = active_row.locator("td").nth(2).text_content()
+    active_row.locator("button").click()
+    assert page.locator("#ticketTitle").inner_text() == ids[-1]
+    assert page.locator("#actual").inner_text() == truth
+    assert page.locator("#nextTicket").is_disabled()
+    assert "After drift" in page.locator("#comparison .active h3").inner_text()
+    assert page.locator("#comparison .active .prediction span").inner_text() == prediction
+    assert page.locator("#comparison .active .score").inner_text() == "80%"
+    assert page.locator("#comparison .active .decision").inner_text() == "Auto-routed"
+    page.locator("#previewCut").press("ArrowRight")
+    assert page.locator("#comparison .active .decision").inner_text() == "Needs review"
+    page.locator("#previousTicket").click()
+    assert page.locator("#ticketTitle").inner_text() == ids[-2]
+    assert page.locator("#previewCut").input_value() == "81"
+    page.locator("#dismissTicket").click()
+    assert page.locator("#band").is_visible()
+    assert page.locator("#sample").input_value() == "1"
+    assert not page.js_errors
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_drift_change_filters_preserve_pairs_and_table_state(page, width):
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.context.set_offline(True)
+    page.set_viewport_size({"width": width, "height": 760})
+    page.goto(HTML.as_uri())
+    options = page.locator("#changeOptions")
+    assert not options.is_visible()
+    open_drawer(page)
+    page.locator("#tryDrift").click()
+    page.locator("#inspectChanges").click()
+    assert page.locator("[data-change=all]").evaluate("b => b === document.activeElement")
+    assert options.locator("strong").all_text_contents() == ["1,200", "236", "344", "72"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for change, count in (("error", 236), ("review", 344), ("both", 72)):
+        page.locator(f"[data-change={change}]").press("Enter")
+        assert page.locator("#summary").inner_text() == f"1–6 of {count} tickets"
+        assert options.locator("[aria-pressed=true]").get_attribute("data-change") == change
+        page.locator("#next").click()
+    assert page.locator("#summary").inner_text() == "7–12 of 72 tickets"
+    page.locator(".ticket-link").first.click()
+    assert page.locator("#position").inner_text() == "7 of 72 matching tickets"
+    assert page.locator("#comparison .correct").count() == 1
+    assert page.locator("#comparison .active .wrong").count() == 1
+    assert page.locator("#comparison .decision").all_inner_texts() == ["Auto-routed", "Needs review"]
+    page.locator("#previewCut").press("End")
+    page.keyboard.press("Escape")
+    assert page.locator("#summary").inner_text() == "7–12 of 72 tickets"
+    page.locator("#sample").select_option("0")
+    assert page.locator("#summary").inner_text() == "1–6 of 72 tickets"
+    assert page.locator("#rows .auto").count() == 6
+    assert not page.locator("#rows .wrong").count()
+    page.locator("#filter").select_option("review")
+    assert page.locator("#summary").inner_text() == "0 tickets"
+    page.locator("#clearTicketFilters").click()
+    assert page.locator("#filter").input_value() == "all"
+    assert page.locator("#filter").evaluate("el => el === document.activeElement")
+    assert page.locator("[data-change=all]").get_attribute("aria-pressed") == "true"
+    assert page.locator("#sample").input_value() == "0"
+    assert page.locator("#summary").inner_text() == "1–6 of 1,200 tickets"
+    assert requests == [HTML.as_uri()]
+    assert not page.js_errors
+
+
+def test_drift_change_counts_follow_score_band_and_cut(page):
+    page.context.set_offline(True)
+    page.goto(HTML.as_uri())
+    open_drawer(page)
+    page.locator("#tryDrift").click()
+    counts = page.locator("#changeOptions strong")
+    for key in ("Home", "End"):
+        page.locator("#threshold").press(key)
+        assert counts.all_text_contents() == ["1,200", "236", "0", "0"]
+    page.locator('[data-cut="80"]').click()
+    page.locator('#plot rect[data-series="1"]').nth(6).click()
+    assert "80–84%" in page.locator("#band").inner_text()
+    assert counts.all_text_contents()[2:] == ["0", "0"]
+    page.locator("[data-change=review]").click()
+    assert page.locator("#summary").inner_text() == "0 tickets"
+    page.locator("#threshold").press("ArrowRight")
+    assert int(counts.nth(2).inner_text()) > 0
+    assert page.locator("#rows meter").evaluate_all("ms => ms.length > 0 && ms.every(m => m.value === 80)")
+    page.locator("#threshold").press("ArrowLeft")
+    page.locator("#clearTicketFilters").click()
+    assert not page.locator("#band").is_visible()
+    assert counts.all_text_contents() == ["1,200", "236", "344", "72"]
+    page.locator("[data-change=both]").click()
+    open_drawer(page)
+    page.locator("[data-view=routing]").click()
+    assert not page.locator("#changes").is_visible()
+    assert page.locator("#summary").inner_text() == "1–6 of 1,200 tickets"
+    open_drawer(page)
+    page.locator("[data-view=drift]").click()
+    assert page.locator("[data-change=all]").get_attribute("aria-pressed") == "true"
     assert not page.js_errors

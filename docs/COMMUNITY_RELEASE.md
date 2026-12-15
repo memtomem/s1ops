@@ -14,6 +14,21 @@ This is a local safety check. New clones do not inherit it, and CI cannot preven
 
 The manual release workflow is limited to this public repository and tags on commits already in main. Build from a clean checkout and a fresh dist directory. Run `uv build` and `uv run --no-project python scripts/release_check.py dist dist`. The checks compare the archive inventory and source bytes, then install and test both artifacts in temporary environments. Only the checked wheel and source archive enter the publication job. No registry credentials are needed to perform these checks.
 
+### SDK and Docker checks
+
+The Python wheel and source distribution contain the SDK. The fresh-install check rejects
+application modules, CLI entry points and server dependencies. Keep the Docker build in a
+clean checkout. CI verifies the dependency export, builds the image, compares its source
+files with the checkout and starts the synthetic demo on an ephemeral local port.
+The smoke test also imports a synthetic CSV into an authenticated monitor, restarts it
+and checks the persisted report. No Docker image is pushed by this workflow.
+
+```bash
+uv export --locked --no-default-groups --group workbench --no-emit-project --no-annotate --no-header --format requirements-txt -o scripts/community-requirements.txt
+docker build -t s1ops-community:ci .
+uv run --no-project python scripts/container_smoke.py s1ops-community:ci
+```
+
 ## Browser demo
 
 [Community Pages](../.github/workflows/pages.yml) runs the existing CI and browser suites on

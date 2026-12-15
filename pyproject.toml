@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "s1ops"
-version = "0.19.0"
-description = "The System 1 LLMOps platform — calibration, threshold compilation, blind label audit, and shadow drift for reflexive decision models."
+version = "0.20.0"
+description = "Python SDK for System 1 models — calibration, threshold compilation, blind label audit, and shadow drift for reflexive decision models."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -29,8 +29,6 @@ dependencies = [
     "scipy>=1.11",
     "scikit-learn>=1.9",  # cohen_kappa_score(replace_undefined_by=...) in eval/judge.py
     "pydantic>=2.6",
-    "fastapi>=0.110",
-    "uvicorn>=0.29",
 ]
 
 [project.optional-dependencies]
@@ -43,12 +41,10 @@ Homepage = "https://github.com/memtomem/s1ops"
 Repository = "https://github.com/memtomem/s1ops"
 Issues = "https://github.com/memtomem/s1ops/issues"
 
-[project.scripts]
-s1 = "s1ops.cli:console_main"
-s1ops = "s1ops.cli:console_main"
-
 [dependency-groups]
+workbench = ["fastapi>=0.110", "uvicorn>=0.29"]
 dev = [
+    { include-group = "workbench" },
     "pytest>=8.0",
     "httpx>=0.27",
 ]
@@ -61,22 +57,25 @@ e2e = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/s1ops", "src/s1"]
 
-# Explicit list: the package ships the code, its tests, the web page's sources (web/page, with
-# scripts/build_page.py, which a test runs), two tested guides, README and LICENSE. Other docs and the
-# community files (CLA, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT) stay in the repository.
-# Hatch still adds .gitignore and PKG-INFO; scripts/release_check.py checks the result.
+exclude = [
+    "/src/s1ops/cli.py", "/src/s1ops/demo.py", "/src/s1ops/registry.py", "/src/s1ops/web",
+]
+
+# Both PyPI artifacts are SDK-only. Keep the application and its tests in the checkout.
 [tool.hatch.build.targets.sdist]
-# The unanchored README.md pattern also matches the repository-only docs index.
 exclude = ["/docs/README.md"]
 include = [
-    "src",
-    "tests",
-    "scripts/release_check.py",
-    "scripts/community_guard.py",
-    "scripts/build_page.py",
-    "web/page",
-    "docs/CLI.md",
-    "docs/TRAINING.md",
+    "src/s1",
+    "src/s1ops/__init__.py",
+    "src/s1ops/py.typed",
+    "src/s1ops/bridges",
+    "src/s1ops/contracts",
+    "src/s1ops/eval",
+    "src/s1ops/improve",
+    "src/s1ops/ledger",
+    "src/s1ops/lint",
+    "src/s1ops/monitor",
+    "src/s1ops/runtime",
     "README.md",
     "LICENSE",
     "pyproject.toml",

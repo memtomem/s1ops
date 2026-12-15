@@ -716,6 +716,7 @@ def test_a_403_says_the_sheet_is_for_this_computer_only() -> None:
           "\nprocess.stdout.write(JSON.stringify(box.innerHTML));")
     html = _node(js)
     assert "served to this computer only (a loopback address and Host, no proxy headers)" in html
+    assert "Docker bridge mode" in html
     assert "fix the one named above" not in html
 
 

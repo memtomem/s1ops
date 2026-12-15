@@ -21,7 +21,6 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 
 import numpy as np
-from scipy.stats import beta as sp_beta
 
 from s1ops.contracts.records import Group, GroupKey, Record, has_calib, short_repr
 
@@ -42,6 +41,8 @@ def clopper_pearson_upper(errors: int, n: int, alpha: float = 0.05) -> float:
         raise ValueError(f"need 0 <= errors <= n and n > 0, got errors={errors}, n={n}")
     if errors == n:
         return 1.0
+    from scipy.stats import beta as sp_beta
+
     return float(sp_beta.ppf(1.0 - alpha, errors + 1, n - errors))
 
 

@@ -47,9 +47,10 @@ def _closed_pipe(argv: list[str], *, setup: str = "pass", **env: str) -> subproc
         os.close(write_end)
 
 
-def test_both_commands_run_the_console_entry() -> None:
-    scripts = tomllib.loads((_REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
-    assert scripts == {"s1": "s1ops.cli:console_main", "s1ops": "s1ops.cli:console_main"}
+def test_sdk_has_no_application_entry_points() -> None:
+    project = tomllib.loads((_REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert not project.get("scripts")
+    assert not any(dep.startswith(("fastapi", "uvicorn")) for dep in project["dependencies"])
 
 
 def test_a_finished_command_keeps_exit_0(ws) -> None:

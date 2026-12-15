@@ -117,6 +117,10 @@ The ledger uses exclusive `flock` on `<journal>.lock`, rejects hard-linked ledge
 
 ## Stability
 
+**Migration for 0.20.0**. The PyPI package is now SDK-only. Both Python namespaces remain
+available. Shell scripts calling `s1` or `s1ops` must run in the [Community container](CLI.md)
+or use the source checkout's launcher. Mount data explicitly and use container paths.
+
 s1ops is beta (`0.x`). The [CLI walkthrough](CLI.md), the Python SDK and `DecisionGate`, and the formats of records, `fits.json` and `policy.json` change with a note: a change that breaks compatibility, or a file an older reader refuses, is named in the release notes of the version that makes it (the version bump's pull request).
 
 These are **beta**: their commands, output and files can still change without such a note.

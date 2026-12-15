@@ -4,7 +4,10 @@
 
 ## Evaluate a policy
 
-Create a new demo with `s1 demo s1-demo`. Start Python from the parent directory of `s1-demo`.
+Install the SDK with `python -m pip install s1ops`. Both Python imports work without a server.
+For the file-based example below, generate [a sample workspace](../README.md#keep-a-workspace)
+in Docker and start Python in the host's `s1-data` directory. To use your own data without Docker,
+start with [Bring your own records](#bring-your-own-records).
 
 The outputs in the comments are for a fresh `s1 demo s1-demo` workspace; the [CLI walkthrough](CLI.md) rewrites `fits.json` and `policy.json`, which changes the gate's decision.
 
@@ -43,6 +46,47 @@ print(decision.action, decision.escalated, decision.p_calibrated)  # -> 'ESCALAT
 # gate.evaluate_choice(question_id=..., model_served=..., probs_raw={"A": 0.7, "B": 0.3})
 # gate.evaluate_score(question_id=..., model_served=..., probs_raw={"0": 0.1, "1": 0.2, "2": 0.7})
 ```
+
+## Sync a batch and add labels later
+
+For large files and ongoing ingestion use [DecisionStore](MONITOR.md#feed-the-monitor).
+It indexes records on disk and updates only affected decisions.
+
+Install the SDK from this checkout with `python -m pip install .` on macOS or Linux.
+Use a trusted local directory dedicated to SDK records. Each call validates the
+batch and replaces the file atomically under a directory lock. New files use mode
+0600. Only use this writer for the file. Keep exports from other tools separate.
+
+```python
+import s1ops as s1
+
+path = "s1-data/tickets/records.jsonl"
+row = s1.build_record(
+    dataset="tickets", item_id="t-01", primitive="noul",
+    question_id=s1.question_id(s1.NoulQuestion(instructions="Is this a refund request?")),
+    model_requested="refund-v1", model_served="refund-v1", answer={"p": 0.83},
+    latency_ms=72,
+)
+print(s1.sync_records(path, [row]))                   # insert a prediction
+print(s1.sync_records(path, [dict(row, label=True)]))  # attach a review result
+print(s1.sync_records(path, [row]))                   # replay preserves the label
+```
+
+On a fresh file the three calls report `inserted=1`, `labels_filled=1`, then
+`unchanged=1`. The total stays at one. A decision is identified by dataset and
+opaque item ID within its question, primitive and served model. Failures use the
+requested model in a separate group. Give distinct attempts distinct IDs.
+
+Send the original row with its new label. A changed prediction, different known
+label, conflicting metadata or invalid row aborts the batch. Keep the option order
+stable for tied choices. Only pass `build_record` rows. Use opaque identifiers,
+keep raw inputs out of metadata and check the file before using real data.
+
+The helper reads the full file on each call and writes a new snapshot when something
+changes. Batch modest datasets. For high throughput or distributed workers, use your
+application store and export consistent snapshots. Mount the directory read-only
+for [Workbench analysis](WORKBENCH.md#connect-sdk-records). Local collection grants
+no permission to share data.
 
 ## Bring your own records
 

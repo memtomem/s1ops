@@ -689,6 +689,7 @@ def build_record(
     split: str | None = None,
     label: Any = _ABSENT,
     latency_ms: float | None = None,
+    trace_id: str | None = None,
     state: StateValue | None = None,
     state_sha256: str | None = None,
 ) -> dict[str, Any]:
@@ -792,6 +793,10 @@ def build_record(
             fields.append((key, value))
 
     row: dict[str, Any] = {"schema": "s1-record/1", "dataset": dataset, "item_id": item_id}
+    if trace_id is not None:
+        if not isinstance(trace_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", trace_id):
+            raise refuse("trace_id must be an opaque identifier of 1 to 128 ASCII characters")
+        row["trace_id"] = trace_id
     try:
         if state is not None:
             row["state_sha256"] = _state_digest(state)

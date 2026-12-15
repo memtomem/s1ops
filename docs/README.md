@@ -10,6 +10,10 @@
 
 ## Work with your own data
 
+[Import CSV or JSONL, monitor live quality and export reports](MONITOR.md)
+
+[Accumulate SDK records and review optional sharing](SHARING.md) · [Authenticated Docker bridge](WORKBENCH.md#authenticated-docker-bridge)
+
 | I want to… | Read |
 | --- | --- |
 | Choose a question type and understand how records are grouped | [Questions and data flow](CONCEPTS.md) |

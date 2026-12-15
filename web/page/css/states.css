@@ -136,6 +136,9 @@
 
     /* The overview's Next steps card: the main path's missing steps, each with its command. */
     .next-steps { border-left: 3px solid var(--accent); }
+    .next-steps summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+    .sdk-guide code.next-cmd { white-space: pre-wrap; margin-bottom: 6px; }
+    .next-steps .table-scroll { margin: 12px 0; }
     .next-steps ol { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 12px; }
     .next-steps li { line-height: 1.5; }
     .next-steps li strong { margin-right: 6px; }

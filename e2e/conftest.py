@@ -145,3 +145,13 @@ def axe_source() -> str:
             pytest.fail(f"{AXE} is missing: run `npm ci` in e2e/")
         pytest.skip("run `npm ci` in e2e/ to install axe-core")
     return AXE.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="session")
+def temporary_workbench(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    from s1ops.cli import _demo_sheet
+    from s1ops.web.security import SecurityHeaders
+
+    root = tmp_path_factory.mktemp("temporary-workbench")
+    sheet = _demo_sheet(root)
+    yield from _serve(SecurityHeaders(create_app(root, sheet_path=sheet, temporary_demo=True)))

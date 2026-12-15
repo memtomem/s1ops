@@ -2,6 +2,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 .venv/
+decisions.sqlite3
+decisions.sqlite3-*
+s1ops-monitor-v*.sqlite3*
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

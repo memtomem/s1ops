@@ -5,9 +5,11 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 
 if TYPE_CHECKING:
+    from s1ops.contracts.store import DecisionStore
+    from s1ops.contracts.collection import SyncResult, sync_records
     from s1ops.contracts.questions import (
         ChoiceQuestion,
         NoulQuestion,
@@ -102,6 +104,9 @@ _LAZY = {
     "Record": "s1ops.contracts.records",
     "RecordError": "s1ops.contracts.records",
     "Selection": "s1ops.contracts.records",
+    "DecisionStore": "s1ops.contracts.store",
+    "SyncResult": "s1ops.contracts.collection",
+    "sync_records": "s1ops.contracts.collection",
     "build_record": "s1ops.contracts.records",
     "parse_record": "s1ops.contracts.records",
     "read_records": "s1ops.contracts.records",
@@ -168,6 +173,9 @@ __all__ = [
     "RecordError",
     "Group",
     "Selection",
+    "DecisionStore",
+    "SyncResult",
+    "sync_records",
     "build_record",
     "parse_record",
     "read_records",

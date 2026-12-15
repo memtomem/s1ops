@@ -3,7 +3,7 @@
 projects at `/p/`, whose page can also add a project, rename one and remove one's registration (what
 `s1 project` does, through `registry`): the only requests here that write anything.
 
-Everything here is served to this computer only (`loopback_request_allowed`), since the list holds
+Everything here requires loopback or an authenticated local bridge, since the list holds
 absolute paths, and at the root of its origin only: the page reads which project it shows from its
 address, so a page is answered at `/p/` and `/p/<id>/` exactly as written and nowhere else.
 
@@ -39,6 +39,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from s1ops import __version__, registry
 from s1ops.contracts.records import surrogate_problem
 from s1ops.web.app import STATIC_DIR, create_app, loopback_request_allowed
+from s1ops.web.bridge import authenticated, within_data
 from s1ops.web.page import page_response
 from s1ops.web.security import SECURITY_HEADERS, with_security_headers
 
@@ -168,13 +169,15 @@ def _canonical(scope: Scope, address: str) -> bool:
     return isinstance(raw, bytes) and raw.split(b"?", 1)[0] == address.encode("ascii")
 
 
-def _workspace_app(db: str, project_id: int) -> FastAPI:
+def _workspace_app(db: str, project_id: int, bridge: bool = False) -> FastAPI:
     """The app for one project's directory, as `s1 web --workspace` makes it, or why there is none."""
     try:
         project = registry.get_project(db, project_id=project_id)
     except registry.RegistryError as e:
         raise _refusal(e) from None
     who, path = f"project #{project.id} ({project.slug})", project.workspace_path
+    if bridge and not within_data(path):
+        raise _Refused(403, "Mount project workspaces inside /data")
     try:
         # A stored path this host's filesystem encoding cannot hold fails to encode before any lookup.
         is_dir = stat.S_ISDIR(os.stat(path).st_mode)
@@ -211,7 +214,7 @@ class _LocalOnly:
                 message = {**message, "headers": with_security_headers(message.get("headers", ()))}
             await send(message)
 
-        if not loopback_request_allowed(HTTPConnection(scope)):
+        if not (authenticated(scope) or loopback_request_allowed(HTTPConnection(scope))):
             await _json(403, REGISTRY_REFUSED)(scope, receive, framed)
         elif scope.get("root_path"):
             # The page's requests and the redirects name addresses from the root.
@@ -225,7 +228,7 @@ class _LocalOnly:
 def create_projects_app(db_path: str | os.PathLike[str]) -> ASGIApp:
     """The workbench of the registry at `db_path`, which `s1 project init` made. The file is opened on
     each request, not here. The address it is served on is the caller's: `s1 web --db` refuses any but
-    127.0.0.1 and localhost, and every request not from this computer is a 403."""
+    127.0.0.1 and localhost unless the authenticated bridge is enabled."""
     db = os.fspath(db_path)
     if not os.path.isabs(db):
         # Once, as the registry does on each call (nothing is folded), so no request depends on the
@@ -267,6 +270,8 @@ def create_projects_app(db_path: str | os.PathLike[str]) -> ASGIApp:
         body = await _json_object(request, frozenset({"slug", "workspace_path"}), frozenset({"name"}), ADD_SHAPE)
         path = body["workspace_path"]
         problem = registry.path_problem(path) or (None if os.path.isabs(path) else PATH_NOT_ABSOLUTE)
+        if problem is None and authenticated(request.scope) and not within_data(path):
+            raise _Refused(403, "Mount project workspaces inside /data")
         if problem is None and "name" in body:
             # The registry reads None as no name given: only a body without the key is named by its slug.
             problem = registry.name_problem(body["name"])
@@ -304,7 +309,7 @@ def create_projects_app(db_path: str | os.PathLike[str]) -> ASGIApp:
             response = await run_in_threadpool(_page, Headers(scope=scope)) if _canonical(scope, f"/p/{key}/") else _json(404, "Not Found")
         else:
             try:
-                inner = await run_in_threadpool(_workspace_app, db, int(key))
+                inner = await run_in_threadpool(_workspace_app, db, int(key), authenticated(scope))
             except _Refused as e:
                 response = _json(e.status, e.detail)
             else:

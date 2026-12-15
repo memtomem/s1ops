@@ -223,3 +223,90 @@ def test_create_app_uses_a_given_path_even_when_it_is_missing(tmp_path) -> None:
     assert overview["files"]["records_canary"] is None
     assert sorted(overview["missing_files"]) == ["none.json", "none.jsonl"]
     assert client.get("/api/drift").json()["summary"]["n_questions"] == 0
+
+
+@pytest.mark.parametrize("flag", ["workspace", "db", "sheet", *WEB_FILE_FLAGS])
+def test_web_demo_rejects_all_external_inputs_before_opening_them(flag, capsys, served):
+    reason = _refused(capsys, ["web", "--demo", "--" + flag, "missing"])
+    assert "--demo" in reason and "--" + flag in reason
+    assert not served
+
+
+@pytest.mark.parametrize("bad", [["--host", "0.0.0.0"], ["--port", "-1"], ["--port", "65536"]])
+def test_web_demo_checks_address_before_generating(bad, capsys, served):
+    assert bad[0] in _refused(capsys, ["web", "--demo", *bad])
+    assert not served
+
+
+@pytest.mark.parametrize("args,expected", [([], 0), (["--port", "8787", "--host", "localhost"], 8787)])
+def test_web_demo_is_disposable_and_does_not_open_the_working_directory(tmp_path, monkeypatch, args, expected):
+    import uvicorn
+
+    monkeypatch.chdir(tmp_path)
+    original = tmp_path / "records.jsonl"
+    original.write_text("not a record", encoding="utf-8")
+    roots = []
+
+    def serve(app, host, port):
+        assert (host, port) == ("127.0.0.1", expected)
+        with TestClient(app, **LOOPBACK) as client:
+            overview = client.get("/api/overview").json()
+            assert overview["temporary_demo"] is True and overview["n_records"] > 0
+            root = Path(overview["workspace"])
+            roots.append(root)
+            assert root != tmp_path and root.is_dir()
+            assert not list(root.glob("*key*"))
+            sheet = client.get("/api/sheet")
+            assert "no-store" in sheet.headers["cache-control"]
+            form = sheet.json()["sheet"]
+            assert form["temporary_demo"] and len(form["items"]) == 12
+            assert "key" not in form
+            assert client.get("/api/sheet", headers={"Host": "example.org"}).status_code == 403
+            assert "script-src" in client.get("/").headers["content-security-policy"]
+
+    monkeypatch.setattr(uvicorn, "run", serve)
+    assert cli_main(["web", "--demo", *args]) == 0
+    assert len(roots) == 1 and not roots[0].exists()
+    assert list(tmp_path.iterdir()) == [original] and original.read_text() == "not a record"
+
+
+def test_web_demo_cleans_up_on_startup_failure(monkeypatch):
+    import uvicorn
+
+    roots = []
+
+    def fail(app, host, port):
+        with TestClient(app, **LOOPBACK) as client:
+            roots.append(Path(client.get("/api/overview").json()["workspace"]))
+        raise SystemExit(1)
+
+    monkeypatch.setattr(uvicorn, "run", fail)
+    with pytest.raises(SystemExit):
+        cli_main(["web", "--demo"])
+    assert len(roots) == 1 and not roots[0].exists()
+
+
+def test_web_normal_workspace_preserves_default_port_and_has_no_demo_marker(tmp_path, served):
+    assert cli_main(["web", "--workspace", str(tmp_path)]) == 0
+    assert served[0][1:] == ("127.0.0.1", 8765)
+    assert "temporary_demo" not in _client(served).get("/api/overview").json()
+
+
+def test_container_demo_uses_only_a_synthetic_snapshot_across_the_bridge(tmp_path):
+    from s1ops.cli import _demo_sheet
+
+    sheet = _demo_sheet(tmp_path)
+    bridge = dict(base_url="http://127.0.0.1:8765", client=("172.17.0.1", 50000))
+    raw = sheet.read_bytes()
+    with pytest.raises(ValueError):
+        create_app(tmp_path, synthetic_review=raw)
+    with pytest.raises(ValueError):
+        create_app(tmp_path, sheet_path=sheet, temporary_demo=True, synthetic_review=raw)
+    with TestClient(create_app(tmp_path, sheet_path=sheet, temporary_demo=True), **bridge) as client:
+        assert client.get("/api/sheet").status_code == 403
+    sheet.write_text("replaced")
+    with TestClient(create_app(tmp_path, temporary_demo=True, synthetic_review=raw), **bridge) as client:
+        form = client.get("/api/sheet").json()["sheet"]
+        assert form["temporary_demo"] and len(form["items"]) == 12
+        for headers in ({"Host": "example.org"}, {"X-Forwarded-For": "127.0.0.1"}):
+            assert client.get("/api/sheet", headers=headers).status_code == 403

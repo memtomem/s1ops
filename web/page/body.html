@@ -64,6 +64,57 @@
   <main id="main-content">
     <section id="tab-overview" class="tab-pane active" role="tabpanel" aria-labelledby="nav-overview">
       <div id="check-announcement" class="sr-only" role="status"></div>
+      <div id="sharing-banner" hidden>
+        <div><strong>Data sharing</strong> <span id="sharing-badge">Local only</span>
+          <div id="sharing-summary">No reports are sent without your approval.</div>
+        </div>
+        <button type="button" class="tool" id="sharing-open" aria-haspopup="dialog">Manage sharing</button>
+      </div>
+      <dialog id="sharing-dialog" class="project-dialog" aria-labelledby="sharing-title">
+        <div class="sharing-line"><h2 id="sharing-title">Data sharing</h2>
+          <button type="button" class="tool" data-act="project-dialog-cancel">Close</button></div>
+        <div class="sharing-target"><small>RECIPIENT</small><strong id="sharing-to"></strong>
+          <span id="sharing-source"></span></div>
+        <p><strong>Optional quality reporting</strong> · Project writers use six counts from the entire file to compare quality. Filters do not apply. No prompts, item IDs, model names or review answers are shared.</p>
+        <details id="sharing-disclosure"><summary>Privacy and withdrawal · Notice v2</summary>
+          <p>The recipient processes your account, project, connection details and timestamps. Reports can reveal changes in small groups. They are for quality monitoring only.</p>
+          <p>Declining has no effect on local analysis. Revoke here at any time. Access ends at expiry. The recipient deletes live reports at its next cleanup, normally within one minute. Audit events and replay protection remain. Existing backups and downloads are unaffected.</p>
+        </details>
+        <div id="sharing-options">
+          <div class="sharing-fields"><div><label for="sharing-frequency">Send a report</label>
+          <select id="sharing-frequency">
+            <option value="0">Once</option>
+            <option value="3600">Every hour</option>
+            <option value="86400">Every day</option>
+            <option value="604800">Every week</option>
+          </select>
+          </div><div><label for="sharing-days">Keep for up to</label>
+          <select id="sharing-days">
+            <option value="1">1 day</option><option value="7">7 days</option>
+            <option value="14">14 days</option><option value="30" selected>30 days</option>
+          </select></div></div>
+          <div id="sharing-metrics" aria-label="Local preview"></div>
+          <p id="sharing-terms"></p>
+          <button type="button" id="sharing-review" class="tool">Review policy</button>
+          <div id="sharing-notice" class="sharing-target" hidden></div>
+          <label for="sharing-consent" class="sharing-check" id="sharing-accept" hidden><input type="checkbox" id="sharing-consent">
+            <span id="sharing-confirm"></span></label>
+        </div>
+        <div id="sharing-live" hidden></div>
+        <div role="status" id="sharing-feedback"></div>
+        <div class="sharing-line">
+          <button type="button" class="tool" id="sharing-reload">Preview again</button>
+          <button type="button" class="tool primary" id="sharing-approve" disabled>Send once</button>
+          <button type="button" class="tool" id="sharing-revoke" hidden>Revoke and remove reports</button>
+        </div>
+        <p id="sharing-foot">Revoking removes shared reports. Local records are unchanged.</p>
+        <details id="sharing-log"><summary>Consent history</summary>
+          <p>Request this account’s history for the recipient project. This sends no counts.</p>
+          <button id="sharing-history" type="button" class="tool">Load my history</button>
+          <div id="sharing-events" role="status"></div>
+          <button id="sharing-older" type="button" class="tool" hidden>Older events</button>
+        </details>
+      </dialog>
       <div id="overview-next"></div>
       <div id="overview-status"></div>
       <div id="overview-container">Loading overview...</div>

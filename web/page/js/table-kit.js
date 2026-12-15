@@ -326,10 +326,15 @@
         .catch(err => { if (seq === groupsSeq) groupsFailed(err); });
     }
 
-    // The header line: counts and the missing files. Text only (textContent).
+    // New workspaces show collection progress. The file inventory stays in Overview.
     function overviewMetaText(data) {
+      if (!data.temporary_demo && data.files && !data.files.fits && !data.files.policy) {
+        if (!data.n_records) return "No records yet · Connect a local SDK workspace in Overview";
+        const labeled = (data.groups || []).reduce((n, g) => n + g.labeled, 0);
+        return `Records: ${data.n_records} | Groups: ${data.n_groups} | Labeled answers: ${labeled}`;
+      }
       const missing = data.missing_files || [];
-      return `Records: ${data.n_records} | Groups: ${data.n_groups}` +
+      return (data.temporary_demo ? "Demo · " : "") + `Records: ${data.n_records} | Groups: ${data.n_groups}` +
         (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
     }
 
@@ -377,7 +382,7 @@
       if (!core.length) return "";
       const optional = absent.length - core.length;
       const demo = absent.includes("records")
-        ? `<p class="sub">To look around first, write a sample workspace and open it: <code>s1 demo s1-demo</code>, then <code>s1 web --workspace s1-demo</code>.</p>`
+        ? `<p class="sub">Try <code>s1 web --demo</code> in a new terminal. To keep the sample files, run <code>s1 demo s1-demo</code> and <code>s1 web --workspace s1-demo</code>.</p>`
         : "";
       return `
         <div class="card next-steps">
@@ -444,6 +449,92 @@
         </div>`;
     }
 
+    // Only fixed examples go to the clipboard. Keep workspace paths and record values out of shell commands.
+    function connectSdkHtml() {
+      const commands = [
+        ["Prepare the SDK and image", "From this Community checkout in an active Python 3.11+ virtual environment on macOS or Linux.",
+          "python -m pip install . && docker build -t s1ops-community:0.20.0 ."],
+        ["Write 40 synthetic decisions", "Use a fresh folder for the sample. Running the same batch twice keeps 40 records.",
+          "python - <<'PY'\nimport s1ops as s1\n\nquestion = s1.NoulQuestion(instructions=\"Is this a refund request?\")\nbatch = [\n    s1.build_record(\n        dataset=\"refunds\", item_id=f\"sample-{i}\",\n        question_id=s1.question_id(question), primitive=\"noul\",\n        model_requested=\"refund-v1\", model_served=\"refund-v1\",\n        answer={\"p\": 0.8 if i % 2 else 0.2},\n        label=bool(i % 2) != (i % 5 == 0), latency_ms=30 + i,\n    )\n    for i in range(40)\n]\nprint(s1.sync_records(\"s1-data/refunds/records.jsonl\", batch))\nPY"],
+        ["Start a separate read-only workspace", "Keep this terminal open. Open 127.0.0.1:8775 in your browser and check for 40 records and 80% raw accuracy.",
+          "docker run --rm --user \"$(id -u):$(id -g)\" -p 127.0.0.1:8775:8765 -v \"$PWD/s1-data/refunds:/data:ro\" s1ops-community:0.20.0 s1 web --workspace /data --host 0.0.0.0 --port 8765"],
+      ];
+      return `<details class="sdk-guide"><summary>Connect a local SDK workspace</summary>
+        <ol>${commands.map(([title, hint, cmd]) => `<li><strong>${title}</strong>
+          <span class="sub">${hint}</span>
+          <code class="next-cmd">${esc(cmd)}</code>
+          <button type="button" class="tool" data-act="copy-sdk" aria-label="Copy command for ${title}">Copy command</button>
+          <span role="status" class="sub"></span></li>`).join("")}</ol>
+        <p class="sub">For your app, use a separate directory and stable, opaque item IDs. Replay a row with its label when known. Press Refresh in that workspace after each batch. Sharing stays off by default.</p></details>`;
+    }
+
+    async function copySdkCommand(button) {
+      const code = button.previousElementSibling;
+      const status = button.nextElementSibling;
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        status.textContent = "Copied";
+      } catch {
+        const selection = window.getSelection();
+        selection.selectAllChildren(code);
+        status.textContent = "Command selected. Press Ctrl+C or ⌘C.";
+      }
+    }
+
+    function recordHealthHtml(data) {
+      const groups = data.groups || [];
+      const answered = groups.reduce((n, g) => n + g.n_records, 0);
+      const labeled = groups.reduce((n, g) => n + g.labeled, 0);
+      const failed = data.n_records - answered;
+      const guidance = !answered ? "Check failed calls before fitting a model."
+        : !labeled ? "Add known labels to unlock Calibration. Replay the same SDK decisions with label set, then press Refresh."
+        : "Open a labeled group in Calibration to compare confidence with accuracy. No fit is required.";
+      return `<div class="card next-steps" id="record-health">
+        <h3>Decision quality</h3>
+        <p>${answered} answered · ${failed} failed · ${answered - labeled} awaiting labels</p>
+        <p class="sub">${guidance}</p>
+        ${groups.length ? `<div class="table-scroll" role="region" aria-label="Decision quality by group" tabindex="0">
+          <table><thead><tr><th>Model / question</th><th>Labeled</th><th>Raw accuracy</th><th>Latency p95</th><th>Analysis</th></tr></thead>
+          <tbody>${groups.map(g => `<tr>
+            <td>${esc(g.model_served)} · ${esc(g.primitive)}<br><span class="sub mono">${esc(g.question_id)}</span></td>
+            <td>${g.labeled} / ${g.n_records}</td>
+            <td>${g.labeled ? fmtRate(g.correct / g.labeled) : "N/A"}</td>
+            <td>${fmtMs(g.p95_ms)} <span class="sub">(${g.measured} measured)</span></td>
+            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">Calibration</button>` : "Needs labels"}</td>
+          </tr>`).join("")}</tbody></table></div>
+          <p class="sub">Raw accuracy uses the highest probability among labeled answers. Latency uses the nearest rank among measured answers.</p>` : ""}
+      </div>`;
+    }
+
+    function overviewGuide(data) {
+      if (data.temporary_demo) return demoStepsHtml();
+      const steps = nextStepsHtml(overviewAbsent(data));
+      if (!data.n_records) return `<div class="card next-steps"><h3>Start with local decisions</h3>
+        <p class="sub">Collect predictions without a model call or API key, then open the sample in its own workspace.</p>
+        ${connectSdkHtml()}</div>` + steps;
+      if (data.files && data.files.fits && data.files.policy) return steps;
+      return recordHealthHtml(data) + `<div class="card next-steps">${connectSdkHtml()}
+        <details><summary>Advanced CLI steps</summary>${steps}</details></div>`;
+    }
+
+    function demoStepsHtml() {
+      const steps = [
+        ["calib", "Calibration", "Compare reported confidence with measured accuracy."],
+        ["policy", "Simulator", "Move the thresholds to compare errors, escalations and cost."],
+        ["drift", "Drift", "Check what changed in the synthetic canary sample."],
+        ["review", "Blind review", "Try a twelve-item review. Answers reset when you reload this page."],
+      ];
+      return `<div class="card next-steps">
+        <h3>Explore the Community demo</h3>
+        <p class="sub">Synthetic data only. Stop the server with Ctrl+C to remove this temporary workspace.</p>
+        <ol>${steps.map(([view, title, hint]) => `
+          <li><button type="button" class="tool" data-act="ov-open" data-from="demo" data-view="${view}">${title}</button>
+            <span class="sub">${hint}</span></li>`).join("")}</ol>
+        <p class="sub">Keep a sample workspace with <code>s1 demo s1-demo</code>.</p>
+        ${connectSdkHtml()}
+      </div>`;
+    }
+
     async function loadOverview(ctx = {}) {
       let data;
       try {
@@ -456,6 +547,6 @@
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
       // Above the checks, so it is the first thing a new workspace shows.
-      document.getElementById("overview-next").innerHTML = nextStepsHtml(overviewAbsent(data));
+      document.getElementById("overview-next").innerHTML = overviewGuide(data);
     }
 

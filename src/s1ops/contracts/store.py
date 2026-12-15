@@ -1,0 +1,412 @@
+"""Incremental local storage and streaming import for Community decision records."""
+from __future__ import annotations
+
+import csv
+import json
+import os
+import sqlite3
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, BinaryIO, TextIO
+
+from .snapshots import backup, check_file, restore, verify_backup
+from .collection import SyncResult, _check, _fills_label, _unique_fields
+from .records import ANSWER_KEYS, Record, RecordError, build_record, parse_record
+
+
+_COLUMNS = {"schema", "trace_id", "item_id", "dataset", "question_id", "primitive", "model_requested",
+            "model_served", "label", "error_code", "latency_ms", "split", "state_sha256",
+            "p", "score", "choice", "probabilities", "confidence"}
+_MAX_ROW = 1024 * 1024
+_SCHEMA = (
+    """CREATE TABLE totals (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER, attempted INTEGER,
+       failed INTEGER, labeled INTEGER, groups_count INTEGER, updated_at TEXT)""",
+    "INSERT INTO totals VALUES (1,0,0,0,0,0,NULL)",
+    """CREATE TABLE datasets (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+       revision INTEGER DEFAULT 0, attempted INTEGER DEFAULT 0, failed INTEGER DEFAULT 0,
+       labeled INTEGER DEFAULT 0, groups_count INTEGER DEFAULT 0, updated_at TEXT)""",
+    """CREATE TABLE groups_data (id INTEGER PRIMARY KEY, dataset_id INTEGER NOT NULL,
+       question_id TEXT, model_served TEXT, primitive TEXT, options TEXT,
+       answered INTEGER DEFAULT 0, labeled INTEGER DEFAULT 0,
+       correct INTEGER DEFAULT 0, measured INTEGER DEFAULT 0,
+       UNIQUE(dataset_id,question_id,model_served,primitive))""",
+    """CREATE TABLE decisions (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE,
+       dataset_id INTEGER NOT NULL, group_id INTEGER, latency REAL, payload TEXT NOT NULL,
+       trace_id TEXT, error_code TEXT, item_id TEXT NOT NULL, model TEXT NOT NULL)""",
+    "CREATE INDEX durations ON decisions(group_id,latency) WHERE latency IS NOT NULL",
+    "CREATE INDEX pages ON decisions(dataset_id,id)",
+    "CREATE INDEX slow ON decisions(dataset_id,latency,id) WHERE latency IS NOT NULL",
+    "CREATE INDEX errors ON decisions(dataset_id,error_code,id) WHERE error_code IS NOT NULL",
+    "CREATE INDEX traces ON decisions(dataset_id,trace_id,id) WHERE trace_id IS NOT NULL",
+    "CREATE INDEX dataset_groups ON groups_data(dataset_id,id)",
+    "PRAGMA application_id=1395737668",
+    "PRAGMA user_version=2",
+)
+
+
+def _dataset(db: sqlite3.Connection, ident: int) -> sqlite3.Row:
+    result = db.execute("SELECT * FROM datasets WHERE id=?", (ident,)).fetchone()
+    if result is None:
+        raise LookupError("Unknown dataset")
+    return result
+
+
+def _upgrade(db: sqlite3.Connection) -> None:
+    """Rebuild from the prior canonical stream in the same exclusive write transaction."""
+    before = _summary(db)
+    db.execute("ALTER TABLE decisions RENAME TO original")
+    db.execute("DROP INDEX durations")
+    db.execute("DROP TABLE groups_data")
+    db.execute("DROP TABLE totals")
+    for sql in _SCHEMA:
+        db.execute(sql)
+    for row in db.execute("SELECT payload FROM original ORDER BY id"):
+        _put(db, _check(parse_record(json.loads(row[0]))), before["revision"])
+    counts = db.execute("""SELECT coalesce(sum(attempted),0), coalesce(sum(failed),0),
+                           coalesce(sum(labeled),0), coalesce(sum(groups_count),0) FROM datasets""").fetchone()
+    if tuple(counts[:3]) != (before["attempted"], before["failed"], before["labeled"]):
+        raise ValueError("Decision counts differ during upgrade")
+    db.execute("UPDATE totals SET revision=?,attempted=?,failed=?,labeled=?,groups_count=?,updated_at=?",
+               (before["revision"], *counts, before["updated_at"]))
+    db.execute("UPDATE datasets SET updated_at=?", (before["updated_at"],))
+    db.execute("DROP TABLE original")
+
+
+def _csv_row(header: list[str], values: list[str]) -> dict:
+    if len(header) != len(values):
+        raise ValueError
+    data = {key: value for key, value in zip(header, values) if value != ""}
+    if data.pop("schema", "s1-record/1") != "s1-record/1":
+        raise ValueError
+    primitive = data.setdefault("primitive", "noul")
+    served = data.setdefault("model_served", None)
+    data.setdefault("model_requested", served)
+    for key in ("p", "confidence", "latency_ms"):
+        if key in data:
+            data[key] = float(data[key])
+    if "score" in data:
+        data["score"] = int(data["score"])
+    if "probabilities" in data:
+        data["probabilities"] = json.loads(data["probabilities"], object_pairs_hook=_unique_fields)
+    if "label" in data:
+        if primitive == "noul":
+            data["label"] = {"true": True, "1": True, "false": False, "0": False}[data["label"].lower()]
+        elif primitive == "score":
+            data["label"] = int(data["label"])
+    if served is not None:
+        data["answer"] = {key: data.pop(key) for key in ANSWER_KEYS[primitive]}
+    return build_record(**data)
+
+
+def _rows(source: BinaryIO, format: str) -> Iterator[tuple[int, dict]]:
+    if format not in ("csv", "jsonl"):
+        raise ValueError("Choose csv or jsonl")
+    header = None
+    number = 0
+    while raw := source.readline(_MAX_ROW + 1):
+        number += 1
+        if len(raw) > _MAX_ROW:
+            raise RecordError(number, "Record exceeds 1 MiB")
+        try:
+            text = raw.decode("utf-8-sig" if number == 1 else "utf-8")
+            if not text.strip():
+                continue
+            if format == "jsonl":
+                row = json.loads(text, object_pairs_hook=_unique_fields)
+            else:
+                fields = next(csv.reader([text], strict=True))
+                if header is None:
+                    if (len(set(fields)) != len(fields) or not set(fields) <= _COLUMNS
+                            or not {"item_id", "question_id", "model_served"} <= set(fields)):
+                        raise ValueError
+                    header = fields
+                    continue
+                row = _csv_row(header, fields)
+        except (csv.Error, KeyError, ValueError, TypeError, OverflowError, RecursionError):
+            raise RecordError(number, "Check UTF-8, column names, field count and data types") from None
+        yield number, row
+
+
+def _csv_safe(value: Any) -> Any:
+    if isinstance(value, str) and (value.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠"))
+                                   or value.startswith(("\r", "\n", "\t"))):
+        return "'" + value
+    return value
+
+
+def _key(r: Record) -> str:
+    return json.dumps([r.item, r.question_id, r.primitive, r.model_served,
+                       r.model_requested if r.model_served is None else None])
+
+
+def _put(db: sqlite3.Connection, record: Record, revision: int, dataset_id: int | None = None) -> tuple[int, int, int, int, int]:
+    """Return increments for attempted, failed, labeled, groups and filled labels."""
+    row = record.raw
+    name = json.dumps(record.dataset)
+    if dataset_id is not None:
+        if _dataset(db, dataset_id)["name"] != name:
+            raise ValueError("Wrong dataset")
+    dataset = db.execute("SELECT id FROM datasets WHERE name=?", (name,)).fetchone()
+    scope = dataset[0] if dataset else db.execute("INSERT INTO datasets(name) VALUES(?)", (name,)).lastrowid
+    key = _key(record)
+    previous = db.execute("SELECT payload FROM decisions WHERE identity=?", (key,)).fetchone()
+    if previous:
+        old = json.loads(previous[0])
+        if not _fills_label(old, row):
+            return 0, 0, 0, 0, 0
+    new = int(previous is None)
+    labeled = int(record.label is not None)
+    group_id = None
+    added = 0
+    latency = row.get("latency_ms")
+    if record.model_served is not None:
+        group = db.execute("""SELECT id,options FROM groups_data
+                              WHERE dataset_id=? AND question_id=? AND model_served=? AND primitive=?""",
+                           (scope, *record.key)).fetchone()
+        options = json.dumps(sorted(record.classes))
+        if group is None:
+            group_id = db.execute("""INSERT INTO groups_data(dataset_id,question_id,model_served,primitive,options)
+                                     VALUES (?,?,?,?,?)""", (scope, *record.key, options)).lastrowid
+            added = 1
+        else:
+            group_id = group[0]
+            if group[1] != options:
+                raise ValueError("Inconsistent answer classes")
+        correct = labeled and record.classes[max(range(len(record.probs)), key=record.probs.__getitem__)] == record.label
+        db.execute("""UPDATE groups_data SET answered=answered+?,labeled=labeled+?,
+                      correct=correct+?,measured=measured+? WHERE id=?""",
+                   (new, labeled, int(correct), int(new and latency is not None), group_id))
+    payload = json.dumps(row, allow_nan=False, separators=(",", ":"))
+    if new:
+        db.execute("""INSERT INTO decisions(identity,dataset_id,group_id,latency,payload,
+                      trace_id,error_code,item_id,model) VALUES(?,?,?,?,?,?,?,?,?)""",
+                   (key, scope, group_id, float(latency) if latency is not None else None, payload,
+                    row.get("trace_id"), row.get("error_code"), record.item_id,
+                    record.model_served or record.model_requested))
+    else:
+        db.execute("UPDATE decisions SET payload=? WHERE identity=?", (payload, key))
+    failure = int(new and group_id is None)
+    db.execute("""UPDATE datasets SET revision=?,attempted=attempted+?,failed=failed+?,
+                  labeled=labeled+?,groups_count=groups_count+?,
+                  updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?""",
+               (revision, new, failure, labeled, added, scope))
+    return new, failure, labeled, added, 1 - new
+
+
+def _summary(db: sqlite3.Connection, dataset_id: int | None = None) -> dict:
+    if dataset_id is not None:
+        result = dict(_dataset(db, dataset_id))
+        result["dataset"] = json.loads(result.pop("name"))
+    else:
+        result = dict(db.execute("SELECT * FROM totals WHERE id=1").fetchone())
+    del result["id"]
+    return result
+
+
+def _groups(db: sqlite3.Connection, offset: int, limit: int, dataset_id: int | None = None) -> Iterator[dict]:
+    multi = dataset_id is None and db.execute("SELECT 1 FROM datasets LIMIT 1 OFFSET 1").fetchone()
+    where = " WHERE g.dataset_id=?" if dataset_id is not None else ""
+    params = () if dataset_id is None else (dataset_id,)
+    for row in db.execute("""SELECT g.id,d.name,g.question_id,g.model_served,g.primitive,
+                           g.answered,g.labeled,g.correct,g.measured FROM groups_data AS g
+                           JOIN datasets AS d ON d.id=g.dataset_id""" + where + " ORDER BY g.id LIMIT ? OFFSET ?",
+                          (*params, limit, offset)):
+        group = dict(row)
+        name = group.pop("name")
+        if multi:
+            group["dataset"] = json.loads(name)
+        ident = group.pop("id")
+        n = group["measured"]
+        group["accuracy"] = group["correct"] / group["labeled"] if group["labeled"] else None
+        group["p95_ms"] = None
+        if n:
+            # Nearest rank from the high end of the covering index. No in-memory sort.
+            group["p95_ms"] = db.execute("""SELECT latency FROM decisions
+                WHERE group_id=? AND latency IS NOT NULL ORDER BY latency DESC LIMIT 1 OFFSET ?""",
+                                         (ident, n // 20)).fetchone()[0]
+        yield group
+
+
+class DecisionStore:
+    """One trusted local directory per dataset collection. Open a connection per operation."""
+
+    backup = staticmethod(backup)
+    verify_backup = staticmethod(verify_backup)
+    restore = staticmethod(restore)
+
+    def __init__(self, directory: str | Path):
+        root = Path(directory).absolute()
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.upgrade_backup: Path | None = None
+        self.path = root / "decisions.sqlite3"
+        try:
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
+        with self._transaction(write=True, initialize=True):
+            pass
+
+    @contextmanager
+    def _transaction(self, *, write=False, initialize=False):
+        check_file(self.path)
+        db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=10)
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA cache_size=-4096")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            identity = db.execute("PRAGMA application_id").fetchone()[0]
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if initialize and not identity and not version and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
+                for statement in _SCHEMA:
+                    db.execute(statement)
+            elif initialize and (identity, version) == (1395737668, 1):
+                self.upgrade_backup = backup(self.path.parent, self.path.parent)
+                _upgrade(db)
+            elif (identity, version) != (1395737668, 2):
+                raise ValueError("Unrecognized decision store")
+            yield db
+            db.commit()
+        finally:
+            db.close()
+
+    def sync(self, rows: Iterable[dict]) -> SyncResult:
+        """Write a batch in one transaction. Replays and late labels follow sync_records."""
+        return self._sync(enumerate(rows, 1))
+
+    def import_file(self, path: str | Path) -> SyncResult:
+        source = Path(path)
+        with source.open("rb") as stream:
+            return self.import_stream(stream, source.suffix.lower().lstrip("."))
+
+    def import_stream(self, source: BinaryIO, format: str, *, dataset_id: int | None = None) -> SyncResult:
+        return self._sync(_rows(source, format), dataset_id)
+
+    def _sync(self, rows: Iterable[tuple[int, dict]], dataset_id: int | None = None) -> SyncResult:
+        with self._transaction(write=True) as db:
+            total = _summary(db)
+            inserted = failed = labeled = groups = filled = unchanged = 0
+            for line, row in rows:
+                try:
+                    changes = _put(db, _check(parse_record(row, line)), total["revision"] + 1, dataset_id)
+                except (ValueError, TypeError, OverflowError, KeyError, RecursionError):
+                    raise RecordError(line, "Invalid or conflicting decision. Check dataset, IDs, probabilities and labels") from None
+                new, failure, label, group, update = changes
+                inserted += new
+                failed += failure
+                labeled += label
+                groups += group
+                filled += update
+                unchanged += int(not new and not update)
+            if not (inserted or filled or unchanged):
+                raise ValueError("No decisions found")
+            if inserted or filled:
+                db.execute("""UPDATE totals SET revision=revision+1, attempted=attempted+?,
+                              failed=failed+?, labeled=labeled+?, groups_count=groups_count+?,
+                              updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')""",
+                           (inserted, failed, labeled, groups))
+            count = total["attempted"] + inserted if dataset_id is None else _dataset(db, dataset_id)["attempted"]
+            return SyncResult(inserted, filled, unchanged, count)
+
+    def report(self, *, offset: int = 0, limit: int = 50, since: int | None = None,
+               dataset_id: int | None = None) -> dict | None:
+        """One consistent page of group metrics. None means the revision has not changed."""
+        if offset < 0 or not 1 <= limit <= 500:
+            raise ValueError("Expected a nonnegative offset and a limit of 1 to 500")
+        with self._transaction() as db:
+            summary = _summary(db, dataset_id)
+            if summary["revision"] == since:
+                return None
+            return {**summary, "groups": list(_groups(db, offset, limit, dataset_id))}
+
+    def export_records(self, output: TextIO, *, dataset_id: int | None = None) -> None:
+        """Stream a canonical snapshot for the original Workbench. Contains individual decisions."""
+        with self._transaction() as db:
+            if dataset_id is not None:
+                _dataset(db, dataset_id)
+                rows = db.execute("SELECT payload FROM decisions WHERE dataset_id=? ORDER BY id", (dataset_id,))
+            else:
+                rows = db.execute("SELECT payload FROM decisions ORDER BY id")
+            for row in rows:
+                output.write(row[0] + "\n")
+
+    def export_report(self, output: TextIO, format: str = "json", *, dataset_id: int | None = None) -> None:
+        """Stream all groups at one revision without including individual decisions."""
+        with self._transaction() as db:
+            summary = _summary(db, dataset_id)
+            groups = _groups(db, 0, -1, dataset_id)
+            if format == "json":
+                output.write(json.dumps(summary)[:-1] + ',"groups":[')
+                for i, group in enumerate(groups):
+                    output.write(("," if i else "") + json.dumps(group))
+                output.write("]}\n")
+            elif format == "csv":
+                writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+                fields = ("question_id", "model_served", "primitive", "answered", "labeled",
+                          "correct", "measured", "accuracy", "p95_ms")
+                if dataset_id is None and db.execute("SELECT 1 FROM datasets LIMIT 1 OFFSET 1").fetchone():
+                    fields = ("dataset", *fields)
+                writer.writerow([*("total_labeled" if name == "labeled" else name for name in summary), *fields])
+                for group in groups:
+                    writer.writerow([*map(_csv_safe, summary.values()), *(_csv_safe(group[k]) for k in fields)])
+                if not summary["groups_count"]:
+                    writer.writerow([*map(_csv_safe, summary.values()), *([""] * len(fields))])
+            else:
+                raise ValueError("Choose csv or json")
+
+    def datasets(self, offset: int = 0) -> dict:
+        """Stable IDs, independent of names or filesystem paths."""
+        with self._transaction() as db:
+            rows = db.execute("SELECT id,name FROM datasets ORDER BY id LIMIT 101 OFFSET ?", (offset,)).fetchall()
+            return {"items": [{"id": r[0], "name": json.loads(r[1])} for r in rows[:100]], "more": len(rows) > 100}
+
+    def logs(self, dataset_id: int, *, search: str = "", failed: bool = False,
+             min_ms: float | None = None, offset: int = 0, slowest: bool = False,
+             through: int | None = None) -> dict:
+        """Return one stable page of call metadata. Never return the source payload."""
+        if offset < 0 or len(search) > 128 or (min_ms is not None and not 0 <= min_ms < float("inf")):
+            raise ValueError("Invalid log filters")
+        with self._transaction() as db:
+            _dataset(db, dataset_id)
+            if through is None:
+                through = db.execute("SELECT coalesce(max(id),0) FROM decisions WHERE dataset_id=?",
+                                     (dataset_id,)).fetchone()[0]
+            clauses = ["dataset_id=?", "id<=?"]
+            params = [dataset_id, through]
+            if failed:
+                clauses.append("error_code IS NOT NULL")
+            if min_ms is not None:
+                clauses.append("latency>=?")
+                params.append(min_ms)
+            if search:
+                columns = ("item_id", "model", "error_code", "trace_id")
+                clauses.append("(" + " OR ".join(f"instr(lower({c}),lower(?))" for c in columns) + ")")
+                params.extend([search] * len(columns))
+            where = " AND ".join(clauses)
+            total = db.execute("SELECT count(*) FROM decisions WHERE " + where, params).fetchone()[0]
+            order = "latency DESC,id DESC" if slowest else "id DESC"
+            rows = db.execute("""SELECT id,item_id,model,error_code,latency,trace_id FROM decisions WHERE """
+                              + where + " ORDER BY " + order + " LIMIT 25 OFFSET ?", (*params, offset))
+            return {"rows": [dict(row) for row in rows], "total": total, "through": through}
+
+    def trace(self, dataset_id: int, call_id: int, *, offset: int = 0) -> dict:
+        """A trace belongs to one dataset. A call without a trace stands alone."""
+        with self._transaction() as db:
+            call = db.execute("SELECT trace_id FROM decisions WHERE dataset_id=? AND id=?",
+                              (dataset_id, call_id)).fetchone()
+            if not call:
+                raise LookupError("Unknown call")
+            condition = "trace_id=?" if call[0] else "id=?"
+            params = (dataset_id, call[0] or call_id)
+            where = "dataset_id=? AND " + condition
+            stats = db.execute("SELECT count(*),count(error_code) FROM decisions WHERE " + where, params).fetchone()
+            steps = db.execute("SELECT id,payload FROM decisions WHERE " + where + " ORDER BY id LIMIT 25 OFFSET ?",
+                               (*params, offset))
+            fields = ("item_id", "question_id", "primitive", "model_requested", "model_served",
+                      "latency_ms", "error_code", "choice", "score", "p", "confidence", "label")
+            return {"trace_id": call[0], "total": stats[0], "failed": stats[1],
+                    "steps": [{"id": ident, **{k: v for k, v in json.loads(raw).items() if k in fields}}
+                              for ident, raw in steps]}

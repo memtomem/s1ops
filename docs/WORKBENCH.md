@@ -20,34 +20,135 @@ Select a chart bar or open **Explore tickets by confidence** to filter the table
 A **Drift** bar also selects its cohort. Clear the score with **×**. Use **Compact rows**
 and **Rows** to adjust density and page size independently.
 
+In **Drift**, choose **Inspect changed tickets**. **New errors** finds predictions that were
+correct at baseline and incorrect after drift. **Moved to review** finds tickets that dropped
+below the current routing threshold. **Both changes** shows the overlap. The counts respect
+the score and decision filters for the selected dataset. **All matches** keeps those filters.
+
+Open a ticket ID to compare its prediction, confidence and routing decision before and after drift.
+Use **Previous** and **Next** to move through all matching tickets, including those on other pages.
+**Preview threshold** changes only the comparison. Press **Esc** to return to the original table.
+
 Each cohort contains 1,200 deterministic synthetic tickets. The demo runs in memory, accepts no uploads
 and makes no API calls. Reloading discards changes. The full local workbench below supports your own data.
 
+## Try a temporary local workspace
+
+Follow the [Docker quickstart](../README.md#workbench-and-cli-in-docker). The image's
+default command creates a temporary synthetic workspace with a twelve-item review
+exercise. The container serves an in-memory copy of the exercise through the mapped port.
+The default startup command does not mount your data or read a user-supplied sheet.
+
+Use the Overview shortcuts to explore Calibration, Simulator, Drift and Blind review.
+Practice answers survive changes of view in this tab. Reloading clears them. Ctrl+C
+stops the server. Downloads are yours to keep.
+
+## Connect SDK records
+
+For growing datasets use the [authenticated live monitor](MONITOR.md). It includes
+CSV and JSONL imports, automatic checks, and downloadable quality reports.
+
+Expand **Connect a local SDK workspace** on the temporary Overview. The commands
+run on your host in the same directory. The last command opens a separate read-only
+workspace at `http://127.0.0.1:8775/`. Mount the containing directory so new snapshots
+are visible. Press **Refresh** after each [SDK batch](PYTHON.md#sync-a-batch-and-add-labels-later).
+
+With records and no fit or policy, **Decision quality** counts failed requests
+separately from answered calls awaiting labels. For each question, served model and
+primitive, raw accuracy compares the first highest-probability class with known
+labels. Latency p95 uses nearest rank over valid measured answers. Missing measurements
+show N/A. For one labeled group, open **Calibration** directly. Use a separate
+held-out sample for fitting. **Advanced CLI steps** lists optional artifacts.
+
 ## Open a workspace
 
-On a trusted machine, [follow the quickstart](../README.md#quickstart) to install s1ops and create the [demo workspace](CLI.md#create-the-demo).
+Use [Keep a workspace](../README.md#keep-a-workspace) to mount a dedicated directory
+read-only. Open `http://127.0.0.1:8765/` on the same machine. If the port is busy, use
+`-p 127.0.0.1:8767:8765` and visit port 8767. Check that Docker is running and the
+terminal still shows the server running. A browser on another machine has a different localhost.
 
-**Beta.** The web workbench can still change. See [Stability](REFERENCE.md#stability).
-
-```bash
-s1 web --workspace s1-demo --host 127.0.0.1 --port 8765
-```
-
-Keep this terminal open. Once the server starts, paste `http://127.0.0.1:8765/` into a browser
-on the same computer. The address always points to the device running the browser.
-
-If the page does not open, check the terminal for an error.
-
-- **Connection refused.** Check that `s1 web` is still running and that the address matches the one in the terminal.
-- **Address already in use.** Run the command with `--port 8767` and open `http://127.0.0.1:8767/` instead.
-- **Remote terminal.** If you started the server over SSH, forward the port to your computer and keep the server bound to `127.0.0.1`.
-
-Stop the server with Ctrl+C before starting it again with the choice and score files.
+The examples below use paths **inside** the container. For CLI commands, open a
+[container shell](CLI.md#cli-walkthrough). To view categorical data, replace the part
+after the image name in the saved workspace command with the following arguments.
 
 ```bash
-s1 web --workspace s1-demo --records s1-demo/records_categorical.jsonl \
+s1 web --host 0.0.0.0 --workspace s1-demo --records s1-demo/records_categorical.jsonl \
   --fit s1-demo/fits_categorical.json --policy s1-demo/policy_categorical.json
 ```
+
+A command copied from the Simulator uses paths inside the container. Run it in a
+[CLI shell](CLI.md#cli-walkthrough) with the same workspace mounted at the same path
+and permission to write the output. For temporary synthetic data, use `docker exec -it
+CONTAINER sh` while the demo is running. Those results disappear when the container exits.
+
+### Authenticated Docker bridge
+
+The default bridge changes the client address. Enable the authenticated mode explicitly
+for file-backed review or project management. Use a trusted local machine and Docker
+network. HTTP Basic sends a reusable credential without transport encryption. Never
+publish to a LAN, route through a proxy or share this network with untrusted containers.
+The application cannot verify Docker's host-side port mapping.
+
+Generate a new random key outside the checkout and the data directory. On macOS or
+Linux, run from your project root in one shell, using the [local image](../README.md#workbench-and-cli-in-docker).
+
+```bash
+mkdir -p s1-data s1-state
+secrets_dir=$(mktemp -d)
+(umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
+image=s1ops-community:0.20.0
+owner="$(id -u):$(id -g)"
+```
+
+Open `http://127.0.0.1:8765/` in a private browser window after starting either server.
+Enter username `s1ops` and the contents of `$secrets_dir/password` in the browser prompt.
+Do not put passwords in URLs, shell arguments, environment variables, logs or source control.
+Close the private window and stop the container when finished. Use a fresh key for a new
+session. The server reads the key once at startup. Restart to rotate it.
+
+To approve, schedule or revoke aggregate reports, use the
+[single-workspace sharing setup](SHARING.md#manage-sharing-in-the-workbench).
+The default server, registry and temporary demo have no sharing endpoint.
+
+#### Review a file
+
+Use an existing blind sheet, or create the [sample](CLI.md#review-and-export) first.
+The path below assumes `s1-data/s1-demo/blind_sheet.md`. Mount a directory containing
+only data approved for review. Keep original state files and the separate answer key
+out of this directory when working with real data.
+
+```bash
+docker run --rm --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges \
+  --user "$owner" -p 127.0.0.1:8765:8765 \
+  -v "$secrets_dir/password:/run/secret:ro" -v "$PWD/s1-data:/data:ro" \
+  "$image" s1 web --host 0.0.0.0 --bridge-key-file /run/secret \
+  --workspace /data/s1-demo --sheet /data/s1-demo/blind_sheet.md
+```
+
+Select **Review**. Answers are kept in tab memory in bridge mode. Download the sheet
+before reloading or closing. The mounted source stays unchanged. Stop with Ctrl+C.
+
+#### Manage projects
+
+Initialize the registry once. Skip the first command if the file already exists.
+Mount only the state directory writable. SQLite needs space for its journal.
+
+```bash
+docker run --rm --network none --user "$owner" -v "$PWD/s1-state:/state" \
+  "$image" s1 project init /state/projects.db
+docker run --rm --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges \
+  --user "$owner" -p 127.0.0.1:8765:8765 \
+  -v "$secrets_dir/password:/run/secret:ro" -v "$PWD/s1-data:/data:ro" \
+  -v "$PWD/s1-state:/state" "$image" s1 web --host 0.0.0.0 \
+  --bridge-key-file /run/secret --db /state/projects.db
+```
+
+In **Projects**, register an existing directory such as `/data/s1-demo` with slug
+`sample`. Use container paths. Removing a registration leaves the workspace intact.
+Use only trusted workspaces without symbolic links to other mounts. A separate
+[SDK example](SHARING.md) shows how to accumulate data in a new project.
+
+Without the key option, file-backed review and registry still require direct loopback.
 
 `--records`, `--fit`, `--policy` and `--canary` each replace one of the workspace's file names (`records.jsonl`, `fits.json`, `policy.json`, `records_canary.jsonl`); a path is taken relative to the current directory, not `--workspace`, and the other files keep their default names.
 
@@ -135,7 +236,7 @@ answer a sheet from `s1 labelaudit sheet` one item at a time, by mouse or keys (
 
 Where the browser can store them, the answers are kept in it, keyed by the sheet's bytes (editing the file starts a new draft, and an identical copy shares one), and they stay there after the download: put every answer back as the sheet had it, or clear the site's stored data, to remove the draft.
 
-The sheet holds state text, so it is served to this computer only: `--sheet` needs `--host 127.0.0.1` or `localhost`, and the route refuses any request that is not from a loopback address, names another Host, or carries a proxy header.
+Outside [authenticated bridge mode](#authenticated-docker-bridge), the sheet is served to this computer only: `--sheet` needs `--host 127.0.0.1` or `localhost`, and the route refuses any request that is not from a loopback address, names another Host, or carries a proxy header.
 
 It is never looked for in the workspace, and the view requests nothing else, so the key's labels and the ranking stay out of sight. The web reads a sheet as `s1 labelaudit sheet` writes it: an item's answer stays on its `Answer: ` line with nothing below it, or the item is refused, naming it (a note above the line is kept with the state).
 
@@ -179,6 +280,6 @@ What the server answered is written under the list, in its own words when it ref
 
 A `POST` or `PATCH` body must be `application/json`, exactly, and at most 64 KiB (`DELETE` reads no body); a request other than a GET that names another site (an `Origin` other than the workbench's own address, or a `Sec-Fetch-Site` other than `same-origin`) is refused, so a page of another site, or of another port of this computer, cannot change the registry through the browser.
 
-Like a review sheet, all of it is served to this computer only: `--db` needs `--host 127.0.0.1` or `localhost`, and a request that is not from a loopback address, names another Host or carries a proxy header is refused (a local proxy that rewrites Host and strips its own headers cannot be told from a local client).
+Outside [authenticated bridge mode](#authenticated-docker-bridge), all of it is served to this computer only: `--db` needs `--host 127.0.0.1` or `localhost`, and a request that is not from a loopback address, names another Host or carries a proxy header is refused (a local proxy that rewrites Host and strips its own headers cannot be told from a local client).
 
 It is served at the root of its address, never under a path prefix, no other site may frame its pages, and it takes neither `--workspace`, `--sheet` nor a file flag (`--records`, `--fit`, `--policy`, `--canary`): those are answered with one workspace, as in `s1 web --workspace DIR --sheet PATH`.

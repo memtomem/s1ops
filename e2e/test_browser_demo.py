@@ -73,8 +73,47 @@ def test_demo_offline(page, width):
     assert not page.js_errors
 
 
-def test_demo_accessibility(page, axe_source):
-    page.goto(HTML.as_uri())
+@pytest.mark.parametrize("width", [320, 1280])
+def test_korean_demo_and_language_switch(page, width):
+    requests = []
+    page.on("request", lambda req: requests.append(req.url))
+    page.set_viewport_size({"width": width, "height": 850})
+    page.context.set_offline(True)
+    url = HTML.as_uri() + "?lang=ko"
+    page.goto(url)
+    assert page.locator("html").get_attribute("lang") == "ko"
+    assert page.locator("h1").inner_text() == "자동 분류 시뮬레이터"
+    assert "1,200건 중 731건" in page.locator("#cards").inner_text()
+    page.get_by_role("button", name="단축키").click()
+    assert "키보드 단축키" in page.locator("#keys").inner_text()
+    page.locator("#close").click()
+    open_drawer(page)
+    page.locator("#tryDrift").click()
+    assert "변화 후" in page.locator("#changeHelp").inner_text()
+    page.locator("#filter").select_option("review")
+    page.locator("#next").click()
+    first = page.locator(".ticket-link").first
+    ticket = first.inner_text()
+    first.click()
+    assert "실제 분류" in page.locator("#ticket").inner_text()
+    assert "검토 필요" in page.locator("#comparison").inner_text()
+    page.locator("#dismissTicket").click()
+    for lang, title in (("en", "Drift"), ("ko", "드리프트")):
+        page.locator("#language").select_option(lang)
+        assert page.locator("h1").inner_text() == title
+        assert page.locator("#sample").input_value() == "1"
+        assert page.locator("#filter").input_value() == "review"
+        assert first.inner_text() == ticket
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#reset").click()
+    assert page.locator("#language").input_value() == "ko"
+    assert requests == [url]
+    assert not page.js_errors
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_demo_accessibility(page, axe_source, lang):
+    page.goto(HTML.as_uri() + "?lang=" + lang)
     # Playwright evaluation allows axe to run without weakening script-src for visitors.
     page.evaluate("() => {" + axe_source + "\n}")
     for mode in ("light", "dark"):

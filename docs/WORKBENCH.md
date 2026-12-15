@@ -7,6 +7,29 @@
 [Launch the Community demo](https://memtomem.github.io/s1ops/) or open [the standalone HTML file](../demo/index.html)
 from a local checkout in a browser. No Python or local server is required.
 
+### Compare two routing policies
+
+On **Routing**, press **Reset** and compare **Balanced** (균형) with **Strict** (엄격).
+The same System 1 predictions are used in both rows. Only the confidence cutoff changes.
+
+| Baseline, 1,200 synthetic tickets | Auto-routed | Auto accuracy | Routing errors | Needs review |
+| --- | ---: | ---: | ---: | ---: |
+| Balanced (80%) | 731 | 90.3% | 71 | 469 |
+| Strict (95%) | 180 | 97.8% | 4 | 1,020 |
+
+Strict leaves 67 fewer errors in the automatic queue and sends 551 more tickets
+to review. If System 2 can handle only 500 tickets per batch, Balanced fits
+that limit but Strict exceeds it by 520. Check whether 71 automatic errors
+are acceptable before choosing Balanced. If neither policy meets both limits,
+try another cutoff or improve the model.
+
+**Auto accuracy** covers only automatically routed tickets. **Needs review**
+counts handoffs. The demo does not run a second model or measure how many
+handoffs it resolves correctly. Choose **After drift** and repeat the comparison
+to see how the same rule behaves when the incoming tickets change.
+
+### Explore individual tickets
+
 Use **Quick start** to try three actions. On narrow screens, open **Views** to find it.
 Press `?` for keyboard shortcuts, `[` or `]` to switch views, and `/` to focus the ticket filter.
 
@@ -175,6 +198,27 @@ The view, the group, the question and the simulator's inputs are kept in the URL
 reliability diagram before the fit and, when the group has one, after it, each bin with its 95% Wilson interval (counted from the bin's labels) and its record count, in equal-mass or equal-width bins; the metrics with their bootstrap 95% intervals (the number of resamples is a control); the audit's warnings; the Monte Carlo 95th-percentile ECE noise floor and the tie-mass rounding detector.
 
 With no group chosen and more than six labeled groups, it lists the groups instead of bootstrapping every one. Its tables sort, filter and export the rows shown as CSV (a text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`) or JSON (values as served).
+
+### Test the refund example
+
+Open the [40-record SDK workspace](../README.md#from-sdk-to-first-analysis).
+In **Calibration**, compare 83% confidence in the predicted answer with 80%
+observed accuracy. Both a yes probability of 0.83 and a yes probability of
+0.17 give the winning answer 83% confidence.
+
+In **Threshold & Escalation Simulator**, use raw probabilities and change
+the lower and upper bounds of the escalation band.
+
+| Lower and upper bounds | System 1 answers | Sent to System 2 | Wrong automatic answers |
+| --- | ---: | ---: | ---: |
+| 0.20 and 0.80 | 40 | 0 | 8 |
+| 0.10 and 0.90 | 0 | 40 | 0 |
+
+The wider band sends every ticket to review. It tells you nothing about how
+accurately System 2 will handle them. Every example has the same confidence,
+so no confidence threshold can pick out just the eight mistakes. Use the
+[temporary demo](../README.md#workbench-and-cli-in-docker) to explore a
+wider range of scores.
 
 ### Threshold & Escalation Simulator
 

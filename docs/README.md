@@ -2,11 +2,16 @@
 
 [Project home](../README.md) · [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md)
 
-## Start with an example
+## Start with a System 1 decision
 
-1. [Run the local demo](../README.md#quickstart) and open the workbench.
-2. [Inspect calibration and drift](WORKBENCH.md) using the generated workspace.
-3. [Fit and evaluate a policy](CLI.md) on separate calibration and evaluation records.
+s1ops is an LLMOps toolkit for System 1 models. Use these guides to decide
+when to trust a prediction and when to ask System 2 for a second look.
+
+1. [Understand the two roles](CONCEPTS.md#system-1-and-system-2) using a refund request.
+2. [Compare two routing policies](WORKBENCH.md#compare-two-routing-policies) in the browser with no setup.
+3. [Install the SDK and analyze 40 predictions in Docker](../README.md#from-sdk-to-first-analysis).
+4. [Fit and evaluate a policy](CLI.md) on separate calibration and evaluation records.
+5. [Handle the gate result in your application](PYTHON.md#handle-an-escalation).
 
 ## Work with your own data
 

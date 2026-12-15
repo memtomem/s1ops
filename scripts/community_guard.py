@@ -10,6 +10,7 @@ import sys
 BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 # Extend only after a source and distribution review. Never auto-discover new roots.
 ADDITIONS = {
+    "CHANGELOG.md",
     ".github/workflows/container.yml",
     "scripts/monitor_soak.py",
     "tests/test_monitor_datasets.py",

@@ -15,6 +15,37 @@ precedence over the saved choice. The default is English.
 드리프트를 설치형의 **자동 분류 시뮬레이터**, **신뢰도 보정 및 잡음 기준**,
 **드리프트 및 카나리 모니터**에서 더 자세히 분석할 수 있습니다.
 
+## Install 0.21.0
+
+Run Docker on your computer. The image includes the Workbench and CLI. The optional
+Python SDK installs separately. Use Python 3.11 or later in a virtual environment.
+
+Docker를 실행한 뒤 아래 명령으로 합성 데이터가 담긴 Workbench를 시작하세요.
+CLI도 이미지에 포함됩니다. Python SDK만 사용할 때는 Docker 없이 Python 3.11 이상
+가상 환경에서 아래 pip 명령만 실행하세요.
+
+```bash
+docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.21.0
+```
+
+Open `http://127.0.0.1:28765/?lang=en` on the same computer. Stop with Ctrl+C.
+한국어 화면은 같은 컴퓨터에서 `http://127.0.0.1:28765/?lang=ko`로 접속하세요.
+종료하려면 Ctrl+C를 누르세요. 임시 데모의 데이터는 저장되지 않습니다.
+
+```bash
+python -m pip install --upgrade s1ops==0.21.0
+```
+
+**Upgrading from 0.20.0** · Stop the monitor and all writers, then make a
+[verified backup](MONITOR.md). Keep the original directory and test on a copy.
+Start the new image with the same mount paths, user and bridge key. Compare
+dataset counts and a report before resuming writes. To roll back, stop the new
+container and use the 0.20.0 image with the untouched original.
+
+**0.20.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md)하세요.
+원본은 보관하고 복사본을 기존 경로에 마운트하세요. 같은 사용자와 인증 키로 새 이미지를 실행한 뒤
+데이터셋별 건수와 리포트를 비교하세요. 복구 시 새 컨테이너를 중지하고 원본과 0.20.0 이미지를 사용하세요.
+
 ## Try the browser demo
 
 [Launch the Community demo](https://memtomem.github.io/s1ops/) or open [the standalone HTML file](../demo/index.html)
@@ -132,7 +163,7 @@ Linux, run from your project root in one shell, using the [local image](../READM
 mkdir -p s1-data s1-state
 secrets_dir=$(mktemp -d)
 (umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
-image=s1ops-community:0.20.0
+image=s1ops-community:0.21.0
 owner="$(id -u):$(id -g)"
 ```
 

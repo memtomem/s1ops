@@ -5,6 +5,7 @@ import csv
 import json
 import os
 import sqlite3
+import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -61,6 +62,7 @@ def _upgrade(db: sqlite3.Connection) -> None:
     db.execute("DROP TABLE totals")
     for sql in _SCHEMA:
         db.execute(sql)
+    _prepare_analysis(db)
     for row in db.execute("SELECT payload FROM original ORDER BY id"):
         _put(db, _check(parse_record(json.loads(row[0]))), before["revision"])
     counts = db.execute("""SELECT coalesce(sum(attempted),0), coalesce(sum(failed),0),
@@ -140,7 +142,75 @@ def _key(r: Record) -> str:
                        r.model_requested if r.model_served is None else None])
 
 
-def _put(db: sqlite3.Connection, record: Record, revision: int, dataset_id: int | None = None) -> tuple[int, int, int, int, int]:
+def _scores(record: Record):
+    if not record.probs:
+        return None, None
+    best = max(range(len(record.probs)), key=record.probs.__getitem__)
+    return record.probs[best], None if record.label is None else int(record.classes[best] == record.label)
+
+
+def _prepare_analysis(db):
+    # Additive v2 extension. Old rows have no trustworthy per-call ingestion clock.
+    if "received" not in {r[1] for r in db.execute("PRAGMA table_info(decisions)")}:
+        for col in ("received INTEGER", "confidence REAL", "hit INTEGER"):
+            db.execute("ALTER TABLE decisions ADD COLUMN " + col)
+        db.execute("CREATE INDEX intervals ON decisions(dataset_id,received,confidence,hit,latency,error_code)")
+        db.execute("CREATE INDEX unscored ON decisions(id) WHERE group_id IS NOT NULL AND confidence IS NULL")
+        # A pre-0.22 SDK may fill a label without knowing about these columns.
+        db.execute("""CREATE TRIGGER invalidate_score AFTER UPDATE OF payload ON decisions
+                      WHEN NEW.hit IS OLD.hit AND NEW.payload != OLD.payload
+                      BEGIN UPDATE decisions SET confidence=NULL WHERE id=NEW.id; END""")
+    while True:
+        rows = db.execute("""SELECT id,payload FROM decisions WHERE group_id IS NOT NULL
+                             AND confidence IS NULL LIMIT 64""").fetchall()
+        if not rows:
+            return
+        for row in rows:
+            conf, hit = _scores(_check(parse_record(json.loads(row["payload"]))))
+            if conf is None:
+                raise ValueError("Invalid stored prediction")
+            db.execute("UPDATE decisions SET confidence=?,hit=? WHERE id=?", (conf, hit, row["id"]))
+
+
+_BUCKET = "CASE WHEN confidence IS NULL THEN -1 ELSE min(9,cast(confidence*10 AS INTEGER)) END"
+
+
+def _filters(dataset_id, through, search, failed, min_ms, start=None, end=None, bucket=None):
+    clauses = ["dataset_id=?", "id<=?"]
+    params = [dataset_id, through]
+    if failed:
+        clauses.append("error_code IS NOT NULL")
+    if min_ms is not None:
+        clauses.append("latency>=?")
+        params.append(min_ms)
+    if search:
+        columns = ("item_id", "model", "error_code", "trace_id")
+        clauses.append("(" + " OR ".join(f"instr(lower({c}),lower(?))" for c in columns) + ")")
+        params.extend([search] * len(columns))
+    if start is not None:
+        clauses.append("received>=? AND received<?")
+        params.extend([start, end])
+    if bucket is not None:
+        clauses.append(_BUCKET + "=?")
+        params.append(bucket)
+    return " AND ".join(clauses), params
+
+
+def _period(db, filters, threshold, start=None, end=None):
+    where, args = _filters(*filters, start, end)
+    rows = db.execute(f"""SELECT {_BUCKET} AS bucket, count(*) AS calls, count(hit) AS labeled,
+                         coalesce(sum(hit),0) AS correct, count(CASE WHEN confidence>=? THEN 1 END) AS accepted,
+                         count(CASE WHEN confidence>=? AND hit=0 THEN 1 END) AS mistakes,
+                         count(CASE WHEN confidence>=? THEN hit END) AS reviewed
+                         FROM decisions WHERE {where} GROUP BY 1""", (threshold, threshold, threshold, *args))
+    bins = [dict(row) for row in rows]
+    totals = {key: sum(row[key] for row in bins)
+              for key in ("calls", "labeled", "correct", "accepted", "mistakes", "reviewed")}
+    return dict(totals, start=start, end=end, bins=bins)
+
+
+def _put(db: sqlite3.Connection, record: Record, revision: int, dataset_id: int | None = None,
+         received: int | None = None) -> tuple[int, int, int, int, int]:
     """Return increments for attempted, failed, labeled, groups and filled labels."""
     row = record.raw
     name = json.dumps(record.dataset)
@@ -160,6 +230,7 @@ def _put(db: sqlite3.Connection, record: Record, revision: int, dataset_id: int 
     group_id = None
     added = 0
     latency = row.get("latency_ms")
+    confidence, hit = _scores(record)
     if record.model_served is not None:
         group = db.execute("""SELECT id,options FROM groups_data
                               WHERE dataset_id=? AND question_id=? AND model_served=? AND primitive=?""",
@@ -173,19 +244,18 @@ def _put(db: sqlite3.Connection, record: Record, revision: int, dataset_id: int 
             group_id = group[0]
             if group[1] != options:
                 raise ValueError("Inconsistent answer classes")
-        correct = labeled and record.classes[max(range(len(record.probs)), key=record.probs.__getitem__)] == record.label
         db.execute("""UPDATE groups_data SET answered=answered+?,labeled=labeled+?,
                       correct=correct+?,measured=measured+? WHERE id=?""",
-                   (new, labeled, int(correct), int(new and latency is not None), group_id))
+                   (new, labeled, hit or 0, int(new and latency is not None), group_id))
     payload = json.dumps(row, allow_nan=False, separators=(",", ":"))
     if new:
         db.execute("""INSERT INTO decisions(identity,dataset_id,group_id,latency,payload,
-                      trace_id,error_code,item_id,model) VALUES(?,?,?,?,?,?,?,?,?)""",
+                      trace_id,error_code,item_id,model,received,confidence,hit) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                    (key, scope, group_id, float(latency) if latency is not None else None, payload,
                     row.get("trace_id"), row.get("error_code"), record.item_id,
-                    record.model_served or record.model_requested))
+                    record.model_served or record.model_requested, received, confidence, hit))
     else:
-        db.execute("UPDATE decisions SET payload=? WHERE identity=?", (payload, key))
+        db.execute("UPDATE decisions SET payload=?,confidence=?,hit=? WHERE identity=?", (payload, confidence, hit, key))
     failure = int(new and group_id is None)
     db.execute("""UPDATE datasets SET revision=?,attempted=attempted+?,failed=failed+?,
                   labeled=labeled+?,groups_count=groups_count+?,
@@ -268,6 +338,8 @@ class DecisionStore:
                 _upgrade(db)
             elif (identity, version) != (1395737668, 2):
                 raise ValueError("Unrecognized decision store")
+            if initialize:
+                _prepare_analysis(db)
             yield db
             db.commit()
         finally:
@@ -288,10 +360,11 @@ class DecisionStore:
     def _sync(self, rows: Iterable[tuple[int, dict]], dataset_id: int | None = None) -> SyncResult:
         with self._transaction(write=True) as db:
             total = _summary(db)
+            received = int(time.time())
             inserted = failed = labeled = groups = filled = unchanged = 0
             for line, row in rows:
                 try:
-                    changes = _put(db, _check(parse_record(row, line)), total["revision"] + 1, dataset_id)
+                    changes = _put(db, _check(parse_record(row, line)), total["revision"] + 1, dataset_id, received)
                 except (ValueError, TypeError, OverflowError, KeyError, RecursionError):
                     raise RecordError(line, "Invalid or conflicting decision. Check dataset, IDs, probabilities and labels") from None
                 new, failure, label, group, update = changes
@@ -363,9 +436,29 @@ class DecisionStore:
             rows = db.execute("SELECT id,name FROM datasets ORDER BY id LIMIT 101 OFFSET ?", (offset,)).fetchall()
             return {"items": [{"id": r[0], "name": json.loads(r[1])} for r in rows[:100]], "more": len(rows) > 100}
 
+    def analysis(self, dataset_id: int, *, seconds: int = 0, threshold: float = .8,
+                 search: str = "", failed: bool = False, min_ms: float | None = None) -> dict:
+        """Compare adjacent ingestion windows at one read snapshot, with bounded output."""
+        if not 0 <= threshold <= 1 or not 0 <= seconds <= 366 * 86400:
+            raise ValueError("Invalid analysis settings")
+        with self._transaction() as db:
+            dataset = _dataset(db, dataset_id)
+            through = db.execute("SELECT coalesce(max(id),0) FROM decisions WHERE dataset_id=?",
+                                 (dataset_id,)).fetchone()[0]
+            filters = dataset_id, through, search, failed, min_ms
+            end = int(time.time()) + 1 if seconds else None
+            start = end - seconds if seconds else None
+            where, args = _filters(*filters)
+            unknown = db.execute("SELECT count(*) FROM decisions WHERE received IS NULL AND " + where,
+                                 args).fetchone()[0]
+            return dict(through=through, revision=dataset["revision"], unknown=unknown,
+                        current=_period(db, filters, threshold, start, end),
+                        previous=_period(db, filters, threshold, start-seconds, start) if seconds else None)
+
     def logs(self, dataset_id: int, *, search: str = "", failed: bool = False,
              min_ms: float | None = None, offset: int = 0, slowest: bool = False,
-             through: int | None = None) -> dict:
+             through: int | None = None, start: int | None = None, end: int | None = None,
+             bucket: int | None = None) -> dict:
         """Return one stable page of call metadata. Never return the source payload."""
         if offset < 0 or len(search) > 128 or (min_ms is not None and not 0 <= min_ms < float("inf")):
             raise ValueError("Invalid log filters")
@@ -374,18 +467,7 @@ class DecisionStore:
             if through is None:
                 through = db.execute("SELECT coalesce(max(id),0) FROM decisions WHERE dataset_id=?",
                                      (dataset_id,)).fetchone()[0]
-            clauses = ["dataset_id=?", "id<=?"]
-            params = [dataset_id, through]
-            if failed:
-                clauses.append("error_code IS NOT NULL")
-            if min_ms is not None:
-                clauses.append("latency>=?")
-                params.append(min_ms)
-            if search:
-                columns = ("item_id", "model", "error_code", "trace_id")
-                clauses.append("(" + " OR ".join(f"instr(lower({c}),lower(?))" for c in columns) + ")")
-                params.extend([search] * len(columns))
-            where = " AND ".join(clauses)
+            where, params = _filters(dataset_id, through, search, failed, min_ms, start, end, bucket)
             total = db.execute("SELECT count(*) FROM decisions WHERE " + where, params).fetchone()[0]
             order = "latency DESC,id DESC" if slowest else "id DESC"
             rows = db.execute("""SELECT id,item_id,model,error_code,latency,trace_id FROM decisions WHERE """

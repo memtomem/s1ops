@@ -168,3 +168,67 @@ def test_paging_catalog_and_isolating_class_sets(tmp_path):
     rows = list(csv.DictReader(io.StringIO(out.getvalue())))
     assert len(rows) == 102 and rows[101]["dataset"] == "shop-101"
     assert store.report(offset=100)["groups"][0]["dataset"] == "shop-100"
+
+
+def test_adjacent_windows_and_drilldown(tmp_path, monkeypatch):
+    store = s1.DecisionStore(tmp_path)
+    monkeypatch.setattr("s1ops.contracts.store.time.time", lambda: 100)
+    store.sync([make("sales", 0)])
+    monkeypatch.setattr("s1ops.contracts.store.time.time", lambda: 101)
+    old = make("sales", 1)
+    store.sync([old, make("other", 1)])
+    monkeypatch.setattr("s1ops.contracts.store.time.time", lambda: 111)
+    new = make("sales", 2)
+    store.sync([old, dict(new, label=None), make("sales", 30)])
+    monkeypatch.setattr("s1ops.contracts.store.time.time", lambda: 120)
+    store.sync([new, dict(make("sales", 3), p=1.0, label=False)])
+    result = store.analysis(1, seconds=10, threshold=.7)
+    prior, now = result["previous"], result["current"]
+    assert prior["end"] == now["start"] == 111
+    assert prior["calls"] == prior["correct"] == 1
+    assert now["calls"] == 3 and now["correct"] == now["mistakes"] == 1
+    assert now["accepted"] == now["reviewed"] == 2
+    assert [b["bucket"] for b in now["bins"]] == [-1, 7, 9]
+    store.sync([make("sales", 4)])
+    for window in (now, prior):
+        for bar in window["bins"]:
+            page = store.logs(1, start=window["start"], end=window["end"], bucket=bar["bucket"],
+                              through=result["through"])
+            assert page["total"] == bar["calls"]
+    assert store.analysis(1, failed=True, search="timeout")["current"]["calls"] == 1
+    assert store.analysis(1, min_ms=30, search="sales")["current"]["calls"] == 2
+
+
+def test_analysis_api_bounds_and_access(tmp_path):
+    s1.DecisionStore(tmp_path).sync([make("sales", i) for i in range(100)])
+    key = secrets.token_hex(32)
+    client = TestClient(BridgeAuth(create_monitor(tmp_path), key.encode()), base_url="http://127.0.0.1:8765")
+    path = "/api/monitor/analysis?dataset_id=1"
+    assert client.get(path).status_code == 401
+    client.auth = ("s1ops", key)
+    for arg in ("threshold=nan", "seconds=-1", "seconds=9999999999", "min_ms=-2", "search="+"x"*129):
+        assert client.get(path+"&"+arg).status_code == 422
+    for arg in ("start=3", "end=2", "start=2&end=2", "bucket=10"):
+        assert client.get("/api/monitor/logs?dataset_id=1&"+arg).status_code == 422
+    assert client.get("/api/monitor/analysis?dataset_id=2").status_code == 404
+    response = client.get(path)
+    assert response.json()["current"]["calls"] == 100
+    assert "sales-" not in response.text and len(response.content) < 2048
+
+
+def test_legacy_analysis_index_rebuild(tmp_path):
+    store = s1.DecisionStore(tmp_path)
+    record = make("sales", 1)
+    store.sync([dict(record, label=None)])
+    with sqlite3.connect(store.path) as db:
+        db.execute("DROP TRIGGER invalidate_score")
+        db.execute("DROP INDEX intervals")
+        db.execute("DROP INDEX unscored")
+        for col in ("received", "hit", "confidence"):
+            db.execute("ALTER TABLE decisions DROP COLUMN " + col)
+    upgraded = s1.DecisionStore(tmp_path)
+    assert upgraded.analysis(1)["unknown"] == 1
+    assert upgraded.analysis(1, seconds=3600)["current"]["calls"] == 0
+    upgraded.sync([record])
+    assert upgraded.analysis(1)["current"]["correct"] == 1
+    assert upgraded.analysis(1)["unknown"] == 1

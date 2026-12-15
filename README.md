@@ -17,52 +17,92 @@ Full workbench screenshots · [Overview](https://github.com/memtomem/s1ops/blob/
 
 ## Quickstart
 
-### Python SDK
-
-Use Python 3.11 or newer in a virtual environment. Docker is optional for Python applications.
-
-```bash
-python -m pip install s1ops
-python -c 'import s1ops as s1; print(s1.__version__, s1.question_id(s1.NoulQuestion(instructions="Is this a question?")))'
-```
-
-**Upgrading to 0.20.0** removes the `s1` and `s1ops` terminal commands from the Python
-distribution. Python imports (`import s1` and `import s1ops`) still work. Update scripts that
-run the CLI to use the Community image. Earlier Python packages include the old CLI.
+Choose the [browser demo](https://memtomem.github.io/s1ops/) for a preview,
+run the full Workbench below, or [analyze an SDK batch](#from-sdk-to-first-analysis).
+Neither local walkthrough requires a repository checkout or an API key.
 
 ### Workbench and CLI in Docker
 
-From the root of a clean Community checkout, build the image locally. The build downloads
-dependencies. The synthetic workspace needs no model, account, database or API key.
+With Docker running, start a temporary workspace. Docker pulls the
+public GHCR image for Linux AMD64 or ARM64 automatically. No sign-in is required.
 
 ```bash
-docker build -t s1ops-community:0.20.0 .
-docker run --rm -p 127.0.0.1:8765:8765 s1ops-community:0.20.0
+docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.20.0
 ```
 
-Open `http://127.0.0.1:8765/` on the same computer. Explore **Calibration**, **Simulator**,
-**Drift** and **Blind review**. Practice answers reset on reload. Stop the temporary
-workspace with Ctrl+C. Keep the port bound to 127.0.0.1. The app has no sign-in.
+Once the server starts, open `http://127.0.0.1:28765/` on the same computer.
+The container logs show its internal port 8765. If the host port is busy, change 28765 in both the command and the URL.
+Explore **Calibration**, **Simulator**, **Drift** and **Blind review** with
+synthetic data. Practice answers reset on reload. Press Ctrl+C to stop.
+Keep the port bound to loopback because this demo has no sign-in.
+
+To check the CLI version, run
+`docker run --rm ghcr.io/memtomem/s1ops-community:0.20.0 s1 --version`.
+For offline use, download the [Docker archives and checksums](https://github.com/memtomem/s1ops/releases/tag/v0.20.0).
+
+Some guides use a local image name. After pulling the public image, run
+`docker tag ghcr.io/memtomem/s1ops-community:0.20.0 s1ops-community:0.20.0`
+to follow those commands. To build from the 0.20.0 source checkout instead,
+run `docker build -t s1ops-community:0.20.0 .`.
 
 ### From SDK to first analysis
 
-For the 0.20.0 checkout, use the matching SDK. From the project root on macOS or Linux,
-activate a virtual environment, build the image above and use a fresh data directory.
+Run these steps in the same terminal in a fresh directory on macOS or Linux.
+Python 3.11+ is enough to collect decisions. Start Docker for step 3.
+
+**1. Install the Python SDK from PyPI.**
 
 ```bash
-python -m pip install .
-python examples/collect.py s1-data/refunds
-docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 -v "$PWD/s1-data/refunds:/data:ro" s1ops-community:0.20.0 s1 web --workspace /data --host 0.0.0.0 --port 8765
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install s1ops==0.20.0
 ```
 
-Open `http://127.0.0.1:8775/`. In **Decision quality**, expect 40 labeled answers
-and 80% raw accuracy. Open **Calibration** to inspect confidence. Run the example
-again in another terminal with the same environment and directory, then press
-**Refresh** to see 80 answers. Each example run generates fresh item IDs.
+Starting with 0.20.0, pip installs the SDK only. Both `import s1` and
+`import s1ops` work. Run the `s1` and `s1ops` commands through Docker.
 
-The temporary demo also offers **Connect a local SDK workspace**. Its copyable
-sample uses fixed IDs so retries keep the same 40 decisions.
-See [Sync a batch and add labels later](https://github.com/memtomem/s1ops/blob/main/docs/PYTHON.md#sync-a-batch-and-add-labels-later).
+**2. Write 40 synthetic refund predictions and their known labels.**
+
+```bash
+python - <<'PY'
+from pathlib import Path
+import s1ops as s1
+
+workspace = Path("s1-data/refunds")
+workspace.mkdir(parents=True, exist_ok=True)
+question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+rows = []
+for i in range(40):
+    label = bool(i % 2)
+    prediction = not label if i % 5 == 0 else label
+    rows.append(s1.build_record(
+        dataset="refunds", item_id=f"ticket-{i}", question_id=s1.question_id(question),
+        primitive="noul", model_requested="refund-v1", model_served="refund-v1",
+        answer={"p": 0.83 if prediction else 0.17}, label=label, latency_ms=60 + 30 * i,
+    ))
+print(s1.sync_records(workspace / "records.jsonl", rows))
+PY
+```
+
+The first run inserts 40 decisions. Run it again to confirm the same IDs leave
+all 40 unchanged. In your application, use a stable ID for each decision and
+[fill in labels later](https://github.com/memtomem/s1ops/blob/main/docs/PYTHON.md#sync-a-batch-and-add-labels-later)
+when the outcome becomes known.
+
+**3. Mount just the data directory read-only and start Workbench.**
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
+  -v "$PWD/s1-data/refunds:/data:ro" \
+  ghcr.io/memtomem/s1ops-community:0.20.0 \
+  s1 web --workspace /data --host 0.0.0.0 --port 8765
+```
+
+Open `http://127.0.0.1:8775/`. Under **Decision quality**, check for **40 answered**,
+**0 awaiting labels** and **80.0%** raw accuracy. The example deliberately misses
+8 of 40 predictions. Choose **Calibration** to compare confidence with observed
+accuracy. After writing new decisions with new IDs, press **Refresh**. Ctrl+C
+stops the server. Your records remain in `s1-data/refunds/records.jsonl`.
 
 ### Monitor a growing dataset
 
@@ -80,11 +120,11 @@ want the process to read. The CLI creates a new sample and the Workbench reads i
 
 ```bash
 mkdir -p s1-data
-docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-data:/data" s1ops-community:0.20.0 s1 demo s1-demo
-docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8765:8765 -v "$PWD/s1-data:/data:ro" s1ops-community:0.20.0 s1 web --workspace /data/s1-demo --host 0.0.0.0 --port 8765
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-data:/data" ghcr.io/memtomem/s1ops-community:0.20.0 s1 demo s1-demo
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:28765:8765 -v "$PWD/s1-data:/data:ro" ghcr.io/memtomem/s1ops-community:0.20.0 s1 web --workspace /data/s1-demo --host 0.0.0.0 --port 8765
 ```
 
-The server listens on the container interface. Docker publishes the port only on the
+Open `http://127.0.0.1:28765/`. The server listens on the container interface. Docker publishes the port only on the
 host's loopback address. For real review sheets and project management, follow the
 [authenticated Docker bridge guide](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#authenticated-docker-bridge).
 [Accumulate SDK records and preview optional sharing](https://github.com/memtomem/s1ops/blob/main/docs/SHARING.md).

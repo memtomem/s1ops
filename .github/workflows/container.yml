@@ -23,7 +23,6 @@ jobs:
       VERSION: 0.20.0
       RELEASE_COMMIT: 0d164ee4e00dbacd00889ddc649677b8b0eb78ff
       IMAGE: ghcr.io/memtomem/s1ops-community
-      DOCKER_CONFIG: ${{ runner.temp }}/publish-config
     steps:
       # No checkout or build. Only the two independently reviewed release files
       # can reach the registry. Re-pin both checksums for each new version.
@@ -56,6 +55,7 @@ jobs:
           REGISTRY_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/publish-config"
           mkdir -m 700 -p "$DOCKER_CONFIG"
           trap 'docker logout ghcr.io >/dev/null' EXIT
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin

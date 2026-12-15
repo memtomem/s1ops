@@ -107,7 +107,16 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
                 slug = f"checkout-{n:02}"
                 assert slug+"-30" in page.inner_text("#log-rows")
                 assert page.locator(".call").count() == 1
+            page.select_option("#language", "ko")
+            assert page.locator("h1").inner_text() == "예측 품질"
+            assert page.input_value("#dataset") == "1"
+            assert page.input_value("#search") == "timeout"
+            assert page.input_value("#outcome") == "failed"
+            assert "checkout-00-30" in page.inner_text("#log-rows")
+            assert page.locator("#log-rows button").inner_text() == "트레이스 보기"
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.click("#log-rows button")
+            assert page.locator("#trace-title").inner_text() == "트레이스 상세"
             page.wait_for_selector("#steps li")
             assert "checkout-00-0" in page.inner_text("#steps")
             assert "checkout-01" not in page.inner_text("#steps")
@@ -118,6 +127,7 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
             assert not violations, _describe(violations)
             assert page.eval_on_selector("#trace", "t => t.scrollWidth <= t.clientWidth + 1")
             page.keyboard.press("Escape")
+            page.select_option("#language", "en")
             page.click("#reset-log")
             page.fill("#min-ms", "250")
             page.select_option("#order", "slow")
@@ -135,6 +145,33 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
             page.locator("#attempted").filter(has_text="372").wait_for()
             assert page.is_hidden("#calls") and not page.inner_text("#log-rows")
             assert not errors, errors
+
+
+def test_unnamed_dataset_switch_preserves_selection_and_literal_names(browser, tmp_path):
+    from tests.test_monitor_datasets import make
+
+    records = [make(None, 1), make("(unnamed)", 2), *(make(f"ds-{i}", i) for i in range(3, 102))]
+    DecisionStore(tmp_path).sync(records)
+    key = secrets.token_hex(32)
+    app = SecurityHeaders(BridgeAuth(create_monitor(tmp_path), key.encode()))
+    with closing(_serve(app)) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin}) as ctx:
+            page = ctx.new_page()
+            page.set_default_timeout(8000)
+            page.goto(origin)
+            page.select_option("#dataset", "1")
+            page.select_option("#language", "ko")
+            assert page.locator("#dataset option:checked").text_content() == "(이름 없음) · #1"
+            assert page.locator('#dataset option[value="2"]').text_content() == "(unnamed) · #2"
+            page.click("#ds-more")
+            page.wait_for_selector('#dataset option[value="101"]', state="attached")
+            for lang, label in (("en", "(unnamed)"), ("ko", "(이름 없음)")):
+                page.select_option("#language", lang)
+                assert page.input_value("#dataset") == "1"
+                page.click("#open")
+                assert f"{label} · #1" in page.inner_text("#target")
+                page.click("#close")
 
 
 def test_delayed_requests_cannot_restore_old_selection(browser, tmp_path):

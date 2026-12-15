@@ -36,6 +36,50 @@ def ws(tmp_path_factory) -> dict:
 
 
 @needs_node
+def test_exports_are_language_neutral_and_only_the_display_changes():
+    probe = """(() => {
+      const snapshot = lang => {
+        uiText.language = lang;
+        const overview = overviewStatusTable(overviewStatusRows({
+          calib: {state:"counted", at:Date.UTC(2025, 4, 1, 13), attention:2}
+        }, "", 1, ""));
+        const drift = driftMetricsTable({question_id:"질문", failure_rate_cur:0.25}, "demo");
+        const run = checkpointRunTable({checkpoint:"모델", run:{record:{
+          trainer:{lr:0.1}, summary:{accuracy:0.9}, weights_sha256:{a:"abc"},
+          data:{name:"trainer setting"}, manifest:{id:"{0}"}
+        }}});
+        return {
+          exports: [overview, drift, run].map(t => [toCsv(t.spec,t.rows),toJsonRows(t.spec,t.rows)]),
+          display: [overview, drift, run].map(t => t.rows.map(r =>
+            shownColumns(t.spec).filter(c => c.kind!=="button").map(c => cellText(c,r)).join(" ")).join(" ")),
+          source: overview.rows[0].source,
+          expectedTime: new Date(Date.UTC(2025, 4, 1, 13)).toLocaleTimeString(lang==="ko"?"ko-KR":"en-US")
+        };
+      };
+      return [snapshot("en"),snapshot("ko")];
+    })()"""
+    en, ko = _js(probe)
+    assert en["exports"] == ko["exports"]
+    for pair, key, shown, label in zip(ko["exports"], ["Calibration", "failure rate", "summary metric"],
+                                       ko["display"], ["신뢰도 보정", "실패율", "요약 지표"]):
+        assert key in pair[0] and key in pair[1]
+        assert label in shown
+    assert "trainer setting" in ko["display"][2]  # user value, not the section
+    for result in (en, ko):
+        assert result["expectedTime"] in result["source"]
+
+
+@needs_node
+def test_korean_chart_copy_and_missing_project():
+    ko = 'uiText.language = "ko";'
+    assert _js('projectLabel("42", [])', ko) == "찾을 수 없음 #42"
+    assert _js('fmtPoints(0.02)', ko) == "+2.0%p"
+    for key, label in (("models", "모델"), ("features", "특성"), ("slices", "구간")):
+        note = _js(f'laneLimitNote(1000, "{key}")', ko)
+        assert label in note and " of " not in note
+
+
+@needs_node
 def test_the_default_state_writes_no_hash() -> None:
     assert _js("formatHash(defaultState())") == ""
     assert _js('parseHash("")') == _js("defaultState()")
@@ -329,6 +373,21 @@ def test_the_overview_names_each_missing_file_and_what_writes_it(tmp_path: Path)
     assert "present" in rows["records.jsonl"]
     assert "<code>s1 fit</code>" in html
     assert '<span class="badge badge-none">no fit</span>' in html
+
+
+@needs_node
+@pytest.mark.parametrize("count", [1, 2])
+def test_korean_missing_files_and_group_labels(count):
+    absent = ["records", "questions", "features"][:count + 1]
+    ko = 'uiText.language = "ko";'
+    card = _js(f"nextStepsHtml({json.dumps(absent)})", ko)
+    assert f"다른 파일 {count}개 누락." in card
+    assert " and " not in card
+    assert _js('tableName({caption:"점수", context:tableGroupContext({question_id:"group"},0)})', ko).startswith(
+        "점수 · 그룹 1: group"
+    )
+    links = _js('driftLinksHtml({question_id:"A", ref_models:["M"], cur_models:["M","N"]})', ko)
+    assert "모델 1개" in links and "모델 2개" in links
 
 
 @needs_node

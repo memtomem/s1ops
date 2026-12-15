@@ -471,3 +471,80 @@ def test_reload_keeps_cached_workspace_and_registry_pages_usable(page, workbench
         page.reload()
         _settled(page, CONTAINER[view])
         assert _js_errors(page) == []
+
+
+@pytest.mark.parametrize("width", [320, 1360])
+def test_korean_workbench(page, workbench, axe_source, width):
+    page.set_viewport_size({"width": width, "height": 850})
+    page.goto(workbench + "/?lang=ko")
+    assert page.locator("html").get_attribute("lang") == "ko"
+    assert page.get_by_label("언어", exact=True).input_value() == "ko"
+    assert "자동 분류 시뮬레이터" in page.locator("#nav-policy").text_content()
+    assert "신뢰도 보정" in page.locator("#nav-calib").text_content()
+    for view in VIEWS:
+        page.evaluate("view => location.hash = '/' + view", view)
+        page.wait_for_function(
+            """v => document.querySelector('#nav-' + v).getAttribute('aria-selected') === 'true'
+                && document.querySelector('#loaded-at').textContent.startsWith('불러옴 ')
+                && !document.querySelector('.tab-pane.active .skeleton')""",
+            arg=view,
+        )
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), view
+        if width == 1360:
+            assert not _axe(page, axe_source), view
+    assert not page.js_errors
+    assert not page.failed_responses
+
+
+def test_language_switch_keeps_practice_answers(page, temporary_workbench):
+    page.goto(temporary_workbench + "/?lang=en#/review")
+    _settled(page, CONTAINER["review"])
+    page.locator('label[for="review-opt-0"]').click()
+    before = page.evaluate("location.hash")
+    for lang, prompt in (("ko", "연습 답변"), ("en", "Practice answers"), ("ko", "연습 답변")):
+        page.locator("#language").select_option(lang)
+        assert page.evaluate("location.hash") == before
+        assert page.locator("#review-opt-0").is_checked()
+        assert prompt in page.locator("#review-container").inner_text()
+        assert f"?lang={lang}" in page.url
+    page.goto(temporary_workbench + "/")
+    assert page.locator("#language").input_value() == "ko"
+    page.goto(temporary_workbench + "/?lang=invalid")
+    assert page.locator("#language").input_value() == "en"
+    assert not page.js_errors
+    assert not page.failed_responses
+
+
+def test_project_header_switches_language_without_refetching(page, registry_server):
+    calls = []
+
+    def missing(route):
+        calls.append(route.request.url)
+        route.fulfill(json={"projects": []})
+
+    page.route("**/api/registry/projects", missing)
+    page.goto(registry_server + "/p/1/?lang=en")
+    header = page.locator("#project-name")
+    header.filter(has_text="Not found: #1").wait_for()
+    page.select_option("#language", "ko")
+    assert header.text_content() == "찾을 수 없음 #1"
+    page.select_option("#language", "en")
+    assert header.text_content() == "Not found: #1"
+    assert len(calls) == 1
+    assert not page.js_errors
+
+
+def test_checked_report_switches_language_without_rechecking(page, workbench):
+    requests = []
+    page.on("request", lambda req: requests.append(req.url) if "/api/lint" in req.url else None)
+    page.goto(workbench + "/?lang=en")
+    _settled(page, CONTAINER["overview"])
+    page.locator('[data-act="ov-check"][data-row="lint"]').click()
+    report = page.locator("#overview-status")
+    report.filter(has_text="unsuppressed findings").wait_for()
+    page.select_option("#language", "ko")
+    report.filter(has_text="숨김").wait_for()
+    page.select_option("#language", "en")
+    report.filter(has_text="unsuppressed findings").wait_for()
+    assert len(requests) == 1
+    assert not page.js_errors

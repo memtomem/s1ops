@@ -32,20 +32,20 @@
       const titles = new Map((d.rules || []).map(r => [r.id, r.title]));
       const rows = (d.findings || []).map(f => ({
         rule: f.rule, rule_title: titles.has(f.rule) ? titles.get(f.rule) : null, severity: f.severity, rank: severityRank(f.severity),
-        question_text: f.question === null || f.question === undefined ? "(file)" : f.question, question: f.question,
+        question_text: f.question === null || f.question === undefined ? uiText("(file)", "(파일)") : f.question, question: f.question,
         question_id: f.question_id, message: f.message, fix: f.fix, evidence: f.evidence,
       }));
       return {
-        spec: {id: "lint:findings", caption: "Findings", file: "lint-findings", columns: [
-          {key: "rule", name: "Rule", kind: "text"},
-          {key: "rule_title", name: "Rule title", kind: "text", showOnly: true, wide: true},
-          {key: "severity", name: "Severity", kind: "text", sortBy: "rank"},
-          {key: "question_text", name: "Question", kind: "text", showOnly: true},
+        spec: {id: "lint:findings", caption: uiText("Findings", "검사 결과"), file: "lint-findings", columns: [
+          {key: "rule", name: uiText("Rule", "규칙"), kind: "text"},
+          {key: "rule_title", name: uiText("Rule title", "규칙 이름"), kind: "text", showOnly: true, wide: true},
+          {key: "severity", name: uiText("Severity", "심각도"), kind: "text", sortBy: "rank"},
+          {key: "question_text", name: uiText("Question", "질문"), kind: "text", showOnly: true},
           {key: "question", name: "question", kind: "text", exportOnly: true},
-          {key: "question_id", name: "Question ID", kind: "text"},
-          {key: "message", name: "Message", kind: "text", wide: true},
-          {key: "fix", name: "Fix", kind: "text", wide: true},
-          {key: "evidence", name: "Evidence", kind: "text"},
+          {key: "question_id", name: uiText("Question ID", "질문 ID"), kind: "text"},
+          {key: "message", name: uiText("Message", "메시지"), kind: "text", wide: true},
+          {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true},
+          {key: "evidence", name: uiText("Evidence", "근거"), kind: "text"},
         ]},
         rows,
       };
@@ -61,13 +61,13 @@
         findings: findings.filter(f => f.rule === r.id).length,
       }));
       const columns = [
-        {key: "id", name: "Rule", kind: "text"},
-        {key: "severity", name: "Severity", kind: "text", sortBy: "rank"},
-        {key: "title", name: "Title", kind: "text", wide: true},
-        {key: "fix", name: "Fix", kind: "text", wide: true},
+        {key: "id", name: uiText("Rule", "규칙"), kind: "text"},
+        {key: "severity", name: uiText("Severity", "심각도"), kind: "text", sortBy: "rank"},
+        {key: "title", name: uiText("Title", "제목"), kind: "text", wide: true},
+        {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true},
       ];
-      if (counted) columns.push({key: "findings", name: "Unsuppressed findings", kind: "num", digits: 0, showOnly: true});
-      return {spec: {id: "lint:rules", caption: "Rule catalog", file: "lint-rules", columns}, rows};
+      if (counted) columns.push({key: "findings", name: uiText("Unsuppressed findings", "표시한 결과"), kind: "num", digits: 0, showOnly: true});
+      return {spec: {id: "lint:rules", caption: uiText("Rule catalog", "규칙 목록"), file: "lint-rules", columns}, rows};
     }
 
     function lintProbesTable(d) {
@@ -78,17 +78,17 @@
         inverse_source: p.inverse_source,
       }));
       return {
-        spec: {id: "lint:probes", caption: "Probe groups", file: "probe-groups", columns: [
-          {key: "probe_question", name: "Probe question", kind: "text"},
-          {key: "model_served", name: "Model served", kind: "text"},
-          {key: "n_states", name: "Items", kind: "num", digits: 0},
-          {key: "mean_twin_gap", name: "Mean twin gap", kind: "num", digits: 4},
-          {key: "max_twin_gap", name: "Max twin gap", kind: "num", digits: 4},
-          {key: "twin_flip_rate", name: "Twin flip rate", kind: "num", digits: 3},
-          {key: "mean_inverse_error", name: "Mean inverse error", kind: "num", digits: 4},
-          {key: "max_inverse_error", name: "Max inverse error", kind: "num", digits: 4},
-          {key: "inverse_flip_rate", name: "Inverse flip rate", kind: "num", digits: 3},
-          {key: "inverse_source", name: "Inverse wording", kind: "text"},
+        spec: {id: "lint:probes", caption: uiText("Probe groups", "검사 그룹"), file: "probe-groups", columns: [
+          {key: "probe_question", name: uiText("Probe question", "검사 질문"), kind: "text"},
+          {key: "model_served", name: uiText("Model served", "응답 모델"), kind: "text"},
+          {key: "n_states", name: uiText("Items", "항목"), kind: "num", digits: 0},
+          {key: "mean_twin_gap", name: uiText("Mean twin gap", "쌍둥이 문항 평균 차이"), kind: "num", digits: 4},
+          {key: "max_twin_gap", name: uiText("Max twin gap", "쌍둥이 문항 최대 차이"), kind: "num", digits: 4},
+          {key: "twin_flip_rate", name: uiText("Twin flip rate", "쌍둥이 문항 반전율"), kind: "num", digits: 3},
+          {key: "mean_inverse_error", name: uiText("Mean inverse error", "역문항 평균 오차"), kind: "num", digits: 4},
+          {key: "max_inverse_error", name: uiText("Max inverse error", "역문항 최대 오차"), kind: "num", digits: 4},
+          {key: "inverse_flip_rate", name: uiText("Inverse flip rate", "역문항 반전율"), kind: "num", digits: 3},
+          {key: "inverse_source", name: uiText("Inverse wording", "역문항 표현"), kind: "text"},
         ]},
         rows,
       };
@@ -97,21 +97,21 @@
     // A probe group's name for a caption or a chart's title (plain text): its place in the report
     // first, since two names joined by a separator could be another group's.
     function probeGroupName(p, index) {
-      return "group " + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
+      return uiText("group ", "그룹 ") + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
     }
 
     // A probe group's shown items. The id holds the group as a JSON pair, for the same reason.
     function lintPointsTable(p, index) {
       return {
-        spec: {id: "lint:points:" + JSON.stringify([p.probe_question, p.model_served]), caption: "Items of " + probeGroupName(p, index),
+        spec: {id: "lint:points:" + JSON.stringify([p.probe_question, p.model_served]), caption: uiText("Items of ", "항목 ") + probeGroupName(p, index),
           file: "probe-items-" + fileSafe([p.probe_question, p.model_served].join("-")), columns: [
-            {key: "dataset", name: "Dataset", kind: "text"},
-            {key: "item_id", name: "Item ID", kind: "text"},
-            {key: "p_noul", name: "p (as asked)", kind: "num", digits: 4},
-            {key: "p_twin_yes", name: "p (twin yes)", kind: "num", digits: 4},
-            {key: "twin_gap", name: "Twin gap", kind: "num", digits: 4},
-            {key: "p_inverse", name: "p (inverse)", kind: "num", digits: 4},
-            {key: "inverse_sum", name: "Inverse sum", kind: "num", digits: 4},
+            {key: "dataset", name: uiText("Dataset", "데이터셋"), kind: "text"},
+            {key: "item_id", name: uiText("Item ID", "항목 ID"), kind: "text"},
+            {key: "p_noul", name: uiText("p (as asked)", "p (원문)"), kind: "num", digits: 4},
+            {key: "p_twin_yes", name: uiText("p (twin yes)", "p (쌍둥이 문항 예)"), kind: "num", digits: 4},
+            {key: "twin_gap", name: uiText("Twin gap", "쌍둥이 문항 차이"), kind: "num", digits: 4},
+            {key: "p_inverse", name: uiText("p (inverse)", "p (역문항)"), kind: "num", digits: 4},
+            {key: "inverse_sum", name: uiText("Inverse sum", "역문항 합"), kind: "num", digits: 4},
           ]},
         rows: probeShown(p),
       };
@@ -132,16 +132,16 @@
     // The answer a probe chart sets against the question as asked: its key in a point and its names.
     function probeRole(kind) {
       return kind === "twin"
-        ? {key: "p_twin_yes", article: "a twin", axis: "p (yes) of the twin", title: "Twin coherence of ", ref: "y = x (the two answers agree)"}
-        : {key: "p_inverse", article: "an inverse", axis: "p of the inverse", title: "Inverse coherence of ", ref: "y = 1 − x (the two answers sum to 1)"};
+        ? {key: "p_twin_yes", article: uiText("a twin", "쌍둥이 문항"), axis: uiText("p (yes) of the twin", "쌍둥이 문항 p(예)"), title: uiText("Twin coherence of ", "쌍둥이 문항 일관성 "), ref: uiText("y = x (the two answers agree)", "y = x (응답 일치)")}
+        : {key: "p_inverse", article: uiText("an inverse", "역문항"), axis: uiText("p of the inverse", "역문항 p"), title: uiText("Inverse coherence of ", "역문항 일관성 "), ref: uiText("y = 1 − x (the two answers sum to 1)", "y = 1 − x (두 응답의 합이 1)")};
     }
 
     // An item's tooltip line in a probe chart (plain text: the chart kit escapes it).
     function probeTip(pt, kind) {
       const item = (pt.dataset === null || pt.dataset === undefined ? "" : String(pt.dataset) + " · ") + String(pt.item_id);
       const rest = kind === "twin"
-        ? ", twin p(yes) " + fmtNum(pt.p_twin_yes, 4) + ", gap " + fmtNum(pt.twin_gap, 4)
-        : ", inverse p " + fmtNum(pt.p_inverse, 4) + ", sum " + fmtNum(pt.inverse_sum, 4);
+        ? uiText(", twin p(yes) ", ", 쌍둥이 문항 p(예) ") + fmtNum(pt.p_twin_yes, 4) + uiText(", gap ", ", 차이 ") + fmtNum(pt.twin_gap, 4)
+        : uiText(", inverse p ", ", 역문항 p ") + fmtNum(pt.p_inverse, 4) + uiText(", sum ", ", 합 ") + fmtNum(pt.inverse_sum, 4);
       return item + ": p " + fmtNum(pt.p_noul, 4) + rest;
     }
 
@@ -156,46 +156,46 @@
       const pts = shown.filter(pt => typeof pt[role.key] === "number" && Number.isFinite(pt[role.key]));
       const at = pt => ({x: x(finite(pt.p_noul)), y: y(finite(pt[role.key]))});
       let body = svgAxes({x, y, xTicks: ticks, yTicks: ticks, left: ml, right: ml + side, top: mt, bottom: mt + side,
-        digits: 2, xName: "p of the question as asked", yName: role.axis});
+        digits: 2, xName: uiText("p of the question as asked", "원래 질문의 p"), yName: role.axis});
       const from = kind === "twin" ? 0 : 1;
       body += `<line class="ref" x1="${px(x(0))}" y1="${px(y(from))}" x2="${px(x(1))}" y2="${px(y(1 - from))}" />`;
       body += svgDots(pts.map(at), "ser-1", "small");
       body += svgHits(pointSpots(pts, at).map(s => ({x: s.x, y: s.y,
-        tip: s.items.slice(0, 8).map(pt => probeTip(pt, kind)).join("\n") + (s.items.length > 8 ? `\n+${s.items.length - 8} more at this point (all are in the table)` : "")})));
+        tip: s.items.slice(0, 8).map(pt => probeTip(pt, kind)).join("\n") + (s.items.length > 8 ? uiText("\n+{0} more at this point (all are in the table)", "\n외 {0}개 (표에서 모두 확인)", s.items.length - 8) : "")})));
       return svgFrame({w: W, h: mt + side + 40, details, title: role.title + probeGroupName(p, index),
-        desc: `The probability of the question as asked (x) against the ${role.axis} (y) for ${pts.length} items, with the reference line ${role.ref}.`}, body);
+        desc: uiText("The probability of the question as asked (x) against the {0} (y) for {1} items, with the reference line {2}.", "원래 질문의 확률(x)과 {0}(y)를 {1}개 항목에서 비교합니다. 기준선은 {2}입니다.", role.axis, pts.length, role.ref)}, body);
     }
 
     // What the probe statistics mean, for a reader who has not seen a probe (plain text).
     function probeRuleText() {
-      return "A probe asks one question three ways: as it is (noul, probability p), as a yes / no choice (its twin, p_yes), and negated (its inverse, p_inverse). " +
-        "A coherent model gives p ≈ p_yes and p + p_inverse ≈ 1. Twin gap = |p − p_yes|; inverse error = |p + p_inverse − 1|. " +
-        "A twin flip is the two answers on different sides of 0.5; an inverse flip is the question and its inverse on the same side (0.5 itself counts as the upper side). " +
-        "Items counts the items with an answered noul probe. Inverse wording: supplied (the question's own), generated (\"Is it false that: ...\"), or empty when the group's inverse records do not all carry one tag.";
+      return uiText("A probe asks one question three ways: as it is (noul, probability p), as a yes / no choice (its twin, p_yes), and negated (its inverse, p_inverse). ", "같은 질문을 원문(noul, p), 예/아니요 선택형(p_yes), 부정형 역문항(p_inverse)으로 묻습니다. ") +
+        uiText("A coherent model gives p ≈ p_yes and p + p_inverse ≈ 1. Twin gap = |p − p_yes|; inverse error = |p + p_inverse − 1|. ", "일관된 모델은 p ≈ p_yes, p + p_inverse ≈ 1입니다. 쌍둥이 문항 차이는 절댓값(p − p_yes), 역문항 오차는 절댓값(p + p_inverse − 1)입니다. ") +
+        uiText("A twin flip is the two answers on different sides of 0.5; an inverse flip is the question and its inverse on the same side (0.5 itself counts as the upper side). ", "0.5를 기준으로 쌍둥이 응답이 서로 다른 쪽이거나 역문항이 같은 쪽이면 반전입니다. 0.5는 상단에 포함됩니다. ") +
+        uiText("Items counts the items with an answered noul probe. Inverse wording: supplied (the question's own), generated (\"Is it false that: ...\"), or empty when the group's inverse records do not all carry one tag.", "noul 응답이 있는 항목만 집계합니다. 역문항 표현은 직접 제공, 자동 생성 또는 태그가 다른 경우 빈칸입니다.");
     }
 
     // One probe group: its two charts and its items. `index` makes its DOM id unique in the view.
     function probeBlockHtml(p, index, tstate) {
       const all = Array.isArray(p.points) ? p.points : [];
       const shown = probeShown(p);
-      const head = `<h4 class="block-head">Group ${Number(index) + 1}: ${esc(p.probe_question)} · ${esc(p.model_served)} (${esc(fmtNum(p.n_states, 0))} items with a noul answer)</h4>`;
+      const head = `<h4 class="block-head">${uiText("Group {0}: {1} · {2} ({3} items with a noul answer)", "그룹 {0} · {1} · {2} (noul 응답 {3}건)", Number(index) + 1, esc(p.probe_question), esc(p.model_served), esc(fmtNum(p.n_states, 0)))}</h4>`;
       if (!all.length) {
-        return head + `<div class="sub">No item of this group has an answered noul probe, so there is nothing to pair.</div>`;
+        return head + `<div class="sub">${uiText("No item of this group has an answered noul probe, so there is nothing to pair.", "noul 응답이 없어 비교할 수 없습니다.")}</div>`;
       }
       const domId = "lint-points-table-" + Number(index);
       const cut = all.length > shown.length
-        ? `<div class="sub" style="margin:0 0 8px">This group has ${all.length} items; the page shows the first ${shown.length} in the report's order. <code>s1 lint probe-audit</code> prints every item.</div>`
+        ? `<div class="sub" style="margin:0 0 8px">${uiText("This group has {0} items; the page shows the first {1} in the report's order. ", "항목 {0}개 중 보고서 순서대로 첫 {1}개를 표시합니다. ", all.length, shown.length)}<code>s1 lint probe-audit</code>${uiText(" prints every item.", " 명령으로 전체를 확인하세요.")}</div>`
         : "";
       const figure = kind => {
         const role = probeRole(kind);
         const k = shown.filter(pt => typeof pt[role.key] === "number" && Number.isFinite(pt[role.key])).length;
-        const count = `${k} of the ${shown.length} items shown have ${role.article} answer.`;
+        const count = uiText("{0} of the {1} items shown have {2} answer.", "표시한 {1}건 중 {0}건에 {2} 응답이 있습니다.", k, shown.length, role.article);
         if (!k) return `<div class="sub">${count}</div>`;
         const where = kind === "twin"
-          ? "A twin flip lies in the upper-left or lower-right quarter."
-          : "An inverse flip lies in the lower-left or upper-right quarter.";
+          ? uiText("A twin flip lies in the upper-left or lower-right quarter.", "쌍둥이 문항 반전은 왼쪽 위 또는 오른쪽 아래에 있습니다.")
+          : uiText("An inverse flip lies in the lower-left or upper-right quarter.", "역문항 반전은 왼쪽 아래 또는 오른쪽 위에 있습니다.");
         return chartFigure({legend: svgLegend([{name: role.ref, cls: "ref"}]), svg: probeScatterHtml(p, shown, kind, domId, index),
-          caption: `One dot per item. Coherent answers lie on the dashed line. ${where} ${count} Hover a dot for its item; the same values are in the Items table.`});
+          caption: uiText("One dot per item. Coherent answers lie on the dashed line. {0} {1} Hover a dot for its item; the same values are in the Items table.", "점 하나가 한 항목입니다. 일관된 응답은 점선 위에 있습니다. {0} {1} 점에 마우스를 올리거나 항목 표를 확인하세요.", where, count)});
       };
       const t = lintPointsTable(p, index);
       return `${head}${cut}
@@ -208,7 +208,7 @@
 
     function lintFindingsCardHtml(d, tstate) {
       if (d.questions_file === null || d.questions_file === undefined) {
-        return `<div class="card"><h3>Static Question Lint Diagnostics</h3><div class="sub">No questions file found in this workspace (questions.json): nothing was linted.</div></div>`;
+        return `<div class="card"><h3>${uiText("Static Question Lint Diagnostics", "질문 정적 검사")}</h3><div class="sub">${uiText("No questions file found in this workspace (questions.json): nothing was linted.", "questions.json이 없어 검사하지 않았습니다.")}</div></div>`;
       }
       const c = d.counts || {};
       const n = Number(d.n_findings);
@@ -217,23 +217,23 @@
         .map(([key, cls]) => `<span class="badge ${cls}">${key} ${esc(fmtNum(c[key], 0))}</span>`).join(" · ");
       const table = t.rows.length
         ? `<div class="panel-block scroll-table">${tableHtml(t.spec, t.rows, tstate)}</div>
-          <div class="calib-note">Evidence names the section of the research report a rule rests on; that report is not shipped with s1ops.</div>`
-        : `<div class="sub">No unsuppressed finding in this file.</div>`;
+          <div class="calib-note">${uiText("Evidence names the section of the research report a rule rests on; that report is not shipped with s1ops.", "근거는 각 규칙의 연구 보고서 절을 가리킵니다. 보고서는 제품에 포함되지 않습니다.")}</div>`
+        : `<div class="sub">${uiText("No unsuppressed finding in this file.", "표시할 검사 결과가 없습니다.")}</div>`;
       return `
         <div class="card">
-          <h3>Static Question Lint Diagnostics (${n} ${n === 1 ? "finding" : "findings"})</h3>
-          <div class="sub">File: <span class="mono">${esc(d.questions_file)}</span></div>
+          <h3>${uiText("Static Question Lint Diagnostics ({0} {1})", "질문 정적 검사 ({0}건)", n, n === 1 ? "finding" : "findings")}</h3>
+          <div class="sub">${uiText("File: ", "파일 ")}<span class="mono">${esc(d.questions_file)}</span></div>
           <div style="margin:8px 0 4px">${counters}</div>
-          <div class="sub" style="margin:0 0 8px">Suppressed findings are silenced by the questions file's own ignore lists (<code>x-s1-lint</code> / <code>x-jev-lint</code>); they are counted, not listed (<code>s1 lint check --format json</code> lists them).</div>
+          <div class="sub" style="margin:0 0 8px">${uiText("Suppressed findings are silenced by the questions file's own ignore lists (", "질문 파일의 무시 목록에 있는 결과는 숨깁니다 (")}<code>x-s1-lint</code> / <code>x-jev-lint</code>${uiText("); they are counted, not listed (", "). 개수만 집계합니다 (")}<code>s1 lint check --format json</code>${uiText(" lists them).", " 에서 전체 확인).")}</div>
           ${table}
         </div>`;
     }
 
     function lintProbeCardHtml(d, tstate) {
       const probes = d.probe_audit || [];
-      const head = `<h3>Probe Coherence Audit (Noul vs Yes/No Twin &amp; Polarity Inverse Sum)</h3>`;
+      const head = `<h3>${uiText("Probe Coherence Audit (Noul vs Yes/No Twin &amp; Polarity Inverse Sum)", "응답 일관성 검사 (선택형과 역문항 비교)")}</h3>`;
       if (!probes.length) {
-        return `<div class="card">${head}<div class="sub">No probe coherence group: the probe records file is missing or holds no answered record with a <code>probe_role</code>.</div></div>`;
+        return `<div class="card">${head}<div class="sub">${uiText("No probe coherence group: the probe records file is missing or holds no answered record with a ", "검사 기록 파일이 없거나 다음 조건에 맞는 응답이 없습니다 ")}<code>probe_role</code>.</div></div>`;
       }
       const t = lintProbesTable(d);
       return `
@@ -248,12 +248,12 @@
     function lintRulesCardHtml(d, tstate) {
       const read = d.questions_file !== null && d.questions_file !== undefined;
       const t = lintRulesTable(d, read);
-      const counted = read ? " Unsuppressed findings counts the findings listed above; a rule with 0 may still have suppressed ones." : " No questions file was read, so no rule has a count.";
+      const counted = read ? uiText(" Unsuppressed findings counts the findings listed above; a rule with 0 may still have suppressed ones.", " 표시한 결과가 0건이어도 숨긴 항목이 있을 수 있습니다.") : uiText(" No questions file was read, so no rule has a count.", " 질문 파일이 없어 규칙별 건수가 없습니다.");
       return `
         <div class="card">
-          <h3>Lint rules</h3>
+          <h3>${uiText("Lint rules", "검사 규칙")}</h3>
           <div class="scroll-table">${tableHtml({...t.spec, domId: "lint-rules-table"}, t.rows, tstate)}</div>
-          <div class="calib-note">Every rule <code>s1 lint check</code> knows (JL000 to JL060, with gaps); <code>s1 lint rules</code> prints the same list.${counted}</div>
+          <div class="calib-note">${uiText("Every rule ", "전체 규칙 ")}<code>s1 lint check</code>${uiText(" knows (JL000 to JL060, with gaps); ", " 지원 목록 (JL000~JL060 중 일부 제외). ")}<code>s1 lint rules</code>${uiText(" prints the same list.{0}", " 명령에서도 확인할 수 있습니다.{0}", counted)}</div>
         </div>`;
     }
 

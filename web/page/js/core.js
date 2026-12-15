@@ -30,8 +30,8 @@
       } catch (e) {
         shown = "";
       }
-      return "Something on this page failed: " + (shown || "an unknown error") +
-        ". Reload the page; if it happens again, the browser console has the details.";
+      return uiText("Something on this page failed: ", "페이지 오류 ") + (shown || uiText("an unknown error", "알 수 없는 오류")) +
+        uiText(". Reload the page; if it happens again, the browser console has the details.", ". 페이지를 새로고침하세요. 반복되면 브라우저 콘솔을 확인하세요.");
     }
 
     function showPageFailure(reason) {
@@ -70,7 +70,7 @@
     // list does not hold it. Text for `textContent`, never markup.
     function projectLabel(id, projects) {
       const found = (Array.isArray(projects) ? projects : []).find(p => p && p.id === id);
-      return found ? String(found.name) + " (" + String(found.slug) + ")" : "Not found: #" + id;
+      return found ? String(found.name) + " (" + String(found.slug) + ")" : uiText("Not found: #{0}", "찾을 수 없음 #{0}", id);
     }
 
     // A refused request as an Error: its message is the server's `detail` or, without one, the
@@ -124,19 +124,19 @@
       try {
         project = (await res.json()).project;
       } catch (_) {}
-      if (!isProject(project)) throw new Error("the answer does not hold the project");
+      if (!isProject(project)) throw new Error(uiText("the answer does not hold the project", "응답에 프로젝트가 없습니다"));
       return project;
     }
 
     // Kappa is null when undefined (both graders constant).
     function fmtKappa(k) {
-      return k === null || k === undefined ? "N/A" : k.toFixed(3);
+      return k === null || k === undefined ? uiText("N/A", "해당 없음") : k.toFixed(3);
     }
 
     // A p- or q-value to four places as plain text; under 0.0001 as "< 0.0001", never as an exact
     // zero; "N/A" for anything that is not a number.
     function pText(p) {
-      if (typeof p !== "number" || !Number.isFinite(p)) return "N/A";
+      if (typeof p !== "number" || !Number.isFinite(p)) return uiText("N/A", "해당 없음");
       return p < 0.0001 ? "< 0.0001" : p.toFixed(4);
     }
 
@@ -147,17 +147,17 @@
 
     // A rate in [0, 1] as a percentage; null (no policy for the group) as "N/A".
     function fmtRate(r) {
-      return r === null || r === undefined ? "N/A" : (r * 100).toFixed(1) + "%";
+      return r === null || r === undefined ? uiText("N/A", "해당 없음") : (r * 100).toFixed(1) + "%";
     }
 
     // A slice's answerability: `improve/slices.py` marks it answerable when n >= min_n and the
     // accuracy CI's lower end is above the null CI's upper end. Every other case is worded for what
     // decided it, since "below" was false for a slice above the null whose CIs overlap.
     function answerabilityVerdict(m, minN) {
-      if (m.answerable) return {cls: "badge-ok", text: "ANSWERABLE"};
-      if (m.n < minN) return {cls: "badge-info", text: "TOO FEW (n < " + Number(minN) + ")"};
-      if (m.ci[1] < m.null_ci[0]) return {cls: "badge-err", text: "BELOW NULL"};
-      return {cls: "badge-warn", text: "NOT DISTINGUISHABLE FROM NULL"};
+      if (m.answerable) return {cls: "badge-ok", text: uiText("ANSWERABLE", "응답 가능")};
+      if (m.n < minN) return {cls: "badge-info", text: uiText("TOO FEW (n < ", "표본 부족 (n < ") + Number(minN) + ")"};
+      if (m.ci[1] < m.null_ci[0]) return {cls: "badge-err", text: uiText("BELOW NULL", "귀무 기준 미만")};
+      return {cls: "badge-warn", text: uiText("NOT DISTINGUISHABLE FROM NULL", "귀무 기준과 구분 불가")};
     }
 
     function answerabilityBadge(m, minN) {
@@ -197,14 +197,14 @@
       const kind = errorKind(err);
       const head = heading ? `<h3>${heading}</h3>` : "";
       if (kind === "empty") {
-        return `<div class="card state-card">${head}<strong>Nothing to show.</strong> ${esc(err.message)}</div>`;
+        return `<div class="card state-card">${head}<strong>${uiText("Nothing to show.", "표시할 내용이 없습니다.")}</strong> ${esc(err.message)}</div>`;
       }
       const hint = {
-        input: "A file or directory could not be used: fix the one named above, then Refresh.",
-        forbidden: "The review sheet, and every page of <code>s1 web --db</code>, is served to this computer only (a loopback address and Host, no proxy headers). Open the workbench at http&#58;//127.0.0.1 or localhost. Docker bridge mode requires --bridge-key-file for file-backed sheets and registries. See the Workbench guide.",
-        busy: "The project registry was busy (another process was writing it): Refresh to try again.",
-        server: "The server failed on this request; the terminal running <code>s1 web</code> has the traceback.",
-        network: "No answer from the server: is <code>s1 web</code> still running?",
+        input: uiText("A file or directory could not be used: fix the one named above, then Refresh.", "위 파일이나 폴더를 확인한 다음 새로고침하세요."),
+        forbidden: `${uiText("The review sheet, and every page of ", "검토 시트와 ")}<code>s1 web --db</code>${uiText(", is served to this computer only (a loopback address and Host, no proxy headers). Open the workbench at http&#58;//127.0.0.1 or localhost. Docker bridge mode requires --bridge-key-file for file-backed sheets and registries. See the Workbench guide.", "의 모든 페이지는 로컬 컴퓨터에서만 열 수 있습니다. 프록시 헤더 없이 루프백 주소와 Host를 사용하세요. 127.0.0.1 또는 localhost에서 여세요. Docker 브리지에서 파일 기반 시트와 레지스트리를 사용하려면 --bridge-key-file이 필요합니다. Workbench 가이드를 참고하세요.")}`,
+        busy: uiText("The project registry was busy (another process was writing it): Refresh to try again.", "다른 프로세스가 프로젝트를 기록 중입니다. 새로고침해 다시 시도하세요."),
+        server: `${uiText("The server failed on this request; the terminal running ", "서버 오류입니다. ")}<code>s1 web</code>${uiText(" has the traceback.", " 실행 터미널에서 오류 기록을 확인하세요.")}`,
+        network: `${uiText("No answer from the server: is ", "서버가 응답하지 않습니다. ")}<code>s1 web</code>${uiText(" still running?", " 실행 상태를 확인하세요.")}`,
       }[kind];
       return `<div class="card">${head}<div><span class="badge badge-err">ERROR</span> ${esc(err.message)}</div><div class="sub">${hint}</div></div>`;
     }

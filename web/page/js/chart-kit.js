@@ -64,7 +64,7 @@
     // A tick's label: `digits` places, or scientific notation where the fixed form would be too
     // wide to sit beside the axis (more than 4 places, or a million and up): "0.0005", then "5e-5".
     function tickLabel(v, digits) {
-      if (typeof v !== "number" || !Number.isFinite(v)) return "N/A";
+      if (typeof v !== "number" || !Number.isFinite(v)) return uiText("N/A", "해당 없음");
       if (digits > 4 || Math.abs(v) >= 1e6) return v === 0 ? "0" : v.toExponential(1).replace(".0e", "e");
       return v.toFixed(digits);
     }

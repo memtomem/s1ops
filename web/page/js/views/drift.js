@@ -21,7 +21,7 @@
 
     // A latency as served (milliseconds, 0 included); "N/A" when there is none.
     function fmtMs(v) {
-      return typeof v === "number" && Number.isFinite(v) ? String(v) + " ms" : "N/A";
+      return typeof v === "number" && Number.isFinite(v) ? String(v) + " ms" : uiText("N/A", "해당 없음");
     }
 
     // A side's statistic of its answered records, or null when it has none: the report serves
@@ -42,9 +42,9 @@
 
     // The report's PSI test settings as plain text (the caller escapes it).
     function psiTestText(t) {
-      if (!t || t.method === "none") return "PSI test off: a PSI over its threshold alerts on its own.";
-      return "PSI test: " + String(t.method) + ", " + fmtNum(t.resamples, 0) + " resamples (seed " + fmtNum(t.seed, 0) + "); WARN needs PSI ≥ 0.10 and p < " +
-        fmtNum(t.alpha_warn, 2) + ", CRITICAL PSI ≥ 0.25 and p < " + fmtNum(t.alpha_critical, 2) + ".";
+      if (!t || t.method === "none") return uiText("PSI test off: a PSI over its threshold alerts on its own.", "PSI 검정 꺼짐. 기준을 넘으면 바로 경보를 표시합니다.");
+      return uiText("PSI test: ", "PSI 검정 ") + String(t.method) + ", " + fmtNum(t.resamples, 0) + uiText(" resamples (seed ", " 회 재표집 (시드 ") + fmtNum(t.seed, 0) + uiText("); WARN needs PSI ≥ 0.10 and p < ", "). 경고 기준 PSI ≥ 0.10 및 p < ") +
+        fmtNum(t.alpha_warn, 2) + uiText(", CRITICAL PSI ≥ 0.25 and p < ", ", 심각 기준 PSI ≥ 0.25 및 p < ") + fmtNum(t.alpha_critical, 2) + ".";
     }
 
     // Every question of the report, most severe first (then the report's order, by question id).
@@ -62,31 +62,31 @@
         alerts: (q.alerts || []).length, notes: (q.notes || []).length,
       })).sort((a, b) => b.severity - a.severity || a.i - b.i);
       return {
-        spec: {id: "drift:questions", caption: "Questions, most severe first", file: "drift-questions", columns: [
-          {key: "status", name: "Status", kind: "text", sortBy: "severity"},
+        spec: {id: "drift:questions", caption: uiText("Questions, most severe first", "심각도순 질문"), file: "drift-questions", columns: [
+          {key: "status", name: uiText("Status", "상태"), kind: "text", sortBy: "severity"},
           {key: "severity", name: "severity", kind: "num", digits: 0, exportOnly: true},
-          {key: "question_id", name: "Question ID", kind: "text"},
-          {key: "show", name: "Show", kind: "button", act: "drift-show", text: "Show", labelKey: "question_id", data: {qid: "question_id"}},
-          {key: "primitive", name: "Primitive", kind: "text"},
-          {key: "n_ref", name: "n ref", kind: "num", digits: 0},
-          {key: "n_cur", name: "n cur", kind: "num", digits: 0},
-          {key: "n_ref_answered", name: "Answered ref", kind: "num", digits: 0},
-          {key: "n_cur_answered", name: "Answered cur", kind: "num", digits: 0},
+          {key: "question_id", name: uiText("Question ID", "질문 ID"), kind: "text"},
+          {key: "show", name: uiText("Show", "보기"), kind: "button", act: "drift-show", text: uiText("Show", "보기"), labelKey: "question_id", data: {qid: "question_id"}},
+          {key: "primitive", name: uiText("Primitive", "예측 방식"), kind: "text"},
+          {key: "n_ref", name: uiText("n ref", "기준 표본"), kind: "num", digits: 0},
+          {key: "n_cur", name: uiText("n cur", "현재 표본"), kind: "num", digits: 0},
+          {key: "n_ref_answered", name: uiText("Answered ref", "기준 응답"), kind: "num", digits: 0},
+          {key: "n_cur_answered", name: uiText("Answered cur", "현재 응답"), kind: "num", digits: 0},
           {key: "psi", name: "PSI", kind: "num", digits: 4},
           {key: "psi_p_value", name: "p", kind: "num", digits: 3},
           {key: "js_divergence", name: "JSD", kind: "num", digits: 4},
-          {key: "failure_rate_ref", name: "Failure ref", kind: "num", digits: 3},
-          {key: "failure_rate_cur", name: "Failure cur", kind: "num", digits: 3},
-          {key: "escalation_rate_ref", name: "Escalation ref", kind: "num", digits: 3},
-          {key: "escalation_rate_cur", name: "Escalation cur", kind: "num", digits: 3},
-          {key: "p50_ref", name: "p50 ref", kind: "num", digits: 3},
-          {key: "p50_cur", name: "p50 cur", kind: "num", digits: 3},
-          {key: "p95_ms_ref", name: "p95 ms ref", kind: "num", digits: 2},
-          {key: "p95_ms_cur", name: "p95 ms cur", kind: "num", digits: 2},
-          {key: "model_changed", name: "Model changed", kind: "text"},
-          {key: "model_mismatch_count_cur", name: "Requested ≠ served", kind: "num", digits: 0},
-          {key: "alerts", name: "Alerts", kind: "num", digits: 0},
-          {key: "notes", name: "Notes", kind: "num", digits: 0},
+          {key: "failure_rate_ref", name: uiText("Failure ref", "기준 실패"), kind: "num", digits: 3},
+          {key: "failure_rate_cur", name: uiText("Failure cur", "현재 실패"), kind: "num", digits: 3},
+          {key: "escalation_rate_ref", name: uiText("Escalation ref", "기준 이관"), kind: "num", digits: 3},
+          {key: "escalation_rate_cur", name: uiText("Escalation cur", "현재 이관"), kind: "num", digits: 3},
+          {key: "p50_ref", name: uiText("p50 ref", "기준 p50"), kind: "num", digits: 3},
+          {key: "p50_cur", name: uiText("p50 cur", "현재 p50"), kind: "num", digits: 3},
+          {key: "p95_ms_ref", name: uiText("p95 ms ref", "기준 p95 (ms)"), kind: "num", digits: 2},
+          {key: "p95_ms_cur", name: uiText("p95 ms cur", "현재 p95 (ms)"), kind: "num", digits: 2},
+          {key: "model_changed", name: uiText("Model changed", "모델 변경"), kind: "text"},
+          {key: "model_mismatch_count_cur", name: uiText("Requested ≠ served", "요청과 응답 모델 불일치"), kind: "num", digits: 0},
+          {key: "alerts", name: uiText("Alerts", "경보"), kind: "num", digits: 0},
+          {key: "notes", name: uiText("Notes", "참고"), kind: "num", digits: 0},
         ]},
         rows,
       };
@@ -122,17 +122,17 @@
     function driftBinsTable(q, h, context) {
       const ident = {question_id: q.question_id, primitive: q.primitive};
       return {
-        spec: {id: "drift:bins:" + q.question_id, context, caption: "Score bins, reference and current", file: "drift-bins-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:bins:" + q.question_id, context, caption: uiText("Score bins, reference and current", "기준 및 현재 점수 구간"), file: "drift-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
-          {key: "bin", name: "Bin", kind: "num", digits: 0},
-          {key: "lo", name: "Lo", kind: "num", digits: 1},
-          {key: "hi", name: "Hi", kind: "num", digits: 1},
-          {key: "ref_count", name: "Ref count", kind: "num", digits: 0},
-          {key: "ref_share", name: "Ref share", kind: "num", digits: 3},
-          {key: "cur_count", name: "Cur count", kind: "num", digits: 0},
-          {key: "cur_share", name: "Cur share", kind: "num", digits: 3},
-          {key: "psi_term", name: "PSI term", kind: "num", digits: 4},
+          {key: "bin", name: uiText("Bin", "구간"), kind: "num", digits: 0},
+          {key: "lo", name: uiText("Lo", "하한"), kind: "num", digits: 1},
+          {key: "hi", name: uiText("Hi", "상한"), kind: "num", digits: 1},
+          {key: "ref_count", name: uiText("Ref count", "기준 건수"), kind: "num", digits: 0},
+          {key: "ref_share", name: uiText("Ref share", "기준 비율"), kind: "num", digits: 3},
+          {key: "cur_count", name: uiText("Cur count", "현재 건수"), kind: "num", digits: 0},
+          {key: "cur_share", name: uiText("Cur share", "현재 비율"), kind: "num", digits: 3},
+          {key: "psi_term", name: uiText("PSI term", "PSI 기여도"), kind: "num", digits: 4},
         ]},
         rows: h ? driftBinRows(h).map(r => ({...ident, ...r})) : [],
       };
@@ -158,12 +158,25 @@
         row("latency mean (ms)", lr.mean_ms, lc.mean_ms, 2),
       ];
       return {
-        spec: {id: "drift:metrics:" + q.question_id, context, caption: "Reference and current", file: "drift-metrics-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:metrics:" + q.question_id, context, caption: uiText("Reference and current", "기준과 현재"), file: "drift-metrics-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
-          {key: "metric", name: "Statistic", kind: "text"},
-          {key: "ref", name: "Reference", kind: "num", digitsKey: "digits"},
-          {key: "cur", name: "Current", kind: "num", digitsKey: "digits"},
-          {key: "change", name: "Change (cur − ref)", kind: "num", digitsKey: "digits"},
+          {key: "metric", name: uiText("Statistic", "통계량"), kind: "text", labels: {
+              "records": "기록",
+              "answered": "응답",
+              "failure rate": "실패율",
+              "escalation rate": "이관율",
+              "score p10": "점수 p10",
+              "score p50": "점수 p50",
+              "score p90": "점수 p90",
+              "score mean": "평균 점수",
+              "mean entropy (bits)": "평균 엔트로피 (비트)",
+              "latency p50 (ms)": "지연 시간 p50 (ms)",
+              "latency p95 (ms)": "지연 시간 p95 (ms)",
+              "latency mean (ms)": "평균 지연 시간 (ms)"
+            }},
+          {key: "ref", name: uiText("Reference", "기준 데이터"), kind: "num", digitsKey: "digits"},
+          {key: "cur", name: uiText("Current", "현재"), kind: "num", digitsKey: "digits"},
+          {key: "change", name: uiText("Change (cur − ref)", "변화 (현재 − 기준)"), kind: "num", digitsKey: "digits"},
           {key: "digits", name: "digits", kind: "num", digits: 0, exportOnly: true},
         ]},
         rows,
@@ -215,17 +228,17 @@
     function driftModelBinsTable(q, h, context) {
       const ident = {question_id: q.question_id, primitive: q.primitive};
       return {
-        spec: {id: "drift:model-bins:" + q.question_id, context, caption: "Score bins by served model", file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:model-bins:" + q.question_id, context, caption: uiText("Score bins by served model", "응답 모델별 점수 구간"), file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
-          {key: "side", name: "Side", kind: "text"},
-          {key: "model_served", name: "Model served", kind: "text"},
-          {key: "n_answered", name: "Answered", kind: "num", digits: 0},
-          {key: "bin", name: "Bin", kind: "num", digits: 0},
-          {key: "lo", name: "Lo", kind: "num", digits: 1},
-          {key: "hi", name: "Hi", kind: "num", digits: 1},
-          {key: "count", name: "Count", kind: "num", digits: 0},
-          {key: "share", name: "Share", kind: "num", digits: 3},
+          {key: "side", name: uiText("Side", "구분"), kind: "text", labels: {current: "현재", reference: "기준 데이터"}},
+          {key: "model_served", name: uiText("Model served", "응답 모델"), kind: "text"},
+          {key: "n_answered", name: uiText("Answered", "응답"), kind: "num", digits: 0},
+          {key: "bin", name: uiText("Bin", "구간"), kind: "num", digits: 0},
+          {key: "lo", name: uiText("Lo", "하한"), kind: "num", digits: 1},
+          {key: "hi", name: uiText("Hi", "상한"), kind: "num", digits: 1},
+          {key: "count", name: uiText("Count", "건수"), kind: "num", digits: 0},
+          {key: "share", name: uiText("Share", "비율"), kind: "num", digits: 3},
         ]},
         rows: driftModelBinRows(h).map(r => ({...ident, ...r})),
       };
@@ -253,7 +266,7 @@
       const range = `[${String(r.lo)}, ${String(r.hi)}${r.closed ? "]" : ")"}`;
       const count = side === "reference" ? r.ref_count : r.cur_count;
       const share = side === "reference" ? r.ref_share : r.cur_share;
-      return `${side}, bin ${range}\n${fmtNum(count, 0)} of ${fmtNum(n, 0)} answered (${fmtNum(share === null ? NaN : share * 100, 1)}%)\nPSI term ${fmtNum(r.psi_term, 4)}`;
+      return uiText("{0}, bin {1}\n{2} of {3} answered ({4}%)\nPSI term {5}", "{0}, 구간 {1}\n응답 {3}건 중 {2}건 ({4}%)\nPSI 기여도 {5}", side, range, fmtNum(count, 0), fmtNum(n, 0), fmtNum(share === null ? NaN : share * 100, 1), fmtNum(r.psi_term, 4));
     }
 
     // Both sides' share of answered records per bin, reference left and current right in each bin.
@@ -266,7 +279,7 @@
       const x = scaleLinear(0, 1, ml, W - mr), y = scaleLinear(0, top, mt + ph, mt);
       const noul = q.primitive === "noul";
       let body = svgAxes({x, y, xTicks: niceTicks(0, 1, 5), yTicks: niceTicks(0, top, 5), left: ml, right: W - mr, top: mt, bottom: mt + ph,
-        digits: 1, yDigits: tickDigits(niceTicks(0, top, 5)), xName: noul ? "p (true)" : "top-class probability", yName: "share of answered"});
+        digits: 1, yDigits: tickDigits(niceTicks(0, top, 5)), xName: noul ? uiText("p (true)", "p (참)") : uiText("top-class probability", "최상위 분류 확률"), yName: uiText("share of answered", "응답 중 비율")});
       [["reference", "ref", "ser-1", 0], ["current", "cur", "ser-2", 1]].forEach(([side, key, cls, half]) => {
         const n = h[key] ? h[key].n_answered : 0;
         if (!(n > 0)) return;
@@ -275,8 +288,8 @@
           return {x0: x(half ? mid : finite(r.lo)), x1: x(half ? finite(r.hi) : mid), y0: y(0), y1: y(r[key + "_share"]), tip: driftBinTip(side, r, n)};
         }), cls);
       });
-      return svgFrame({w: W, h: H, details, title: "Score distribution of " + q.question_id,
-        desc: `Share of each side's answered records in ${rows.length} equal-width bins of ${noul ? "p" : "the top-class probability"}, reference and current.`}, body);
+      return svgFrame({w: W, h: H, details, title: uiText("Score distribution of ", "점수 분포 ") + q.question_id,
+        desc: uiText("Share of each side's answered records in {0} equal-width bins of {1}, reference and current.", "기준과 현재의 응답을 동일 너비 {0}개 구간으로 나눈 비율입니다 ({1}).", rows.length, noul ? "p" : uiText("the top-class probability", "최상위 분류 확률"))}, body);
     }
 
     // p10 to p90 as a bar, p50 as a tick and the mean as a diamond, one lane per side.
@@ -284,27 +297,27 @@
       const W = 460, ml = 76, mr = 14, mt = 8, lane = 30, H = mt + lane * 2 + 40;
       const x = scaleLinear(0, 1, ml, W - mr);
       let body = svgAxes({x, y: () => 0, xTicks: niceTicks(0, 1, 5), yTicks: [], left: ml, right: W - mr, top: mt, bottom: mt + lane * 2,
-        digits: 1, xName: q.primitive === "noul" ? "p (true)" : "top-class probability", yName: ""});
+        digits: 1, xName: q.primitive === "noul" ? uiText("p (true)", "p (참)") : uiText("top-class probability", "최상위 분류 확률"), yName: ""});
       [["reference", "ref", q.quantiles_ref, "ser-1"], ["current", "cur", q.quantiles_cur, "ser-2"]].forEach(([side, key, qs, cls], i) => {
         const mid = mt + lane * i + lane / 2;
         body += `<text x="${px(ml - 6)}" y="${px(mid + 3)}" text-anchor="end">${esc(side)}</text>`;
         const v = k => sideStat(q, key, qs ? qs[k] : null);
         if (v("p50") === null) {
-          body += `<text class="axis-name" x="${px(ml + 8)}" y="${px(mid + 3)}">No answered records</text>`;
+          body += `<text class="axis-name" x="${px(ml + 8)}" y="${px(mid + 3)}">${uiText("No answered records", "응답 기록 없음")}</text>`;
           return;
         }
-        const tip = `${side}: p10 ${fmtNum(v("p10"))}, p50 ${fmtNum(v("p50"))}, p90 ${fmtNum(v("p90"))}, mean ${fmtNum(v("mean"))}`;
+        const tip = uiText("{0}: p10 {1}, p50 {2}, p90 {3}, mean {4}", "{0} · p10 {1}, p50 {2}, p90 {3}, 평균 {4}", side, fmtNum(v("p10")), fmtNum(v("p50")), fmtNum(v("p90")), fmtNum(v("mean")));
         body += svgBars([{x0: x(finite(v("p10"))), x1: x(finite(v("p90"))), y0: mid + 6, y1: mid - 6, tip}], cls);
         body += svgLine([{x: x(finite(v("p50"))), y: mid - 10}, {x: x(finite(v("p50"))), y: mid + 10}], cls, false);
         body += svgDots([{x: x(finite(v("mean"))), y: mid, tip}], cls, "diamond");
       });
-      return svgFrame({w: W, h: H, details, title: "Score quantiles of " + q.question_id,
-        desc: "The 10th to 90th percentile of each side's scores as a bar, the median as a tick and the mean as a diamond."}, body);
+      return svgFrame({w: W, h: H, details, title: uiText("Score quantiles of ", "점수 분위수 ") + q.question_id,
+        desc: uiText("The 10th to 90th percentile of each side's scores as a bar, the median as a tick and the mean as a diamond.", "막대는 10~90백분위, 눈금은 중앙값, 마름모는 평균입니다.")}, body);
     }
 
     function driftModelBinTip(label, lo, hi, closed, count, n, share) {
       const range = `[${String(lo)}, ${String(hi)}${closed ? "]" : ")"}`;
-      return `${label}, bin ${range}\n${fmtNum(count, 0)} of ${fmtNum(n, 0)} answered (${fmtNum(share === null ? NaN : share * 100, 1)}%)`;
+      return uiText("{0}, bin {1}\n{2} of {3} answered ({4}%)", "{0}, 구간 {1}\n응답 {3}건 중 {2}건 ({4}%)", label, range, fmtNum(count, 0), fmtNum(n, 0), fmtNum(share === null ? NaN : share * 100, 1));
     }
 
     // Stacked shared-scale histogram lanes, one per model_served for a split side ("cur" or "ref").
@@ -356,7 +369,7 @@
             if (!(c > 0)) return;
             const hi = edges[i + 1], mid = (finite(lo) + finite(hi)) / 2, share = c / refN;
             refBars.push({x0: x(finite(lo)), x1: x(mid), y0: y(0), y1: y(share),
-              tip: driftModelBinTip("reference (pooled)", lo, hi, i === edges.length - 2, c, refN, share)});
+              tip: driftModelBinTip(uiText("reference (pooled)", "기준 (전체)"), lo, hi, i === edges.length - 2, c, refN, share)});
           });
           body += svgBars(refBars, "ser-1");
         }
@@ -378,10 +391,10 @@
         const tx = px(x(t));
         body += `<text x="${tx}" y="${px(axisY + 14)}" text-anchor="middle">${esc(fmtNum(t, 1))}</text>`;
       });
-      body += `<text class="axis-name" x="${px((ml + W - mr) / 2)}" y="${px(H - 4)}" text-anchor="middle">${esc(noul ? "p (true)" : "top-class probability")}</text>`;
-      const titlePrefix = sideKey === "cur" ? "Current score distribution by served model of " : "Reference score distribution by served model of ";
+      body += `<text class="axis-name" x="${px((ml + W - mr) / 2)}" y="${px(H - 4)}" text-anchor="middle">${esc(noul ? uiText("p (true)", "p (참)") : uiText("top-class probability", "최상위 분류 확률"))}</text>`;
+      const titlePrefix = sideKey === "cur" ? uiText("Current score distribution by served model of ", "응답 모델별 현재 점수 분포 ") : uiText("Reference score distribution by served model of ", "응답 모델별 기준 점수 분포 ");
       return svgFrame({w: W, h: H, details, title: titlePrefix + q.question_id,
-        desc: `Per-model ${sideLabel} score distribution across ${Math.max(0, edges.length - 1)} equal-width bins on a shared y-scale; pooled PSI and status remain on the question summary.`}, body);
+        desc: uiText("Per-model {0} score distribution across {1} equal-width bins on a shared y-scale; pooled PSI and status remain on the question summary.", "모델별 {0} 점수를 동일 너비 {1}개 구간과 공통 세로축으로 비교합니다. 전체 PSI와 상태는 질문 요약에 표시합니다.", sideLabel, Math.max(0, edges.length - 1))}, body);
     }
 
     // Per-model breakdown figures, drawn only when a side holds more than one model_served.
@@ -393,100 +406,99 @@
       const refN = h.ref && typeof h.ref.n_answered === "number" ? h.ref.n_answered : 0;
       if (curModels.length > 1) {
         const legend = svgLegend(refN > 0
-          ? [{name: "reference (pooled, left)", cls: "ser-1", shape: "square", noLine: true},
-             {name: "served model (current, right)", cls: "ser-2", shape: "square", noLine: true}]
-          : [{name: "served model (current)", cls: "ser-2", shape: "square", noLine: true}]);
+          ? [{name: uiText("reference (pooled, left)", "기준 (전체, 왼쪽)"), cls: "ser-1", shape: "square", noLine: true},
+             {name: uiText("served model (current, right)", "응답 모델 (현재, 오른쪽)"), cls: "ser-2", shape: "square", noLine: true}]
+          : [{name: uiText("served model (current)", "응답 모델 (현재)"), cls: "ser-2", shape: "square", noLine: true}]);
         figs.push(`<div>${chartFigure({legend, svg: driftModelHistogramHtml(q, h, "cur", ids.modelBins),
-          caption: `Current window split across ${curModels.length} served models on one shared y-scale${refN > 0 ? ", each beside the pooled reference distribution" : ""}.${laneLimitNote(curModels.length, "models")} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.`})}</div>`);
+          caption: uiText("Current window split across {0} served models on one shared y-scale{1}.{2} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.", "현재 응답 모델 {0}개의 분포를 공통 세로축에 표시합니다{1}{2}. 건수와 비율은 모델별 점수 구간 표에도 있습니다. PSI와 상태는 질문 전체 기준입니다.", curModels.length, refN > 0 ? uiText(", each beside the pooled reference distribution", ", 전체 기준 분포와 나란히 표시") : "", laneLimitNote(curModels.length, "models"))})}</div>`);
       }
       if (refModels.length > 1) {
-        const legend = svgLegend([{name: "served model (reference)", cls: "ser-1", shape: "square", noLine: true}]);
+        const legend = svgLegend([{name: uiText("served model (reference)", "응답 모델 (기준)"), cls: "ser-1", shape: "square", noLine: true}]);
         figs.push(`<div>${chartFigure({legend, svg: driftModelHistogramHtml(q, h, "ref", ids.modelBins),
-          caption: `Reference window split across ${refModels.length} served models on one shared y-scale.${laneLimitNote(refModels.length, "models")} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.`})}</div>`);
+          caption: uiText("Reference window split across {0} served models on one shared y-scale.{1} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.", "기준 응답 모델 {0}개의 분포를 공통 세로축에 표시합니다.{1} 건수와 비율은 모델별 점수 구간 표에도 있습니다. PSI와 상태는 질문 전체 기준입니다.", refModels.length, laneLimitNote(refModels.length, "models"))})}</div>`);
       }
       return figs.length > 1 ? `<div class="panel-block grid-2">${figs.join("")}</div>` : `<div class="panel-block">${figs[0]}</div>`;
     }
 
     // The distribution section of a question's card: both charts, or why there are none.
     function driftChartsHtml(q, h, ids) {
-      if (!h) return `<div class="sub">No distribution for this question in the response.</div>`;
-      if (!(q.n_ref_answered > 0) && !(q.n_cur_answered > 0)) return `<div class="sub">Neither side has an answered record.</div>`;
-      const choiceNote = q.primitive === "noul" ? "" : " The top-class probability of K options is at least 1/K, so the bins below it are empty by construction.";
+      if (!h) return `<div class="sub">${uiText("No distribution for this question in the response.", "응답에 이 질문의 분포가 없습니다.")}</div>`;
+      if (!(q.n_ref_answered > 0) && !(q.n_cur_answered > 0)) return `<div class="sub">${uiText("Neither side has an answered record.", "양쪽 모두 응답 기록이 없습니다.")}</div>`;
+      const choiceNote = q.primitive === "noul" ? "" : uiText(" The top-class probability of K options is at least 1/K, so the bins below it are empty by construction.", " 선택지 K개의 최고 확률은 1/K 이상이므로 그 아래 구간은 비어 있습니다.");
       const legend = svgLegend([
-        {name: "reference (left in each bin)", cls: "ser-1", shape: "square", noLine: true},
-        {name: "current (right in each bin)", cls: "ser-2", shape: "square", noLine: true},
+        {name: uiText("reference (left in each bin)", "기준 데이터 (왼쪽)"), cls: "ser-1", shape: "square", noLine: true},
+        {name: uiText("current (right in each bin)", "현재 데이터 (오른쪽)"), cls: "ser-2", shape: "square", noLine: true},
       ]);
       const qLegend = svgLegend([
-        {name: "p10 to p90", cls: "ser-1", shape: "square", noLine: true},
+        {name: uiText("p10 to p90", "p10~p90"), cls: "ser-1", shape: "square", noLine: true},
         {name: "p50", cls: "ser-1"},
         {name: "mean", cls: "ser-1", shape: "diamond", noLine: true},
       ]);
       return `
             <div class="grid-2">
               <div>${chartFigure({legend, svg: driftHistogramHtml(q, h, ids.bins),
-                caption: `Share of each side's answered records per bin (half-open bins, the last one closed, as the PSI counts them); a bin a side has no record in has no bar of that side. The table rounds the edges to one place; tooltips and exports give them exactly. Models pooled per question, as the report.${choiceNote} The same values, with each bin's PSI term, are in the Score bins table.`})}</div>
+                caption: uiText("Share of each side's answered records per bin (half-open bins, the last one closed, as the PSI counts them); a bin a side has no record in has no bar of that side. The table rounds the edges to one place; tooltips and exports give them exactly. Models pooled per question, as the report.{0} The same values, with each bin's PSI term, are in the Score bins table.", "구간별 응답 비율입니다. 마지막 구간만 상한을 포함하며 빈 구간은 막대가 없습니다. 표는 경계를 소수 첫째 자리로 반올림합니다. 도구 설명과 내보내기는 원래 값을 사용합니다. 질문별로 모델을 합산합니다.{0} 점수 구간 표에 PSI 기여도도 표시합니다.", choiceNote)})}</div>
               <div>${chartFigure({legend: qLegend, svg: driftQuantilesHtml(q, ids.metrics),
-                caption: "The report's quantiles of each side's answered scores; the same values are in the Reference and current table."})}</div>
+                caption: uiText("The report's quantiles of each side's answered scores; the same values are in the Reference and current table.", "응답 점수의 분위수입니다. 기준과 현재 표에서도 확인하세요.")})}</div>
             </div>`;
     }
 
     function renderDrift(d, dq, opts) {
       const all = d.questions || [];
       if (all.length === 0) {
-        return `<div class="card">No canary drift records found.</div>`;
+        return `<div class="card">${uiText("No canary drift records found.", "카나리 드리프트 기록이 없습니다.")}</div>`;
       }
       const tstate = (opts && opts.tstate) || {};
       const hist = opts ? opts.hist : undefined;
       const qs = dq ? all.filter(q => q.question_id === dq) : all;
       const sm = d.summary || {};
-      const summary = `<div class="sub" style="margin:0 0 12px">Every question in the report: ${Number(sm.ok)} OK · ${Number(sm.warn)} WARN · ${Number(sm.critical)} CRITICAL.</div>`;
-      const picker = questionPickerHtml("drift-question", all, dq, "All drift questions");
+      const summary = `<div class="sub" style="margin:0 0 12px">${uiText("Every question in the report: {0} OK · {1} WARN · {2} CRITICAL.", "전체 질문 · 정상 {0} · 경고 {1} · 심각 {2}", Number(sm.ok), Number(sm.warn), Number(sm.critical))}</div>`;
+      const picker = questionPickerHtml("drift-question", all, dq, uiText("All drift questions", "모든 드리프트 질문"));
       const qt = driftQuestionsTable(d);
-      const overview = `<div class="card">${tableHtml(qt.spec, qt.rows, tstate)}<div class="calib-note">${esc(psiTestText(d.psi_test))} Show opens one question; the picker above does the same.</div></div>`;
-      if (dq && !qs.length) return picker + summary + overview + questionMissingHtml(dq, "drift report");
+      const overview = `<div class="card">${tableHtml(qt.spec, qt.rows, tstate)}<div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(psiTestText(d.psi_test)))}</div></div>`;
+      if (dq && !qs.length) return picker + summary + overview + questionMissingHtml(dq, uiText("drift report", "드리프트 보고서"));
       return picker + summary + overview + qs.map((q, index) => {
         const badgeCls = driftStatusClass(q.status);
         const alertsHtml = (q.alerts || []).map(a => `<div style="margin:4px 0;"><span class="badge ${badgeCls}">${esc(q.status)}</span> ${esc(a)}</div>`).join('')
           + (q.notes || []).map(n => `<div class="sub" style="margin:4px 0;">${esc(n)}</div>`).join('');
-        const psiP = (q.psi_p_value === null || q.psi_p_value === undefined) ? 'N/A' : q.psi_p_value.toFixed(3);
+        const psiP = (q.psi_p_value === null || q.psi_p_value === undefined) ? uiText("N/A", "해당 없음") : q.psi_p_value.toFixed(3);
         const h = hist === undefined || hist === null ? undefined : driftHistFor(hist, q.question_id);
         const ids = {bins: "drift-bins-table-" + index, metrics: "drift-metrics-table-" + index, modelBins: "drift-model-bins-table-" + index};
         const context = driftQuestionContext(q, dq ? all.indexOf(q) : index);
         const bins = driftBinsTable(q, h || null, context), metrics = driftMetricsTable(q, context);
         const modelSplit = h && hasDriftModelSplit(h);
         const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;
-        const charts = h === undefined ? `<div class="sub">Distribution not loaded.</div>` : driftChartsHtml(q, h, ids);
+        const charts = h === undefined ? `<div class="sub">${uiText("Distribution not loaded.", "분포를 불러오지 않았습니다.")}</div>` : driftChartsHtml(q, h, ids);
         const modelCharts = h ? driftModelChartsHtml(q, h, ids) : "";
         const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, allRows: true, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
-            <h3${dq ? ' tabindex="-1"' : ''}>Drift Monitor: <span class="badge badge-info badge-id">${esc(q.question_id)}</span> (${esc(q.primitive)}, ref n=${q.n_ref} vs cur n=${q.n_cur})
-              · <span class="badge ${badgeCls}">${esc(q.status)}</span>
+            <h3${dq ? ' tabindex="-1"' : ''}>${uiText("Drift Monitor: ", "드리프트 모니터 ")}<span class="badge badge-info badge-id">${esc(q.question_id)}</span>${uiText(" ({0}, ref n={1} vs cur n={2})\n              · ", " ({0}, 기준 n={1} 대 현재 n={2}) · ", esc(q.primitive), q.n_ref, q.n_cur)}<span class="badge ${badgeCls}">${esc(q.status)}</span>
             </h3>
             ${driftLinksHtml(q)}
             <div style="margin-bottom:12px;">${alertsHtml}</div>
             <div class="grid-4">
               <div>
-                <div class="sub">Population Stability Index (PSI) &amp; JSD on ${esc(d.distribution || 'unknown')} probabilities</div>
+                <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(d.distribution || 'unknown'))}</div>
                 <div class="kpi">PSI = ${q.psi.toFixed(4)}</div>
-                <span class="sub">permutation p = ${psiP} (answered n=${q.n_ref_answered} vs ${q.n_cur_answered}) · JS Divergence: ${q.js_divergence.toFixed(4)}</span>
+                <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, q.js_divergence.toFixed(4))}</span>
               </div>
               <div>
-                <div class="sub">Served Model Lineage (Ref → Cur)</div>
+                <div class="sub">${uiText("Served Model Lineage (Ref → Cur)", "응답 모델 변경 (기준 → 현재)")}</div>
                 <div class="kpi">${esc(q.ref_models.join(','))} → ${esc(q.cur_models.join(','))}</div>
                 <span class="badge ${q.model_drift_detected ? 'badge-err' : 'badge-ok'}">
-                  ${q.model_drift_detected ? `Model Drift (${q.model_mismatch_count_cur} mismatches)` : 'Lineage Stable'}
+                  ${q.model_drift_detected ? uiText("Model Drift ({0} mismatches)", "모델 변경 (불일치 {0}건)", q.model_mismatch_count_cur) : uiText("Lineage Stable", "동일 모델")}
                 </span>
               </div>
               <div>
-                <div class="sub">Median Probability (p50) &amp; Latency Shift</div>
+                <div class="sub">${uiText("Median Probability (p50) &amp; Latency Shift", "확률 중앙값(p50)과 지연 시간 변화")}</div>
                 <div class="kpi">${fmtNum(sideStat(q, "ref", q.quantiles_ref.p50), 3)} → ${fmtNum(sideStat(q, "cur", q.quantiles_cur.p50), 3)}</div>
-                <span class="sub">p95 Latency: ${esc(fmtMs(q.latency_ref.p95_ms))} → ${esc(fmtMs(q.latency_cur.p95_ms))}</span>
+                <span class="sub">${uiText("p95 Latency: {0} → {1}", "지연 시간 p95 {0} → {1}", esc(fmtMs(q.latency_ref.p95_ms)), esc(fmtMs(q.latency_cur.p95_ms)))}</span>
               </div>
               <div>
-                <div class="sub">Escalation Rate under the policy file (Ref → Cur)</div>
+                <div class="sub">${uiText("Escalation Rate under the policy file (Ref → Cur)", "정책에 따른 이관율 (기준 → 현재)")}</div>
                 <div class="kpi">${fmtRate(q.escalation_rate_ref)} → ${fmtRate(q.escalation_rate_cur)}</div>
-                <span class="sub">${q.escalation_rate_ref === null || q.escalation_rate_ref === undefined ? 'No policy for this group' : 'Share of answers the policy sends to System 2'}</span>
+                <span class="sub">${q.escalation_rate_ref === null || q.escalation_rate_ref === undefined ? uiText("No policy for this group", "그룹 정책 없음") : uiText("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율")}</span>
               </div>
             </div>
             <div class="panel-block">${charts}</div>

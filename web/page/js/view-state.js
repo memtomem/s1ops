@@ -12,23 +12,23 @@
     // is the one view of that page (`stateFromLocation`).
     function viewDefs() {
       return {
-        overview: {loader: loadOverview, container: "overview-container", group: false, note: "the overview counts the whole workspace"},
+        overview: {loader: loadOverview, container: "overview-container", group: false, note: uiText("the overview counts the whole workspace", "개요는 작업 공간 전체를 집계합니다")},
         calib: {loader: loadAudit, container: "calib-container", group: true, note: ""},
         policy: {loader: loadPolicy, container: "policy-container", group: true, note: ""},
-        lint: {loader: loadLint, container: "lint-container", group: false, note: "lint reads the questions file, not groups"},
+        lint: {loader: loadLint, container: "lint-container", group: false, note: uiText("lint reads the questions file, not groups", "그룹과 관계없이 질문 파일을 검사합니다")},
         slices: {loader: loadSlicesAndLabels, container: "slices-container", group: true, note: ""},
-        compare: {loader: loadCompare, container: "compare-container", group: false, note: "pick a question in the view; p_holm is adjusted across every question"},
-        drift: {loader: loadDrift, container: "drift-container", group: false, note: "pick a question in the view; the summary counts every question, labeled or not"},
-        checkpoints: {loader: loadCheckpoints, container: "checkpoints-container", group: false, note: "pick a checkpoint in the view; a checkpoint is a model name across every records file"},
-        review: {loader: loadReview, container: "review-container", group: false, note: "the review sheet asks one question; no group applies"},
-        projects: {loader: loadProjects, container: "projects-container", group: false, note: "a project is a workspace; a group belongs to one"},
+        compare: {loader: loadCompare, container: "compare-container", group: false, note: uiText("pick a question in the view; p_holm is adjusted across every question", "질문을 선택하세요. p_holm은 모든 질문을 대상으로 보정합니다")},
+        drift: {loader: loadDrift, container: "drift-container", group: false, note: uiText("pick a question in the view; the summary counts every question, labeled or not", "질문을 선택하세요. 요약은 정답 유무와 관계없이 모든 질문을 포함합니다")},
+        checkpoints: {loader: loadCheckpoints, container: "checkpoints-container", group: false, note: uiText("pick a checkpoint in the view; a checkpoint is a model name across every records file", "체크포인트를 선택하세요. 같은 모델 이름의 기록을 모든 파일에서 모읍니다")},
+        review: {loader: loadReview, container: "review-container", group: false, note: uiText("the review sheet asks one question; no group applies", "검토 시트는 질문 하나만 다룹니다")},
+        projects: {loader: loadProjects, container: "projects-container", group: false, note: uiText("a project is a workspace; a group belongs to one", "프로젝트는 작업 공간이며 그룹은 그 안에 속합니다")},
       };
     }
 
     // The views a group opens in, by name, in step order: the three the group filter applies to, and
     // Compare and Drift, which open the group's question.
     function groupLinkViews() {
-      return [["calib", "Calibration"], ["policy", "Simulator"], ["slices", "Slices"], ["compare", "Compare"], ["drift", "Drift"]];
+      return [["calib", uiText("Calibration", "신뢰도 보정")], ["policy", uiText("Simulator", "자동 분류 시뮬레이터")], ["slices", uiText("Slices", "구간 분석")], ["compare", uiText("Compare", "비교")], ["drift", uiText("Drift", "드리프트")]];
     }
 
     // Buttons that open a group in the other views (`open-group`: the group filter and both
@@ -40,7 +40,7 @@
       const name = key.join(" · ");
       const buttons = groupLinkViews().filter(([view]) => view !== here).map(([view, text]) =>
         `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}" data-view="${view}" aria-label="${esc(text + ": " + name)}">${text}</button>`);
-      return `<div class="group-links" role="group" aria-label="${esc("Open " + name + " in another view")}"><span class="sub">Open in</span>${buttons.join("")}</div>`;
+      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", name))}"><span class="sub">${uiText("Open in", "다른 화면에서 열기")}</span>${buttons.join("")}</div>`;
     }
 
     // The same for a drift question, which pools its models: the group views only when the report
@@ -55,9 +55,9 @@
         if (links) return links;
       }
       if (typeof q.question_id !== "string" || !q.question_id) return "";
-      const count = n => n + (n === 1 ? " model" : " models");
-      return `<div class="group-links" role="group" aria-label="${esc("Open " + q.question_id + " in another view")}"><span class="sub">${esc(`Reference records name ${count(ref.length)} and current records ${count(cur.length)}, so this question is no one group: open it in`)}</span>` +
-        `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc("Compare: " + q.question_id)}">Compare</button></div>`;
+      const count = n => uiText(n + (n === 1 ? " model" : " models"), "모델 " + n + "개");
+      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", q.question_id))}"><span class="sub">${esc(uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length)))}</span>` +
+        `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc(uiText("Compare: ", "비교 ") + q.question_id)}">${uiText("Compare", "비교")}</button></div>`;
     }
 
     function defaultState() {
@@ -206,16 +206,16 @@
 
     function auditModeHtml(mode, error) {
       if (mode === "wait") {
-        return `<div class="card state-card"><strong>Waiting for the labeled groups.</strong> With more than ${auditListLimit()} groups this view lists them instead of bootstrapping every one.</div>`;
+        return `<div class="card state-card"><strong>${uiText("Waiting for the labeled groups.", "정답이 있는 그룹을 기다리는 중입니다.")}</strong>${uiText(" With more than {0} groups this view lists them instead of bootstrapping every one.", " 그룹이 {0}개를 초과하므로 일괄 재표집 대신 목록을 표시합니다.", auditListLimit())}</div>`;
       }
-      return `<div class="card state-card"><strong>The labeled groups could not be loaded</strong> (${esc(error)}), so this view does not know whether auditing every group is a small request, and requests nothing. Refresh to retry.</div>`;
+      return `<div class="card state-card"><strong>${uiText("The labeled groups could not be loaded", "정답이 있는 그룹을 불러오지 못했습니다")}</strong>${uiText(" ({0}), so this view does not know whether auditing every group is a small request, and requests nothing. Refresh to retry.", " ({0}). 전체 분석 규모를 확인할 수 없어 요청하지 않았습니다. 새로고침하세요.", esc(error))}</div>`;
     }
 
     function slicesModeHtml(mode, error) {
       if (mode === "wait") {
-        return `<div class="card state-card"><strong>Waiting for the labeled groups.</strong> With more than ${slicesListLimit()} groups this view lists them instead of rendering every group's charts and tables.</div>`;
+        return `<div class="card state-card"><strong>${uiText("Waiting for the labeled groups.", "정답이 있는 그룹을 기다리는 중입니다.")}</strong>${uiText(" With more than {0} groups this view lists them instead of rendering every group's charts and tables.", " 그룹이 {0}개를 초과하므로 차트와 표 대신 목록을 표시합니다.", slicesListLimit())}</div>`;
       }
-      return `<div class="card state-card"><strong>The labeled groups could not be loaded</strong> (${esc(error)}), so this view does not know whether rendering every group is small, and requests nothing. Refresh to retry.</div>`;
+      return `<div class="card state-card"><strong>${uiText("The labeled groups could not be loaded", "정답이 있는 그룹을 불러오지 못했습니다")}</strong>${uiText(" ({0}), so this view does not know whether rendering every group is small, and requests nothing. Refresh to retry.", " ({0}). 표시할 데이터 규모를 확인할 수 없습니다. 새로고침하세요.", esc(error))}</div>`;
     }
 
     function groupParams(st, resolved) {
@@ -235,27 +235,27 @@
     // The filter bar's note for a view (shown with textContent).
     function filterNote(view, resolved, st) {
       const def = viewDefs()[view];
-      if (!def.group) return "The group filter does not apply here: " + def.note + ".";
+      if (!def.group) return uiText("The group filter does not apply here: ", "그룹 필터가 적용되지 않습니다. ") + def.note + ".";
       const triple = [st.qid, st.model, st.prim].join(" · ");
       if (resolved.status === "none") {
-        return view === "policy" ? "No group chosen: the simulator runs on the default group (first noul, else first)." : "All labeled groups.";
+        return view === "policy" ? uiText("No group chosen: the simulator runs on the default group (first noul, else first).", "선택한 그룹이 없어 기본 그룹을 사용합니다. 첫 noul 그룹이 없으면 첫 그룹을 사용합니다.") : uiText("All labeled groups.", "정답이 있는 모든 그룹입니다.");
       }
-      if (resolved.status === "loading") return "Loading the labeled groups…";
-      if (resolved.status === "error") return "The labeled groups could not be loaded; Refresh to retry, or clear the group.";
-      if (resolved.status === "invalid") return "The link names an incomplete or invalid group (" + triple + "); clear it to continue.";
-      if (resolved.status === "unknown") return "Not a labeled group in this workspace: " + triple + ". Clear it to continue.";
+      if (resolved.status === "loading") return uiText("Loading the labeled groups…", "그룹을 불러오는 중…");
+      if (resolved.status === "error") return uiText("The labeled groups could not be loaded; Refresh to retry, or clear the group.", "그룹을 불러오지 못했습니다. 새로고침하거나 그룹을 해제하세요.");
+      if (resolved.status === "invalid") return uiText("The link names an incomplete or invalid group (", "링크의 그룹 정보가 올바르지 않습니다 (") + triple + uiText("); clear it to continue.", "). 그룹을 해제하세요.");
+      if (resolved.status === "unknown") return uiText("Not a labeled group in this workspace: ", "이 작업 공간에 정답이 있는 그룹이 아닙니다 ") + triple + uiText(". Clear it to continue.", ". 그룹을 해제하세요.");
       return "";
     }
 
     // What a group view shows instead of requesting while its group is unresolved.
     function groupBlockedHtml(resolved) {
       const what = {
-        loading: "Waiting for the labeled groups.",
-        error: "The labeled groups could not be loaded.",
-        invalid: "The group in the link is incomplete or invalid.",
-        unknown: "The group in the link is not a labeled group in this workspace.",
+        loading: uiText("Waiting for the labeled groups.", "정답이 있는 그룹을 기다리는 중입니다."),
+        error: uiText("The labeled groups could not be loaded.", "그룹을 불러오지 못했습니다."),
+        invalid: uiText("The group in the link is incomplete or invalid.", "링크의 그룹 정보가 올바르지 않습니다."),
+        unknown: uiText("The group in the link is not a labeled group in this workspace.", "링크의 그룹에 정답이 없거나 작업 공간에 없습니다."),
       }[resolved.status] || "";
-      return `<div class="card state-card"><strong>${what}</strong> Nothing is requested until the group is resolved, so this view never shows another group instead. <em>Clear group</em> in the filter bar shows every group.</div>`;
+      return `<div class="card state-card"><strong>${what}</strong>${uiText(" Nothing is requested until the group is resolved, so this view never shows another group instead. ", " 그룹을 확인할 때까지 요청을 보내지 않습니다. ")}<em>${uiText("Clear group", "그룹 해제")}</em>${uiText(" in the filter bar shows every group.", " 버튼으로 모든 그룹을 표시할 수 있습니다.")}</div>`;
     }
 
     // Arrow keys, Home and End move between the views (the tab list's roving focus).
@@ -284,7 +284,7 @@
     function applyTheme(mode) {
       if (mode === "system") delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = mode;
-      document.querySelector("#btn-theme .btn-text").textContent = "Theme: " + mode;
+      document.querySelector("#btn-theme .btn-text").textContent = uiText("Theme: " + mode, "테마 · " + ({system: "시스템", dark: "다크 모드", light: "라이트 모드"})[mode]);
       try {
         if (mode === "system") localStorage.removeItem("s1ops:v1:theme");
         else localStorage.setItem("s1ops:v1:theme", mode);
@@ -318,15 +318,15 @@
     // the views it feeds, and what writes it, shown when it is missing.
     function fileInfo() {
       return {
-        records: {file: "records.jsonl", views: "Calibration, Simulator, Slices, Compare, Drift", producer: "s1 probe (or your own records)"},
-        fits: {file: "fits.json", views: "Calibration (after-fit curve)", producer: "s1 fit"},
-        questions: {file: "questions.json", views: "Lint", producer: "your questions file"},
-        probe_records: {file: "probe_records.jsonl", views: "Lint (probe coherence)", producer: "s1 probe with twin and inverse roles"},
-        features: {file: "features.jsonl", views: "Slices (feature slices)", producer: "your features file"},
-        compare_records: {file: "records_kev.jsonl", views: "Compare (shadow)", producer: "s1 probe against the shadow model"},
-        judge_grades: {file: "judge_grades.jsonl", views: "Compare (judge audit)", producer: "your judge and human grades"},
-        records_canary: {file: "records_canary.jsonl", views: "Drift", producer: "s1 probe on current traffic"},
-        policy: {file: "policy.json", views: "Simulator (current policy), Drift (escalation rate), Checkpoints", producer: "s1 policy tune"},
+        records: {file: "records.jsonl", views: uiText("Calibration, Simulator, Slices, Compare, Drift", "신뢰도 보정, 자동 분류 시뮬레이터, 구간 분석, 비교, 드리프트"), producer: uiText("s1 probe (or your own records)", "s1 probe 또는 직접 수집한 기록")},
+        fits: {file: "fits.json", views: uiText("Calibration (after-fit curve)", "신뢰도 보정 (보정 후 곡선)"), producer: "s1 fit"},
+        questions: {file: "questions.json", views: uiText("Lint", "질문 검사"), producer: uiText("your questions file", "질문 파일")},
+        probe_records: {file: "probe_records.jsonl", views: uiText("Lint (probe coherence)", "질문 검사 (응답 일관성)"), producer: uiText("s1 probe with twin and inverse roles", "쌍둥이·역문항으로 s1 probe 실행")},
+        features: {file: "features.jsonl", views: uiText("Slices (feature slices)", "구간 분석 (특성별)"), producer: uiText("your features file", "특성 파일")},
+        compare_records: {file: "records_kev.jsonl", views: uiText("Compare (shadow)", "비교 (섀도 모델)"), producer: uiText("s1 probe against the shadow model", "섀도 모델로 s1 probe 실행")},
+        judge_grades: {file: "judge_grades.jsonl", views: uiText("Compare (judge audit)", "비교 (평가자 감사)"), producer: uiText("your judge and human grades", "자동 평가와 사람의 평가")},
+        records_canary: {file: "records_canary.jsonl", views: uiText("Drift", "드리프트"), producer: uiText("s1 probe on current traffic", "현재 트래픽으로 s1 probe 실행")},
+        policy: {file: "policy.json", views: uiText("Simulator (current policy), Drift (escalation rate), Checkpoints", "자동 분류 시뮬레이터 (현재 정책), 드리프트 (이관율), 체크포인트"), producer: "s1 policy tune"},
       };
     }
 

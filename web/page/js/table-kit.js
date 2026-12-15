@@ -13,7 +13,7 @@
 
     // A number to `digits` places; anything that is not a finite number as "N/A".
     function fmtNum(v, digits) {
-      return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits === undefined ? 3 : digits) : "N/A";
+      return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits === undefined ? 3 : digits) : uiText("N/A", "해당 없음");
     }
 
     // The page sizes a table offers, the first its default; 0 is every row.
@@ -54,21 +54,22 @@
       const id = esc(spec.id);
       const name = esc(tableName(spec));
       const pg = pageOf(n, st);
-      const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + " rows" : "All rows"}</option>`).join("");
+      const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + uiText(" rows", "행") : uiText("All rows", "모든 행")}</option>`).join("");
       return `
-            <span class="tk-range sub">Rows ${pg.start + 1}–${pg.end} of ${n}</span>
-            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="Rows per page: ${name}">${sizes}</select>
-            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="Previous page: ${name}"${pg.page === 0 ? " disabled" : ""}>Previous</button>
-            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="Next page: ${name}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>Next</button>`;
+            <span class="tk-range sub">${uiText("Rows {0}–{1} of {2}", "전체 {2}행 중 {0}–{1}행", pg.start + 1, pg.end, n)}</span>
+            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="${uiText("Rows per page: {0}", "페이지당 행 수 {0}", name)}">${sizes}</select>
+            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="${uiText("Previous page: {0}", "이전 페이지 {0}", name)}"${pg.page === 0 ? " disabled" : ""}>${uiText("Previous", "이전")}</button>
+            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="${uiText("Next page: {0}", "다음 페이지 {0}", name)}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>${uiText("Next", "다음")}</button>`;
     }
 
     // A cell as the viewer reads it (and as the filter matches it).
     function cellText(c, r) {
       const v = r[c.key];
+      if (c.labels && Object.hasOwn(c.labels, v)) return uiText(String(v), c.labels[v]);
       const digits = c.digitsKey ? r[c.digitsKey] : c.digits;
       if (c.kind === "num") return fmtNum(v, digits);
       if (c.kind === "p") return pText(v);
-      if (c.kind === "range") return Array.isArray(v) ? "[" + fmtNum(v[0], digits) + ", " + fmtNum(v[1], digits) + "]" : "N/A";
+      if (c.kind === "range") return Array.isArray(v) ? "[" + fmtNum(v[0], digits) + ", " + fmtNum(v[1], digits) + "]" : uiText("N/A", "해당 없음");
       return v === null || v === undefined ? "" : String(v);
     }
 
@@ -113,7 +114,7 @@
     }
 
     function tableCountText(shown, total) {
-      return shown === total ? `${total} rows` : `${shown} of ${total} rows`;
+      return shown === total ? uiText("{0} rows", "{0}행", total) : uiText("{0} of {1} rows", "전체 {1}행 중 {0}행", shown, total);
     }
 
     function cellHtml(c, r) {
@@ -129,12 +130,12 @@
 
     // A per-card table keeps its visible caption short and includes the card in its accessible name.
     function tableName(spec) {
-      return spec.context ? spec.caption + " for " + spec.context : spec.caption;
+      return spec.context ? spec.caption + uiText(" for ", " · ") + spec.context : spec.caption;
     }
 
     // Group fields can contain the separator, so include the group's position in this report.
     function tableGroupContext(g, index) {
-      return "group " + (index + 1) + ": " + [g.question_id, g.model_served, g.primitive].join(" · ");
+      return uiText("group ", "그룹 ") + (index + 1) + ": " + [g.question_id, g.model_served, g.primitive].join(" · ");
     }
 
     // The header (sort buttons, `aria-sort`) and body: what a sort or filter re-renders.
@@ -151,7 +152,7 @@
         return `<th aria-sort="${aria}"><button type="button" class="tk-sort" data-act="tk-sort" data-table="${esc(spec.id)}" data-col="${esc(c.key)}">${esc(c.name)}${mark}</button></th>`;
       }).join("");
       const body = shown.map(r => `<tr>${cols.map(c => cellHtml(c, r)).join("")}</tr>`).join("");
-      const empty = `<tr><td colspan="${cols.length}" class="sub">${rows.length ? "No rows match the filter." : "No rows."}</td></tr>`;
+      const empty = `<tr><td colspan="${cols.length}" class="sub">${rows.length ? uiText("No rows match the filter.", "필터에 맞는 행이 없습니다.") : uiText("No rows.", "행이 없습니다.")}</td></tr>`;
       return `<table aria-label="${esc(tableName(spec))}"><thead><tr>${head}</tr></thead><tbody>${body || empty}</tbody></table>`;
     }
 
@@ -166,7 +167,7 @@
         <div class="tk" data-table="${id}"${domId}>
           <div class="tk-toolbar">
             <span class="tk-title">${esc(spec.caption)}</span>
-            <input type="search" class="tk-filter" data-table="${id}" aria-label="Filter rows: ${name}" placeholder="Filter rows" value="${esc(st.q)}" />
+            <input type="search" class="tk-filter" data-table="${id}" aria-label="${uiText("Filter rows: {0}", "행 필터 {0}", name)}" placeholder="${uiText("Filter rows", "행 필터")}" value="${esc(st.q)}" />
             <span class="tk-count sub" aria-live="polite">${esc(tableCountText(shown, rows.length))}</span>
             <button type="button" class="tool" data-act="tk-csv" data-table="${id}" aria-label="CSV: ${name}">CSV</button>
             <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
@@ -235,9 +236,9 @@
       const delta = g.delta_ci && g.delta_ci.ece_mass;
       const floor = g.ece_floor_after && g.ece_floor_after.mass;
       if (!g.after || !delta || !floor) return null;
-      const [cls, text] = delta[0] > 0 ? ['badge-err', 'Fit worsened ECE']
-        : delta[1] < 0 ? ['badge-ok', 'Fit improved ECE']
-        : ['badge-info', 'No clear ECE change'];
+      const [cls, text] = delta[0] > 0 ? ['badge-err', uiText("Fit worsened ECE", "보정 후 ECE 증가")]
+        : delta[1] < 0 ? ['badge-ok', uiText("Fit improved ECE", "보정 후 ECE 감소")]
+        : ['badge-info', uiText("No clear ECE change", "ECE 변화 불확실")];
       const above = g.after.ece_mass > floor.p95;
       const inSample = g.fit ? g.fit.n_in_sample : 0;
       return {delta, floor, cls, text, above, inSample};
@@ -253,16 +254,16 @@
     // complete fit verdict its after-fit floor badge stands for the group, not the raw one (the
     // raw distribution's miscalibration is what a fit is for).
     function calibStatusBadges(g) {
-      const out = (g.warnings || []).map(() => ({cls: "badge-warn", name: "warning"}));
+      const out = (g.warnings || []).map(() => ({cls: "badge-warn", name: uiText("warning", "경고")}));
       const v = fitVerdict(g);
       if (!v) {
         const raw = rawFloorVerdict(g);
-        out.push(raw.above ? {cls: "badge-warn", name: "miscalibrated"} : {cls: "badge-ok", name: "within floor"});
+        out.push(raw.above ? {cls: "badge-warn", name: uiText("miscalibrated", "보정 오차 큼")} : {cls: "badge-ok", name: uiText("within floor", "잡음 범위 내")});
         return out;
       }
-      if (v.inSample) out.push({cls: "badge-warn", name: "not held out"});
+      if (v.inSample) out.push({cls: "badge-warn", name: uiText("not held out", "학습 표본 중복")});
       out.push({cls: v.cls, name: v.text});
-      out.push(v.above ? {cls: "badge-warn", name: "miscalibrated after fit"} : {cls: "badge-ok", name: "within floor after fit"});
+      out.push(v.above ? {cls: "badge-warn", name: uiText("miscalibrated after fit", "보정 후 오차 큼")} : {cls: "badge-ok", name: uiText("within floor after fit", "보정 후 잡음 범위 내")});
       return out;
     }
 
@@ -273,12 +274,9 @@
       const signed = x => `${x >= 0 ? '+' : ''}${x.toFixed(3)}`;
       return `
         <div>
-          ${inSample ? `<span class="badge badge-warn">Not held out: ${inSample} of ${g.n} records were in the fit's sample</span>` : ''}
-          <span class="badge ${cls}">${text} (Δ bootstrap 95% CI [${signed(delta[0])}, ${signed(delta[1])}])</span>
-          <span class="badge ${above ? 'badge-warn' : 'badge-ok'}">
-            ${above ? `Miscalibrated after fit (${esc(g.direction_after)})` : 'Within Noise Floor after fit'}
-            / floor ${floor.p95.toFixed(4)}
-          </span>
+          ${inSample ? `<span class="badge badge-warn">${uiText("Not held out: {0} of {1} records were in the fit's sample", "표본 중복. 전체 {1}건 중 {0}건이 보정에 사용됐습니다", inSample, g.n)}</span>` : ''}
+          <span class="badge ${cls}">${uiText("{0} (Δ bootstrap 95% CI [{1}, {2}])", "{0} (Δ 부트스트랩 95% 신뢰구간 [{1}, {2}])", text, signed(delta[0]), signed(delta[1]))}</span>
+          <span class="badge ${above ? 'badge-warn' : 'badge-ok'}">${uiText("\n            {0}\n            / floor {1}\n          ", "\n            {0} / 잡음 기준 {1}\n          ", above ? uiText("Miscalibrated after fit ({0})", "보정 후 오차 큼 ({0})", esc(g.direction_after)) : uiText("Within Noise Floor after fit", "보정 후 잡음 범위 내"), floor.p95.toFixed(4))}</span>
         </div>
       `;
     }
@@ -329,13 +327,13 @@
     // New workspaces show collection progress. The file inventory stays in Overview.
     function overviewMetaText(data) {
       if (!data.temporary_demo && data.files && !data.files.fits && !data.files.policy) {
-        if (!data.n_records) return "No records yet · Connect a local SDK workspace in Overview";
+        if (!data.n_records) return uiText("No records yet · Connect a local SDK workspace in Overview", "기록이 없습니다 · 개요에서 로컬 SDK 작업 공간 연결");
         const labeled = (data.groups || []).reduce((n, g) => n + g.labeled, 0);
-        return `Records: ${data.n_records} | Groups: ${data.n_groups} | Labeled answers: ${labeled}`;
+        return uiText("Records: {0} | Groups: {1} | Labeled answers: {2}", "기록 {0} · 그룹 {1} · 정답이 있는 응답 {2}", data.n_records, data.n_groups, labeled);
       }
       const missing = data.missing_files || [];
-      return (data.temporary_demo ? "Demo · " : "") + `Records: ${data.n_records} | Groups: ${data.n_groups}` +
-        (missing.length ? ` | Missing: ${missing.join(", ")}` : "");
+      return (data.temporary_demo ? uiText("Demo · ", "데모 · ") : "") + uiText("Records: {0} | Groups: {1}", "기록 {0} · 그룹 {1}", data.n_records, data.n_groups) +
+        (missing.length ? uiText(" | Missing: {0}", " · 누락 {0}", missing.join(", ")) : "");
     }
 
     // The package version beside the name: the served string, or nothing when the answer has none.
@@ -355,7 +353,7 @@
         document.getElementById("brand-version").textContent = versionText(data);
       } catch (err) {
         if (seq !== metaSeq) return;
-        document.getElementById("overview-meta").textContent = `Workspace error: ${err.message}`;
+        document.getElementById("overview-meta").textContent = `${uiText("Workspace error: ", "작업 공간 오류 ")}${err.message}`;
       }
     }
 
@@ -371,29 +369,29 @@
     // Static text only: nothing served is interpolated.
     function nextStepsHtml(absent) {
       const steps = {
-        records: {title: "Probe a model", why: "Every view reads the records of a model's answers.",
+        records: {title: uiText("Probe a model", "모델 응답 수집"), why: uiText("Every view reads the records of a model's answers.", "모든 화면에서 모델 응답 기록을 사용합니다."),
           cmd: "s1 probe questions.json --states states_local.jsonl --backend <backend> --model <model> --ledger ledger.jsonl --cap-usd <cap> -o records.jsonl"},
-        fits: {title: "Fit a calibration map", why: "Calibration shows the after-fit curve, and a calibrated policy needs it.",
+        fits: {title: uiText("Fit a calibration map", "보정 함수 학습"), why: uiText("Calibration shows the after-fit curve, and a calibrated policy needs it.", "보정 후 곡선과 보정된 정책에 필요합니다."),
           cmd: "s1 fit <held-out records> -o fits.json --method temperature"},
-        policy: {title: "Tune a routing policy", why: "The simulator compares against it; drift reports its escalation rate.",
+        policy: {title: uiText("Tune a routing policy", "자동 분류 정책 조정"), why: uiText("The simulator compares against it; drift reports its escalation rate.", "시뮬레이터에서 정책을 비교하고 드리프트에서 이관율을 확인합니다."),
           cmd: "s1 policy tune records.jsonl -o policy.json --error-budget 0.10"},
       };
       const core = Object.keys(steps).filter(k => absent.includes(k));
       if (!core.length) return "";
       const optional = absent.length - core.length;
       const demo = absent.includes("records")
-        ? `<p class="sub">Try <code>s1 web --demo</code> in a new terminal. To keep the sample files, run <code>s1 demo s1-demo</code> and <code>s1 web --workspace s1-demo</code>.</p>`
+        ? `<p class="sub">${uiText("Try ", "새 터미널에서 ")}<code>s1 web --demo</code>${uiText(" in a new terminal. To keep the sample files, run ", " 실행. 예제 파일을 보관하려면 다음을 실행하세요. ")}<code>s1 demo s1-demo</code>${uiText(" and ", " 및 ")}<code>s1 web --workspace s1-demo</code>.</p>`
         : "";
       return `
         <div class="card next-steps">
-          <h3>Next steps</h3>
-          <p class="sub">Run these in the workspace directory, then press Refresh.</p>
+          <h3>${uiText("Next steps", "다음 단계")}</h3>
+          <p class="sub">${uiText("Run these in the workspace directory, then press Refresh.", "작업 공간 폴더에서 실행한 다음 새로고침하세요.")}</p>
           <ol>${core.map(k => `
             <li><strong>${esc(steps[k].title)}</strong> <span class="sub">${esc(steps[k].why)}</span>
               <code class="next-cmd">${esc(steps[k].cmd)}</code></li>`).join("")}
           </ol>
           ${demo}
-          ${optional ? `<p class="sub">${optional} other workspace file${optional === 1 ? " is" : "s are"} missing; each feeds one view (see Workspace files below).</p>` : ""}
+          ${optional ? `<p class="sub">${uiText("{0} other workspace file{1} missing; each feeds one view (see Workspace files below).", "다른 파일 {0}개 누락. 아래 작업 공간 파일에서 용도를 확인하세요.", optional, optional === 1 ? " is" : "s are")}</p>` : ""}
         </div>`;
     }
 
@@ -413,59 +411,59 @@
               <td class="mono">${esc(g.model_served)}</td>
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
-              <td>${g.has_fit ? '<span class="badge badge-ok">fitted</span>' : '<span class="badge badge-none">no fit</span> <span class="sub">run <code>s1 fit</code></span>'}</td>
-              <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">Open in Calibration</button></td>
+              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit</code></span>`}</td>
+              <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
             <tr>
               <td class="mono">${isMissing(k) ? info[k].file : esc(String(files[k]).split(/[\\/]/).pop())}</td>
-              <td>${isMissing(k) ? '<span class="badge badge-warn">missing</span>' : '<span class="badge badge-ok">present</span>'}</td>
+              <td>${isMissing(k) ? `<span class="badge badge-warn">${uiText("missing", "누락")}</span>` : `<span class="badge badge-ok">${uiText("present", "있음")}</span>`}</td>
               <td class="sub">${info[k].views}</td>
               <td class="sub">${isMissing(k) ? `<code>${info[k].producer}</code>` : ''}</td>
             </tr>`).join("");
       return `
         <div class="overview-grid">
-          <div class="card"><div class="sub">Records</div><div class="kpi">${Number(data.n_records)}</div>
-            <div class="sub">${Number(data.n_calibrated_records)} carry a calibrated distribution</div></div>
-          <div class="card"><div class="sub">Groups (question · model · primitive)</div><div class="kpi">${Number(data.n_groups)}</div>
-            <div class="sub">metrics are never pooled across groups</div></div>
-          <div class="card"><div class="sub">Workspace files</div><div class="kpi">${keys.length - absent.length} / ${keys.length}</div>
-            <div class="sub">${absent.length ? `${absent.length} missing; the views they feed show what is absent` : 'all present'}</div></div>
+          <div class="card"><div class="sub">${uiText("Records", "기록")}</div><div class="kpi">${Number(data.n_records)}</div>
+            <div class="sub">${uiText("{0} carry a calibrated distribution", "{0}건에 보정된 분포 포함", Number(data.n_calibrated_records))}</div></div>
+          <div class="card"><div class="sub">${uiText("Groups (question · model · primitive)", "그룹 (질문 · 모델 · 방식)")}</div><div class="kpi">${Number(data.n_groups)}</div>
+            <div class="sub">${uiText("metrics are never pooled across groups", "그룹별로 따로 계산합니다")}</div></div>
+          <div class="card"><div class="sub">${uiText("Workspace files", "작업 공간 파일")}</div><div class="kpi">${keys.length - absent.length} / ${keys.length}</div>
+            <div class="sub">${absent.length ? uiText("{0} missing; the views they feed show what is absent", "{0}개 누락. 관련 화면에서 확인하세요", absent.length) : uiText("all present", "모두 있음")}</div></div>
         </div>
         <div class="card">
-          <h3>Groups</h3>
-          ${groups.length ? `<div class="table-scroll" role="region" aria-label="Groups" tabindex="0"><table>
-            <thead><tr><th>Question ID</th><th>Model Served</th><th>Primitive</th><th>Records</th><th>Fit</th><th></th></tr></thead>
+          <h3>${uiText("Groups", "그룹")}</h3>
+          ${groups.length ? `<div class="table-scroll" role="region" aria-label="${uiText("Groups", "그룹")}" tabindex="0"><table>
+            <thead><tr><th>${uiText("Question ID", "질문 ID")}</th><th>${uiText("Model Served", "응답 모델")}</th><th>${uiText("Primitive", "예측 방식")}</th><th>${uiText("Records", "기록")}</th><th>${uiText("Fit", "보정")}</th><th></th></tr></thead>
             <tbody>${groupRows}</tbody>
-          </table></div>` : '<div class="sub">No records with a served model in this workspace.</div>'}
+          </table></div>` : `<div class="sub">${uiText("No records with a served model in this workspace.", "이 작업 공간에 응답 모델이 있는 기록이 없습니다.")}</div>`}
         </div>
         <div class="card">
-          <h3>Workspace files</h3>
-          <div class="table-scroll" role="region" aria-label="Workspace files" tabindex="0"><table>
-            <thead><tr><th>File</th><th>Status</th><th>Feeds</th><th>Written by</th></tr></thead>
+          <h3>${uiText("Workspace files", "작업 공간 파일")}</h3>
+          <div class="table-scroll" role="region" aria-label="${uiText("Workspace files", "작업 공간 파일")}" tabindex="0"><table>
+            <thead><tr><th>${uiText("File", "파일")}</th><th>${uiText("Status", "상태")}</th><th>${uiText("Feeds", "사용 화면")}</th><th>${uiText("Written by", "생성 방법")}</th></tr></thead>
             <tbody>${fileRows}</tbody>
           </table></div>
-          <div class="sub">Workspace: <span class="mono">${esc(data.workspace)}</span></div>
+          <div class="sub">${uiText("Workspace: ", "작업 공간 ")}<span class="mono">${esc(data.workspace)}</span></div>
         </div>`;
     }
 
     // Only fixed examples go to the clipboard. Keep workspace paths and record values out of shell commands.
     function connectSdkHtml() {
       const commands = [
-        ["Prepare the SDK and image", "From this Community checkout in an active Python 3.11+ virtual environment on macOS or Linux.",
+        [uiText("Prepare the SDK and image", "SDK와 이미지 준비"), uiText("From this Community checkout in an active Python 3.11+ virtual environment on macOS or Linux.", "macOS 또는 Linux의 Community 소스 폴더에서 Python 3.11 이상 가상 환경을 활성화하세요."),
           "python -m pip install . && docker build -t s1ops-community:0.20.0 ."],
-        ["Write 40 synthetic decisions", "Use a fresh folder for the sample. Running the same batch twice keeps 40 records.",
+        [uiText("Write 40 synthetic decisions", "합성 예측 40건 기록"), uiText("Use a fresh folder for the sample. Running the same batch twice keeps 40 records.", "새 폴더를 사용하세요. 같은 배치를 두 번 실행해도 40건이 유지됩니다."),
           "python - <<'PY'\nimport s1ops as s1\n\nquestion = s1.NoulQuestion(instructions=\"Is this a refund request?\")\nbatch = [\n    s1.build_record(\n        dataset=\"refunds\", item_id=f\"sample-{i}\",\n        question_id=s1.question_id(question), primitive=\"noul\",\n        model_requested=\"refund-v1\", model_served=\"refund-v1\",\n        answer={\"p\": 0.8 if i % 2 else 0.2},\n        label=bool(i % 2) != (i % 5 == 0), latency_ms=30 + i,\n    )\n    for i in range(40)\n]\nprint(s1.sync_records(\"s1-data/refunds/records.jsonl\", batch))\nPY"],
-        ["Start a separate read-only workspace", "Keep this terminal open. Open 127.0.0.1:8775 in your browser and check for 40 records and 80% raw accuracy.",
+        [uiText("Start a separate read-only workspace", "읽기 전용 작업 공간 따로 열기"), uiText("Keep this terminal open. Open 127.0.0.1:8775 in your browser and check for 40 records and 80% raw accuracy.", "터미널을 열어 두고 브라우저에서 127.0.0.1:8775를 여세요. 기록 40건과 보정 전 정확도 80%를 확인하세요."),
           "docker run --rm --user \"$(id -u):$(id -g)\" -p 127.0.0.1:8775:8765 -v \"$PWD/s1-data/refunds:/data:ro\" s1ops-community:0.20.0 s1 web --workspace /data --host 0.0.0.0 --port 8765"],
       ];
-      return `<details class="sdk-guide"><summary>Connect a local SDK workspace</summary>
+      return `<details class="sdk-guide"><summary>${uiText("Connect a local SDK workspace", "로컬 SDK 작업 공간 연결")}</summary>
         <ol>${commands.map(([title, hint, cmd]) => `<li><strong>${title}</strong>
           <span class="sub">${hint}</span>
           <code class="next-cmd">${esc(cmd)}</code>
-          <button type="button" class="tool" data-act="copy-sdk" aria-label="Copy command for ${title}">Copy command</button>
+          <button type="button" class="tool" data-act="copy-sdk" aria-label="${uiText("Copy command for {0}", "{0} 명령 복사", title)}">${uiText("Copy command", "명령 복사")}</button>
           <span role="status" class="sub"></span></li>`).join("")}</ol>
-        <p class="sub">For your app, use a separate directory and stable, opaque item IDs. Replay a row with its label when known. Press Refresh in that workspace after each batch. Sharing stays off by default.</p></details>`;
+        <p class="sub">${uiText("For your app, use a separate directory and stable, opaque item IDs. Replay a row with its label when known. Press Refresh in that workspace after each batch. Sharing stays off by default.", "실제 앱은 별도 폴더와 고정된 익명 ID를 사용하세요. 정답을 알게 되면 해당 행에 정답을 넣어 다시 전송하세요. 배치마다 새로고침하세요. 공유는 기본적으로 꺼져 있습니다.")}</p></details>`;
     }
 
     async function copySdkCommand(button) {
@@ -473,11 +471,11 @@
       const status = button.nextElementSibling;
       try {
         await navigator.clipboard.writeText(code.textContent);
-        status.textContent = "Copied";
+        status.textContent = uiText("Copied", "복사 완료");
       } catch {
         const selection = window.getSelection();
         selection.selectAllChildren(code);
-        status.textContent = "Command selected. Press Ctrl+C or ⌘C.";
+        status.textContent = uiText("Command selected. Press Ctrl+C or ⌘C.", "명령을 선택했습니다. Ctrl+C 또는 ⌘C를 누르세요.");
       }
     }
 
@@ -486,51 +484,51 @@
       const answered = groups.reduce((n, g) => n + g.n_records, 0);
       const labeled = groups.reduce((n, g) => n + g.labeled, 0);
       const failed = data.n_records - answered;
-      const guidance = !answered ? "Check failed calls before fitting a model."
-        : !labeled ? "Add known labels to unlock Calibration. Replay the same SDK decisions with label set, then press Refresh."
-        : "Open a labeled group in Calibration to compare confidence with accuracy. No fit is required.";
+      const guidance = !answered ? uiText("Check failed calls before fitting a model.", "보정 전에 실패한 호출을 확인하세요.")
+        : !labeled ? uiText("Add known labels to unlock Calibration. Replay the same SDK decisions with label set, then press Refresh.", "신뢰도 보정에 필요한 정답을 추가하세요. SDK에서 같은 예측에 label을 설정해 다시 전송한 후 새로고침하세요.")
+        : uiText("Open a labeled group in Calibration to compare confidence with accuracy. No fit is required.", "정답이 있는 그룹을 열어 신뢰도와 정확도를 비교하세요. 보정 함수가 없어도 됩니다.");
       return `<div class="card next-steps" id="record-health">
-        <h3>Decision quality</h3>
-        <p>${answered} answered · ${failed} failed · ${answered - labeled} awaiting labels</p>
+        <h3>${uiText("Decision quality", "예측 품질")}</h3>
+        <p>${uiText("{0} answered · {1} failed · {2} awaiting labels", "응답 {0}건 · 실패 {1}건 · 정답 대기 {2}건", answered, failed, answered - labeled)}</p>
         <p class="sub">${guidance}</p>
-        ${groups.length ? `<div class="table-scroll" role="region" aria-label="Decision quality by group" tabindex="0">
-          <table><thead><tr><th>Model / question</th><th>Labeled</th><th>Raw accuracy</th><th>Latency p95</th><th>Analysis</th></tr></thead>
+        ${groups.length ? `<div class="table-scroll" role="region" aria-label="${uiText("Decision quality by group", "그룹별 예측 품질")}" tabindex="0">
+          <table><thead><tr><th>${uiText("Model / question", "모델 / 질문")}</th><th>${uiText("Labeled", "정답 있음")}</th><th>${uiText("Raw accuracy", "보정 전 정확도")}</th><th>${uiText("Latency p95", "지연 시간 p95")}</th><th>${uiText("Analysis", "분석")}</th></tr></thead>
           <tbody>${groups.map(g => `<tr>
             <td>${esc(g.model_served)} · ${esc(g.primitive)}<br><span class="sub mono">${esc(g.question_id)}</span></td>
             <td>${g.labeled} / ${g.n_records}</td>
-            <td>${g.labeled ? fmtRate(g.correct / g.labeled) : "N/A"}</td>
-            <td>${fmtMs(g.p95_ms)} <span class="sub">(${g.measured} measured)</span></td>
-            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">Calibration</button>` : "Needs labels"}</td>
+            <td>${g.labeled ? fmtRate(g.correct / g.labeled) : uiText("N/A", "해당 없음")}</td>
+            <td>${fmtMs(g.p95_ms)} <span class="sub">${uiText("({0} measured)", "({0}건 측정)", g.measured)}</span></td>
+            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Calibration", "신뢰도 보정")}</button>` : uiText("Needs labels", "정답 필요")}</td>
           </tr>`).join("")}</tbody></table></div>
-          <p class="sub">Raw accuracy uses the highest probability among labeled answers. Latency uses the nearest rank among measured answers.</p>` : ""}
+          <p class="sub">${uiText("Raw accuracy uses the highest probability among labeled answers. Latency uses the nearest rank among measured answers.", "보정 전 정확도는 정답이 있는 응답에서 확률이 가장 높은 예측으로 계산합니다. 지연 시간은 측정값의 최근접 순위를 사용합니다.")}</p>` : ""}
       </div>`;
     }
 
     function overviewGuide(data) {
       if (data.temporary_demo) return demoStepsHtml();
       const steps = nextStepsHtml(overviewAbsent(data));
-      if (!data.n_records) return `<div class="card next-steps"><h3>Start with local decisions</h3>
-        <p class="sub">Collect predictions without a model call or API key, then open the sample in its own workspace.</p>
+      if (!data.n_records) return `<div class="card next-steps"><h3>${uiText("Start with local decisions", "로컬 예측으로 시작하기")}</h3>
+        <p class="sub">${uiText("Collect predictions without a model call or API key, then open the sample in its own workspace.", "모델 호출이나 API 키 없이 예측을 수집하고 별도 작업 공간에서 예제를 여세요.")}</p>
         ${connectSdkHtml()}</div>` + steps;
       if (data.files && data.files.fits && data.files.policy) return steps;
       return recordHealthHtml(data) + `<div class="card next-steps">${connectSdkHtml()}
-        <details><summary>Advanced CLI steps</summary>${steps}</details></div>`;
+        <details><summary>${uiText("Advanced CLI steps", "고급 CLI 사용법")}</summary>${steps}</details></div>`;
     }
 
     function demoStepsHtml() {
       const steps = [
-        ["calib", "Calibration", "Compare reported confidence with measured accuracy."],
-        ["policy", "Simulator", "Move the thresholds to compare errors, escalations and cost."],
-        ["drift", "Drift", "Check what changed in the synthetic canary sample."],
-        ["review", "Blind review", "Try a twelve-item review. Answers reset when you reload this page."],
+        ["calib", uiText("Calibration", "신뢰도 보정"), uiText("Compare reported confidence with measured accuracy.", "모델의 신뢰도와 실제 정확도를 비교하세요.")],
+        ["policy", uiText("Simulator", "자동 분류 시뮬레이터"), uiText("Move the thresholds to compare errors, escalations and cost.", "기준을 조정해 오류, 이관 건수와 비용을 비교하세요.")],
+        ["drift", uiText("Drift", "드리프트"), uiText("Check what changed in the synthetic canary sample.", "합성 카나리 데이터에서 달라진 점을 확인하세요.")],
+        ["review", uiText("Blind review", "블라인드 검토"), uiText("Try a twelve-item review. Answers reset when you reload this page.", "12개 항목을 검토해 보세요. 새로고침하면 답변은 초기화됩니다.")],
       ];
       return `<div class="card next-steps">
-        <h3>Explore the Community demo</h3>
-        <p class="sub">Synthetic data only. Stop the server with Ctrl+C to remove this temporary workspace.</p>
+        <h3>${uiText("Explore the Community demo", "Community 데모 둘러보기")}</h3>
+        <p class="sub">${uiText("Synthetic data only. Stop the server with Ctrl+C to remove this temporary workspace.", "합성 데이터만 사용합니다. Ctrl+C로 서버를 종료하면 임시 작업 공간이 삭제됩니다.")}</p>
         <ol>${steps.map(([view, title, hint]) => `
           <li><button type="button" class="tool" data-act="ov-open" data-from="demo" data-view="${view}">${title}</button>
             <span class="sub">${hint}</span></li>`).join("")}</ol>
-        <p class="sub">Keep a sample workspace with <code>s1 demo s1-demo</code>.</p>
+        <p class="sub">${uiText("Keep a sample workspace with ", "예제 작업 공간 보관 명령 ")}<code>s1 demo s1-demo</code>.</p>
         ${connectSdkHtml()}
       </div>`;
     }

@@ -114,10 +114,7 @@
     }
 
     function reviewEmptyHtml() {
-      return `<div class="card state-card"><strong>No review sheet is served.</strong> Start the workbench with
-        <code>s1 web --sheet PATH</code>, giving a sheet written by <code>s1 labelaudit sheet</code>, to answer it here.
-        <span class="only-project">A workbench opened from a project registry (<code>s1 web --db</code>) serves no review sheet:
-        use <code>s1 web --workspace DIR --sheet PATH</code>.</span></div>`;
+      return `<div class="card state-card"><strong>${uiText("No review sheet is served.", "검토 시트가 없습니다.")}</strong>${uiText(" Start the workbench with\n        ", " 다음 명령으로 Workbench를 시작하세요.\n        ")}<code>s1 web --sheet PATH</code>${uiText(", giving a sheet written by ", ". 시트 생성 명령 ")}<code>s1 labelaudit sheet</code>${uiText(", to answer it here.\n        ", ". 생성한 시트를 지정하세요.\n        ")}<span class="only-project">${uiText("A workbench opened from a project registry (", "프로젝트 목록 (")}<code>s1 web --db</code>${uiText(") serves no review sheet:\n        use ", ")에서는 검토 시트를 열 수 없습니다. 다음 명령을 사용하세요. ")}<code>s1 web --workspace DIR --sheet PATH</code>.</span></div>`;
     }
 
     function renderReview(sheet, answers, item) {
@@ -131,7 +128,7 @@
       const strip = sheet.items.map((x, i) => {
         const k = i + 1;
         const on = reviewAnswer(sheet, answers, k) !== null;
-        return `<button type="button" class="tool${on ? " is-answered" : ""}" data-act="review-goto" data-n="${k}"${k === n ? ' aria-current="true"' : ""}>${k}<span class="sr-only">${on ? ", answered" : ", not answered"}</span><span aria-hidden="true">${on ? " ✓" : ""}</span></button>`;
+        return `<button type="button" class="tool${on ? " is-answered" : ""}" data-act="review-goto" data-n="${k}"${k === n ? ' aria-current="true"' : ""}>${k}<span class="sr-only">${on ? uiText(", answered", ", 답변 완료") : uiText(", not answered", ", 미답변")}</span><span aria-hidden="true">${on ? " ✓" : ""}</span></button>`;
       }).join("");
       // A radio names its option by position: an option's text in an attribute would be parsed again
       // (a NUL becomes U+FFFD), and the answer would no longer be one of the options.
@@ -144,36 +141,36 @@
       const header = sheet.header ? `<pre class="review-state">\n${esc(sheet.header)}</pre>` : "";
       const unanswered = count - done;
       const downloadNote = [
-        unanswered ? `${unanswered} of ${count} items are not answered yet: <code>s1 labelaudit estimate</code> needs every item answered.` : "Every item is answered.",
-        sheet.question_id === null ? "This sheet does not name its question (s1ops 0.6.0): <code>s1 labelaudit estimate</code> scores it, <code>s1 labelaudit patch</code> needs a sheet from 0.7.0 or later." : "",
+        unanswered ? `${uiText("{0} of {1} items are not answered yet: ", "전체 {1}개 중 {0}개 미답변. ", unanswered, count)}<code>s1 labelaudit estimate</code>${uiText(" needs every item answered.", " 실행 전 모두 답변하세요.")}` : uiText("Every item is answered.", "모든 항목에 답변했습니다."),
+        sheet.question_id === null ? `${uiText("This sheet does not name its question (s1ops 0.6.0): ", "이 시트에는 질문이 없습니다 (s1ops 0.6.0). ")}<code>s1 labelaudit estimate</code>${uiText(" scores it, ", " 로 채점할 수 있습니다. ")}<code>s1 labelaudit patch</code>${uiText(" needs a sheet from 0.7.0 or later.", " 에는 0.7.0 이상 시트가 필요합니다.")}` : "",
         sheet.memory_only
-          ? "Bridge session. Download answers before closing or reloading this tab. Drafts stay in memory only."
+          ? uiText("Bridge session. Download answers before closing or reloading this tab. Drafts stay in memory only.", "브리지 세션입니다. 임시 답변은 메모리에만 있습니다. 탭을 닫거나 새로고침하기 전에 다운로드하세요.")
           : sheet.temporary_demo
-          ? "Practice answers reset on page reload. Download a copy to keep them."
-          : "When browser storage is available, answers stay on this device even after download. Editing the sheet file starts a new draft.",
+          ? uiText("Practice answers reset on page reload. Download a copy to keep them.", "연습 답변은 새로고침하면 초기화됩니다. 보관하려면 다운로드하세요.")
+          : uiText("When browser storage is available, answers stay on this device even after download. Editing the sheet file starts a new draft.", "브라우저 저장소를 사용할 수 있으면 다운로드 후에도 기기에 답변이 남습니다. 시트 파일을 수정하면 새 초안이 시작됩니다."),
       ].filter(Boolean).join(" ");
       return `<div class="card">
-        <h3>Blind label review: ${esc(sheet.file_name)}</h3>
+        <h3>${uiText("Blind label review: {0}", "블라인드 정답 검토 {0}", esc(sheet.file_name))}</h3>
         ${header}
-        <progress class="review-progress" aria-label="Review progress" value="${done}" max="${count}"></progress>
-        <div class="sub" aria-live="polite">${done} of ${count} answered</div>
-        <div class="review-strip" role="group" aria-label="Items">${strip}</div>
+        <progress class="review-progress" aria-label="${uiText("Review progress", "검토 진행률")}" value="${done}" max="${count}"></progress>
+        <div class="sub" aria-live="polite">${uiText("{0} of {1} answered", "전체 {1}개 중 {0}개 답변", done, count)}</div>
+        <div class="review-strip" role="group" aria-label="${uiText("Items", "항목")}">${strip}</div>
       </div>
       <div class="card">
-        <h3 id="review-item-heading" tabindex="-1">Item ${n} of ${count}</h3>
+        <h3 id="review-item-heading" tabindex="-1">${uiText("Item {0} of {1}", "전체 {1}개 중 {0}번째 항목", n, count)}</h3>
         <pre class="review-state">\n${esc(it.state)}</pre>
-        <fieldset class="review-options"><legend>Answer for item ${n}</legend>${options}</fieldset>
-        <div class="sub">${answer === null ? "Not answered yet" : `Your answer: <strong>${esc(answer)}</strong>`}</div>
+        <fieldset class="review-options"><legend>${uiText("Answer for item {0}", "{0}번 항목의 답변", n)}</legend>${options}</fieldset>
+        <div class="sub">${answer === null ? uiText("Not answered yet", "미답변") : `${uiText("Your answer: ", "내 답변 ")}<strong>${esc(answer)}</strong>`}</div>
         <div class="review-actions">
-          <button type="button" class="tool" data-act="review-prev"${n === 1 ? " disabled" : ""}>Previous</button>
-          <button type="button" class="tool" data-act="review-next"${n === count ? " disabled" : ""}>Next</button>
-          <button type="button" class="tool" data-act="review-next-unanswered"${next === null ? " disabled" : ""}>Next unanswered</button>
-          <button type="button" class="tool" data-act="review-clear"${answer === null ? " disabled" : ""}>Clear</button>
+          <button type="button" class="tool" data-act="review-prev"${n === 1 ? " disabled" : ""}>${uiText("Previous", "이전")}</button>
+          <button type="button" class="tool" data-act="review-next"${n === count ? " disabled" : ""}>${uiText("Next", "다음")}</button>
+          <button type="button" class="tool" data-act="review-next-unanswered"${next === null ? " disabled" : ""}>${uiText("Next unanswered", "다음 미답변")}</button>
+          <button type="button" class="tool" data-act="review-clear"${answer === null ? " disabled" : ""}>${uiText("Clear", "지우기")}</button>
         </div>
-        <div class="sub">Keys: <kbd>j</kbd> next, <kbd>k</kbd> previous, <kbd>1</kbd>–<kbd>9</kbd> answer, <kbd>u</kbd> clear, <kbd>n</kbd> next unanswered.</div>
+        <div class="sub">${uiText("Keys: ", "단축키 ")}<kbd>j</kbd>${uiText(" next, ", " 다음, ")}<kbd>k</kbd>${uiText(" previous, ", " 이전, ")}<kbd>1</kbd>–<kbd>9</kbd>${uiText(" answer, ", " 답변, ")}<kbd>u</kbd>${uiText(" clear, ", " 지우기, ")}<kbd>n</kbd>${uiText(" next unanswered.", " 다음 미답변.")}</div>
       </div>
       <div class="card">
-        <button type="button" class="tool primary" data-act="review-download">Download the sheet</button>
+        <button type="button" class="tool primary" data-act="review-download">${uiText("Download the sheet", "시트 다운로드")}</button>
         <div class="sub">${downloadNote}</div>
       </div>`;
     }

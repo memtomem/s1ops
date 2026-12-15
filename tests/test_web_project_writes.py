@@ -972,9 +972,9 @@ def test_a_change_is_no_longer_out_whatever_its_answers_wording_did() -> None:
 @needs_node
 @pytest.mark.parametrize(("name", "old", "new"), [
     ("a second change is sent while one is out", 'if (document.getElementById("tab-projects").dataset.writing) return;', ""),
-    ("a dialog opens while a change is out", 'setProjectResult("waiting", "Still waiting for the registry\'s answer to the last change.");\n        return;', ""),
+    ("a dialog opens while a change is out", 'setProjectResult("waiting", uiText("Still waiting for the registry\'s answer to the last change.", "마지막 변경에 대한 응답을 기다리는 중입니다."));\n        return;', ""),
     ("the dialog stays open while its change is out", "if (dialog && dialog.open) dialog.close();", ""),
-    ("the wait is not said", 'setProjectResult("waiting", "Sent: waiting for the registry\'s answer.");', ""),
+    ("the wait is not said", 'setProjectResult("waiting", uiText("Sent: waiting for the registry\'s answer.", "전송했습니다. 응답을 기다리는 중입니다."));', ""),
     ("a focus on nothing is left there", "if (!at || at === document.body || (done && list.contains(at))) {", "if (done && list.contains(at)) {"),
     ("the boxes are emptied whatever they hold", "boxes.every((b, i) => b.value === typed[i])", "true"),
     ("the boxes are compared with the body", "boxes.every((b, i) => b.value === typed[i])", "boxes[0].value === typed[0] && boxes[1].value === typed[1]"),

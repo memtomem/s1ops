@@ -68,7 +68,7 @@
 
     // A difference of two rates in percentage points, signed; "N/A" for a non-number.
     function fmtPoints(v) {
-      return typeof v === "number" && Number.isFinite(v) ? (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + " points" : uiText("N/A", "해당 없음");
+      return typeof v === "number" && Number.isFinite(v) ? (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + uiText(" points", "%p") : uiText("N/A", "해당 없음");
     }
 
     // A signed number to `digits` places; "N/A" for a non-number.
@@ -92,12 +92,12 @@
       const m = q.mcnemar || null;
       const test = m
         ? uiText("\nonly primary correct ", "\n기본 모델만 정답 ") + fmtNum(m.a_only, 0) + uiText(", only shadow correct ", ", 섀도 모델만 정답 ") + fmtNum(m.b_only, 0) +
-          "\np = " + pText(m.p) + uiText(", Holm-adjusted p = ", ", Holm 보정 p = ") + pText(m.p_holm) + ", " + (m.significant_05 === true ? "significant" : uiText("not significant", "유의하지 않음")) + uiText(" at 0.05", " 유의수준 0.05")
+          "\np = " + pText(m.p) + uiText(", Holm-adjusted p = ", ", Holm 보정 p = ") + pText(m.p_holm) + ", " + (m.significant_05 === true ? uiText("significant", "유의함") : uiText("not significant", "유의하지 않음")) + uiText(" at 0.05", " 유의수준 0.05")
         : "";
       return String(q.question_id) + uiText("\nprimary ", "\n기본 ") + String(q.primary_model) + ": " + fmtRate(q.primary_accuracy) +
         uiText("\nshadow ", "\n섀도 ") + String(q.shadow_model) + ": " + fmtRate(q.shadow_accuracy) + " (" + fmtPoints(q.accuracy_delta) + ")" +
         uiText("\nover ", "\n대상 ") + fmtNum(q.n_labeled, 0) + uiText(" labeled pairs of ", " 정답이 있는 쌍 ") + fmtNum(q.n, 0) + test +
-        "\n" + (q.replaceable === true ? "replaceable" : uiText("not replaceable", "교체 불가"));
+        "\n" + (q.replaceable === true ? uiText("replaceable", "교체 가능") : uiText("not replaceable", "교체 불가"));
     }
 
     // One lane per question that has labels, in the served order: the primary's accuracy (circle)
@@ -241,7 +241,7 @@
       return `
         <div class="card">
           <h3>${uiText("Every compared question", "비교한 모든 질문")}</h3>
-          <div class="sub" style="margin:0 0 12px">${uiText("{0} {1} compared: {2} replaceable · {3} not replaceable.\n            {4} pairs answered in both files; {5} answered only in the primary file, {6} only in the shadow file. {7}", "{0} {1} 비교 · 교체 가능 {2} · 교체 불가 {3}. 양쪽 응답 {4}쌍 · 기본 모델만 {5}건 · 섀도 모델만 {6}건. {7}", all.length, all.length === 1 ? "question" : "questions", replaceable, all.length - replaceable, esc(fmtNum(sh.shared_pairs, 0)), esc(fmtNum(sh.primary_only, 0)), esc(fmtNum(sh.shadow_only, 0)), esc(answeredOnlyText()))}</div>
+          <div class="sub" style="margin:0 0 12px">${uiText("{0} {1} compared: {2} replaceable · {3} not replaceable.\n            {4} pairs answered in both files; {5} answered only in the primary file, {6} only in the shadow file. {7}", "질문 {0}개 비교 · 교체 가능 {2} · 교체 불가 {3}. 양쪽 응답 {4}쌍 · 기본 모델만 {5}건 · 섀도 모델만 {6}건. {7}", all.length, all.length === 1 ? "question" : "questions", replaceable, all.length - replaceable, esc(fmtNum(sh.shared_pairs, 0)), esc(fmtNum(sh.primary_only, 0)), esc(fmtNum(sh.shadow_only, 0)), esc(answeredOnlyText()))}</div>
           ${chart}
           <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>
           <div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(replaceableRuleText()))}</div>

@@ -121,17 +121,23 @@
       const ident = {checkpoint: c.checkpoint, trainrun_id: c.run ? c.run.trainrun_id : null};
       const part = (section, values) => Object.entries(values && typeof values === "object" ? values : {}).map(([name, value]) => ({...ident, section, name, value}));
       const rows = [
-        ...part(uiText("trainer setting", "학습 설정"), rec.trainer),
-        ...part(uiText("summary metric", "요약 지표"), rec.summary),
-        ...part(uiText("weights file (SHA-256)", "가중치 파일 (SHA-256)"), rec.weights_sha256),
-        ...part(uiText("data file", "데이터 파일"), rec.data),
-        ...part(uiText("manifest recorded", "기록된 명세"), rec.manifest),
+        ...part("trainer setting", rec.trainer),
+        ...part("summary metric", rec.summary),
+        ...part("weights file (SHA-256)", rec.weights_sha256),
+        ...part("data file", rec.data),
+        ...part("manifest recorded", rec.manifest),
       ];
       return {
         spec: {id: "checkpoints:run:" + c.checkpoint, caption: uiText("Training-run record", "학습 실행 기록"), file: "checkpoint-run-" + fileSafe(c.checkpoint), columns: [
           {key: "checkpoint", name: "checkpoint", kind: "text", exportOnly: true},
           {key: "trainrun_id", name: "trainrun_id", kind: "text", exportOnly: true},
-          {key: "section", name: uiText("Part", "구분"), kind: "text"},
+          {key: "section", name: uiText("Part", "구분"), kind: "text", labels: {
+              "trainer setting": "학습 설정",
+              "summary metric": "요약 지표",
+              "weights file (SHA-256)": "가중치 파일 (SHA-256)",
+              "data file": "데이터 파일",
+              "manifest recorded": "기록된 명세"
+            }},
           {key: "name", name: uiText("Name", "이름"), kind: "text"},
           {key: "value", name: uiText("Value", "값"), kind: "text"},
         ]},
@@ -400,7 +406,7 @@
             <div class="grid-3">
               <div>
                 <div class="sub">${uiText("Training set (distinct items, inherited included)", "학습 데이터 (상속 포함 고유 항목)")}</div>
-                <div class="kpi">${trained ? esc(fmtNum(c.n_trained, 0)) : "unknown"}</div>
+                <div class="kpi">${trained ? esc(fmtNum(c.n_trained, 0)) : uiText("unknown", "미확인")}</div>
                 <span class="sub">${trainedSub}</span>
               </div>
               <div>

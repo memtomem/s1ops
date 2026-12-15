@@ -515,6 +515,25 @@ def test_language_switch_keeps_practice_answers(page, temporary_workbench):
     assert not page.failed_responses
 
 
+def test_project_header_switches_language_without_refetching(page, registry_server):
+    calls = []
+
+    def missing(route):
+        calls.append(route.request.url)
+        route.fulfill(json={"projects": []})
+
+    page.route("**/api/registry/projects", missing)
+    page.goto(registry_server + "/p/1/?lang=en")
+    header = page.locator("#project-name")
+    header.filter(has_text="Not found: #1").wait_for()
+    page.select_option("#language", "ko")
+    assert header.text_content() == "찾을 수 없음 #1"
+    page.select_option("#language", "en")
+    assert header.text_content() == "Not found: #1"
+    assert len(calls) == 1
+    assert not page.js_errors
+
+
 def test_checked_report_switches_language_without_rechecking(page, workbench):
     requests = []
     page.on("request", lambda req: requests.append(req.url) if "/api/lint" in req.url else None)

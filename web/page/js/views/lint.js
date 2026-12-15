@@ -221,7 +221,7 @@
         : `<div class="sub">${uiText("No unsuppressed finding in this file.", "표시할 검사 결과가 없습니다.")}</div>`;
       return `
         <div class="card">
-          <h3>${uiText("Static Question Lint Diagnostics ({0} {1})", "질문 정적 검사 ({0} {1})", n, n === 1 ? "finding" : "findings")}</h3>
+          <h3>${uiText("Static Question Lint Diagnostics ({0} {1})", "질문 정적 검사 ({0}건)", n, n === 1 ? "finding" : "findings")}</h3>
           <div class="sub">${uiText("File: ", "파일 ")}<span class="mono">${esc(d.questions_file)}</span></div>
           <div style="margin:8px 0 4px">${counters}</div>
           <div class="sub" style="margin:0 0 8px">${uiText("Suppressed findings are silenced by the questions file's own ignore lists (", "질문 파일의 무시 목록에 있는 결과는 숨깁니다 (")}<code>x-s1-lint</code> / <code>x-jev-lint</code>${uiText("); they are counted, not listed (", "). 개수만 집계합니다 (")}<code>s1 lint check --format json</code>${uiText(" lists them).", " 에서 전체 확인).")}</div>

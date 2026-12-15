@@ -11,6 +11,29 @@ from s1ops.web.bridge import BridgeAuth
 from tests.test_web_sharing import setup_reports
 
 
+def test_failed_status_survives_language_switch(tmp_path, monkeypatch, browser):
+    data, config, calls, _ = setup_reports(tmp_path, monkeypatch)
+    key = secrets.token_hex(32)
+    with closing(_serve(BridgeAuth(create_app(data, sharing_config=config), key.encode()))) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin}) as ctx:
+            page = ctx.new_page()
+            page.set_default_timeout(7000)
+            page.clock.install()
+            page.goto(origin)
+            page.locator("#sharing-badge").filter(has_text="Local only").wait_for()
+            page.route("**/api/sharing", lambda route: route.fulfill(status=503, json={}))
+            page.clock.fast_forward(31000)
+            summary = page.locator("#sharing-summary")
+            summary.filter(has_text="Unable to check").wait_for()
+            page.select_option("#language", "ko")
+            assert "확인하지 못했습니다" in summary.inner_text()
+            page.unroute("**/api/sharing")
+            page.clock.fast_forward(31000)
+            summary.filter(has_text="동의 없이").wait_for()
+            assert not calls
+
+
 @pytest.mark.parametrize("width", [390, 1380])
 def test_manage_sharing(tmp_path, monkeypatch, browser, width, axe_source):
     data, config, calls, _ = setup_reports(tmp_path, monkeypatch)

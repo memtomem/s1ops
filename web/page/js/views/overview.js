@@ -8,18 +8,26 @@
       return viewData._overview || (viewData._overview = {seq: {}, entries: {}});
     }
 
+    function overviewViewLabels() {
+      return {Calibration: "신뢰도 보정", Simulator: "자동 분류 시뮬레이터", Lint: "질문 검사", Slices: "구간 분석",
+        Compare: "비교", "Judge audit": "평가자 감사", Drift: "드리프트", Checkpoints: "체크포인트"};
+    }
+    function overviewUnitLabels() {
+      return {groups: "그룹", questions: "질문", findings: "검사 결과", checkpoints: "체크포인트", audit: "감사"};
+    }
+
     // The rows in the views' order: id, the view Open shows, the unit counted, and the route that
     // fills it (null: the view has no status to count). Compare and its judge audit share a request.
     function overviewRows() {
       return [
-        {row: "calib", view: "calib", name: uiText("Calibration", "신뢰도 보정"), unit: "groups", route: "audit"},
-        {row: "policy", view: "policy", name: uiText("Simulator", "자동 분류 시뮬레이터"), unit: null, route: null},
-        {row: "lint", view: "lint", name: uiText("Lint", "질문 검사"), unit: "findings", route: "lint"},
-        {row: "slices", view: "slices", name: uiText("Slices", "구간 분석"), unit: "groups", route: "slices"},
-        {row: "compare", view: "compare", name: uiText("Compare", "비교"), unit: "questions", route: "compare"},
-        {row: "judge", view: "compare", name: uiText("Judge audit", "평가자 감사"), unit: "audit", route: "compare"},
-        {row: "drift", view: "drift", name: uiText("Drift", "드리프트"), unit: "questions", route: "drift"},
-        {row: "checkpoints", view: "checkpoints", name: uiText("Checkpoints", "체크포인트"), unit: "checkpoints", route: "checkpoints"},
+        {row: "calib", view: "calib", name: "Calibration", unit: "groups", route: "audit"},
+        {row: "policy", view: "policy", name: "Simulator", unit: null, route: null},
+        {row: "lint", view: "lint", name: "Lint", unit: "findings", route: "lint"},
+        {row: "slices", view: "slices", name: "Slices", unit: "groups", route: "slices"},
+        {row: "compare", view: "compare", name: "Compare", unit: "questions", route: "compare"},
+        {row: "judge", view: "compare", name: "Judge audit", unit: "audit", route: "compare"},
+        {row: "drift", view: "drift", name: "Drift", unit: "questions", route: "drift"},
+        {row: "checkpoints", view: "checkpoints", name: "Checkpoints", unit: "checkpoints", route: "checkpoints"},
       ];
     }
 
@@ -34,7 +42,7 @@
     // A counted row from each item's status badges ({cls, name}): the four buckets, which add up
     // to the items, and a sentence naming how many items carry each badge.
     function countedSummary(items, unit) {
-      const unitName = uiText(unit, {groups: "그룹", questions: "질문", checkpoints: "체크포인트", audit: "감사"}[unit] || unit);
+      const unitName = uiText(unit, overviewUnitLabels()[unit] || unit);
       const counts = {attention: 0, warnings: 0, ok: 0, other: 0};
       items.forEach(badges => { counts[badgeBucket(badges.map(b => b.cls))] += 1; });
       const names = [];
@@ -169,12 +177,12 @@
       // The store read again: a Refresh replaced it, and the old one is no longer shown.
       const live = overviewStore();
       if (gen !== generation || seq !== live.seq[route]) return;
-      const at = new Date().toLocaleTimeString();
+      const at = Date.now();
       def.rows.forEach(r => { live.entries[r] = {...out[r], setting, at}; });
       renderOverviewStatusIfShown();
       if (announce && STATE.view === "overview") {
         const rows = overviewTables()["overview-views"].rows.filter(r => def.rows.includes(r.row));
-        document.getElementById("check-announcement").textContent = rows.map(r => r.name + ": " + r.state_text +
+        document.getElementById("check-announcement").textContent = rows.map(r => r.label + ": " + r.state_text +
           (r.state === "error" ? ". " + r.detail : r.state === "counted" ? uiText(". Attention: ", ". 주의 ") + (r.attention ?? 0) + uiText(", warnings: ", ", 경고 ") + (r.warnings ?? 0) : "")).join(". ");
       }
     }
@@ -214,12 +222,14 @@
         const num = k => counted && typeof e[k] === "number" && Number.isFinite(e[k]) ? e[k] : null;
         const setting = e && typeof e.setting === "number" ? e.setting : null;
         const settingText = setting === null ? "" : (r.row === "calib" ? `n_boot ${setting}` : (r.row === "slices" ? "FDR " + fdrText(setting) : ""));
-        const source = e && e.at && (state === "counted" || state === "nodata" || state === "error") ? ["checked " + e.at, settingText].filter(Boolean).join(", ") : null;
+        const instant = typeof e?.at === "number" ? new Date(e.at) : null;
+        const time = instant ? instant.toLocaleTimeString(uiText("en-US", "ko-KR")) : e?.at;
+        const source = time && (state === "counted" || state === "nodata" || state === "error") ? [uiText("checked ", "확인 시각 ") + time, settingText].filter(Boolean).join(", ") : null;
         return {
-          row: r.row, view: r.view, route: r.route, name: r.name, unit: r.unit,
+          row: r.row, view: r.view, route: r.route, name: r.name, label: uiText(r.name, overviewViewLabels()[r.name]), unit: r.unit,
           state, state_text: words[state] || state, retrying: state === "checking" && e?.retrying === true,
           attention: num("attention"), warnings: num("warnings"), ok: num("ok"), other: num("other"), n_items: num("n_items"),
-          detail: detail || null, source, checked_at: e && e.at ? e.at : null, setting,
+          detail: detail || null, source, checked_at: instant ? instant.toLocaleTimeString("en-US") : e?.at || null, setting,
           can_check: Boolean(r.route) && !(r.row === "calib" && gate),
         };
       });
@@ -230,15 +240,15 @@
         spec: {
           id: "overview-views", caption: uiText("Status of each view", "화면별 상태"), file: "overview-status",
           columns: [
-            {key: "name", name: uiText("View", "화면"), kind: "text"},
-            {key: "unit", name: uiText("Unit", "단위"), kind: "text", labels: {groups: "그룹", questions: "질문", findings: "검사 결과", checkpoints: "체크포인트", audit: "감사"}},
+            {key: "name", name: uiText("View", "화면"), kind: "text", labels: overviewViewLabels()},
+            {key: "unit", name: uiText("Unit", "단위"), kind: "text", labels: overviewUnitLabels()},
             {key: "state_text", name: uiText("State", "진행 상태"), kind: "text", showOnly: true},
             {key: "attention", name: uiText("Attention", "주의"), kind: "num", digits: 0},
             {key: "warnings", name: uiText("Warnings", "경고"), kind: "num", digits: 0},
             {key: "ok", name: uiText("OK", "정상"), kind: "num", digits: 0},
             {key: "other", name: uiText("Other", "기타"), kind: "num", digits: 0},
-            {key: "check", name: uiText("Check", "검사"), kind: "button", act: "ov-check", text: uiText("Check", "검사"), data: {row: "row", route: "route"}, labelKey: "name", whenKey: "can_check"},
-            {key: "open", name: uiText("Open", "열기"), kind: "button", act: "ov-open", text: uiText("Open", "열기"), data: {row: "row", view: "view"}, labelKey: "name"},
+            {key: "check", name: uiText("Check", "검사"), kind: "button", act: "ov-check", text: uiText("Check", "검사"), data: {row: "row", route: "route"}, labelKey: "label", whenKey: "can_check"},
+            {key: "open", name: uiText("Open", "열기"), kind: "button", act: "ov-open", text: uiText("Open", "열기"), data: {row: "row", view: "view"}, labelKey: "label"},
             {key: "detail", name: uiText("Detail", "상세"), kind: "text", showOnly: true, wide: true},
             {key: "source", name: uiText("Source", "출처"), kind: "text", showOnly: true},
             {key: "row", name: "row", kind: "text", exportOnly: true},
@@ -281,16 +291,16 @@
       return '<ul class="issue-list">' + issues.map(r => {
         const isFailure = r.state === "error" || r.state === "groups_error";
         const severity = r.retrying ? uiText("Checking…", "검사 중…") : isFailure ? uiText("Check failed", "검사 실패") : r.attention > 0 ? uiText("Attention", "주의") : uiText("Warning", "경고");
-        const unitCount = n => `${n} ${n === 1 ? r.unit.replace(/s$/, "") : r.unit}`;
+        const unitCount = n => uiText(`${n} ${n === 1 ? r.unit.replace(/s$/, "") : r.unit}`, `${overviewUnitLabels()[r.unit] || r.unit} ${n}개`);
         const counts = [];
         if (r.attention > 0) counts.push(unitCount(r.attention) + uiText(" requiring attention", " 주의 필요"));
         if (r.warnings > 0) counts.push(unitCount(r.warnings) + uiText(" with warnings", " 경고 있음"));
         const detail = isFailure ? r.detail : counts.join(" · ");
-        const retry = (isFailure || r.retrying) && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" aria-disabled="${Boolean(r.retrying)}" data-row="${esc(r.row)}" data-route="${esc(r.route)}" aria-label="${uiText("Retry: {0}", "다시 시도 {0}", esc(r.name))}">${uiText("Retry", "다시 시도")}</button>` : "";
-        return `<li class="issue-row"><div class="issue-info"><strong>${esc(r.name)}</strong>
+        const retry = (isFailure || r.retrying) && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" aria-disabled="${Boolean(r.retrying)}" data-row="${esc(r.row)}" data-route="${esc(r.route)}" aria-label="${uiText("Retry: {0}", "다시 시도 {0}", esc(r.label || r.name))}">${uiText("Retry", "다시 시도")}</button>` : "";
+        return `<li class="issue-row"><div class="issue-info"><strong>${esc(r.label || r.name)}</strong>
           <span class="badge ${r.retrying ? "badge-info" : severity === uiText("Warning", "경고") ? "badge-warn" : "badge-err"}">${severity}</span>
           <p class="sub">${esc(detail)}</p></div><div class="issue-actions">${retry}
-          <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${esc(r.row)}" data-view="${esc(r.view)}" aria-label="${uiText("Open: {0}", "열기 {0}", esc(r.name))}">${uiText("Open", "열기")}</button></div></li>`;
+          <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${esc(r.row)}" data-view="${esc(r.view)}" aria-label="${uiText("Open: {0}", "열기 {0}", esc(r.label || r.name))}">${uiText("Open", "열기")}</button></div></li>`;
       }).join("") + "</ul>";
     }
 

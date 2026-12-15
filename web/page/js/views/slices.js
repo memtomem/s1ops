@@ -99,7 +99,10 @@
 
     // What a lane chart says when it draws fewer rows than its table holds (plain text).
     function laneLimitNote(total, what) {
-      return total > laneLimit() ? uiText(" The first ", " 처음 ") + laneLimit() + " of " + total + " " + what + uiText(" are drawn; every one is in the table.", " 개를 표시합니다. 표에는 모두 포함합니다.") : "";
+      if (total <= laneLimit()) return "";
+      const label = ({models: "모델", features: "특성", slices: "구간"})[what] || what;
+      return uiText(" The first {0} of {1} {2} are drawn; every one is in the table.",
+        " {3} {1}개 중 처음 {0}개를 표시합니다. 표에는 모두 포함합니다.", laneLimit(), total, what, label);
     }
 
     // A proportion with its interval as percentages ("85.0% [64.0%, 94.8%]"); "N/A" for a non-number.
@@ -153,7 +156,7 @@
       const odds = `${e.odds_ratio !== null ? e.odds_ratio.toFixed(2) : uiText("N/A", "해당 없음")}`;
       return String(e.feature) + uiText("\ninside: ", "\n구간 안 ") + rate(e.slice_errors, e.slice_n, e.slice_error_rate) +
         uiText("\noutside: ", "\n구간 밖 ") + rate(e.rest_errors, e.rest_n, e.rest_error_rate) + uiText("\nodds ratio ", "\n오즈비 ") + odds +
-        "\np = " + pText(e.p_value) + ", q = " + pText(e.q_value) + "\n" + (e.significant ? "significant" : uiText("not significant", "유의하지 않음")) + " at " + fdrText(fdrq);
+        "\np = " + pText(e.p_value) + ", q = " + pText(e.q_value) + "\n" + (e.significant ? uiText("significant", "유의함") : uiText("not significant", "유의하지 않음")) + uiText(" at ", " · ") + fdrText(fdrq);
     }
 
     // One lane per tested feature, in the served order: the error rate of the items that carry it

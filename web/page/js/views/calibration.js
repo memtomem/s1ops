@@ -258,7 +258,7 @@
                   <div>
                     <div class="sub">${uiText("Calibrated ECE / Brier / LogLoss", "보정 후 ECE / Brier / LogLoss")}</div>
                     <div class="kpi">${aft ? aft.ece_mass.toFixed(4) : uiText("N/A", "해당 없음")} <span class="sub">/ Brier ${aft ? aft.brier.toFixed(4) : uiText("N/A", "해당 없음")} / LogLoss ${aft ? aft.log_loss.toFixed(4) : uiText("N/A", "해당 없음")}</span></div>
-                    <span class="sub">${g.fit ? uiText("Fit: {0} (NLL {1} → {2})", "보정 {0} (NLL {1} → {2})", esc(g.fit.method), g.fit.nll_before.toFixed(3), g.fit.nll_after.toFixed(3)) : 'No fit applied'}</span>
+                    <span class="sub">${g.fit ? uiText("Fit: {0} (NLL {1} → {2})", "보정 {0} (NLL {1} → {2})", esc(g.fit.method), g.fit.nll_before.toFixed(3), g.fit.nll_after.toFixed(3)) : uiText("No fit applied", "보정 미적용")}</span>
                     ${fitVerdictHtml(g)}
                   </div>
                   <div>

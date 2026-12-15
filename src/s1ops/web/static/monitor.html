@@ -547,7 +547,7 @@ function draw(data){
   el("coverage").textContent=rate(data.labeled,answered);
   el("waiting").textContent=count(answered-data.labeled)+tr(" awaiting labels");
   el("groups").textContent=count(data.groups_count)+(data.groups_count===1?tr(" group"):tr(" groups"));
-  el("updated").textContent=data.updated_at?tr("Last write ")+new Date(data.updated_at).toLocaleString()+tr(" · Revision ")+data.revision:tr("Waiting for the first batch");
+  el("updated").textContent=data.updated_at?tr("Last write ")+new Date(data.updated_at).toLocaleString(language==="ko"?"ko-KR":"en-US")+tr(" · Revision ")+data.revision:tr("Waiting for the first batch");
   el("empty").hidden=!!data.groups_count;
   el("empty").querySelector("strong").textContent=data.failed?tr("All attempts failed. Check the requested model and error codes."):tr("Start with a CSV or JSONL file");
   el("table").hidden=!data.groups_count;

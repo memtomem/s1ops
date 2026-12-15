@@ -569,10 +569,20 @@
     function loadProjectName(id) {
       const gen = generation;
       const el = document.getElementById("project-name");
-      el.textContent = uiText("Project #", "프로젝트 #") + id;
+      const pending = () => uiText("Project #", "프로젝트 #") + id;
+      // Reformat the current result on language changes without another registry read.
+      const show = label => {
+        if (gen !== generation) return;
+        el.renderLabel = () => { el.textContent = label(); };
+        el.renderLabel();
+      };
+      show(pending);
       return fetchJson("/api/registry/projects")
-        .then(d => { if (gen === generation) el.textContent = projectLabel(id, d.projects); })
-        .catch(err => { if (gen === generation) el.textContent = uiText("Project #", "프로젝트 #") + id + uiText(" (project list unavailable: ", " (프로젝트 목록을 불러오지 못했습니다 ") + err.message + ")"; });
+        .then(d => {
+          const match = (d.projects || []).find(p => p && p.id === id);
+          show(() => projectLabel(id, [match]));
+        })
+        .catch(err => show(() => pending() + uiText(" (project list unavailable: ", " (프로젝트 목록을 불러오지 못했습니다 ") + err.message + ")"));
     }
 
     // What a page loads around its views: nothing for a registry's list (its view asks for it), the
@@ -787,8 +797,10 @@
             delete loadedSig[view];
           }
         }
-        applyScope(pageScope(location.pathname));
-        if (pageScope(location.pathname).kind !== "registry") loadMeta();
+        const scope = pageScope(location.pathname);
+        applyScope(scope);
+        if (scope.kind === "project") document.getElementById("project-name").renderLabel?.();
+        if (scope.kind !== "registry") loadMeta();
         document.dispatchEvent(new Event("workbench-language"));
         render();
       });

@@ -70,7 +70,7 @@
     // list does not hold it. Text for `textContent`, never markup.
     function projectLabel(id, projects) {
       const found = (Array.isArray(projects) ? projects : []).find(p => p && p.id === id);
-      return found ? String(found.name) + " (" + String(found.slug) + ")" : uiText("Not found: #", "찾을 수 없음 {0}") + id;
+      return found ? String(found.name) + " (" + String(found.slug) + ")" : uiText("Not found: #{0}", "찾을 수 없음 #{0}", id);
     }
 
     // A refused request as an Error: its message is the server's `detail` or, without one, the

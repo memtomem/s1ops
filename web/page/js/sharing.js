@@ -3,12 +3,20 @@
       const dialog = get("dialog"), cadence = get("frequency"), consent = get("consent");
       const days = get("days"), review = get("review"), note = get("notice");
       const duration = n => n === 1 ? uiText("1 day", "1일") : n + uiText(" days", "일");
-      const when = n => n ? new Date(n * 1000).toLocaleString() : "—";
+      const when = n => n ? new Date(n * 1000).toLocaleString(uiText("en-US", "ko-KR")) : "—";
       const labels = () => ({0:uiText("Once", "한 번"), 3600:uiText("Hourly", "매시간"), 86400:uiText("Daily", "매일"), 604800:uiText("Weekly", "매주")});
       let approved = "", current = null, busy = false, seq = 0;
+      let statusFailed = false;
+      function showStatusFailure() {
+        get("summary").textContent = uiText("Unable to check local status. Refresh to retry.", "로컬 상태를 확인하지 못했습니다. 새로고침하세요.");
+      }
       const live = () => ["active", "pending", "stopping", "expired"].includes(current?.mode);
       function paint(data) {
         current = data;
+        statusFailed = false;
+        renderStatus(data);
+      }
+      function renderStatus(data) {
         const stopped = data.mode === "stopping";
         const scheduled = data.mode === "active" && data.cadence;
         const text = {active: scheduled ? labels()[data.cadence] : uiText("Sent once", "1회 전송 완료"), pending:uiText("Unconfirmed", "미확인"),
@@ -17,7 +25,8 @@
         const line = {active: scheduled && data.due && data.due < data.expires ? uiText("Next report ", "다음 보고서 ") + when(data.due) : uiText("No more reports scheduled.", "예정된 보고서가 없습니다."),
           pending:uiText("Check the receipt or withdraw before trying again.", "다시 시도하기 전에 수신 여부를 확인하거나 철회하세요."), stopping:uiText("Remote removal unconfirmed. Retry withdrawal.", "원격 삭제 미확인. 철회를 다시 시도하세요."),
           expired:uiText("Approval expired. No more reports will be sent.", "동의가 만료되어 더 이상 전송하지 않습니다."), stopped:uiText("No active sharing for this workspace. Preview again to start a new approval.", "공유 중이 아닙니다. 새로 동의하려면 다시 미리 보세요.")};
-        get("summary").textContent = data.issue || line[data.mode] || uiText("No reports are sent without your approval.", "동의 없이 보고서를 전송하지 않습니다.");
+        if (statusFailed) showStatusFailure();
+        else get("summary").textContent = data.issue || line[data.mode] || uiText("No reports are sent without your approval.", "동의 없이 보고서를 전송하지 않습니다.");
         get("to").textContent = data.destination;
         get("source").textContent = uiText("Source · ", "출처 · ") + data.source;
         get("live").hidden = !live();
@@ -71,7 +80,7 @@
             for (const [field,label] of Object.entries(names)) {
               const tile = document.createElement("span");
               tile.textContent = label;
-              tile.appendChild(document.createElement("strong")).textContent = data.counts[field].toLocaleString();
+              tile.appendChild(document.createElement("strong")).textContent = data.counts[field].toLocaleString(uiText("en-US", "ko-KR"));
               get("metrics").appendChild(tile);
             }
             if (action === "review") {
@@ -153,7 +162,7 @@
           for (const e of res.events) {
             const row = list.appendChild(document.createElement("div"));
             row.appendChild(document.createElement("strong")).textContent = names[e.event] || uiText("Sharing event", "공유 이벤트");
-            row.appendChild(document.createElement("div")).textContent = [new Date(e.at).toLocaleString(),
+            row.appendChild(document.createElement("div")).textContent = [new Date(e.at).toLocaleString(uiText("en-US", "ko-KR")),
               labels()[e.cadence], e.days ? duration(e.days) : ""].filter(Boolean).join(" · ");
             if (e.revision) {
               const button = row.appendChild(document.createElement("button"));
@@ -196,9 +205,17 @@
             paint(state);
             get("banner").hidden = false;
           }
-        } catch (_) { get("summary").textContent = uiText("Unable to check local status. Refresh to retry.", "로컬 상태를 확인하지 못했습니다. 새로고침하세요."); }
+        } catch (_) {
+          if (epoch !== seq) return;
+          statusFailed = true;
+          if (current) renderStatus(current);
+          else showStatusFailure();
+        }
       }
       refresh();
-      document.addEventListener("workbench-language", () => { if (current) paint(current); });
+      document.addEventListener("workbench-language", () => {
+        if (current) renderStatus(current);
+        else if (statusFailed) showStatusFailure();
+      });
       setInterval(refresh, 30000);
     }

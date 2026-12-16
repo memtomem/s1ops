@@ -266,12 +266,14 @@
                     <span class="badge ${ aboveFloor ? 'badge-warn' : 'badge-ok' }">
                       ${ aboveFloor ? uiText("Miscalibrated ({0})", "보정 오차 큼 ({0})", esc(g.direction || 'over-confident')) : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
                     </span>
+                    <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 확신과 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
                   </div>
                   <div>
                     <div class="sub">${uiText("Calibrated ECE / Brier / LogLoss", "보정 후 ECE / Brier / LogLoss")}</div>
                     <div class="kpi">${aft ? aft.ece_mass.toFixed(4) : uiText("N/A", "해당 없음")} <span class="sub">/ Brier ${aft ? aft.brier.toFixed(4) : uiText("N/A", "해당 없음")} / LogLoss ${aft ? aft.log_loss.toFixed(4) : uiText("N/A", "해당 없음")}</span></div>
                     <span class="sub">${g.fit ? uiText("Fit: {0} (NLL {1} → {2})", "보정 {0} (NLL {1} → {2})", esc(g.fit.method), g.fit.nll_before.toFixed(3), g.fit.nll_after.toFixed(3)) : uiText("No fit applied", "보정 미적용")}</span>
                     ${fitVerdictHtml(g)}
+                    <div class="sub kpi-gloss">${uiText("Brier and LogLoss score the probabilities themselves. Lower is better for all three.", "Brier와 LogLoss는 확률 자체의 점수입니다. 셋 모두 낮을수록 좋습니다.")}</div>
                   </div>
                   <div>
                     <div class="sub">${uiText("Tie-Mass / Rounding Detector", "동점 및 반올림 탐지")}</div>

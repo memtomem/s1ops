@@ -109,9 +109,13 @@
         ev.preventDefault();
         openShortcuts();
       } else if (act === "filter") {
-        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(b => b.getClientRects().length);
+        // A filter in a closed disclosure (the overview's status table) counts: the key opens it.
+        const shown = b => b.getClientRects().length || (b.closest("details:not([open])") && b.closest("details").getClientRects().length);
+        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(shown);
         if (!box) return;
         ev.preventDefault();
+        const closed = box.closest("details:not([open])");
+        if (closed) closed.open = true;
         box.focus();
       } else {
         const names = viewNames();

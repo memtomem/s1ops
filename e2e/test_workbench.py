@@ -539,6 +539,7 @@ def test_checked_report_switches_language_without_rechecking(page, workbench):
     page.on("request", lambda req: requests.append(req.url) if "/api/lint" in req.url else None)
     page.goto(workbench + "/?lang=en")
     _settled(page, CONTAINER["overview"])
+    page.locator("#overview-status-details > summary").click()
     page.locator('[data-act="ov-check"][data-row="lint"]').click()
     report = page.locator("#overview-status")
     report.filter(has_text="unsuppressed findings").wait_for()

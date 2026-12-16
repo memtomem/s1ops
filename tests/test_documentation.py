@@ -46,3 +46,30 @@ def test_documentation_navigation():
                 headings = re.findall(r"^#{1,6} +(.+)$", target.read_text(encoding="utf-8"), re.M)
                 anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                 assert fragment in anchors, (page, link)
+
+
+def test_the_readme_example_gives_the_numbers_the_guides_state(tmp_path, monkeypatch):
+    """The first-analysis snippet is copied into the Workbench page, and README.md and
+    docs/WORKBENCH.md quote its counts: run it and hold the three together."""
+    import json
+    import subprocess
+    import sys
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    snippet = readme.split("python - <<'PY'\n", 1)[1].split("PY\n```", 1)[0]
+    page = (ROOT / "web/page/js/table-kit.js").read_text(encoding="utf-8")
+    assert json.dumps("python - <<'PY'\n" + snippet + "PY", ensure_ascii=False) in page
+
+    env = {"PYTHONPATH": str(ROOT / "src"), "PATH": ""}
+    out = subprocess.run([sys.executable, "-c", snippet], cwd=tmp_path, env=env, capture_output=True, text=True, check=True)
+    assert "inserted=300" in out.stdout
+    rows = [json.loads(line) for line in (tmp_path / "s1-data/refunds/records.jsonl").read_text().splitlines()]
+    correct = sum((row["p"] >= 0.5) == row["label"] for row in rows)
+    assert (len(rows), correct) == (300, 226) and "**75.3%**" in readme
+
+    guide = (ROOT / "docs/WORKBENCH.md").read_text(encoding="utf-8")
+    for lo, hi in [(0.5, 0.5), (0.3, 0.7), (0.2, 0.8), (0.1, 0.9)]:
+        automatic = [row for row in rows if not lo <= row["p"] < hi]
+        wrong = sum((row["p"] >= hi) != row["label"] for row in automatic)
+        assert f"| {lo:.2f} and {hi:.2f} | {len(automatic)} | {len(rows) - len(automatic)} | {wrong} |" in guide
+    assert "from 74 to 13" in readme

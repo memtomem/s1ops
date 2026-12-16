@@ -630,3 +630,24 @@ def test_a_shortcut_is_the_workbenchs_only_outside_a_box_and_a_dialog() -> None:
     ]
     got = _js("[" + ", ".join(f"shortcutFor({args})" for args, _ in cases) + "]")
     assert got == [want for _, want in cases]
+
+
+@needs_node
+def test_a_first_workspace_is_pointed_at_two_views_and_its_other_files_are_optional(tmp_path: Path) -> None:
+    ws = generate_workspace(tmp_path / "ws")
+    for name in ws:
+        if name != "records":
+            Path(ws[name]).unlink()
+    data = TestClient(create_app(tmp_path / "ws")).get("/api/overview").json()
+    guide = _js(f"overviewGuide({json.dumps(data)})")
+    assert guide.count('data-act="ov-open"') == 2
+    assert 'data-view="calib"' in guide and 'data-view="policy"' in guide
+    html = _js(f"renderOverview({json.dumps(data)})")
+    rows = dict(re.findall(r'<td class="mono">([\w.]+)</td>\s*<td>(.*?)</td>', html, re.S))
+    assert rows["fits.json"] == '<span class="badge badge-none">missing (optional)</span>'
+    assert "optional not added" in html and "badge-warn" not in html
+    # Unlabeled records get the label guidance instead; a complete workspace gets neither card.
+    unlabeled = {**data, "groups": [{**g, "labeled": 0} for g in data["groups"]]}
+    assert "first-look" not in _js(f"overviewGuide({json.dumps(unlabeled)})")
+    full = TestClient(create_app(generate_workspace(tmp_path / "full") and tmp_path / "full")).get("/api/overview").json()
+    assert "first-look" not in _js(f"overviewGuide({json.dumps(full)})")

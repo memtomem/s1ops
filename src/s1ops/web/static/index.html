@@ -3149,7 +3149,7 @@
       const fileRows = keys.map(k => `
             <tr>
               <td class="mono">${isMissing(k) ? info[k].file : esc(String(files[k]).split(/[\\/]/).pop())}</td>
-              <td>${isMissing(k) ? `<span class="badge badge-warn">${uiText("missing", "누락")}</span>` : `<span class="badge badge-ok">${uiText("present", "있음")}</span>`}</td>
+              <td>${isMissing(k) ? (k === "records" ? `<span class="badge badge-warn">${uiText("missing", "누락")}</span>` : `<span class="badge badge-none">${uiText("missing (optional)", "없음 (선택)")}</span>`) : `<span class="badge badge-ok">${uiText("present", "있음")}</span>`}</td>
               <td class="sub">${info[k].views}</td>
               <td class="sub">${isMissing(k) ? `<code>${info[k].producer}</code>` : ''}</td>
             </tr>`).join("");
@@ -3160,7 +3160,7 @@
           <div class="card"><div class="sub">${uiText("Groups (question · model · primitive)", "그룹 (질문 · 모델 · 방식)")}</div><div class="kpi">${Number(data.n_groups)}</div>
             <div class="sub">${uiText("metrics are never pooled across groups", "그룹별로 따로 계산합니다")}</div></div>
           <div class="card"><div class="sub">${uiText("Workspace files", "작업 공간 파일")}</div><div class="kpi">${keys.length - absent.length} / ${keys.length}</div>
-            <div class="sub">${absent.length ? uiText("{0} missing; the views they feed show what is absent", "{0}개 누락. 관련 화면에서 확인하세요", absent.length) : uiText("all present", "모두 있음")}</div></div>
+            <div class="sub">${absent.includes("records") ? uiText("{0} missing; the views they feed show what is absent", "{0}개 누락. 관련 화면에서 확인하세요", absent.length) : absent.length ? uiText("{0} optional not added; each feeds one view", "선택 파일 {0}개 없음. 파일마다 화면 하나에 쓰입니다", absent.length) : uiText("all present", "모두 있음")}</div></div>
         </div>
         <div class="card">
           <h3>${uiText("Groups", "그룹")}</h3>
@@ -3250,8 +3250,26 @@
         ${noRecords}<p class="sub">${uiText("Collect predictions without a model call or API key, then open the sample in its own workspace.", "모델 호출이나 API 키 없이 예측을 수집하고 별도 작업 공간에서 예제를 여세요.")}</p>
         ${connectSdkHtml()}</div>` + steps;
       if (data.files && data.files.fits && data.files.policy) return steps;
-      return recordHealthHtml(data) + `<div class="card next-steps">${connectSdkHtml()}
+      return recordHealthHtml(data) + firstLookHtml(data) + `<div class="card next-steps">${connectSdkHtml()}
         <details><summary>${uiText("Advanced CLI steps", "고급 CLI 사용법")}</summary>${steps}</details></div>`;
+    }
+
+    // The two views a workspace with labeled records and no fit or policy yet can already use, said
+    // first: the status table and the file list below name seven more views and eight more files,
+    // none of which a first analysis needs. Static text only.
+    function firstLookHtml(data) {
+      if (!(data.groups || []).some(g => g.labeled)) return "";
+      const steps = [
+        ["calib", uiText("Calibration", "신뢰도 보정"), uiText("Does the model's confidence match how often it is right? ECE is the average gap between the two, so lower is better.", "모델의 확신이 실제로 맞힌 비율과 맞는지 봅니다. ECE는 둘의 평균 차이라서 낮을수록 좋습니다.")],
+        ["policy", uiText("Simulator", "자동 분류 시뮬레이터"), uiText("Choose the confidence range to send to System 2 and watch wrong answers, reviews and cost change.", "System 2로 넘길 확신 범위를 고르고 오류, 검토 건수와 비용이 어떻게 바뀌는지 봅니다.")],
+      ];
+      return `<div class="card next-steps first-look">
+        <h3>${uiText("Start with these two views", "처음이라면 이 두 화면부터")}</h3>
+        <p class="sub">${uiText("Labeled records are all they need. Every other view, check and file below is optional.", "정답이 있는 기록만 있으면 됩니다. 아래의 다른 화면, 검사와 파일은 모두 선택 사항입니다.")}</p>
+        <ol>${steps.map(([view, title, hint]) => `
+          <li><button type="button" class="tool" data-act="ov-open" data-from="demo" data-view="${view}">${title}</button>
+            <span class="sub">${hint}</span></li>`).join("")}</ol>
+      </div>`;
     }
 
     function demoStepsHtml() {

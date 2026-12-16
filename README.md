@@ -61,6 +61,8 @@ run `docker build -t s1ops-community:0.22.0 .`.
 
 Run these steps in the same terminal in a fresh directory on macOS or Linux.
 Python 3.11+ is enough to collect decisions. Start Docker for step 3.
+On Windows, use a WSL2 terminal: `sync_records` needs a POSIX filesystem. Without Docker you can still
+run the browser demo and steps 1 and 2; the Workbench and the `s1` commands are in the image only.
 
 **1. Install the Python SDK from PyPI.**
 

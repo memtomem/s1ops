@@ -11,13 +11,15 @@ when to trust a prediction and when to ask System 2 for a second look.
 
 1. [Understand the two roles](CONCEPTS.md#system-1-and-system-2) using a refund request.
 2. [Compare two routing policies](WORKBENCH.md#compare-two-routing-policies) in the browser with no setup.
-3. [Install the SDK and analyze 40 predictions in Docker](../README.md#from-sdk-to-first-analysis).
+3. [Install the SDK and analyze 300 predictions in Docker](../README.md#from-sdk-to-first-analysis).
 4. [Fit and evaluate a policy](CLI.md) on separate calibration and evaluation records.
 5. [Handle the gate result in your application](PYTHON.md#handle-an-escalation).
 
 ## Work with your own data
 
 [Import CSV or JSONL, monitor live quality and export reports](MONITOR.md)
+
+[내 데이터 넣기 (Korean): turn your own model's answers into records](YOUR_DATA_KO.md)
 
 [Accumulate SDK records and review optional sharing](SHARING.md) · [Authenticated Docker bridge](WORKBENCH.md#authenticated-docker-bridge)
 

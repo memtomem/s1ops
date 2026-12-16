@@ -266,3 +266,14 @@ def test_the_page_shows_the_container_command_when_one_is_served(ws) -> None:
     assert '<code id="policy-command">docker run &lt;img src=x&gt; sh -c' in html and "runs in a container" in html
     assert "<img" not in html and html.count('id="policy-command"') == 1
     assert "runs in a container" not in _view(d)["html"]
+
+
+@pytest.mark.parametrize("ch", ["\n", "\r", "\x1b", "\x03", "\x7f", "\x9b", "\u202e"])
+def test_no_command_is_served_when_it_would_hold_a_control_character(ch) -> None:
+    from s1ops.web import app
+
+    kw = dict(band=(0.2, 0.8), use_calib=False, error_budget=0.05, cost_s1=1.0, cost_sys2=10.0)
+    assert app.tune_command("/w", "/w/r.jsonl", ("q-1", f"a{ch}b", "noul"), **kw) is None
+    assert app.tune_command(f"/w{ch}", f"/w{ch}/r.jsonl", ("q-1", "m", "noul"), **kw) is None
+    assert app.tune_command("/w", "/w/r.jsonl", ("q-1", "모델 v1", "noul"), **kw) is not None
+

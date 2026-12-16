@@ -225,12 +225,37 @@ def test_a_container_command_wraps_the_served_command_whole(monkeypatch) -> None
     assert app.container_tune_command(inner, "/data/s1-demo") is not None
 
 
-def test_a_workspace_outside_the_guides_mount_point_gets_no_container_command(monkeypatch, tmp_path) -> None:
+def test_a_workspace_outside_the_guides_mount_point_gets_no_container_command(monkeypatch) -> None:
     from s1ops.web import app
 
     monkeypatch.setattr(app, "_in_container", lambda: True)
     assert app.container_tune_command("cd /srv && s1 policy tune r -o p", "/srv") is None
     assert app.container_tune_command("cd /database && s1 policy tune r -o p", "/database") is None
+
+
+def test_no_container_command_outside_a_container_even_at_the_mount_point(monkeypatch) -> None:
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: False)
+    assert app.container_tune_command("cd /data && s1 policy tune r -o p", "/data") is None
+
+
+def test_a_records_file_outside_the_mount_point_gets_no_container_command(monkeypatch) -> None:
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    inner = "cd /data && s1 policy tune /inputs/r.jsonl -o p"
+    assert app.container_tune_command(inner, "/data", "/inputs/r.jsonl") is None
+    assert app.container_tune_command("cd /data && s1 policy tune r.jsonl -o p", "/data", "/data/r.jsonl") is not None
+
+
+@pytest.mark.parametrize("ch", ["\n", "\r", "\x1b", "\x03", "\x7f", "\x9b", "\u202e"])
+def test_a_command_with_a_control_character_gets_no_container_command(monkeypatch, ch) -> None:
+    # Quoting keeps the character from the shell, not from the terminal the line is pasted into.
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    assert app.container_tune_command(f"cd /data && s1 policy tune r '--model=a{ch}b' -o p", "/data") is None
 
 
 @needs_node

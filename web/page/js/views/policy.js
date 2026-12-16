@@ -447,8 +447,8 @@
       const wrapped = typeof d.display.container_command === "string" ? d.display.container_command : "";
       const cmd = wrapped || plain;
       const where = wrapped
-        ? uiText("This Workbench runs in a container, so the line starts the image again with your folder writable. Run it on your computer, in a POSIX shell, from the folder you mounted at /data. It writes its own file there, not policy.json.", "이 Workbench는 컨테이너에서 실행 중이라, 내 폴더를 쓰기 가능하게 연결해 이미지를 한 번 더 실행하는 명령입니다. 내 컴퓨터의 POSIX 셸에서, /data에 연결한 폴더로 이동해 실행하세요. policy.json과 별도 파일에 저장합니다.")
-        : uiText("It runs in a POSIX shell from the workspace and writes its own file there, not policy.json.", "작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다.");
+        ? uiText("This Workbench runs in a container, so the line starts the image again with your folder writable. Run it on your computer, in a POSIX shell, from the folder you mounted at /data. It writes its own file in the workspace, not policy.json.", "이 Workbench는 컨테이너에서 실행 중이므로, 아래 명령은 내 폴더를 쓰기 가능하게 연결해 이미지를 한 번 더 실행합니다. 내 컴퓨터의 POSIX 셸에서 /data에 연결한 폴더로 이동해 실행하세요. 작업 공간에 policy.json과 별도 파일로 저장합니다.")
+        : uiText("It runs in a POSIX shell from the workspace and writes its own file there, not policy.json. Under Docker, run it in the image with the workspace mounted without :ro.", "작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다. Docker에서는 작업 공간을 :ro 없이 연결한 이미지 안에서 실행하세요.");
       const what = d.band_supported ? uiText("the active band", "선택 구간") : uiText("the error-budget threshold", "허용 오류율 기준");
       return `
             <h3 class="section-head">${uiText("Reproduce with the CLI", "CLI로 재현")}</h3>

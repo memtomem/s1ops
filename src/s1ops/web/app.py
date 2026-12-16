@@ -155,14 +155,23 @@ def _in_container() -> bool:
     return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
 
 
-def container_tune_command(command: str, workspace: str | Path) -> str | None:
+def _under_mount(path: str | Path) -> bool:
+    return os.path.commonpath([os.path.abspath(path), CONTAINER_MOUNT]) == CONTAINER_MOUNT
+
+
+def container_tune_command(command: str, workspace: str | Path, records: str | Path | None = None) -> str | None:
     """`command` (a `tune_command`) as one `docker run` line for the host's POSIX shell, for a server
-    that runs in a container with its workspace at or under `/data`, where the guides mount it;
-    `None` anywhere else, since the host folder of another mount point cannot be named. The line is
-    run from the host folder mounted at `/data`, mounts it writable (the command writes a policy
-    file) with no network, and names this version's public image."""
-    ws = os.path.abspath(workspace)
-    if not _in_container() or os.path.commonpath([ws, CONTAINER_MOUNT]) != CONTAINER_MOUNT:
+    that runs in a container with its workspace, and its records file when one is named, at or under
+    `/data`, where the guides mount it; `None` anywhere else, since the host folder of another mount
+    point cannot be named. Also `None` for a command holding a control character (a model name may):
+    quoting keeps one from the shell that parses the line, not from the terminal it is pasted into.
+    The line is run from the host folder mounted at `/data`, mounts it writable (the command writes
+    a policy file) with no network, and names this version's public image."""
+    if not _in_container() or not _under_mount(workspace):
+        return None
+    if records is not None and not _under_mount(records):
+        return None
+    if any(not ch.isprintable() for ch in command):
         return None
     return (
         'docker run --rm --network none --user "$(id -u):$(id -g)" '
@@ -717,7 +726,7 @@ def create_app(
         }
         # The same command as one line for the host's shell, when this server runs in a container
         # (null otherwise): `s1` is not installed outside the image.
-        out["display"]["container_command"] = container_tune_command(out["display"]["tune_command"], base)
+        out["display"]["container_command"] = container_tune_command(out["display"]["tune_command"], base, rec_file)
         current = None
         if policies is not None:
             entry = next((e for e in policies if (e.question_id, e.model_served, e.primitive) == chosen_grp.key), None)

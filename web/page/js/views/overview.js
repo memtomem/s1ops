@@ -304,6 +304,11 @@
       }).join("") + "</ul>";
     }
 
+    // The per-view table starts closed: before any check it is nine rows of "Not checked".
+    function statusOpenAttr(rows) {
+      return rows.some(r => ["checking", "counted", "nodata", "error", "groups_error"].includes(r.state)) ? " open" : "";
+    }
+
     function overviewStatusHtml(t, tstate) {
       return `
         <section class="card check-panel" aria-labelledby="check-title">
@@ -313,13 +318,13 @@
             <div id="overview-progress">${overviewProgress(t.rows)}</div>
             <div class="sub" id="overview-status-line">${esc(overviewStateLine(t.rows))}</div>
           </div>
-          <h3>${uiText("Needs attention", "주의 필요")}</h3><div id="overview-issues">${overviewIssues(t.rows)}</div>
+          <h3>${uiText("Issues found", "발견된 문제")}</h3><div id="overview-issues">${overviewIssues(t.rows)}</div>
         </section>
-        <div class="card">
-          <h3>${uiText("Status of each view", "화면별 상태")}</h3>
+        <details class="card status-details" id="overview-status-details"${statusOpenAttr(t.rows)}>
+          <summary><h3>${uiText("Status of each view", "화면별 상태")}</h3> <span class="sub">${uiText("{0} views, each with its own Check", "화면 {0}개, 하나씩 검사할 수 있습니다", t.rows.length)}</span></summary>
           <div class="sub">${uiText("Each item counts once under its most severe status. Check all skips calibration above {0} labeled groups.", "각 항목은 가장 높은 심각도로 한 번만 집계합니다. 정답이 있는 그룹이 {0}개를 넘으면 전체 검사에서 신뢰도 보정을 건너뜁니다.", auditListLimit())}</div>
           ${tableHtml(t.spec, t.rows, tstate)}
-        </div>`;
+        </details>`;
     }
 
     function overviewTables() {

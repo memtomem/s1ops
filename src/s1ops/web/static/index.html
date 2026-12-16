@@ -1077,6 +1077,11 @@
     /* The overview's Next steps card: the main path's missing steps, each with its command. */
     .next-steps { border-left: 3px solid var(--accent); }
     .next-steps summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+    /* The overview's per-view status table: closed until a check has run. */
+    .status-details > summary { cursor: pointer; }
+    .status-details > summary h3 { display: inline; margin: 0; }
+    .status-details[open] > summary { margin-bottom: 8px; }
+    .kpi-gloss { margin-top: 6px; }
     .sdk-guide code.next-cmd { white-space: pre-wrap; margin-bottom: 6px; }
     .next-steps .table-scroll { margin: 12px 0; }
     .next-steps ol { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 12px; }
@@ -3611,6 +3616,11 @@
       }).join("") + "</ul>";
     }
 
+    // The per-view table starts closed: before any check it is nine rows of "Not checked".
+    function statusOpenAttr(rows) {
+      return rows.some(r => ["checking", "counted", "nodata", "error", "groups_error"].includes(r.state)) ? " open" : "";
+    }
+
     function overviewStatusHtml(t, tstate) {
       return `
         <section class="card check-panel" aria-labelledby="check-title">
@@ -3620,13 +3630,13 @@
             <div id="overview-progress">${overviewProgress(t.rows)}</div>
             <div class="sub" id="overview-status-line">${esc(overviewStateLine(t.rows))}</div>
           </div>
-          <h3>${uiText("Needs attention", "주의 필요")}</h3><div id="overview-issues">${overviewIssues(t.rows)}</div>
+          <h3>${uiText("Issues found", "발견된 문제")}</h3><div id="overview-issues">${overviewIssues(t.rows)}</div>
         </section>
-        <div class="card">
-          <h3>${uiText("Status of each view", "화면별 상태")}</h3>
+        <details class="card status-details" id="overview-status-details"${statusOpenAttr(t.rows)}>
+          <summary><h3>${uiText("Status of each view", "화면별 상태")}</h3> <span class="sub">${uiText("{0} views, each with its own Check", "화면 {0}개, 하나씩 검사할 수 있습니다", t.rows.length)}</span></summary>
           <div class="sub">${uiText("Each item counts once under its most severe status. Check all skips calibration above {0} labeled groups.", "각 항목은 가장 높은 심각도로 한 번만 집계합니다. 정답이 있는 그룹이 {0}개를 넘으면 전체 검사에서 신뢰도 보정을 건너뜁니다.", auditListLimit())}</div>
           ${tableHtml(t.spec, t.rows, tstate)}
-        </div>`;
+        </details>`;
     }
 
     function overviewTables() {
@@ -3933,12 +3943,14 @@
                     <span class="badge ${ aboveFloor ? 'badge-warn' : 'badge-ok' }">
                       ${ aboveFloor ? uiText("Miscalibrated ({0})", "보정 오차 큼 ({0})", esc(g.direction || 'over-confident')) : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
                     </span>
+                    <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 확신과 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
                   </div>
                   <div>
                     <div class="sub">${uiText("Calibrated ECE / Brier / LogLoss", "보정 후 ECE / Brier / LogLoss")}</div>
                     <div class="kpi">${aft ? aft.ece_mass.toFixed(4) : uiText("N/A", "해당 없음")} <span class="sub">/ Brier ${aft ? aft.brier.toFixed(4) : uiText("N/A", "해당 없음")} / LogLoss ${aft ? aft.log_loss.toFixed(4) : uiText("N/A", "해당 없음")}</span></div>
                     <span class="sub">${g.fit ? uiText("Fit: {0} (NLL {1} → {2})", "보정 {0} (NLL {1} → {2})", esc(g.fit.method), g.fit.nll_before.toFixed(3), g.fit.nll_after.toFixed(3)) : uiText("No fit applied", "보정 미적용")}</span>
                     ${fitVerdictHtml(g)}
+                    <div class="sub kpi-gloss">${uiText("Brier and LogLoss score the probabilities themselves. Lower is better for all three.", "Brier와 LogLoss는 확률 자체의 점수입니다. 셋 모두 낮을수록 좋습니다.")}</div>
                   </div>
                   <div>
                     <div class="sub">${uiText("Tie-Mass / Rounding Detector", "동점 및 반올림 탐지")}</div>
@@ -7337,9 +7349,13 @@
         ev.preventDefault();
         openShortcuts();
       } else if (act === "filter") {
-        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(b => b.getClientRects().length);
+        // A filter in a closed disclosure (the overview's status table) counts: the key opens it.
+        const shown = b => b.getClientRects().length || (b.closest("details:not([open])") && b.closest("details").getClientRects().length);
+        const box = Array.from(document.querySelectorAll(".tab-pane.active input.tk-filter")).find(shown);
         if (!box) return;
         ev.preventDefault();
+        const closed = box.closest("details:not([open])");
+        if (closed) closed.open = true;
         box.focus();
       } else {
         const names = viewNames();

@@ -1,5 +1,14 @@
 # Community changelog
 
+## 0.23.0
+
+- A first workspace with labeled records opens on **Start with these two views**: Calibration and the Simulator. Optional files read as optional, and the status of each view stays folded until a check runs.
+- In the Docker Workbench, the Simulator's **Reproduce with the CLI** gives one `docker run` line to paste in the host folder mounted at `/data`. No command holding a control character is offered.
+- `s1 web` says when a workspace has no records and when it listens only on loopback inside a container. The Calibration figures say what ECE, the noise floor, Brier and LogLoss measure.
+- New Korean guides for [getting started](docs/GETTING_STARTED_KO.md) and [your own data](docs/YOUR_DATA_KO.md), with a CSV import example (`examples/from_csv.py`). The README's first example now has 300 records whose confidence varies.
+
+처음 여는 작업 공간에서 먼저 볼 두 화면을 안내하고, Docker Workbench의 시뮬레이터가 호스트에서 그대로 실행할 수 있는 명령을 제공합니다. [한국어 시작 가이드](docs/GETTING_STARTED_KO.md) · [내 데이터로 시작하기](docs/YOUR_DATA_KO.md)
+
 ## 0.22.0
 
 - Connect SDK or file data in the authenticated Live Workbench, compare adjacent ingestion periods and explore confidence bands in English or Korean.

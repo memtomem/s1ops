@@ -9,13 +9,13 @@ remain separate. This mode has no sharing service or external provider.
 
 ## Start locally
 
-Use the matching 0.22.0 checkout, an activated Python 3.11+ virtual environment
+Use the matching 0.23.0 checkout, an activated Python 3.11+ virtual environment
 and Docker on a trusted local machine. Run these commands from the checkout
 on macOS or Linux. The SDK works independently of Docker.
 
 ```bash
 python -m pip install .
-docker build -t s1ops-community:0.22.0 .
+docker build -t s1ops-community:0.23.0 .
 store_dir="$HOME/s1ops-local/monitor"
 mkdir -p -m 700 "$store_dir"
 secrets_dir=$(mktemp -d)
@@ -23,7 +23,7 @@ secrets_dir=$(mktemp -d)
 echo "Password file at $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  s1ops-community:0.22.0 s1 web --monitor --workspace /data \
+  s1ops-community:0.23.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -198,7 +198,7 @@ mounted at `/data`. No password file or network access is required.
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$HOME/s1ops-local:/data" s1ops-community:0.22.0 sh -ec '
+  -v "$HOME/s1ops-local:/data" s1ops-community:0.23.0 sh -ec '
     snapshot=$(s1 store backup /data/monitor /data/backups)
     echo "$snapshot"
     s1 store verify "$snapshot"

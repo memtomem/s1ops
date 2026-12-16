@@ -199,3 +199,70 @@ def test_a_refused_clipboard_selects_the_command(clipboard) -> None:
     out = _copy(clipboard)
     assert out["ok"] is False and out["selected"] == ["cd /w && s1 policy tune r.jsonl"]
     assert out["status"] == "Could not copy: the command is selected instead."
+
+
+# ---- the command for a server in a container ----
+
+
+def test_outside_a_container_there_is_no_container_command(ws) -> None:
+    assert _get(TestClient(create_app(Path(ws["records"]).parent)))["display"]["container_command"] is None
+
+
+def test_a_container_command_wraps_the_served_command_whole(monkeypatch) -> None:
+    from s1ops import __version__
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    inner = "cd /data && s1 policy tune records.jsonl '--model=it'\"'\"'s $HOME' -o policy.q.m.json"
+    line = app.container_tune_command(inner, "/data")
+    words = shlex.split(line)
+    # The inner command is one argument of `sh -c`, byte for byte, so the image's shell parses what
+    # the plain command's shell would.
+    assert words[-3:] == ["sh", "-c", inner]
+    assert words[:2] == ["docker", "run"] and f"ghcr.io/memtomem/s1ops-community:{__version__}" in words
+    assert "$PWD:/data" in words and "$(id -u):$(id -g)" in words and "none" in words
+    assert not any(word.endswith(":ro") for word in words)
+    assert app.container_tune_command(inner, "/data/s1-demo") is not None
+
+
+def test_a_workspace_outside_the_guides_mount_point_gets_no_container_command(monkeypatch) -> None:
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    assert app.container_tune_command("cd /srv && s1 policy tune r -o p", "/srv") is None
+    assert app.container_tune_command("cd /database && s1 policy tune r -o p", "/database") is None
+
+
+def test_no_container_command_outside_a_container_even_at_the_mount_point(monkeypatch) -> None:
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: False)
+    assert app.container_tune_command("cd /data && s1 policy tune r -o p", "/data") is None
+
+
+def test_a_records_file_outside_the_mount_point_gets_no_container_command(monkeypatch) -> None:
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    inner = "cd /data && s1 policy tune /inputs/r.jsonl -o p"
+    assert app.container_tune_command(inner, "/data", "/inputs/r.jsonl") is None
+    assert app.container_tune_command("cd /data && s1 policy tune r.jsonl -o p", "/data", "/data/r.jsonl") is not None
+
+
+@pytest.mark.parametrize("ch", ["\n", "\r", "\x1b", "\x03", "\x7f", "\x9b", "\u202e"])
+def test_a_command_with_a_control_character_gets_no_container_command(monkeypatch, ch) -> None:
+    # Quoting keeps the character from the shell, not from the terminal the line is pasted into.
+    from s1ops.web import app
+
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    assert app.container_tune_command(f"cd /data && s1 policy tune r '--model=a{ch}b' -o p", "/data") is None
+
+
+@needs_node
+def test_the_page_shows_the_container_command_when_one_is_served(ws) -> None:
+    d = _get(TestClient(create_app(Path(ws["records"]).parent)))
+    wrapped = {**d, "display": {**d["display"], "container_command": "docker run <img src=x> sh -c 'cd /data && s1'"}}
+    html = _view(wrapped)["html"]
+    assert '<code id="policy-command">docker run &lt;img src=x&gt; sh -c' in html and "runs in a container" in html
+    assert "<img" not in html and html.count('id="policy-command"') == 1
+    assert "runs in a container" not in _view(d)["html"]

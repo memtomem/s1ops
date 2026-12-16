@@ -146,10 +146,14 @@ s1 web --host 0.0.0.0 --workspace s1-demo --records s1-demo/records_categorical.
   --fit s1-demo/fits_categorical.json --policy s1-demo/policy_categorical.json
 ```
 
-A command copied from the Simulator uses paths inside the container. Run it in a
-[CLI shell](CLI.md#cli-walkthrough) with the same workspace mounted at the same path
-and permission to write the output. For temporary synthetic data, use `docker exec -it
-CONTAINER sh` while the demo is running. Those results disappear when the container exits.
+A command copied from the Simulator comes in one of two forms. One that starts with
+`docker run` is for the host: run it from the host folder mounted at `/data`. The image
+serves it from the release after 0.22.0, for a workspace and records file at or under `/data`.
+One that starts with `cd` uses paths inside the container (0.22.0, the temporary demo, or
+another mount point). Run it in a [CLI shell](CLI.md#cli-walkthrough) with the same workspace
+mounted at the same path and permission to write the output. For temporary synthetic data, use
+`docker exec -it CONTAINER sh` while the demo is running. Those results disappear when the
+container exits.
 
 ### Authenticated Docker bridge
 
@@ -280,7 +284,7 @@ For a noul group also: the live System 1 Auto vs System 2 Escalation split, the 
 
 Beside the simulation, the policy the workbench reads (`policy.json`, or `--policy`) for the same `(question_id, model_served, primitive)` group: for a band, its numbers counted as the active band's are, with the change between the two, and a button that sets the sliders to it when they can show it (inside their ranges, on their 0.05 step); a threshold policy's threshold and budget beside the simulator's; nothing compared when the policy routes another distribution than the simulated one (raw against calibrated, or another fit), only named.
 
-A malformed policy file is now an HTTP 400 naming it here too, as in the Drift and Checkpoints views. Under it, the `s1 policy tune` command that writes the simulation as a policy (the active band with `--band` for a noul group, the error-budget threshold for choice and score; the same distribution, budget and costs), with a Copy button: it is written for a POSIX shell, changes into the workspace, names the records file relative to it when it is inside, and writes `policy.<question_id>.<model>.json` there, never `policy.json`; every value is quoted, and `--question=` / `--model=` keep a name that starts with `-` from being read as an option.
+A malformed policy file is now an HTTP 400 naming it here too, as in the Drift and Checkpoints views. Under it, the `s1 policy tune` command that writes the simulation as a policy (the active band with `--band` for a noul group, the error-budget threshold for choice and score; the same distribution, budget and costs), with a Copy button: it is written for a POSIX shell, changes into the workspace, names the records file relative to it when it is inside, and writes `policy.<question_id>.<model>.json` there, never `policy.json`; every value is quoted, and `--question=` / `--model=` keep a name that starts with `-` from being read as an option. When the Workbench itself runs in a container with its workspace and records file at or under `/data`, the command shown is that one wrapped in a `docker run` line for the host (not in 0.22.0, which shows the plain command): run it from the host folder mounted at `/data`. It mounts the folder writable, with no network, and names the public image of the Workbench's version. A command holding a control character, as a model name may, is shown plain only.
 
 The curve and band tables sort, filter and export as CSV or JSON.
 

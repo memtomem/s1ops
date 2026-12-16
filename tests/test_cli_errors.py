@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from s1ops import __version__
+from s1ops import cli as _cli_notes
 from s1ops.cli import main as cli_main
 from s1ops.contracts.schemas import load_policies
 from s1ops.demo import generate_workspace
@@ -507,3 +508,39 @@ def test_the_issue_paths_print_one_line(tmp_path: Path, capsys, path: str) -> No
         expected = f"s1: {tmp_path / 'r.jsonl'}: q\\nextra (m): records were calibrated through different fits ('{FIT_A}', '{FIT_B}'); apply one fit file\n"
     assert cli_main(args) == 1
     assert capsys.readouterr() == ("", expected)
+
+
+# `s1 web`'s first-run notes on stderr: a loopback bind inside a container and a workspace
+# without records start a server that otherwise says nothing about either.
+
+
+def test_loopback_in_a_container_is_noted(tmp_path):
+    (tmp_path / "records.jsonl").write_text("")
+    notes = _cli_notes._web_notes("127.0.0.1", str(tmp_path), None, in_container=True)
+    assert len(notes) == 1 and "--host 0.0.0.0" in notes[0]
+
+
+def test_loopback_outside_a_container_and_any_host_inside_one_are_quiet(tmp_path):
+    (tmp_path / "records.jsonl").write_text("")
+    assert _cli_notes._web_notes("127.0.0.1", str(tmp_path), None, in_container=False) == []
+    assert _cli_notes._web_notes("0.0.0.0", str(tmp_path), None, in_container=True) == []
+
+
+def test_a_workspace_without_records_is_noted(tmp_path):
+    notes = _cli_notes._web_notes("0.0.0.0", str(tmp_path), None, in_container=True)
+    assert len(notes) == 1 and "no records.jsonl in" in notes[0] and str(tmp_path) in notes[0]
+
+
+def test_records_given_by_flag_need_no_records_in_the_workspace(tmp_path):
+    assert _cli_notes._web_notes("0.0.0.0", str(tmp_path), "elsewhere.jsonl", in_container=False) == []
+
+
+def test_the_notes_go_to_stderr_before_serving(tmp_path, monkeypatch, capsys):
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setattr(_cli_notes, "_in_container", lambda: True)
+    assert _cli_notes.main(["web", "--workspace", str(tmp_path), "--host", "127.0.0.1", "--port", "8765"]) == 0
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "--host 0.0.0.0" in err and "no records.jsonl in" in err

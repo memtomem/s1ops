@@ -18,6 +18,18 @@
       if (ctx.keep) ctx.keep(data);
     }
 
+    // A Korean reading of a served audit warning (eval/audit.py), shown after the original, which
+    // keeps its source text: the two sentences the audit writes are matched whole; anything else,
+    // and every warning in English, gets none.
+    function auditWarningGloss(w) {
+      if (uiText.language !== "ko" || typeof w !== "string") return "";
+      let m = /^n=(\d+) is below (\d+)x(\d+) bins: ECE is biased upward and the reliability table is noisy; compare against ece_floor$/.exec(w);
+      if (m) return `n=${m[1]}건은 구간 ${m[3]}개 × ${m[2]}건보다 적습니다. ECE가 높게 나오고 구간 표의 변동이 크니 잡음 기준(ece_floor)과 비교하세요.`;
+      m = /^tie cluster: (\d+)\/(\d+) \(([^)]+)\) answers tied at (\S+)$/.exec(w);
+      if (m) return `동점 묶음: 응답 ${m[2]}건 중 ${m[1]}건(${m[3]})이 ${m[4]}로 같습니다.`;
+      return "";
+    }
+
     // The bins one strategy draws, per side, each with its Wilson interval and success count
     // (`display.reliability_ci`, aligned with the reliability table by position).
     function reliabilitySeries(g, strategy) {
@@ -96,7 +108,7 @@
       series.forEach((s, i) => {
         const base = lanesTop + lane * (i + 1) - 3;
         body += `<line class="axis" x1="${px(ml)}" y1="${px(base)}" x2="${px(W - mr)}" y2="${px(base)}" />`;
-        body += `<text x="${px(ml - 6)}" y="${px(base - 4)}" text-anchor="end">${esc(s.lane)}</text>`;
+        body += `<text x="${px(ml - 6)}" y="${px(base - 4)}" text-anchor="end">${esc(s.lane === "after" ? uiText("after", "보정 후") : uiText("before", "보정 전"))}</text>`;
         body += svgBars(strips[i].map(b => ({x0: b.x0, x1: b.x1, y0: base, y1: base - (lane - 6) * b.n / maxN, tip: b.tip})), s.cls);
       });
       const what = strategy === "width" ? uiText("10 equal-width bins", "동일 너비 10구간") : uiText("10 equal-mass bins", "동일 표본 수 10구간");
@@ -233,7 +245,7 @@
           {name: uiText("y = x (perfectly calibrated)", "y = x (완벽한 보정)"), cls: "ref"},
         ]);
         const boot = g.bootstrap || {};
-        const warnings = (g.warnings || []).map(w => `<div class="warn-row"><span class="badge badge-warn">WARN</span> ${esc(w)}</div>`).join("");
+        const warnings = (g.warnings || []).map(w => `<div class="warn-row"><span class="badge badge-warn">WARN</span> ${esc(w)}${auditWarningGloss(w) ? ` <span class="sub">${esc(auditWarningGloss(w))}</span>` : ""}</div>`).join("");
         const binNote = strategy === "width" ? uiText("Equal-width bins (empty bins are not drawn).", "동일 너비 구간입니다. 빈 구간은 생략합니다.") : uiText("Equal-mass bins (each a tenth of the records; a bin's range is its lowest to highest score; bins of one tied score share one count bar).", "기록을 같은 수로 10등분합니다. 각 구간은 최저점부터 최고점까지이며 점수가 같은 구간은 하나의 막대로 표시합니다.");
         return `
           <div class="card">

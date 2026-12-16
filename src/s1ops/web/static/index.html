@@ -2796,6 +2796,8 @@
     function cellText(c, r) {
       const v = r[c.key];
       if (c.labels && Object.hasOwn(c.labels, v)) return uiText(String(v), c.labels[v]);
+      if (c.labels && typeof v === "string" && v.includes(", ") && v.split(", ").every(k => Object.hasOwn(c.labels, k)))
+        return uiText(v, v.split(", ").map(k => c.labels[k]).join(", "));
       const digits = c.digitsKey ? r[c.digitsKey] : c.digits;
       if (c.kind === "num") return fmtNum(v, digits);
       if (c.kind === "p") return pText(v);
@@ -3141,7 +3143,7 @@
               <td class="mono">${esc(g.model_served)}</td>
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
-              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit</code></span>`}</td>
+              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit &lt;held-out records&gt; -o fits.json</code></span>`}</td>
               <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
@@ -3241,8 +3243,11 @@
     function overviewGuide(data) {
       if (data.temporary_demo) return demoStepsHtml();
       const steps = nextStepsHtml(overviewAbsent(data));
+      const noRecords = !data.files || !data.files.records
+        ? `<p>${uiText("No records.jsonl in {0}. Check that this is the folder that holds your records. Under Docker, check the host folder in -v.", "{0}에 records.jsonl이 없습니다. 기록을 저장한 폴더를 열었는지 확인하세요. Docker라면 -v의 호스트 폴더를 확인하세요.", `<code>${esc(data.workspace || "")}</code>`)}</p>`
+        : "";
       if (!data.n_records) return `<div class="card next-steps"><h3>${uiText("Start with local decisions", "로컬 예측으로 시작하기")}</h3>
-        <p class="sub">${uiText("Collect predictions without a model call or API key, then open the sample in its own workspace.", "모델 호출이나 API 키 없이 예측을 수집하고 별도 작업 공간에서 예제를 여세요.")}</p>
+        ${noRecords}<p class="sub">${uiText("Collect predictions without a model call or API key, then open the sample in its own workspace.", "모델 호출이나 API 키 없이 예측을 수집하고 별도 작업 공간에서 예제를 여세요.")}</p>
         ${connectSdkHtml()}</div>` + steps;
       if (data.files && data.files.fits && data.files.policy) return steps;
       return recordHealthHtml(data) + `<div class="card next-steps">${connectSdkHtml()}
@@ -3662,6 +3667,18 @@
       if (ctx.keep) ctx.keep(data);
     }
 
+    // A Korean reading of a served audit warning (eval/audit.py), shown after the original, which
+    // keeps its source text: the two sentences the audit writes are matched whole; anything else,
+    // and every warning in English, gets none.
+    function auditWarningGloss(w) {
+      if (uiText.language !== "ko" || typeof w !== "string") return "";
+      let m = /^n=(\d+) is below (\d+)x(\d+) bins: ECE is biased upward and the reliability table is noisy; compare against ece_floor$/.exec(w);
+      if (m) return `n=${m[1]}건은 구간 ${m[3]}개 × ${m[2]}건보다 적습니다. ECE가 높게 나오고 구간 표의 변동이 크니 잡음 기준(ece_floor)과 비교하세요.`;
+      m = /^tie cluster: (\d+)\/(\d+) \(([^)]+)\) answers tied at (\S+)$/.exec(w);
+      if (m) return `동점 묶음: 응답 ${m[2]}건 중 ${m[1]}건(${m[3]})이 ${m[4]}로 같습니다.`;
+      return "";
+    }
+
     // The bins one strategy draws, per side, each with its Wilson interval and success count
     // (`display.reliability_ci`, aligned with the reliability table by position).
     function reliabilitySeries(g, strategy) {
@@ -3740,7 +3757,7 @@
       series.forEach((s, i) => {
         const base = lanesTop + lane * (i + 1) - 3;
         body += `<line class="axis" x1="${px(ml)}" y1="${px(base)}" x2="${px(W - mr)}" y2="${px(base)}" />`;
-        body += `<text x="${px(ml - 6)}" y="${px(base - 4)}" text-anchor="end">${esc(s.lane)}</text>`;
+        body += `<text x="${px(ml - 6)}" y="${px(base - 4)}" text-anchor="end">${esc(s.lane === "after" ? uiText("after", "보정 후") : uiText("before", "보정 전"))}</text>`;
         body += svgBars(strips[i].map(b => ({x0: b.x0, x1: b.x1, y0: base, y1: base - (lane - 6) * b.n / maxN, tip: b.tip})), s.cls);
       });
       const what = strategy === "width" ? uiText("10 equal-width bins", "동일 너비 10구간") : uiText("10 equal-mass bins", "동일 표본 수 10구간");
@@ -3877,7 +3894,7 @@
           {name: uiText("y = x (perfectly calibrated)", "y = x (완벽한 보정)"), cls: "ref"},
         ]);
         const boot = g.bootstrap || {};
-        const warnings = (g.warnings || []).map(w => `<div class="warn-row"><span class="badge badge-warn">WARN</span> ${esc(w)}</div>`).join("");
+        const warnings = (g.warnings || []).map(w => `<div class="warn-row"><span class="badge badge-warn">WARN</span> ${esc(w)}${auditWarningGloss(w) ? ` <span class="sub">${esc(auditWarningGloss(w))}</span>` : ""}</div>`).join("");
         const binNote = strategy === "width" ? uiText("Equal-width bins (empty bins are not drawn).", "동일 너비 구간입니다. 빈 구간은 생략합니다.") : uiText("Equal-mass bins (each a tenth of the records; a bin's range is its lowest to highest score; bins of one tied score share one count bar).", "기록을 같은 수로 10등분합니다. 각 구간은 최저점부터 최고점까지이며 점수가 같은 구간은 하나의 막대로 표시합니다.");
         return `
           <div class="card">
@@ -4370,7 +4387,7 @@
       const what = d.band_supported ? uiText("the active band", "선택 구간") : uiText("the error-budget threshold", "허용 오류율 기준");
       return `
             <h3 class="section-head">${uiText("Reproduce with the CLI", "CLI로 재현")}</h3>
-            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above. It runs in a POSIX shell from the workspace and writes its own file there, not policy.json.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다. 작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다.", what, esc(d.distribution || "unknown"))}</div>
+            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above. It runs in a POSIX shell from the workspace and writes its own file there, not policy.json. Under Docker, run it in the image with the workspace mounted without :ro.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다. 작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다. Docker에서는 작업 공간을 :ro 없이 연결한 이미지 안에서 실행하세요.", what, esc(d.distribution || "unknown"))}</div>
             <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
             <button type="button" class="tool" data-act="policy-copy-command">${uiText("Copy command", "명령 복사")}</button>
             <span id="policy-command-status" class="sub" role="status"></span>`;

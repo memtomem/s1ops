@@ -121,7 +121,7 @@ starts a writable Live Workbench in a separate terminal. Use **Connect data**
 and [compare periods](MONITOR.md#compare-periods-in-workbench) without exporting a snapshot.
 
 Expand **Connect a local SDK workspace** on the temporary Overview. The commands
-run on your host in the same directory. The last command opens a separate read-only
+run on your host in the same directory. The third command opens a separate read-only
 workspace at `http://127.0.0.1:8775/`. Mount the containing directory so new snapshots
 are visible. Press **Refresh** after each [SDK batch](PYTHON.md#sync-a-batch-and-add-labels-later).
 

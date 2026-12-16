@@ -73,31 +73,35 @@ python -m pip install s1ops==0.22.0
 Starting with 0.20.0, pip installs the SDK only. Both `import s1` and
 `import s1ops` work. Run the `s1` and `s1ops` commands through Docker.
 
-**2. Write 40 synthetic refund predictions and their known labels.**
+**2. Write 300 synthetic refund predictions and their known labels.**
 
 ```bash
 python - <<'PY'
+import random
 from pathlib import Path
 import s1ops as s1
 
 workspace = Path("s1-data/refunds")
 workspace.mkdir(parents=True, exist_ok=True)
 question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+rng = random.Random(6)
 rows = []
-for i in range(40):
-    label = bool(i % 2)
-    prediction = not label if i % 5 == 0 else label
+for i in range(300):
+    confidence = round(0.5 + 0.49 * rng.random() ** 0.35, 2)  # most answers are confident
+    correct = rng.random() < confidence ** 2                # right less often than it claims
+    says_yes = rng.random() < 0.5
     rows.append(s1.build_record(
         dataset="refunds", item_id=f"ticket-{i}", question_id=s1.question_id(question),
         primitive="noul", model_requested="refund-v1", model_served="refund-v1",
-        answer={"p": 0.83 if prediction else 0.17}, label=label, latency_ms=60 + 30 * i,
+        answer={"p": confidence if says_yes else round(1 - confidence, 2)},
+        label=says_yes == correct, latency_ms=60 + i,
     ))
 print(s1.sync_records(workspace / "records.jsonl", rows))
 PY
 ```
 
-The first run inserts 40 decisions. Run it again to confirm the same IDs leave
-all 40 unchanged. In your application, use a stable ID for each decision and
+The first run inserts 300 decisions. Run it again to confirm the same IDs leave
+all 300 unchanged. The seed is fixed, so everyone gets the same records. In your application, use a stable ID for each decision and
 [fill in labels later](https://github.com/memtomem/s1ops/blob/main/docs/PYTHON.md#sync-a-batch-and-add-labels-later)
 when the outcome becomes known.
 
@@ -110,11 +114,11 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
-Open `http://127.0.0.1:8775/`. Under **Decision quality**, check for **40 answered**,
-**0 awaiting labels** and **80.0%** raw accuracy. The example deliberately misses
-8 of 40 predictions. Choose **Calibration** to compare confidence with observed
-accuracy. [Try two confidence thresholds](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#test-the-refund-example)
-to see which cases would reach System 2. After adding new IDs, press **Refresh**. Ctrl+C
+Open `http://127.0.0.1:8775/`. Under **Decision quality**, check for **300 answered**,
+**0 awaiting labels** and **75.3%** raw accuracy. The model reports about 86% confidence
+on average, so **Calibration** marks it **Miscalibrated (over-confident)**.
+[Try three confidence thresholds](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#test-the-refund-example)
+to cut the wrong automatic answers from 74 to 13 by sending more cases to System 2. After adding new IDs, press **Refresh**. Ctrl+C
 stops the server. Your records remain in `s1-data/refunds/records.jsonl`.
 
 ### Monitor a growing dataset

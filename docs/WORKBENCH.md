@@ -248,24 +248,27 @@ With no group chosen and more than six labeled groups, it lists the groups inste
 
 ### Test the refund example
 
-Open the [40-record SDK workspace](../README.md#from-sdk-to-first-analysis).
-In **Calibration**, compare 83% confidence in the predicted answer with 80%
-observed accuracy. Both a yes probability of 0.83 and a yes probability of
-0.17 give the winning answer 83% confidence.
+Open the [300-record SDK workspace](../README.md#from-sdk-to-first-analysis).
+In **Calibration**, the model's confidence in its predicted answer averages
+about 86%, but it is right 75.3% of the time. The gap is larger than chance
+explains at this sample size, so the card says **Miscalibrated (over-confident)**.
+A yes probability of 0.14 is 86% confidence in "no".
 
 In **Threshold & Escalation Simulator**, use raw probabilities and change
-the lower and upper bounds of the escalation band.
+the lower and upper bounds of the escalation band. Answers inside the band
+go to System 2. With both bounds at 0.50 nothing is sent.
 
 | Lower and upper bounds | System 1 answers | Sent to System 2 | Wrong automatic answers |
 | --- | ---: | ---: | ---: |
-| 0.20 and 0.80 | 40 | 0 | 8 |
-| 0.10 and 0.90 | 0 | 40 | 0 |
+| 0.50 and 0.50 | 300 | 0 | 74 |
+| 0.30 and 0.70 | 271 | 29 | 58 |
+| 0.20 and 0.80 | 228 | 72 | 36 |
+| 0.10 and 0.90 | 135 | 165 | 13 |
 
-The wider band sends every ticket to review. It tells you nothing about how
-accurately System 2 will handle them. Every example has the same confidence,
-so no confidence threshold can pick out just the eight mistakes. Use the
-[temporary demo](../README.md#workbench-and-cli-in-docker) to explore a
-wider range of scores.
+Each wider band removes more mistakes and sends more tickets to review. Which
+row is right depends on what a wrong answer and a review cost you; set both
+under the sliders to compare total cost. The table says nothing about how
+accurately System 2 will handle the tickets it receives.
 
 ### Threshold & Escalation Simulator
 

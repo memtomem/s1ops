@@ -37,10 +37,10 @@ With Docker running, start a temporary workspace. Docker pulls the
 public GHCR image for Linux AMD64 or ARM64 automatically. No sign-in is required.
 
 ```bash
-docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.22.0
+docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.23.0
 ```
 
-[What's new in 0.22.0](https://github.com/memtomem/s1ops/blob/main/CHANGELOG.md) · [한국어 설치 및 업그레이드](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#install-0220)
+[What's new in 0.23.0](https://github.com/memtomem/s1ops/blob/main/CHANGELOG.md) · [한국어 설치 및 업그레이드](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#install-0230)
 
 Once the server starts, open `http://127.0.0.1:28765/` on the same computer.
 The container logs show its internal port 8765. If the host port is busy, change 28765 in both the command and the URL.
@@ -49,13 +49,13 @@ synthetic data. Practice answers reset on reload. Press Ctrl+C to stop.
 Keep the port bound to loopback because this demo has no sign-in.
 
 To check the CLI version, run
-`docker run --rm ghcr.io/memtomem/s1ops-community:0.22.0 s1 --version`.
-For offline use, download the [Docker archives and checksums](https://github.com/memtomem/s1ops/releases/tag/v0.22.0).
+`docker run --rm ghcr.io/memtomem/s1ops-community:0.23.0 s1 --version`.
+For offline use, download the [Docker archives and checksums](https://github.com/memtomem/s1ops/releases/tag/v0.23.0).
 
 Some guides use a local image name. After pulling the public image, run
-`docker tag ghcr.io/memtomem/s1ops-community:0.22.0 s1ops-community:0.22.0`
-to follow those commands. To build from the 0.22.0 source checkout instead,
-run `docker build -t s1ops-community:0.22.0 .`.
+`docker tag ghcr.io/memtomem/s1ops-community:0.23.0 s1ops-community:0.23.0`
+to follow those commands. To build from the 0.23.0 source checkout instead,
+run `docker build -t s1ops-community:0.23.0 .`.
 
 ### From SDK to first analysis
 
@@ -69,7 +69,7 @@ run the browser demo and steps 1 and 2; the Workbench and the `s1` commands are 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install s1ops==0.22.0
+python -m pip install s1ops==0.23.0
 ```
 
 Starting with 0.20.0, pip installs the SDK only. Both `import s1` and
@@ -112,7 +112,7 @@ when the outcome becomes known.
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/refunds:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.22.0 \
+  ghcr.io/memtomem/s1ops-community:0.23.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -141,8 +141,8 @@ want the process to read. The CLI creates a new sample and the Workbench reads i
 
 ```bash
 mkdir -p s1-data
-docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-data:/data" ghcr.io/memtomem/s1ops-community:0.22.0 s1 demo s1-demo
-docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:28765:8765 -v "$PWD/s1-data:/data:ro" ghcr.io/memtomem/s1ops-community:0.22.0 s1 web --workspace /data/s1-demo --host 0.0.0.0 --port 8765
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-data:/data" ghcr.io/memtomem/s1ops-community:0.23.0 s1 demo s1-demo
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:28765:8765 -v "$PWD/s1-data:/data:ro" ghcr.io/memtomem/s1ops-community:0.23.0 s1 web --workspace /data/s1-demo --host 0.0.0.0 --port 8765
 ```
 
 Open `http://127.0.0.1:28765/`. The server listens on the container interface. Docker publishes the port only on the

@@ -146,6 +146,30 @@ def _decoded(raw: bytes) -> str:
     return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
 
 
+COMMUNITY_IMAGE = "ghcr.io/memtomem/s1ops-community"
+CONTAINER_MOUNT = "/data"
+
+
+def _in_container() -> bool:
+    """Whether this process runs in a Docker or Podman container (their marker files)."""
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
+def container_tune_command(command: str, workspace: str | Path) -> str | None:
+    """`command` (a `tune_command`) as one `docker run` line for the host's POSIX shell, for a server
+    that runs in a container with its workspace at or under `/data`, where the guides mount it;
+    `None` anywhere else, since the host folder of another mount point cannot be named. The line is
+    run from the host folder mounted at `/data`, mounts it writable (the command writes a policy
+    file) with no network, and names this version's public image."""
+    ws = os.path.abspath(workspace)
+    if not _in_container() or os.path.commonpath([ws, CONTAINER_MOUNT]) != CONTAINER_MOUNT:
+        return None
+    return (
+        'docker run --rm --network none --user "$(id -u):$(id -g)" '
+        f'-v "$PWD:{CONTAINER_MOUNT}" {COMMUNITY_IMAGE}:{__version__} sh -c {shlex.quote(command)}'
+    )
+
+
 def tune_command(
     workspace: str | Path,
     records: str | Path,
@@ -691,6 +715,9 @@ def create_app(
                 ),
             },
         }
+        # The same command as one line for the host's shell, when this server runs in a container
+        # (null otherwise): `s1` is not installed outside the image.
+        out["display"]["container_command"] = container_tune_command(out["display"]["tune_command"], base)
         current = None
         if policies is not None:
             entry = next((e for e in policies if (e.question_id, e.model_served, e.primitive) == chosen_grp.key), None)

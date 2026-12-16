@@ -159,7 +159,7 @@ def _under_mount(path: str | Path) -> bool:
     return os.path.commonpath([os.path.abspath(path), CONTAINER_MOUNT]) == CONTAINER_MOUNT
 
 
-def container_tune_command(command: str, workspace: str | Path, records: str | Path | None = None) -> str | None:
+def container_tune_command(command: str | None, workspace: str | Path, records: str | Path | None = None) -> str | None:
     """`command` (a `tune_command`) as one `docker run` line for the host's POSIX shell, for a server
     that runs in a container with its workspace, and its records file when one is named, at or under
     `/data`, where the guides mount it; `None` anywhere else, since the host folder of another mount
@@ -167,7 +167,7 @@ def container_tune_command(command: str, workspace: str | Path, records: str | P
     quoting keeps one from the shell that parses the line, not from the terminal it is pasted into.
     The line is run from the host folder mounted at `/data`, mounts it writable (the command writes
     a policy file) with no network, and names this version's public image."""
-    if not _in_container() or not _under_mount(workspace):
+    if command is None or not _in_container() or not _under_mount(workspace):
         return None
     if records is not None and not _under_mount(records):
         return None
@@ -189,13 +189,15 @@ def tune_command(
     error_budget: float,
     cost_s1: float,
     cost_sys2: float,
-) -> str:
+) -> str | None:
     """The `s1 policy tune` command, for a POSIX shell, that writes the policy the simulator shows for
     `group`: its band (noul) or its error-budget threshold (choice, score), on the same distribution
     and costs. It runs in the workspace, names the records file relative to it when the file is
     inside, and writes `policy.<question_id>.<model>.json` there, never the workbench's `policy.json`.
     Every value is quoted, so a name the shell would read as syntax stays one argument, and none
-    can be taken for an option."""
+    can be taken for an option. `None` when the command would hold a character that is not printable
+    (a model name, a question id or a path may hold a newline or an escape): quoting keeps one from
+    the shell that parses the line, not from the terminal the line is pasted into."""
     qid, model, _ = group
     ws = os.path.abspath(workspace)
     rec = os.path.abspath(records)
@@ -209,7 +211,8 @@ def tune_command(
     if use_calib:
         argv.append("--use-calib")
     argv += ["--error-budget", repr(error_budget), "--cost-s1", repr(cost_s1), "--cost-sys2", repr(cost_sys2), "-o", out]
-    return f"cd {shlex.quote(ws)} && " + " ".join(shlex.quote(a) for a in argv)
+    command = f"cd {shlex.quote(ws)} && " + " ".join(shlex.quote(a) for a in argv)
+    return command if command.isprintable() else None
 
 
 def _load_or_400(what: str | Path, fn: Any, *args: Any, **kwargs: Any) -> Any:

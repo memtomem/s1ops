@@ -1740,6 +1740,26 @@ def _cmd_store(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _in_container() -> bool:
+    """Whether this process runs in a Docker or Podman container (their marker files)."""
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
+def _web_notes(host: str, workspace: str | None, records: str | None, in_container: bool) -> list[str]:
+    """Lines `s1 web` writes to stderr before serving, for the two first-run cases that otherwise
+    start without a word: a loopback bind inside a container, which a published port cannot reach,
+    and a workspace without records, which opens on an empty overview."""
+    notes = []
+    if in_container and host in SHEET_HOSTS:
+        notes.append(f"s1 web: listening on {host} inside a container, which a published port cannot reach; "
+                     "add --host 0.0.0.0 and publish the port on 127.0.0.1 (-p 127.0.0.1:PORT:8765)")
+    if workspace is not None and records is None and not os.path.lexists(os.path.join(workspace, "records.jsonl")):
+        where = os.path.abspath(workspace)
+        notes.append(f"s1 web: no records.jsonl in {where}; the overview will be empty. "
+                     "Under Docker, check that -v names the host folder that holds your records")
+    return notes
+
+
 def _cmd_web(args: argparse.Namespace) -> int:
     bridge_key = None
     if args.bridge_key_file is not None:
@@ -1749,9 +1769,11 @@ def _cmd_web(args: argparse.Namespace) -> int:
         except ValueError as error:
             raise CliError(str(error)) from None
 
-    def serve(app):
+    def serve(app, workspace=None):
         import uvicorn
 
+        for note in _web_notes(args.host, workspace, getattr(args, "records", None), _in_container()):
+            print(_one_line(note), file=sys.stderr, flush=True)
         if bridge_key is None:
             uvicorn.run(app, host=args.host, port=args.port)
             return
@@ -1830,7 +1852,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
         canary_records_path=args.canary,
     )
     # Outermost, so a 500, which is written outside every middleware, carries the headers too.
-    serve(SecurityHeaders(app))
+    serve(SecurityHeaders(app), workspace)
     return 0
 
 

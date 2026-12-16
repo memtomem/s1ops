@@ -446,7 +446,7 @@
       const what = d.band_supported ? uiText("the active band", "선택 구간") : uiText("the error-budget threshold", "허용 오류율 기준");
       return `
             <h3 class="section-head">${uiText("Reproduce with the CLI", "CLI로 재현")}</h3>
-            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above. It runs in a POSIX shell from the workspace and writes its own file there, not policy.json.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다. 작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다.", what, esc(d.distribution || "unknown"))}</div>
+            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above. It runs in a POSIX shell from the workspace and writes its own file there, not policy.json. Under Docker, run it in the image with the workspace mounted without :ro.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다. 작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다. Docker에서는 작업 공간을 :ro 없이 연결한 이미지 안에서 실행하세요.", what, esc(d.distribution || "unknown"))}</div>
             <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
             <button type="button" class="tool" data-act="policy-copy-command">${uiText("Copy command", "명령 복사")}</button>
             <span id="policy-command-status" class="sub" role="status"></span>`;

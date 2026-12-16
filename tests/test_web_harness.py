@@ -347,7 +347,7 @@ def _mutated(old: str, new: str) -> str:
         # title, and the warnings (empty in the demo).
         pytest.param("audit-noul", "${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>", id="table-cell"),
         pytest.param("audit-noul", "<title>${esc(spec.title)}</title>", "<title>${spec.title}</title>", id="chart-title"),
-        pytest.param("audit-filled", "WARN</span> ${esc(w)}</div>", "WARN</span> ${w}</div>", id="audit-warning"),
+        pytest.param("audit-filled", "WARN</span> ${esc(w)}${", "WARN</span> ${w}${", id="audit-warning"),
         # The simulator's sections: the recommended band (a served string), a band in a tooltip, a
         # chart's title and a band cell of the table kit.
         pytest.param("policy-noul", '<div class="kpi">${esc(rec.band)}</div>', '<div class="kpi">${rec.band}</div>', id="policy-recommended"),

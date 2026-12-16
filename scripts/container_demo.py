@@ -14,7 +14,8 @@ def main() -> None:
         root = Path(directory)
         sheet = _demo_sheet(root)
         app = create_app(root, temporary_demo=True, synthetic_review=sheet.read_bytes())
-        print("Synthetic Community demo. With the default port mapping open http://127.0.0.1:8765/")
+        print("Synthetic Community demo. Open http://127.0.0.1:<host port>/ with the host port you published "
+              "(28765 in the README); the 8765 in the next lines is the port inside the container.")
         uvicorn.run(SecurityHeaders(app), host="0.0.0.0", port=8765, proxy_headers=False)
 
 

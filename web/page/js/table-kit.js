@@ -66,6 +66,8 @@
     function cellText(c, r) {
       const v = r[c.key];
       if (c.labels && Object.hasOwn(c.labels, v)) return uiText(String(v), c.labels[v]);
+      if (c.labels && typeof v === "string" && v.includes(", ") && v.split(", ").every(k => Object.hasOwn(c.labels, k)))
+        return uiText(v, v.split(", ").map(k => c.labels[k]).join(", "));
       const digits = c.digitsKey ? r[c.digitsKey] : c.digits;
       if (c.kind === "num") return fmtNum(v, digits);
       if (c.kind === "p") return pText(v);
@@ -411,7 +413,7 @@
               <td class="mono">${esc(g.model_served)}</td>
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
-              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit</code></span>`}</td>
+              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit &lt;held-out records&gt; -o fits.json</code></span>`}</td>
               <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
@@ -511,8 +513,11 @@
     function overviewGuide(data) {
       if (data.temporary_demo) return demoStepsHtml();
       const steps = nextStepsHtml(overviewAbsent(data));
+      const noRecords = !data.files || !data.files.records
+        ? `<p>${uiText("No records.jsonl in {0}. Check that this is the folder that holds your records. Under Docker, check the host folder in -v.", "{0}에 records.jsonl이 없습니다. 기록을 저장한 폴더를 열었는지 확인하세요. Docker라면 -v의 호스트 폴더를 확인하세요.", `<code>${esc(data.workspace || "")}</code>`)}</p>`
+        : "";
       if (!data.n_records) return `<div class="card next-steps"><h3>${uiText("Start with local decisions", "로컬 예측으로 시작하기")}</h3>
-        <p class="sub">${uiText("Collect predictions without a model call or API key, then open the sample in its own workspace.", "모델 호출이나 API 키 없이 예측을 수집하고 별도 작업 공간에서 예제를 여세요.")}</p>
+        ${noRecords}<p class="sub">${uiText("Collect predictions without a model call or API key, then open the sample in its own workspace.", "모델 호출이나 API 키 없이 예측을 수집하고 별도 작업 공간에서 예제를 여세요.")}</p>
         ${connectSdkHtml()}</div>` + steps;
       if (data.files && data.files.fits && data.files.policy) return steps;
       return recordHealthHtml(data) + `<div class="card next-steps">${connectSdkHtml()}

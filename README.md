@@ -150,6 +150,7 @@ one report or opt into scheduled updates. Revoke from Overview at any time.
 
 | Task | Guide |
 | --- | --- |
+| Follow a beginner guide in Korean (한국어 입문 가이드) | [Getting started](https://github.com/memtomem/s1ops/blob/main/docs/GETTING_STARTED_KO.md) |
 | Fit a calibrator and test a routing policy | [CLI walkthrough](https://github.com/memtomem/s1ops/blob/main/docs/CLI.md) |
 | Load my decisions and use `DecisionGate` | [Python SDK and record format](https://github.com/memtomem/s1ops/blob/main/docs/PYTHON.md) |
 | Explore charts or switch between projects | [Workbench](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md) |

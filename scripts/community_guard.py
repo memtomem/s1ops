@@ -59,6 +59,7 @@ ADDITIONS = {
     "docs/REFERENCE.md",
     "docs/TRAINING.md",
     "docs/WORKBENCH.md",
+    "docs/GETTING_STARTED_KO.md",
     "tests/test_documentation.py",
     "demo/index.html",
     "e2e/test_browser_demo.py",

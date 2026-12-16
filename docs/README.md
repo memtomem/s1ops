@@ -2,6 +2,8 @@
 
 [Project home](../README.md) · [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md)
 
+**처음이신가요?** [한국어 입문 가이드](GETTING_STARTED_KO.md)에서 설치부터 첫 분석까지 한 단계씩 따라 해 보세요.
+
 ## Start with a System 1 decision
 
 s1ops is an LLMOps toolkit for System 1 models. Use these guides to decide

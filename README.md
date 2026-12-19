@@ -35,8 +35,9 @@ Neither local walkthrough requires a repository checkout or an API key.
 
 ### Workbench and CLI in Docker
 
-With Docker running, start a temporary workspace. Docker pulls the
-public GHCR image for Linux AMD64 or ARM64 automatically. No sign-in is required.
+Start a temporary workspace with Docker. The public [Community 0.23.0 release](https://github.com/memtomem/s1ops/releases/tag/v0.23.0) runs on Linux AMD64 and ARM64. Docker selects the matching image automatically. No sign-in is required.
+
+아래 명령으로 로그인 없이 Workbench를 실행하세요. Docker가 AMD64 또는 ARM64 이미지를 자동으로 선택합니다. 같은 컴퓨터에서 `http://127.0.0.1:28765/?lang=ko`를 열면 한국어로 시작합니다.
 
 ```bash
 docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.23.0
@@ -52,7 +53,11 @@ Keep the port bound to loopback because this demo has no sign-in.
 
 To check the CLI version, run
 `docker run --rm ghcr.io/memtomem/s1ops-community:0.23.0 s1 --version`.
-For offline use, download the [Docker archives and checksums](https://github.com/memtomem/s1ops/releases/tag/v0.23.0).
+It should print `s1 0.23.0`.
+
+For a reproducible deployment on either platform, replace the tagged image in the command above with
+`ghcr.io/memtomem/s1ops-community@sha256:aa652b445315ad394f56b1d3f58dd3c21d2e24eedc8e9fe70d564e2b129e9f58`.
+For offline use, download the [AMD64 or ARM64 archive and SHA256SUMS](https://github.com/memtomem/s1ops/releases/tag/v0.23.0) and verify the checksum before loading the image.
 
 Some guides use a local image name. After pulling the public image, run
 `docker tag ghcr.io/memtomem/s1ops-community:0.23.0 s1ops-community:0.23.0`

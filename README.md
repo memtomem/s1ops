@@ -2,6 +2,8 @@
 
 [공식 웹사이트 (한국어)](https://memtomem.com/ko/s1ops/) · [Official website (English)](https://memtomem.com/s1ops/)
 
+[Python SDK 문서 (한국어)](https://memtomem.com/ko/developers/s1ops/) · [Python SDK docs (English)](https://memtomem.com/developers/s1ops/)
+
 [PyPI](https://pypi.org/project/s1ops/) · [Documentation](https://github.com/memtomem/s1ops/blob/main/docs/README.md) · [Contributing](https://github.com/memtomem/s1ops/blob/main/CONTRIBUTING.md) · [Apache 2.0](https://github.com/memtomem/s1ops/blob/main/LICENSE)
 
 **s1ops is an LLMOps toolkit for System 1 models.** It helps you decide which
@@ -158,6 +160,7 @@ one report or opt into scheduled updates. Revoke from Overview at any time.
 | --- | --- |
 | Follow a beginner guide in Korean (한국어 입문 가이드) | [Getting started](https://github.com/memtomem/s1ops/blob/main/docs/GETTING_STARTED_KO.md) |
 | Fit a calibrator and test a routing policy | [CLI walkthrough](https://github.com/memtomem/s1ops/blob/main/docs/CLI.md) |
+| Look up Python SDK classes and methods | [API reference (English)](https://memtomem.com/developers/s1ops/api/) · [API 레퍼런스 (한국어)](https://memtomem.com/ko/developers/s1ops/api/) |
 | Load my decisions and use `DecisionGate` | [Python SDK and record format](https://github.com/memtomem/s1ops/blob/main/docs/PYTHON.md) |
 | Explore charts or switch between projects | [Workbench](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md) |
 | Understand a refusal or exit code | [Safety and CLI reference](https://github.com/memtomem/s1ops/blob/main/docs/REFERENCE.md) |

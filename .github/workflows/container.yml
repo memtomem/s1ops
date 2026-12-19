@@ -9,6 +9,12 @@ concurrency:
   group: community-container-release
   cancel-in-progress: false
 
+env:
+  VERSION: 0.23.0
+  RELEASE_TAG: 061988fd2870e38d392cd9f88c92f97bfd3d605d
+  RELEASE_COMMIT: a715f653a8789ceba17c311963646a9dfd093506
+  IMAGE: ghcr.io/memtomem/s1ops-community
+
 jobs:
   publish:
     if: >-
@@ -19,10 +25,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    env:
-      VERSION: 0.22.0
-      RELEASE_COMMIT: 60af6996d90a5424535ad5abe4b002f95e4037b0
-      IMAGE: ghcr.io/memtomem/s1ops-community
     steps:
       # No checkout or build. Only the two independently reviewed release files
       # can reach the registry. Re-pin both checksums for each new version.
@@ -31,15 +33,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq .object.sha)" = "$RELEASE_COMMIT"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq .object.sha)" = "$RELEASE_TAG"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$RELEASE_TAG" --jq 'select(.object.type == "commit") | .object.sha')" = "$RELEASE_COMMIT"
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq '.draft or .prerelease')" = false
           for arch in amd64 arm64; do
             file="s1ops-community-$VERSION-linux-$arch.tar.gz"
             gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$file"
           done
           sha256sum --check --strict <<'SUMS'
-          bd72b886762c8d7482fbabb269b99b95f1ede342bf25f70ae0ff2b58ae9a0673  s1ops-community-0.22.0-linux-amd64.tar.gz
-          d31703a7bfb49cbd282249dbe5fe2ef305e505d6ab663e973fa8cc5cb7c3525e  s1ops-community-0.22.0-linux-arm64.tar.gz
+          9c4509a8a7ab6033a67d3e7788da9458cc51ae837ceb400270d9bc9604343116  s1ops-community-0.23.0-linux-amd64.tar.gz
+          c723cec2668bc5926975c4e461019d5dca1cbfa140b8a5ab3ebaab5903d2cedc  s1ops-community-0.23.0-linux-arm64.tar.gz
           SUMS
       - name: Verify platforms without running image code
         run: |
@@ -66,3 +69,38 @@ jobs:
           docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
           docker buildx imagetools inspect "$IMAGE:$VERSION" --raw |
             jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+
+  verify:
+    needs: publish
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_COMMIT }}
+          persist-credentials: false
+      - name: Run the public image on native hardware without registry credentials
+        env:
+          ARCH: ${{ matrix.arch }}
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$MACHINE"
+          export DOCKER_CONFIG="$RUNNER_TEMP/public-pull"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          docker pull "$IMAGE:$VERSION"
+          test "$(docker image inspect "$IMAGE:$VERSION" --format '{{.Os}}/{{.Architecture}}')" = "linux/$ARCH"
+          test "$(docker image inspect "$IMAGE:$VERSION" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$RELEASE_COMMIT"
+          python3 scripts/container_smoke.py "$IMAGE:$VERSION"

@@ -58,4 +58,4 @@ System 1의 아이덴티티(**서브 100ms 반응성, 반사신경(Reflex), 직�
 - **런타임 게이트 소비자**:
   - 런타임 라우터/게이트 역할. `s1ops`가 오프라인에서 컴파일한 `fits.json`과 `policy.json` (`policy_sha256` 지문 포함)을 소비해 온라인 트래픽을 제어하는 연동을 계획 중이며, 2026-10-26 기준 미구현([NEXT_STEPS_PLAN.md](NEXT_STEPS_PLAN.md) Track 4).
 - **`tracegraph`**:
-  - `s1 export phoenix`가 출력하는 `safe-v1` OpenInference JSONL 스팬(단일 통화 비용 가드, `OK`/`ERROR`/`UNSET` 상태 정규화)의 수집·시각화 연동을 계획 중. 2026-10-26 기준 `s1.*` 속성 처리는 없고, 그대로 수집되는지는 검증하지 않음.
+  - `s1 export phoenix`가 출력하는 `safe-v1` OpenInference JSONL 스팬(단일 통화 비용 가드, `OK`/`ERROR`/`UNSET` 상태 정규화)은 그대로 수집되지 않음(2026-12-22 실측, 데모의 noul·choice·score 레코드, `tracegraph` 0.10.0). 형식을 바꾸면 읽히지만 `s1.*` 속성은 남지 않음. 이 파일의 수집 대신 실시간 `DecisionGate` 판정을 에이전트의 trace에 남기는 방향으로 바꾸고 보류([NEXT_STEPS_PLAN.md](NEXT_STEPS_PLAN.md) Track 4).

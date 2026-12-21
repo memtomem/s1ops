@@ -18,16 +18,29 @@ from s1ops.improve.trainrun import TrainRun, TrainRuns, TrainRunError, runs_by_c
 from s1ops.runtime.routing import ROUTING_RULE, policy_distribution, route
 
 
+def _id_seed(record: Record, fields: Sequence[str | None], *names: str) -> str:
+    """The text an exported id is the hash of: `fields` joined with `:`, or, where that could be
+    another item's text too, as a JSON array.
+
+    The joined text can be read two ways when a `:` is in the dataset, the item id or one of
+    `names` (the question id, where it is a field), and the dataset `"None"` reads as no dataset. A
+    `:` in the run name or the model alone leaves one reading within an export, so those ids stay
+    as they were. The two forms never meet: an array ends in `]`, a joined text in a state hash (or
+    its absence) or a primitive."""
+    ambiguous = record.dataset == "None" or any(":" in v for v in (record.dataset or "", record.item_id, *names))
+    return json.dumps(fields) if ambiguous else ":".join(map(str, fields))
+
+
 def _trace_id(record: Record, run_name: str = "s1ops-run") -> str:
-    state_hash = record.raw.get("state_sha256", "")
-    raw = f"{run_name}:{record.dataset}:{record.item_id}:{state_hash}"
+    raw = _id_seed(record, [run_name, record.dataset, record.item_id, record.raw.get("state_sha256", "")])
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
 def _observation_id(record: Record, run_name: str = "s1ops-run") -> str:
-    raw = (
-        f"{run_name}:{record.dataset}:{record.item_id}:"
-        f"{record.question_id}:{record.model_served}:{record.primitive}"
+    raw = _id_seed(
+        record,
+        [run_name, record.dataset, record.item_id, record.question_id, record.model_served, record.primitive],
+        record.question_id,
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 

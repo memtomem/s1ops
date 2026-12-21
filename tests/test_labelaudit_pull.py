@@ -111,6 +111,19 @@ def test_a_score_on_the_trace_reviews_the_item(queue: Queue, tmp_path: Path, cap
     assert {r["label"] for r in _rows(out) if r["item_id"] == "i3"} == {True}
 
 
+@pytest.mark.parametrize("on", ["observation", "trace"])
+@pytest.mark.parametrize("flip", [False, True], ids=["in order", "reversed"])
+@pytest.mark.parametrize("reviewed", [0, 1])
+def test_a_review_reaches_its_own_item_when_ids_hold_a_colon(tmp_path: Path, capsys, on: str, flip: bool, reviewed: int) -> None:
+    # Joined with ":", both items read "a:b:c", and a review of one relabeled the other.
+    items = [("a:b", "c"), ("a", "b:c")]
+    rows = [{**_noul("i1", "m1", label=True), "dataset": d, "item_id": i} for d, i in (items[::-1] if flip else items)]
+    queue = Queue(tmp_path, rows, capsys)
+    out = tmp_path / "pulled.jsonl"
+    assert queue.pull(queue.scores_file([queue.score(items[reviewed][1], False, on=on)]), out) == 0
+    assert [(r["dataset"], r["item_id"]) for r in _rows(out) if r["label"] is False] == [items[reviewed]]
+
+
 def test_pulling_again_over_the_pulled_records_changes_nothing(queue: Queue, tmp_path: Path, capsys) -> None:
     scores = queue.scores_file([queue.score("i1", True)])
     once, twice = tmp_path / "once.jsonl", tmp_path / "twice.jsonl"

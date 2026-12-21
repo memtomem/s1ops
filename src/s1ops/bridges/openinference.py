@@ -17,7 +17,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from s1ops.bridges.langfuse import _predict_info
+from s1ops.bridges.langfuse import _id_seed, _predict_info
 from s1ops.contracts.records import Record
 from s1ops.contracts.schemas import PolicyEntry
 
@@ -87,8 +87,9 @@ def build_openinference_spans(
         span_kind = _SPAN_KIND_BY_PRIMITIVE.get(r.primitive, "GUARDRAIL")
 
         state_sha = r.raw.get("state_sha256", "")
-        trace_seed = f"{run_name}:{r.dataset}:{r.item_id}:{state_sha}"
-        span_seed = f"{trace_seed}:{r.question_id}:{r.model_served}:{r.primitive}"
+        trace_fields = [run_name, r.dataset, r.item_id, state_sha]
+        trace_seed = _id_seed(r, trace_fields)
+        span_seed = _id_seed(r, [*trace_fields, r.question_id, r.model_served, r.primitive], r.question_id)
         trace_id = hashlib.sha256(trace_seed.encode("utf-8")).hexdigest()[:32]
         span_id = hashlib.sha256(span_seed.encode("utf-8")).hexdigest()[:16]
 

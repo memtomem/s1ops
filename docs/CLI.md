@@ -174,4 +174,6 @@ A score on an exported observation, or on its trace (one trace is one item), rev
 
 Scores of other names are not read, and label scores on observations and traces the export does not hold are left out and counted (`scores_elsewhere`); a file with none for this export exits 1. Two scores of one item and question that answer differently exit 1, as does an answer the question cannot take (a NUMERIC on a noul question, an option it does not have), a score without its `subject` and a label score on a session.
 
+An export from 0.23.0 or earlier can hold one id for two items when a dataset or item id has a `:` in it, or when a dataset is named `None` and others have none, and a review of one can then be applied to the other. For such items, export again with a `--run-name` you have not used before, without a `:`, and review the new observations.
+
 The Langfuse queue shows the model's answer next to the observation, so this review is not blind: there is no control arm, and `estimate` does not apply to it.

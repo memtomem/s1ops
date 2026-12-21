@@ -144,7 +144,7 @@
 
 ### Track 4. TypeScript 경량 런타임 SDK (`s1ops` npm) 및 다운스트림 연동
 
-- **목표**: Python(`s1ops`)에서 오프라인으로 컴파일한 `fits.json`과 `policy.json`을 Node.js / Edge 런타임이나 다운스트림 Python 소비자(런타임 게이트, `tracegraph`)에서 즉시 소비할 수 있도록 연결합니다.
+- **목표**: Python(`s1ops`)에서 오프라인으로 컴파일한 `fits.json`과 `policy.json`을 Node.js / Edge 런타임이나 다운스트림 Python 소비자(런타임 게이트)에서 즉시 소비할 수 있도록 연결합니다. `tracegraph`는 이 파일들을 읽는 쪽이 아니라 판정 기록을 받는 쪽입니다(아래, 보류).
 - **소유자 결정 (2026-10-26): TS SDK 보류.** 알려진 TS 소비자가 없고 알려진 소비자(런타임 게이트, `tracegraph`)는 모두 Python. 아래 세 결정은 착수 시 적용할 사전 결정. 착수 조건: Python 없이 `fits.json`/`policy.json`을 평가해야 하는 실사용처가 생기고, 그 런타임(Node / Edge 엔진), 필요한 primitive·calibrator, 동기·비동기 API가 정해질 때
 - **세부 설계**:
   - [ ] **`packages/ts` 스캐폴딩** (보류)
@@ -159,7 +159,12 @@
       - 연동 조건: **판정 매핑을 명시.** s1ops noul `route`는 높은 p에 `ALLOW`(예측 참), 낮은 p에 `BLOCK`, 불확실하면 `ESCALATE`를 냄(`error_budget`·band 모두). 질문이 "위험한가"처럼 참이 위험을 뜻하면 `ALLOW`가 위험 판정이므로, 이름만 보고 연결하면 판단이 뒤집힘. 질문 여러 개의 결과를 합치는 규칙(예: 하나라도 위험이면 위험)은 소비자가 정함
       - 전제 조건(`feat/light-gate`에서 해결): **가볍고 실패 시 닫히는 noul gate 경로.** 호출마다 프로세스를 새로 띄우는 소비자는 import 시간이 매 호출에 붙음. 실측(2026-10-26, 데워진 캐시): `DecisionGate`·`load_policies`·`load_fits` import 531–642 ms → 171–180 ms(`s1ops/__init__` 지연 import, `scipy.optimize`·`sklearn`을 `_fit_params` 안으로). 소유자 결정(2026-10-26): numpy·`scipy.special`은 유지. 순수 Python 변환은 입력의 0.03–13 %에서 마지막 비트가 달랐고, 튜닝된 임계값은 `>=`로 정확히 비교하므로 `s1 apply`와 같은 코드를 씀. 같은 브랜치에서 실패 시 닫히도록: fit 없는 보정 noul 정책 거부, `fit_sha256` 기록·대조, band 범위 검사, 그룹 키 중복 거부
       - 알려진 한계(선행 조건 아님): `model_served` 검사는 이미 있음(`backend.py`의 `"served a different model"`). 하지만 요청한 모델 이름을 그대로 `model`로 돌려주는 서버(예: Kev)에서는 policy의 `model_served`와 비교해도 설정의 이름 불일치만 잡고 checkpoint 교체는 못 잡음
-    - `tracegraph`: `s1 export phoenix`가 출력하는 `safe-v1` OpenInference 스팬(`s1.question_id`, `s1.policy_sha256`, `s1.policy_action` — 위임 여부는 `== "ESCALATE"`) 수집 및 시각화 연동
+    - `tracegraph` (소유자 결정 2026-12-22: 보류, 방향 변경): 원래 안은 `s1 export phoenix` 파일의 수집·시각화. 측정해 보니 읽히게 고쳐도 얻는 것이 거의 없음
+      - 실측(2026-12-22, `s1 demo`의 `records.jsonl`(noul 160개)과 `records_categorical.jsonl`(choice·score 150개씩)을 각각의 `--policy`·`--fit`과 `--allow-in-sample`로 내보내 전부 넣음, `tracegraph` 0.10.0 `c5139aa`): 출력 파일 그대로는 `ingest-phoenix`·`ingest-otlp` 모두 exit 2. 스팬을 trace별로 묶은 Phoenix 형식이나 OTLP 형식으로 바꾸면 읽히지만, `s1.*` 속성은 하나도 남지 않고 빠졌다는 표시(`capture.gaps`)도 없음(primitive와 `question_id`는 스팬 이름에 남음). Phoenix 형식은 `start_time`·`end_time`을 더해야 시각과 소요 시간이 들어감(내보내기는 `timestamp`·`latency_ms`로 씀)
+      - 구조: trace id는 실행 이름·`dataset`·`item_id`·`state_sha256`로 계산하고, 같은 trace에 질문이나 모델이 여럿이어도 스팬에 부모나 링크가 없음(데모는 460개 스팬이 460개 trace). 단계 사이의 원인을 추적하는 도구에 추적할 관계가 없음
+      - 바뀐 방향: 실시간 `DecisionGate` 판정을 에이전트 자신의 trace에 남김. s1ops는 `GateDecision`을 본문 없는 `s1.*` 스팬 속성으로 바꾸는 함수를 더하고, `tracegraph`는 그것을 단계별 판정 기록으로 보존(기존 `DecisionEvidence`는 Toolgraph 전용이고, OTLP 어댑터는 trace당 하나만 받음)
+      - 착수 조건: trace를 남기는 에이전트 안에서 `DecisionGate`를 쓰는 실사용처가 생길 때
+      - 재지 않은 것: 실제 Phoenix 서버가 이 파일을 받는지
   - [x] **Closed-Loop Annotation Pull (`s1 labelaudit pull`)**: 파일 입력으로 구현(아래 파인튜닝 지원 항목). 자동 루프(가져오기 → fit → tune)는 호출하는 쪽의 몫:
     - Langfuse Annotation Queue에서 검수 완료된 항목을 가져와 로컬 골드셋 패치 → `s1 fit` → `s1 policy tune` 재컴파일 루프 자동화
 

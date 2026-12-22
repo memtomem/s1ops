@@ -73,6 +73,11 @@ ADDITIONS = {
     # v0.19.0 web D4: the page served with an ETag, 304 revalidation and gzip.
     "src/s1ops/web/page.py",
     "tests/test_web_page_cache.py",
+    # `s1 policy check`: a compiled policy on held-out records.
+    "src/s1ops/improve/holdout.py",
+    "tests/test_policy_check.py",
+    "scripts/measure_cp_selection.py",
+    "tests/test_measure_cp_selection.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

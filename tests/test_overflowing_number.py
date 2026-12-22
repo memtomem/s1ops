@@ -20,7 +20,7 @@ from s1ops.web.app import create_app
 
 LONG = "1" + "0" * 400 + ".0"
 RECORD_FILES = (
-    "records_train", "records", "records_kev", "records_canary", "probe_records",
+    "records_train", "records", "records_kev", "records_canary", "records_holdout", "probe_records",
     "records_categorical_train", "records_categorical",
 )
 

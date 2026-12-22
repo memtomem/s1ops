@@ -42,6 +42,7 @@ from s1ops.improve.calibrate import (
     save_fits,
     transform,
 )
+from s1ops.improve.holdout import POLICY_CHECK_SCHEMA, HeldOutItemError, check_policies, read_tuned_on
 from s1ops.improve.labelaudit import (
     LabelAuditInputError,
     SheetInputError,
@@ -196,6 +197,7 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
     "training_run": ("training-run record", "s1 trainset record"),
     "cal": ("candidate calibration records file", None),
     "eval": ("candidate evaluation records file", None),
+    "tuned_on": ("records file the policy was tuned on", None),
     "db": ("project registry", "s1 project init"),
 }
 
@@ -534,7 +536,9 @@ def _check_policy_args(args: argparse.Namespace) -> None:
 
 
 def _cmd_policy(args: argparse.Namespace) -> int:
-    print(json.dumps(_policy(args), indent=2, sort_keys=True))
+    # `check` takes none of the tuning options `_policy` reads first.
+    report = _policy_check(args) if args.policy_cmd == "check" else _policy(args)
+    print(json.dumps(report, indent=2, sort_keys=True))
     return 0
 
 
@@ -717,6 +721,72 @@ def _false_pass_policy(args: argparse.Namespace, grp: Group, src_sha: str, tuned
             "false_pass_rate": cut.false_pass_rate,
         },
     )
+
+
+def _same_file(a: str, b: str) -> bool:
+    """Whether two arguments name one file, each spelled as it is opened (`Path` drops a trailing `/` or `/.`)."""
+    try:
+        return os.path.samefile(Path(a), Path(b))
+    except OSError:
+        return False
+
+
+def _policy_check(args: argparse.Namespace) -> dict[str, Any]:
+    """What `s1 policy check` prints: each selected policy on the records given, which it was not
+    tuned on (`--tuned-on`) and its fit was not fitted on (`--fit`). Each input is read once."""
+    if not (math.isfinite(args.alpha) and 0.0 < args.alpha < 1.0):
+        raise CliError(f"--alpha must be in (0, 1), got {args.alpha!r}")
+    # Said before either is opened: one FIFO given twice would be waited on forever.
+    if _same_file(args.records, args.tuned_on):
+        raise CliError(
+            f"{args.records} is the file given as --tuned-on: a policy is checked on records it was not tuned on",
+            EXIT_IN_SAMPLE,
+        )
+    records, src_sha = read_records_hashed(args.records)
+    policies = load_policies(args.policy)
+    trained = _trained(args, records)
+    sel = select(records, allow_model_mismatch=True)
+    groups = _selected(args, sel)
+    chosen = [
+        p
+        for p in policies
+        if not (args.question and p.question_id != args.question) and not (args.model and p.model_served != args.model)
+    ]
+    filters = [f"--{name} {value}" for name, value in (("question", args.question), ("model", args.model)) if value]
+    where = f" matching {' '.join(filters)}" if filters else ""
+    if not chosen:
+        raise CliError(f"no policy{where} in {args.policy}")
+    calibrated = [p for p in chosen if p.calibrated]
+    if calibrated and not args.fit:
+        first = calibrated[0]
+        raise CliError(
+            f"{args.policy}: the policy for {first.question_id} ({first.model_served}) was tuned on calibrated "
+            "probabilities; pass --fit with the fits.json it was tuned through"
+        )
+    if args.fit and not calibrated:
+        raise CliError(f"--fit calibrates the records of a policy tuned on calibrated probabilities, and none{where} in {args.policy} is")
+    fits = load_fits(args.fit) if args.fit else []
+    tuned, tuned_sha = read_tuned_on(args.tuned_on, chosen)
+    keys = {(p.question_id, p.model_served, p.primitive) for p in chosen}
+    # Only what is scored: a trained item in a group no selected policy covers is not counted.
+    _refuse_trained(args, [grp for grp in groups if grp.key in keys], trained)
+    kept = {grp.key for grp in groups}
+    try:
+        report = check_policies([r for r in records if r.key in kept], chosen, tuned, fits=fits, alpha=args.alpha)
+    except FitApplyError as e:
+        if e.kind != "in_sample":
+            raise
+        # `apply_fits` words it for `s1 apply`, naming an override this command does not have.
+        where = f"line {e.line}" if e.path is None else f"{e.path}: line {e.line}"
+        raise CliError(
+            f"{where}: the fit given for this record's group was fitted on its item; "
+            "a policy is checked on records its fit was not fitted on",
+            EXIT_IN_SAMPLE,
+        ) from None
+    if not any(row["n"] for row in report["policies"]):
+        skipped = f"skipped {sel.no_response} without a response, {sel.unlabeled} unlabeled"
+        raise CliError(f"no labeled records in {args.records} for any policy{where} in {args.policy} ({skipped})")
+    return {"schema": POLICY_CHECK_SCHEMA, "records_sha256": src_sha, "tuned_on_sha256": tuned_sha, **report}
 
 
 def _cmd_slice(args: argparse.Namespace) -> int:
@@ -1933,7 +2003,7 @@ _TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sy
 def _add_tune_options(p: argparse.ArgumentParser) -> None:
     """The options that decide what `s1 policy tune` compiles; `s1 promote` takes the same ones."""
     p.add_argument("--error-budget", type=float, default=0.10, help="maximum error rate among auto-accepted items; the threshold is the lowest tie-safe one that meets it. A noul group is routed by the F1 band instead, which this does not bound (metrics_on_split.accepted_error says what it does), unless --noul-routing threshold (choice and score groups only under --max-false-pass)")
-    p.add_argument("--use-cp-upper", action="store_true", help="judge the budget (or --max-false-pass) against the Clopper-Pearson upper bound instead of the point estimate")
+    p.add_argument("--use-cp-upper", action="store_true", help="judge the budget (or --max-false-pass) against the Clopper-Pearson upper bound instead of the point estimate, at each candidate threshold on its own: that does not bound the one chosen, which `s1 policy check` does on held-out records")
     p.add_argument("--cp-alpha", type=float, default=0.05, help="significance level of the Clopper-Pearson bound")
     p.add_argument("--cost-s1", type=float, default=0.00004, help=_H_COST_S1)
     p.add_argument("--cost-sys2", type=float, default=0.004, help=_H_COST_SYS2)
@@ -2043,6 +2113,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_pc.add_argument("--use-calib", action="store_true", help=_H_USE_CALIB)
     p_pc.add_argument("--training-manifest", action="append", help=_H_TRAINING_MANIFEST)
     p_pc.add_argument("--training-run", action="append", help=_H_TRAINING_RUN)
+    p_pk = sub_pol.add_parser("check", help="(beta) Check a compiled policy on labeled records it was not tuned on: what it accepts and gets wrong there, by the routing rule the gate applies, with an exact upper bound on the accepted error", **_FMT)
+    p_pk.add_argument("records", help=f"held-out, labeled {_H_RECORDS}; a `calib` they carry is not read")
+    p_pk.add_argument("--policy", required=True, help=_H_POLICY_IN)
+    p_pk.add_argument("--tuned-on", required=True, help="the records file `s1 policy tune` was given for these policies (each names it by source_sha256); a held-out record whose item is among the answered, labeled records of its policy's group in this file is refused (exit 2)")
+    p_pk.add_argument("--fit", default=None, help=f"{_H_FIT_IN}, needed for a policy tuned with --use-calib: its records are calibrated in memory from their raw probabilities, as `s1 apply` would, and an item the fit was fitted on is refused (exit 2)")
+    p_pk.add_argument("--question", default=None, help="only the policy and the records of this question_id")
+    p_pk.add_argument("--model", default=None, help="only the policy and the records of this model_served")
+    p_pk.add_argument("--alpha", type=float, default=0.05, help="each upper bound is a one-sided Clopper-Pearson bound at confidence 1 - alpha, per policy")
+    p_pk.add_argument("--training-manifest", action="append", help="training manifest from `s1 trainset export`, repeatable: refuse (exit 2) a checked group whose model trained on any of its items")
     p_pol.set_defaults(func=_cmd_policy)
 
     # slice
@@ -2409,7 +2488,7 @@ def _failure(e: Exception) -> tuple[str, int] | None:
         return str(e), EXIT_MODEL_MISMATCH
     if isinstance(e, FitApplyError):
         return str(e), _FIT_APPLY_EXIT[e.kind]
-    if isinstance(e, TrainedItemError):
+    if isinstance(e, (TrainedItemError, HeldOutItemError)):  # each a ValueError: before that branch
         return str(e), EXIT_IN_SAMPLE
     if isinstance(e, OSError):
         return _os_error_message(e), EXIT_ERROR

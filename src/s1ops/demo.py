@@ -7,6 +7,8 @@ Generates a complete, 100% offline System 1 evaluation workspace:
 - `records_kev.jsonl`: 160 paired shadow records (`kev-1.0`) for McNemar-Holm comparison
 - `records_canary.jsonl`: 120 canary records with distribution drift and a silent `model_served` upgrade
   (the `jev-1.13.0` part calibrated via `fits.json`, as `s1 apply` would; the upgraded part has no fit)
+- `records_holdout.jsonl`: 320 labeled records (`jev-1.13.0`, raw) on items neither `fits.json` nor a
+  policy tuned on `records.jsonl` has seen, for `s1 policy check`
 - `probe_records.jsonl`: Noul/Choice twin & inverse coherence probes (`probe_role`: `noul`, `twin`, `inverse`)
 - `features.jsonl`: per-item slice & feature tags (answerability + BH-FDR error slice mining)
 - `states_local.jsonl`: local-only synthetic item states for blind review sheet generation
@@ -42,6 +44,51 @@ def _sha256(text: str) -> str:
 
 def _sigmoid(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-x))
+
+
+def _holdout_records(seed: int, qid_noul: str) -> list[dict[str, Any]]:
+    """Labeled `jev-1.13.0` answers on items no fit and no policy of the demo has seen, for
+    `s1 policy check`.
+
+    The evaluation fold's mixture twice over (slice and language by row number, as there) without
+    its six planted label flips, drawn from a random stream of its own, so every other file is
+    what it was. Raw: `s1 policy check --fit` calibrates the rows it scores."""
+    rng = random.Random(f"holdout:{seed}")
+    rows: list[dict[str, Any]] = []
+    for i in range(320):
+        j = i % 160
+        slice_tag = "answerable" if j < 110 else ("unanswerable" if j < 140 else "adversarial_trap")
+        lang = "ko_slang" if (j % 6 == 0) else ("ko_formal" if j % 2 == 0 else "en")
+        z_true = rng.gauss(0.1, 1.4)
+        y_gold = rng.random() < _sigmoid(z_true)
+        if lang == "ko_slang":
+            z_jev = (-1.6 if y_gold else 1.6) + rng.gauss(0.0, 0.25)
+        elif slice_tag == "unanswerable":
+            z_jev = rng.gauss(0.0, 0.25)
+        else:
+            z_jev = (1.8 if y_gold else -1.8) + rng.gauss(0.0, 0.65)
+        state_text = (
+            f"[HOLDOUT {i} | slice={slice_tag} | lang={lang}] "
+            f"Customer message regarding wire transfer or account routing #{i}."
+        )
+        rows.append(
+            {
+                "schema": "s1-record/1",
+                "dataset": "fin-guard-holdout",
+                "split": "test",
+                "item_id": f"holdout-{i:04d}",
+                "state_sha256": _sha256(state_text),
+                "question_id": qid_noul,
+                "primitive": "noul",
+                "model_requested": "jev-1.13.0",
+                "model_served": "jev-1.13.0",
+                "p": round(min(max(_sigmoid(z_jev * 1.85), 0.001), 0.999), 6),
+                "label": bool(y_gold),
+                "latency_ms": round(rng.uniform(19.0, 41.0), 2),
+                "timestamp": "2026-10-25T03:00:00Z",
+            }
+        )
+    return rows
 
 
 def generate_workspace(out_dir: str | Path, *, seed: int = 42) -> dict[str, str]:
@@ -385,6 +432,11 @@ def generate_workspace(out_dir: str | Path, *, seed: int = 42) -> dict[str, str]
         for obj in canary_objs:
             fh.write(json.dumps(obj, sort_keys=True) + "\n")
 
+    holdout_path = out / "records_holdout.jsonl"
+    with holdout_path.open("w", encoding="utf-8") as fh:
+        for obj in _holdout_records(seed, qid_noul):
+            fh.write(json.dumps(obj, sort_keys=True) + "\n")
+
     categorical = _categorical_workspace(out, seed, question_id(q_choice), list(q_choice.criteria), question_id(q_score))
 
     return {
@@ -393,6 +445,7 @@ def generate_workspace(out_dir: str | Path, *, seed: int = 42) -> dict[str, str]
         "records": str(rec_path),
         "records_kev": str(kev_path),
         "records_canary": str(canary_path),
+        "records_holdout": str(holdout_path),
         "probe_records": str(probe_path),
         "features": str(feat_path),
         "states_local": str(states_path),

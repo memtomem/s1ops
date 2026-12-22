@@ -85,7 +85,7 @@ def test_a_missing_or_null_field_and_a_digest_are_accepted(ws, tmp_path: Path, c
 
 
 def test_every_demo_record_and_every_probe_record_already_holds_a_digest(ws) -> None:
-    names = ("records_train", "records", "records_kev", "records_canary", "probe_records", "records_categorical_train", "records_categorical")
+    names = ("records_train", "records", "records_kev", "records_canary", "records_holdout", "probe_records", "records_categorical_train", "records_categorical")
     held = [r.raw.get("state_sha256") for name in names for r in read_records(ws[name])]
     assert held and all(isinstance(v, str) and len(v) == 64 for v in held)
 

@@ -50,6 +50,7 @@ if TYPE_CHECKING:
         save_fits,
         transform,
     )
+    from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
     from s1ops.improve.policy import select_threshold
     from s1ops.improve.trainrun import (
         TrainingDataError,
@@ -129,6 +130,9 @@ _LAZY = {
     "save_fits": "s1ops.improve.calibrate",
     "transform": "s1ops.improve.calibrate",
     "select_threshold": "s1ops.improve.policy",
+    "HeldOutItemError": "s1ops.improve.holdout",
+    "check_policies": "s1ops.improve.holdout",
+    "read_tuned_on": "s1ops.improve.holdout",
     "ManifestError": "s1ops.improve.trainset",
     "TrainedItemError": "s1ops.improve.trainset",
     "TrainingManifest": "s1ops.improve.trainset",
@@ -198,6 +202,9 @@ __all__ = [
     "audit_group",
     "compare_records",
     "select_threshold",
+    "HeldOutItemError",
+    "check_policies",
+    "read_tuned_on",
     "ManifestError",
     "TrainedItemError",
     "TrainingManifest",

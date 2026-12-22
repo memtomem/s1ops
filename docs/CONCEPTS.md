@@ -33,7 +33,8 @@ confidence in the predicted queue against a single cutoff.
 ### Choose a policy for real traffic
 
 Keep the wording and label order fixed. Fit on calibration data, choose a rule
-on a tuning split, then evaluate it on untouched labeled items. Track both
+on a tuning split, then evaluate it on untouched labeled items
+([`s1 policy check`](CLI.md#check-a-policy-on-held-out-records) refuses an item the rule was tuned on). Track both
 **coverage** (the fraction handled automatically) and **accepted error**
 (the fraction of automatic answers that are wrong). Record failed calls separately.
 When nothing is accepted, accepted error is undefined.

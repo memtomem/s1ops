@@ -32,6 +32,7 @@ s1 demo s1-demo
 - `records.jsonl`: 160 held-out evaluation records (`jev-1.13.0`, with calibrated probabilities from `fits.json`, 6 planted gold-label errors, and a concentrated failure slice on `lang=ko_slang`).
 - `records_kev.jsonl`: 160 paired shadow records (`kev-1.0`) on the same items.
 - `records_canary.jsonl`: 120 production canary records simulating distribution drift (`PSI > 0.25`) + silent backend upgrade on a third of traffic (`jev-1.13.0` → `jev-1.14.0-rc1`). The `jev-1.13.0` records carry `calib` from `fits.json`, as `s1 apply` writes it; the upgraded ones have no fit.
+- `records_holdout.jsonl`: 320 labeled records (`jev-1.13.0`, raw) on items that neither `fits.json` nor a policy tuned on `records.jsonl` has seen: the evaluation fold's mixture of slices and languages, without its planted label errors. `s1 policy check` reads it.
 - `probe_records.jsonl`: Noul vs Yes/No Choice twin & inverse polarity probes.
 - `features.jsonl`: Pre-declared slice tags (`answerable`, `unanswerable`, `adversarial_trap`, `lang`, `has_code`).
 - `states_local.jsonl`: Synthetic item states for the blind review sheet and the probe runner.
@@ -74,6 +75,19 @@ s1 policy tune s1-demo/records.jsonl -o s1-demo/policy_threshold.json --error-bu
 s1 policy tune s1-demo/records.jsonl -o s1-demo/policy_band.json --question q-30076be2728be682 --model jev-1.13.0 --band 0.2 0.8 --use-calib
 s1 policy curve s1-demo/records.jsonl --use-calib
 ```
+
+## Check a policy on held-out records
+
+A policy file records, in `metrics_on_split`, what the policy does on the records its threshold or band was chosen on. `s1 policy check` counts the same on labeled records it was not tuned on, by the routing rule the gate applies, with an exact upper bound on the accepted error. It checks a policy `s1 policy tune` wrote, so run the commands above first: the demo's own `policy.json` names no tuning file and is refused (exit `1`) until the first of them has replaced it.
+
+```bash
+s1 policy check s1-demo/records_holdout.jsonl --policy s1-demo/policy_threshold.json --tuned-on s1-demo/records.jsonl --fit s1-demo/fits.json
+s1 policy check s1-demo/records_holdout.jsonl --policy s1-demo/policy_false_pass.json --tuned-on s1-demo/records.jsonl --fit s1-demo/fits.json
+```
+
+`--tuned-on` is the records file the policy was tuned on. A held-out record is refused (exit `2`) when its item is among the answered, labeled records of its group there, or among the items the fit was fitted on. `--fit` calibrates the held-out records in memory, which a policy tuned with `--use-calib` needs.
+
+On the demo, the threshold policy accepted 74 of the 160 records it was tuned on and was wrong on 7 (0.095, inside its budget of 0.10). Of the 320 held-out records it accepts 158 and is wrong on 21 (0.133), with a 95% upper bound of 0.186, so `meets_budget` is `false`. The false-pass policy let 1 of 79 label-false records pass where it was tuned (0.013, under its cap of 0.02) and lets 2 of 146 pass here (0.014), with an upper bound of 0.042. See [what the bound says](REFERENCE.md#held-out-policy-check-s1-policy-check).
 
 ## Calibrate choices and scores
 

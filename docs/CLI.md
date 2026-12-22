@@ -9,7 +9,7 @@ for the walkthrough. Files created under `/data` persist in that directory.
 
 ```bash
 mkdir -p s1-scratch
-docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" s1ops-community:0.23.0 sh
+docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" s1ops-community:0.24.0 sh
 ```
 
 Run the examples in order in a scratch directory. The demo generates synthetic data and the
@@ -174,6 +174,6 @@ A score on an exported observation, or on its trace (one trace is one item), rev
 
 Scores of other names are not read, and label scores on observations and traces the export does not hold are left out and counted (`scores_elsewhere`); a file with none for this export exits 1. Two scores of one item and question that answer differently exit 1, as does an answer the question cannot take (a NUMERIC on a noul question, an option it does not have), a score without its `subject` and a label score on a session.
 
-An export from 0.23.0 or earlier can hold one id for two items when a dataset or item id has a `:` in it, or when a dataset is named `None` and others have none. `pull` exits 1 for a label score on such an id, naming both items, and reads a file whose shared ids have no label score as any other; 0.23.0 and earlier can silently apply the review to the wrong item. For such items, export again with a version after 0.23.0 (0.23.0 gives them one id under any run name) and with a `--run-name` you have not used before, without a `:` and not the part before the first `:` of an earlier one (after `new:1`, not `new`), and review the new observations.
+An export from 0.23.0 or earlier can hold one id for two items when a dataset or item id has a `:` in it, or when a dataset is named `None` and others have none. `pull` exits 1 for a label score on such an id, naming both items, and reads a file whose shared ids have no label score as any other; 0.23.0 and earlier can silently apply the review to the wrong item. For such items, export again with 0.24.0 or later (0.23.0 gives them one id under any run name) and with a `--run-name` you have not used before, without a `:` and not the part before the first `:` of an earlier one (after `new:1`, not `new`), and review the new observations.
 
 The Langfuse queue shows the model's answer next to the observation, so this review is not blind: there is no control arm, and `estimate` does not apply to it.

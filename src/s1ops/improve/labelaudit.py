@@ -710,7 +710,7 @@ def sheet_question_id(form: str) -> str | None:
 
 class LabelPatchError(ValueError):
     """A finished review that cannot be applied to these records. `source` says which input is at
-    fault: the `key`, the `sheet` or the `records`."""
+    fault: the `key`, the `sheet`, the `export`, the `scores` or the `records`."""
 
     def __init__(self, message: str, source: str = "records") -> None:
         super().__init__(message)
@@ -970,6 +970,20 @@ def _score_answer(score: _Score, primitive: str, options: Sequence[str]) -> str 
 _TAKES = {"noul": "a BOOLEAN", "choice": "a CATEGORICAL naming an option", "score": "a whole NUMERIC level or a CATEGORICAL naming one"}
 
 
+def _reviewed_item(ref: str, kind: str, subject_id: str, under: Sequence[_ExportObservation]) -> Identity:
+    """The one item the observations under an observation or trace id are of. An export written by
+    0.23.0 or earlier can give two items one id, and a review on it does not say which it is of."""
+    items = list(dict.fromkeys((o.input.dataset, o.input.item_id) for o in under))
+    if len(items) > 1:
+        raise LabelPatchError(
+            f"{ref} is on {kind} {subject_id}, which names {len(items)} items, {'first ' if len(items) > 2 else ''}"
+            f"{items[0]!r} and {items[1]!r}; leave this score out, or export again with this version, under a run name "
+            'chosen as docs/CLI.md ("Review in Langfuse") says and review there',
+            "export",
+        )
+    return items[0]
+
+
 def pull_labels(records: Sequence[Record], export: object, scores: object) -> LabelPull:
     """Apply reviews made in Langfuse to the labels of the records an export was made from.
 
@@ -980,15 +994,18 @@ def pull_labels(records: Sequence[Record], export: object, scores: object) -> La
     label score on an observation or trace the export does not hold is left out and counted.
     Answers become labels as `patch_labels` applies a sheet's: the label the review was of is the
     item's label in the records. Two answers for one item and question that differ are refused,
-    as is anything `patch_labels` refuses (`LabelPatchError`, `.source` `export`, `scores` or
-    `records`). s1ops makes no network call: fetching the scores is the caller's."""
+    as is a label score on an id that names two items (an export from 0.23.0 or earlier can hold
+    one; a file whose shared ids have no label score is read as any other), and anything
+    `patch_labels` refuses (`LabelPatchError`, `.source` `export`, `scores` or `records`). s1ops
+    makes no network call: fetching the scores is the caller's."""
     try:
         doc = _Export.model_validate(export)
     except ValidationError as e:
         raise LabelPatchError("; ".join(_key_errors(e)), "export") from None
-    by_obs = {o.id: o for o in doc.observations}
+    by_obs: dict[str, list[_ExportObservation]] = {}
     by_trace: dict[str, list[_ExportObservation]] = {}
     for o in doc.observations:
+        by_obs.setdefault(o.id, []).append(o)
         by_trace.setdefault(o.traceId, []).append(o)
 
     rows = scores.get("data") if isinstance(scores, Mapping) else scores
@@ -1010,24 +1027,23 @@ def pull_labels(records: Sequence[Record], export: object, scores: object) -> La
         if subject is None:
             raise LabelPatchError(f"{ref} ({name}) has no `subject`; fetch the scores with `fields=subject`", "scores")
         if subject.kind == "observation":
-            obs = by_obs.get(subject.id)
-            if obs is None:
+            on_obs = by_obs.get(subject.id)
+            if on_obs is None:
                 elsewhere += 1
                 continue
-            if obs.input.question_id != qid:
+            item = _reviewed_item(ref, subject.kind, subject.id, on_obs)
+            if all(o.input.question_id != qid for o in on_obs):
                 raise LabelPatchError(
-                    f"{ref} is named {name} and is on observation {obs.id}, which asked question {obs.input.question_id}", "scores"
+                    f"{ref} is named {name} and is on observation {subject.id}, which asked question {on_obs[-1].input.question_id}", "scores"
                 )
-            item = (obs.input.dataset, obs.input.item_id)
         elif subject.kind == "trace":
             on_trace = by_trace.get(subject.id)
             if on_trace is None:
                 elsewhere += 1
                 continue
-            asked = [o for o in on_trace if o.input.question_id == qid]
-            if not asked:
+            item = _reviewed_item(ref, subject.kind, subject.id, on_trace)
+            if all(o.input.question_id != qid for o in on_trace):
                 raise LabelPatchError(f"{ref} is named {name} and is on trace {subject.id}, which did not ask question {qid}", "scores")
-            item = (asked[0].input.dataset, asked[0].input.item_id)
         else:
             raise LabelPatchError(f"{ref} ({name}) is on a {subject.kind}; a label score is on an observation or a trace", "scores")
         used += 1

@@ -16,7 +16,7 @@ from scipy.stats import binom
 
 import s1ops
 from s1ops.cli import main as cli_main
-from s1ops.contracts.records import Record, parse_record, read_records
+from s1ops.contracts.records import Record, RecordError, parse_record, read_records
 from s1ops.contracts.schemas import PolicyEntry, load_policies
 from s1ops.demo import generate_workspace
 from s1ops.improve.calibrate import FitApplyError, load_fits
@@ -397,6 +397,31 @@ def test_a_deeply_nested_field_nothing_reads_is_no_failure(ws, tmp_path, capsys,
     rc, report, err = _check(capsys, _write(tmp_path / "deep.jsonl", rows), *args)
     assert rc == 0, err
     assert report["policies"] == _check(capsys, ws["records_holdout"], *args)[1]["policies"]
+
+
+@pytest.mark.parametrize("calibrated", [False, True], ids=["raw", "calibrated"])
+def test_records_read_without_their_answers_are_read_again(ws, raw_policy, cal_policy, calibrated) -> None:
+    (policy,) = load_policies(cal_policy if calibrated else raw_policy)
+    fits = load_fits(ws["fits"]) if calibrated else None
+    tuned, _ = read_tuned_on(ws["records"], [policy])
+    held_out, bare = (read_records(ws["records_holdout"], require_answer=a) for a in (True, False))
+    assert {r.label for r in bare} == {None}  # the parse leaves the labels its rows hold out
+    assert check_policies(bare, [policy], tuned, fits=fits) == check_policies(held_out, [policy], tuned, fits=fits)
+    with pytest.raises(HeldOutItemError, match="line 1: "):
+        check_policies(read_records(ws["records"], require_answer=False), [policy], tuned, fits=fits)
+    if calibrated:
+        with pytest.raises(FitApplyError):
+            check_policies(read_records(ws["records_train"], require_answer=False), [policy], tuned, fits=fits)
+
+
+def test_a_record_read_with_a_wider_tolerance_is_refused_though_no_policy_covers_it(ws, tmp_path) -> None:
+    row = {**_noul(0, 0.9, True).raw, "primitive": "choice", "choice": "A", "confidence": 0.7,
+           "probabilities": {"A": 0.7, "B": 0.35}, "label": "A"}
+    del row["p"]
+    path = _write(tmp_path / "wide.jsonl", [row])
+    records = read_records(path, sum_tol=0.1)
+    with pytest.raises(RecordError, match="wide.jsonl: line 1: .*sum"):
+        check_policies(records, [_policy()], _nothing_tuned([_policy()]))
 
 
 def test_the_package_exports_the_check() -> None:

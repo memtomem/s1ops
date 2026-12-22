@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
-from s1ops.contracts.records import GroupKey, ItemKey, Record, read_records_hashed, select
+from s1ops.contracts.records import GroupKey, ItemKey, Record, read_records_hashed, reparse, select
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.calibrate import Fit, FitError, apply_fits
 from s1ops.improve.policy import clopper_pearson_upper, tuned_rows
@@ -56,7 +56,7 @@ def _unique_keys(policies: Sequence[PolicyEntry]) -> list[GroupKey]:
     return keys
 
 
-def read_tuned_on(path: str | Path, policies: Sequence[PolicyEntry]) -> tuple[dict[GroupKey, frozenset[ItemKey]], str]:
+def read_tuned_on(path: str | Path, policies: Iterable[PolicyEntry]) -> tuple[dict[GroupKey, frozenset[ItemKey]], str]:
     """The items each of `policies` was tuned on, read from the records file `s1 policy tune` was
     given, and that file's SHA-256.
 
@@ -88,7 +88,7 @@ def read_tuned_on(path: str | Path, policies: Sequence[PolicyEntry]) -> tuple[di
 
 def check_policies(
     records: Iterable[Record],
-    policies: Sequence[PolicyEntry],
+    policies: Iterable[PolicyEntry],
     tuned: Mapping[GroupKey, Collection[ItemKey]],
     *,
     fits: Sequence[Fit] | None = None,
@@ -98,9 +98,10 @@ def check_policies(
     Clopper-Pearson upper bounds.
 
     `records`: the held-out records; the answered, labeled ones of a policy's group are counted.
-    Each needs a `raw` of its own, unchanged since it was parsed, as `read_records` gives it:
-    routing reads the probabilities from `raw` again, so a dictionary reused for several rows
-    would give them all the last one's. No argument may change during the call; none is copied.
+    Each is parsed again from its `raw`, whatever options it was read with, and routing reads the
+    probabilities from `raw` once more. So each needs a `raw` of its own, as `read_records` gives
+    it: a dictionary reused for several rows would give them all the last one's probabilities.
+    No argument, nor anything in it, may change during the call: no deep copy is made.
     `tuned`: for every policy's group key, the `(dataset, item_id)` pairs it was tuned on
     (`read_tuned_on`). A key that is missing is refused; an empty collection is the caller's word
     that nothing overlaps, and then nothing is compared. A record of a group that is among its
@@ -149,7 +150,9 @@ def check_policies(
                 f"{by_key[key].fit_sha256!r}; pass the fits.json it was tuned through"
             )
 
-    records = list(records)
+    # A record may have been read by other rules than the ones here (`require_answer=False` leaves
+    # its label out, which would drop it from the counts and the refusals below).
+    records = [reparse(record) for record in records]
     select(records, allow_model_mismatch=True)  # a repeated item, or classes that differ within a group
     rows = tuned_rows(records)
     checked: list[dict] = []

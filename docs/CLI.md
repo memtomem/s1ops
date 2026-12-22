@@ -71,6 +71,9 @@ s1 policy tune s1-demo/records.jsonl -o s1-demo/policy.json --error-budget 0.10 
 s1 policy tune s1-demo/records.jsonl -o s1-demo/policy_false_pass.json --max-false-pass 0.02 --use-calib
 # Route Noul groups by the error-budget threshold, so the budget bounds the accepted answers' error
 s1 policy tune s1-demo/records.jsonl -o s1-demo/policy_threshold.json --error-budget 0.10 --noul-routing threshold --use-calib
+# The same, but only a threshold whose true error is shown to be within the budget at 95 % confidence.
+# The demo's 160 records cannot show that for any threshold, so this policy escalates everything
+s1 policy tune s1-demo/records.jsonl -o s1-demo/policy_certified.json --error-budget 0.10 --noul-routing threshold --certify 0.95 --use-calib
 # One Noul group's band given by hand (one the web simulator shows, say) in place of the F1 sweep
 s1 policy tune s1-demo/records.jsonl -o s1-demo/policy_band.json --question q-30076be2728be682 --model jev-1.13.0 --band 0.2 0.8 --use-calib
 s1 policy curve s1-demo/records.jsonl --use-calib

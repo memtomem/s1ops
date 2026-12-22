@@ -93,7 +93,7 @@ The latency summary is informational: a statistic is `null` when no record has a
 
 A policy's `metrics_on_split` is counted on the records its threshold or band was chosen on, which flatters it. `s1 policy check RECORDS --policy POLICY --tuned-on TUNED [--fit FITS]` counts the same things on labeled records the policy has not seen, by the one routing rule, and prints an `s1-policy-check/1` report with one row per policy: `n`, `accepted`, `errors`, `coverage`, `accepted_error`, its one-sided Clopper-Pearson upper bound `accepted_error_upper` at confidence `1 - alpha` (`--alpha`, default 0.05), and `meets_budget`, true when that bound is at or under the policy's `error_budget`.
 
-A noul row also has `false_pass`: of the label-false records, how many are not blocked, their rate and its upper bound, which is what a `--max-false-pass` policy promises; it carries no verdict. A count over an empty denominator is 0, and its rate, bound and verdict are `null`; `meets_budget` is also `null` for a policy without an `error_budget`.
+A noul row also has `false_pass`: of the label-false records, how many are not blocked, their rate and its upper bound. `--max-false-pass` caps that rate on the tuning records only, so this is the held-out evidence about it; it carries no verdict. A count over an empty denominator is 0, and its rate, bound and verdict are `null`; `meets_budget` is also `null` for a policy without an `error_budget`.
 
 The report's keys:
 

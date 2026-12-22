@@ -13,13 +13,11 @@ their raw probabilities. A `calib` a record already carries is never read.
 
 from __future__ import annotations
 
-import copy
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
 
-from s1ops.contracts.records import GroupKey, ItemKey, Record, read_records_hashed, reparse, select
+from s1ops.contracts.records import GroupKey, ItemKey, Record, read_records_hashed, select
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.calibrate import Fit, FitError, apply_fits
 from s1ops.improve.policy import clopper_pearson_upper, tuned_rows
@@ -67,6 +65,7 @@ def read_tuned_on(path: str | Path, policies: Sequence[PolicyEntry]) -> tuple[di
     The items are those of `select(..., allow_model_mismatch=True)`, which is what the tuner read:
     every answered, labeled record of the group.
     """
+    policies = list(policies)  # an iterator would be empty after the first pass, and check nothing
     keys = _unique_keys(policies)
     records, sha = read_records_hashed(path)
     for policy in policies:
@@ -99,8 +98,9 @@ def check_policies(
     Clopper-Pearson upper bounds.
 
     `records`: the held-out records; the answered, labeled ones of a policy's group are counted.
-    Each is copied as it is taken from the iterable and parsed again from the copy, so its group,
-    item, label and probabilities are those of one row, whatever becomes of the row passed in.
+    Each needs a `raw` of its own, unchanged since it was parsed, as `read_records` gives it:
+    routing reads the probabilities from `raw` again, so a dictionary reused for several rows
+    would give them all the last one's. No argument may change during the call; none is copied.
     `tuned`: for every policy's group key, the `(dataset, item_id)` pairs it was tuned on
     (`read_tuned_on`). A key that is missing is refused; an empty collection is the caller's word
     that nothing overlaps, and then nothing is compared. A record of a group that is among its
@@ -124,6 +124,7 @@ def check_policies(
     # Compared, never converted: an integer past the float range is refused like any other.
     if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0 < alpha < 1:
         raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
+    policies = list(policies)  # as in `read_tuned_on`
     keys = _unique_keys(policies)
     missing = [key for key in keys if key not in tuned]
     if missing:
@@ -148,9 +149,7 @@ def check_policies(
                 f"{by_key[key].fit_sha256!r}; pass the fits.json it was tuned through"
             )
 
-    # Nothing below reads what the caller still holds: `apply_fits` and the routing rule parse
-    # `raw` again, and a row reused or changed after this line would be another row to them.
-    records = [reparse(replace(record, raw=copy.deepcopy(record.raw))) for record in records]
+    records = list(records)
     select(records, allow_model_mismatch=True)  # a repeated item, or classes that differ within a group
     rows = tuned_rows(records)
     checked: list[dict] = []

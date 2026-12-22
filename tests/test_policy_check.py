@@ -373,44 +373,30 @@ def test_a_policy_recording_another_fit_is_refused_though_it_has_no_record(ws, c
         check_policies([], [other], _nothing_tuned([other]), fits=[fit])  # no row would ever be routed
 
 
+def test_the_policies_may_come_from_an_iterator(ws, raw_policy) -> None:
+    (policy,) = load_policies(raw_policy)
+    with pytest.raises(ValueError, match="names a tuning file with SHA-256 0000"):
+        read_tuned_on(ws["records"], iter([replace(policy, source_sha256="0" * 64)]))
+    tuned, _ = read_tuned_on(ws["records"], iter([policy]))
+    held_out = read_records(ws["records_holdout"])
+    assert check_policies(held_out, iter([policy]), tuned) == check_policies(held_out, [policy], tuned)
+    with pytest.raises(HeldOutItemError):
+        check_policies(read_records(ws["records"]), iter([policy]), tuned)
+
+
 @pytest.mark.parametrize("calibrated", [False, True], ids=["raw", "calibrated"])
-def test_a_record_is_read_from_its_row_not_from_an_earlier_parse(ws, raw_policy, cal_policy, calibrated) -> None:
-    (policy,) = load_policies(cal_policy if calibrated else raw_policy)
-    fits = load_fits(ws["fits"]) if calibrated else None
-    tuned, _ = read_tuned_on(ws["records"], [policy])
-    records = read_records(ws["records_holdout"])[:20]
-    records[1].raw["label"] = not records[1].raw["label"]  # the row changes after it was parsed
-    again = [parse_record(record.raw, record.line) for record in records]
-    assert check_policies(records, [policy], tuned, fits=fits) == check_policies(again, [policy], tuned, fits=fits)
-    records[0].raw.update(dataset="fin-guard-eval", item_id="eval-0000")  # now an item the policy was tuned on
-    assert records[0].item == ("fin-guard-holdout", "holdout-0000")
-    with pytest.raises(HeldOutItemError, match=r"item \('fin-guard-eval', 'eval-0000'\)"):
-        check_policies(records, [policy], tuned, fits=fits)
-
-
-def _from_one_reused_row(rows: list[dict]):
-    """Records as a caller may yield them: each parsed from one dictionary it then overwrites."""
-    shared: dict = {}
-    for line, row in enumerate(rows, start=1):
-        shared.clear()
-        shared.update(row)
-        yield parse_record(shared, line)
-
-
-def test_each_record_is_taken_as_it_is_yielded_though_its_row_is_reused() -> None:
-    # 28 confident and wrong, then one confident and right: read after the last was yielded, every
-    # row would be that last one, and the policy would be shown to meet its budget without an error.
-    rows = [_noul(i, 0.01 if i < 28 else 0.99, True).raw for i in range(29)]
-    row = _one(_from_one_reused_row(rows), _policy())
-    assert (row["n"], row["accepted"], row["errors"], row["meets_budget"]) == (29, 29, 28, False)
-
-
-def test_a_fitted_item_is_refused_though_its_row_is_reused(ws, cal_policy) -> None:
-    (policy,) = load_policies(cal_policy)
-    rows = _rows(ws["records_train"])[:1] + _rows(ws["records_holdout"])[:5]  # the first is an item the fit was fitted on
-    with pytest.raises(FitApplyError) as refused:
-        check_policies(_from_one_reused_row(rows), [policy], _nothing_tuned([policy]), fits=load_fits(ws["fits"]))
-    assert (refused.value.kind, refused.value.line) == ("in_sample", 1)
+def test_a_deeply_nested_field_nothing_reads_is_no_failure(ws, tmp_path, capsys, raw_policy, cal_policy, calibrated) -> None:
+    rows = _rows(ws["records_holdout"])
+    nested: list = []
+    for _ in range(650):
+        nested = [nested]
+    rows[0]["extra"] = nested
+    args = ["--policy", cal_policy if calibrated else raw_policy, "--tuned-on", ws["records"]]
+    if calibrated:
+        args += ["--fit", ws["fits"]]
+    rc, report, err = _check(capsys, _write(tmp_path / "deep.jsonl", rows), *args)
+    assert rc == 0, err
+    assert report["policies"] == _check(capsys, ws["records_holdout"], *args)[1]["policies"]
 
 
 def test_the_package_exports_the_check() -> None:

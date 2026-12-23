@@ -12,7 +12,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from s1ops.contracts._validation import pydantic_errors, read_json_file
-from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, read_row, reparse, without_state
+from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, read_row, reparse, score_levels, without_state
 from s1ops.eval.metrics import EPS, log_loss
 
 FIT_SCHEMAS = ("jev-calib-fit/2", "s1-calib-fit/1")
@@ -340,7 +340,9 @@ def fitted_items(fits: list[Fit]) -> dict[GroupKey, frozenset[ItemKey]]:
 
 def apply_to_record(fit: Fit, record: Record, *, in_fit_sample: bool = False) -> dict:
     """A new row: `record.raw` with `calib` added or replaced and the item `state` left out
-    (`safe-v1`); `record` is not modified."""
+    (`safe-v1`); `record` is not modified. It must be an answered record parsed on its raw distribution
+    (`use_calib=False`), its `raw` unchanged since, with the fit's classes: `apply_fits` parses each
+    record again and checks the classes, and this function does neither."""
     order = {c: i for i, c in enumerate(record.classes)}
     P = np.array([[record.probs[order[c]] for c in fit.classes]])
     Q = transform(fit.method, fit.primitive, fit.params, P)[0]
@@ -358,7 +360,9 @@ def apply_to_record(fit: Fit, record: Record, *, in_fit_sample: bool = False) ->
     elif fit.primitive == "choice":
         calib["probabilities"] = {c: float(q) for c, q in zip(fit.classes, Q)}
     else:
-        calib["probabilities"] = {str(c): float(q) for c, q in zip(fit.classes, Q)}
+        # Under the record's own keys ("01" is level 1): the parser refuses a `calib` with other keys.
+        key_of = score_levels(record.raw["probabilities"])
+        calib["probabilities"] = {key_of[c]: float(q) for c, q in zip(fit.classes, Q)}
         calib["score"] = float((np.asarray(fit.classes, dtype=float) * Q).sum())
     return {**without_state(record.raw), "calib": calib}
 

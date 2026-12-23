@@ -845,6 +845,8 @@ class Group:
     items: tuple[ItemKey, ...]
     """`(dataset, item_id)` per row."""
     splits: tuple[str | None, ...]
+    lines: tuple[int, ...] = ()
+    """The 1-based line each row was read from; empty for a group not made by `select`."""
 
     @property
     def question_id(self) -> str:
@@ -955,6 +957,6 @@ def select(
         P = np.array([[dict(zip(r.classes, r.probs))[c] for c in classes] for r in rows], dtype=float)
         y = np.array([index[r.label] for r in rows], dtype=int)
         sel.groups.append(
-            Group(key, classes, P, y, tuple(r.item for r in rows), tuple(r.split for r in rows))
+            Group(key, classes, P, y, tuple(r.item for r in rows), tuple(r.split for r in rows), tuple(r.line for r in rows))
         )
     return sel

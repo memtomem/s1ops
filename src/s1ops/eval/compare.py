@@ -176,12 +176,19 @@ def compare_records(
     `training_runs` are `s1-trainrun/1` records: each question's report then says which run
     produced each side's model (`primary_trainrun_id`, `shadow_trainrun_id`; `None` for a model
     no record names). Without any, the report has neither key."""
+    line_of: dict[int, int] = {}  # by the `id` of a row, which `prim_rows` / `shad_rows` keep alive
+
+    def read(path: str | Path) -> list[dict]:
+        kept = [r for r in read_records(path) if r.model_served is not None]
+        line_of.update((id(r.raw), r.line) for r in kept)
+        return [r.raw for r in kept]
+
     if isinstance(primary_records, (str, Path)):
-        prim_rows = [r.raw for r in read_records(primary_records) if r.model_served is not None]
+        prim_rows = read(primary_records)
     else:
         prim_rows = [r for r in primary_records if r.get("model_served") is not None]
     if isinstance(shadow_records, (str, Path)):
-        shad_rows = [r.raw for r in read_records(shadow_records) if r.model_served is not None]
+        shad_rows = read(shadow_records)
     else:
         shad_rows = [r for r in shadow_records if r.get("model_served") is not None]
 
@@ -209,7 +216,9 @@ def compare_records(
         for k in shared:
             for side, row in (("primary", idx_a[k]), ("shadow", idx_b[k])):
                 group = (row["question_id"], str(row["model_served"]), str(row.get("primitive")))
-                check_not_trained(group, [(row.get("dataset"), row["item_id"])], trained, name[side])
+                item = (row.get("dataset"), row["item_id"])
+                line = line_of.get(id(row))
+                check_not_trained(group, [item], trained, name[side], None if line is None else {item: line})
     by_q: dict[str, list[Disagreement]] = defaultdict(list)
     models_a: dict[str, str] = {}
     models_b: dict[str, str] = {}

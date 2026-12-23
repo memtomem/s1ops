@@ -532,7 +532,14 @@ def test_a_workspace_without_records_is_noted(tmp_path):
 
 
 def test_records_given_by_flag_need_no_records_in_the_workspace(tmp_path):
-    assert _cli_notes._web_notes("0.0.0.0", str(tmp_path), "elsewhere.jsonl", in_container=False) == []
+    assert _cli_notes._web_notes("0.0.0.0", str(tmp_path), "elsewhere.jsonl", in_container=True) == []
+
+
+def test_an_address_whose_name_is_refused_is_said_at_start(tmp_path):
+    (tmp_path / "records.jsonl").write_text("")
+    (note,) = _cli_notes._web_notes("192.168.0.7", str(tmp_path), None, in_container=False)
+    assert "192.168.0.7" in note and "--host 127.0.0.1" in note
+    assert _cli_notes._web_notes("192.168.0.7", str(tmp_path), None, in_container=False, bridge=True) == []
 
 
 def test_the_notes_go_to_stderr_before_serving(tmp_path, monkeypatch, capsys):

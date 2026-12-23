@@ -607,7 +607,7 @@ def test_web_without_db_serves_a_workspace_as_before(demo, served, monkeypatch, 
         assert cli_main(argv) == 0 and len(served) == n, argv  # each reached the server
     for app, host, port in served:
         assert (host, port) == ("127.0.0.1", 8765)
-        client = TestClient(app)
+        client = TestClient(app, base_url=f"http://{host}:{port}")
         assert client.get("/api/overview").json()["n_records"] > 0 and client.get("/p/").status_code == 404
     assert _refused(capsys, ["web", "--workspace", str(demo / "none")]) == f"workspace directory not found: {demo / 'none'}"
 

@@ -2026,11 +2026,14 @@ def _in_container() -> bool:
     return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
 
 
-def _web_notes(host: str, workspace: str | None, records: str | None, in_container: bool) -> list[str]:
-    """Lines `s1 web` writes to stderr before serving, for the two first-run cases that otherwise
-    start without a word: a loopback bind inside a container, which a published port cannot reach,
+def _web_notes(host: str, workspace: str | None, records: str | None, in_container: bool, bridge: bool = False) -> list[str]:
+    """Lines `s1 web` writes to stderr before serving, for the first-run cases that otherwise start
+    without a word: an address whose name is refused, a loopback bind inside a container, which a published port cannot reach,
     and a workspace without records, which opens on an empty overview."""
     notes = []
+    if not in_container and not bridge and workspace is not None and host not in SHEET_HOSTS:
+        notes.append(f"s1 web: listening on {host}, but only a request that names 127.0.0.1 or localhost is answered; "
+                     "start it with --host 127.0.0.1")
     if in_container and host in SHEET_HOSTS:
         notes.append(f"s1 web: listening on {host} inside a container, which a published port cannot reach; "
                      "add --host 0.0.0.0 and publish the port on 127.0.0.1 (-p 127.0.0.1:PORT:8765)")
@@ -2053,7 +2056,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
     def serve(app, workspace=None):
         import uvicorn
 
-        for note in _web_notes(args.host, workspace, getattr(args, "records", None), _in_container()):
+        for note in _web_notes(args.host, workspace, getattr(args, "records", None), _in_container(), bridge_key is not None):
             print(_one_line(note), file=sys.stderr, flush=True)
         if bridge_key is None:
             uvicorn.run(app, host=args.host, port=args.port)
@@ -2072,7 +2075,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
         import uvicorn
 
         from s1ops.web.app import create_app
-        from s1ops.web.security import SecurityHeaders
+        from s1ops.web.security import LocalAuthority, SecurityHeaders
 
         with TemporaryDirectory(prefix="s1ops-demo-") as directory:
             root = Path(directory)
@@ -2081,7 +2084,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
             print("Temporary synthetic workspace. Open the local URL below. Stop with Ctrl+C to remove the workspace.",
                   file=sys.stderr, flush=True)
             # Bind once, on IPv4 loopback. With port 0 Uvicorn prints the port assigned by the OS.
-            uvicorn.run(SecurityHeaders(app), host="127.0.0.1", port=args.port)
+            uvicorn.run(SecurityHeaders(LocalAuthority(app)), host="127.0.0.1", port=args.port)
         return 0
 
     if args.db is not None:
@@ -2110,7 +2113,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
         return 0
 
     from s1ops.web.app import create_app
-    from s1ops.web.security import SecurityHeaders
+    from s1ops.web.security import LocalAuthority, SecurityHeaders
 
     if args.sheet is not None:
         # The sheet holds state text, which `/api/sheet` serves to loopback requests only; any other
@@ -2133,7 +2136,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
         canary_records_path=args.canary,
     )
     # Outermost, so a 500, which is written outside every middleware, carries the headers too.
-    serve(SecurityHeaders(app), workspace)
+    serve(SecurityHeaders(app if bridge_key is not None else LocalAuthority(app)), workspace)
     return 0
 
 

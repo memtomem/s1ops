@@ -138,7 +138,10 @@ held-out sample for fitting. **Advanced CLI steps** lists optional artifacts.
 Use [Keep a workspace](../README.md#keep-a-workspace) to mount a dedicated directory
 read-only. Open `http://127.0.0.1:28765/` on the same machine. If the port is busy, use
 `-p 127.0.0.1:28767:8765` and visit port 28767. Check that Docker is running and the
-terminal still shows the server running. A browser on another machine has a different localhost.
+terminal still shows the server running. A browser on another machine has a different localhost, and after
+0.25.0 the Workbench answers only `127.0.0.1` and `localhost`: a request that names another
+host or address, or carries a header proxies add (`Forwarded`, `Via`, `X-Real-IP`,
+`X-Forwarded-*`), gets a 403 that says so.
 
 The examples below use paths **inside** the container. For CLI commands, open a
 [container shell](CLI.md#cli-walkthrough). To view categorical data, replace the part

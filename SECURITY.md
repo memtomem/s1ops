@@ -33,7 +33,11 @@ s1ops is beta (`0.x`); only the latest published minor receives security fixes.
 
 ### Web workbench (`s1 web`)
 
-- The default loopback mode has no authentication. Keep Docker port mappings on 127.0.0.1.
+- The default mode has no authentication. After 0.25.0 it answers only a request whose one `Host` is `127.0.0.1` or
+  `localhost` and that carries no proxy header, so a web page whose name was rebound to this computer
+  cannot read a workspace. Another program on this computer, or a container that can reach the port,
+  can still name `127.0.0.1` itself: keep Docker port mappings on 127.0.0.1, and use the authenticated
+  bridge where other containers share the network.
 - [Authenticated bridge mode](docs/WORKBENCH.md#authenticated-docker-bridge) requires a private
   random key for every request and a matching Origin on writes. Use only on a trusted local
   host and network. HTTP Basic has no transport encryption. Only mount reviewed directories.

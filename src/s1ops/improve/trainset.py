@@ -261,11 +261,15 @@ def trained_hits(key: GroupKey, items: Iterable[ItemKey], trained: Trained) -> l
     return sorted({i for i in items if i in known}, key=_item_order)
 
 
-def check_not_trained(key: GroupKey, items: Iterable[ItemKey], trained: Trained, where: str) -> None:
-    """Refuse the items of group `key` that its model was trained on (`trained_hits`)."""
+def check_not_trained(
+    key: GroupKey, items: Iterable[ItemKey], trained: Trained, where: str, lines: Mapping[ItemKey, int] | None = None
+) -> None:
+    """Refuse the items of group `key` that its model was trained on (`trained_hits`). `lines` are the
+    lines of `where` the items are on; the refusal starts with the first one's, when it is known."""
     hits = trained_hits(key, items, trained)
     if hits:
+        line = (lines or {}).get(hits[0])
         raise TrainedItemError(
-            f"{where}: {len(hits)} item(s) of group {key} are in the training set of {key[1]!r}, first {hits[0]}; "
+            f"{where}: {'' if line is None else f'line {line}: '}{len(hits)} item(s) of group {key} are in the training set of {key[1]!r}, first {hits[0]}; "
             "a checkpoint cannot be fitted or evaluated on what it trained on"
         )

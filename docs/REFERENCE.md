@@ -240,8 +240,8 @@ s1ops is beta (`0.x`). The surfaces in this table change with a note: a change t
 | Surface | What is covered |
 | --- | --- |
 | File formats | records (`s1-record/1`, `jev-record/1`), `fits.json`, `policy.json`, and the files `s1 export` writes. When the same record would be routed differently, an export's `routing_rule` changes too |
-| Python SDK | every name `s1ops` exports, `DecisionGate`, `DecisionStore` and `sync_records` included, and `Sharing` and `Quality` in `s1ops.bridges.sharing` |
-| CLI | the commands, their options and [exit codes](#cli-exit-codes), `s1 store` and `s1 share` included |
+| Python SDK | every name `s1ops` exports, `DecisionGate`, `DecisionStore` and `sync_records` included |
+| CLI | the commands, their options and [exit codes](#cli-exit-codes), `s1 store` included |
 
 What is listed as beta below is not covered, whichever row it belongs to. Open the monitor's database (`decisions.sqlite3`) only through `DecisionStore` or `s1 store`: its tables are not a format.
 
@@ -252,6 +252,7 @@ These are **beta**: their commands, output and files can still change without su
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
 - **Live decision sample**: `s1 policy sample` / `estimate`, the `s1-policy-sample-key/1` key, the `s1-policy-sample/1` report, and `sample_accepted` / `estimate_accepted` in the SDK.
+- **Quality report sharing**: `s1 share`, `Sharing` and `Quality` in `s1ops.bridges.sharing`, `--sharing-config`, and what they send to a recipient.
 - **The web workbench**: `s1 web`, its views and the live monitor, and the `/api/*` routes they read.
 
 `--training-manifest` and `s1 promote` are not beta, although the manifest file they read is: a manifest may have to be exported again after an upgrade, but what an overlap does (exit `2`) changes only with a note.

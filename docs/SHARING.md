@@ -28,7 +28,7 @@ such as fits, policies or a separate canary sample. Registration only stores the
 
 ## Review a report before sharing
 
-This repository contains only the sending side. The service that receives reports is not
+Sharing is [in beta](REFERENCE.md#stability). This repository contains only the sending side. The service that receives reports is not
 included, and `reports.example.org` below is a placeholder. Without a compatible service from
 your organization, you can skip the rest of this page: everything else in s1ops works without it.
 

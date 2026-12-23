@@ -98,7 +98,7 @@ print(s1.sync_records("s1-data/mine/records.jsonl", rows))
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/mine:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.24.0 \
+  ghcr.io/memtomem/s1ops-community:0.25.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -142,7 +142,7 @@ Workbench에서 기준을 정했다면 프로그램이 그 기준대로 움직�
    ```bash
    docker run --rm -it --user "$(id -u):$(id -g)" \
      -v "$PWD/s1-data/mine:/data" \
-     ghcr.io/memtomem/s1ops-community:0.24.0 sh
+     ghcr.io/memtomem/s1ops-community:0.25.0 sh
    ```
 3. `s1-data/mine`에 생긴 정책 파일을 프로그램에서 읽습니다. 파일 이름은 명령의 `-o` 뒤에 적힌
    그대로입니다(모델 이름의 `:`, `/`, `@`, `+`는 `_`로 바뀝니다).

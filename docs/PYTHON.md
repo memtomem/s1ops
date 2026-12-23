@@ -115,7 +115,7 @@ application does with these; sending the item to review is the safe default.
 | --- | --- |
 | `ModelServedMismatchError` | the policies for this question and primitive are for another `model_served` |
 | `KeyError` | no policy for this question. Changing the wording or the option order makes it another question |
-| `PolicyIntegrityError` | the policy is not the one named by `expected_policy_sha256`, or the policy records the fit it was tuned through (`fit_sha256`) and the fits file holds another. A policy with `fit_sha256: null` takes any fit |
+| `PolicyIntegrityError` | the policy is not the one named by `expected_policy_sha256`, or the policy records the fit it was tuned through (`fit_sha256`) and the fits file holds another. A policy with `fit_sha256: null` skips this comparison |
 | `ValueError` | a probability outside 0 to 1, a distribution that does not sum to 1 ± 0.02, options that differ from the fit's, a policy for another primitive, or a calibrated policy without its fits file |
 
 `load_policies` and `load_fits`, and so `DecisionGate.from_files`, raise a `ValueError` naming the file

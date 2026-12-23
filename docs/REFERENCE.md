@@ -274,4 +274,4 @@ These are **beta**: their commands, output and files can still change without su
 | `LedgerCorrupt`* (`s1ops.ledger.journal`) | `ValueError` | opening a `Ledger` |
 | `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises) |
 | `BudgetExceeded`*, `LedgerUnusable`* (`s1ops.ledger.journal`) | `RuntimeError` | `Ledger`, `run_batch` |
-| `BackendError` | `RuntimeError` | a `Backend`. `run_batch` retries what can be retried and records a failure that remains as a failed call |
+| `BackendError` | `RuntimeError` | a `Backend`. `run_batch` records it as a failed call, after the retries you allow (`max_retries`, 0 by default) |

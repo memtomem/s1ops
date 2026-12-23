@@ -39,8 +39,8 @@ Who can read what depends on how it was started:
 
 | Mode | Sign-in | Answers | Can write |
 | --- | --- | --- | --- |
-| `s1 web`, `s1 web --demo` | none | after 0.25.0, requests addressed to `127.0.0.1` or `localhost`; up to 0.25.0, any request that reaches the port | nothing |
-| `s1 web --db` | none | the same, from a loopback client only | the project registry |
+| `s1 web`, `s1 web --demo` | none | after 0.25.0, requests addressed to `127.0.0.1` or `localhost`; up to 0.25.0, any request that reaches the port, but for the review sheet (below) | nothing |
+| `s1 web --db` | none | in 0.25.0 and after, requests addressed to `127.0.0.1` or `localhost` from a loopback client | the project registry |
 | `--bridge-key-file` | the bridge password | requests addressed to `127.0.0.1` or `localhost` that carry it | what the served app can: the registry with `--db`, and approved reports with `--sharing-config` |
 | `--monitor` (needs the bridge) | the bridge password | the same | imports into the decision store |
 

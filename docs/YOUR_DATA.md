@@ -85,6 +85,10 @@ with open("calls.jsonl", encoding="utf-8") as log:
 print(s1.sync_records("s1-data/mine/records.jsonl", rows))
 ```
 
+This log holds no correct answers, and calibration and the simulator need some. When you know one, add
+`label=True` or `label=False` to that row's `build_record` call and run the script again: it fills in the
+label and leaves the rest as it was.
+
 To add predictions from a running program and their answers later, see
 [Sync a batch and add labels later](PYTHON.md#sync-a-batch-and-add-labels-later). For many records or a
 constant stream, use the [live monitor](MONITOR.md). For choice and score questions, see
@@ -128,7 +132,7 @@ under **a new question**. If the Overview shows two groups, compare the wordings
 
 Once you have chosen a band in the Workbench, your program can follow it.
 
-1. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then press
+1. This step needs records with known answers. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then press
    **Copy command** under **Reproduce with the CLI**.
 2. Run the command. If it starts with `docker run`, go to `s1-data/mine` and paste it there: it mounts
    that folder writable by itself. Then `cd -` back. If it starts with `cd`, open a shell in the image

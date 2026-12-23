@@ -86,6 +86,10 @@ with open("calls.jsonl", encoding="utf-8") as log:
 print(s1.sync_records("s1-data/mine/records.jsonl", rows))
 ```
 
+이 로그에는 정답이 없는데, 신뢰도 보정과 자동 분류 시뮬레이터에는 정답이 필요합니다. 정답을 알게 되면
+그 건의 `build_record`에 `label=True` 또는 `label=False`를 넣고 다시 실행하세요. 정답만 채워지고
+나머지는 그대로 유지됩니다.
+
 운영 중인 프로그램에서 예측이 나올 때마다 한 건씩 쌓고 정답을 나중에 붙이는 방법은
 [Sync a batch and add labels later](PYTHON.md#sync-a-batch-and-add-labels-later)에 있습니다.
 건수가 많거나 계속 들어온다면 [실시간 모니터](MONITOR.md#한국어-빠른-시작)를 쓰세요.
@@ -129,7 +133,7 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
 
 Workbench에서 기준을 정했다면 프로그램이 그 기준대로 움직이게 할 수 있습니다.
 
-1. **자동 분류 시뮬레이터**에서 하한과 상한을 고르고, 아래 **CLI로 재현**의 **명령 복사**를
+1. 정답이 있는 기록이 필요한 단계입니다. **자동 분류 시뮬레이터**에서 하한과 상한을 고르고, 아래 **CLI로 재현**의 **명령 복사**를
    누릅니다.
 2. 복사한 명령이 `docker run`으로 시작하면(0.23.0부터, 작업 공간을 `/data`에 연결한 경우)
    `s1-data/mine` 폴더로 이동해 그대로 붙여 넣습니다. 이 명령은 그 폴더를 쓰기 가능하게

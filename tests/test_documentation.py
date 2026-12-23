@@ -143,8 +143,9 @@ def _run(args, cwd):
     import subprocess
     import sys
 
-    if args[0] == "-c":
-        args = ["-c", PIP_ONLY + args[1]]
+    # A script file runs through runpy, under the same restriction as a snippet.
+    code = args[1] if args[0] == "-c" else f"import runpy\nsys.argv = {args!r}\nrunpy.run_path({args[0]!r}, run_name='__main__')\n"
+    args = ["-c", PIP_ONLY + code]
     env = {"PYTHONPATH": str(ROOT / "src"), "PATH": ""}
     return subprocess.run([sys.executable, *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
 
@@ -173,6 +174,17 @@ def test_the_data_guides_run_as_written(tmp_path, monkeypatch, guide, answers):
     assert "inserted=1" in _run(["-c", log], tmp_path)
     rows = [json.loads(line) for line in (tmp_path / "s1-data/mine/records.jsonl").read_text(encoding="utf-8").splitlines()]
     assert next(row for row in rows if row["item_id"] == "r-17")["p"] == pytest.approx(0.08)
+
+    # The log alone gives nothing to simulate until a row is run again with its answer.
+    alone = tmp_path / "log-only"
+    alone.mkdir()
+    (alone / "calls.jsonl").write_text((tmp_path / "calls.jsonl").read_text(encoding="utf-8"), encoding="utf-8")
+    _run(["-c", log], alone)
+    only = TestClient(create_app(workspace_dir=alone / "s1-data/mine"))
+    assert only.get("/api/simulate-policy").json() == {"group": None}
+    labeled = log.replace('question_id=s1.question_id(question), primitive="noul",', 'question_id=s1.question_id(question), primitive="noul", label=False,')
+    assert labeled != log and "labels_filled=1" in _run(["-c", labeled], alone)
+    assert only.get("/api/simulate-policy").json()["display"]["tune_command"]
 
     # The policy is written by the command the simulator offers, under the name that command gives it.
     client = TestClient(create_app(workspace_dir=tmp_path / "s1-data/mine"))

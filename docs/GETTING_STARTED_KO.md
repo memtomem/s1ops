@@ -6,7 +6,7 @@
 한 단계씩 따라 하면 됩니다. 단계마다 **확인할 것**이 있으니, 그 내용이 보이면 다음
 단계로 넘어가세요.
 
-이 문서는 공개 저장소와 공개 Docker 이미지로 배포되는 **Community 버전 0.24.0**을
+이 문서는 공개 저장소와 공개 Docker 이미지로 배포되는 **Community 버전 0.25.0**을
 기준으로 합니다. 명령은 macOS와 Linux 터미널 기준입니다.
 
 ## 한눈에 보기
@@ -55,8 +55,8 @@ s1ops는 System 1의 신뢰도가 실제 정확도와 맞는지 확인하고, �
 | 구성 | 받는 방법 | 용도 |
 | --- | --- | --- |
 | 브라우저 데모 | [웹 페이지](https://memtomem.github.io/s1ops/?lang=ko)를 엽니다. | 설치 없이 합성 데이터로 체험 |
-| Workbench와 CLI | Docker 이미지 `ghcr.io/memtomem/s1ops-community:0.24.0` | 화면에서 분석하고 `s1` 명령 실행 |
-| Python SDK | `pip install s1ops==0.24.0` | 내 프로그램에서 예측 기록 저장 |
+| Workbench와 CLI | Docker 이미지 `ghcr.io/memtomem/s1ops-community:0.25.0` | 화면에서 분석하고 `s1` 명령 실행 |
+| Python SDK | `pip install s1ops==0.25.0` | 내 프로그램에서 예측 기록 저장 |
 
 모든 분석은 내 컴퓨터 안에서 이루어집니다. 품질 보고서 공유 기능도 있지만
 **기본으로 꺼져 있고**, 직접 승인해야만 동작합니다. 이 안내서에서는 쓰지 않습니다.
@@ -97,7 +97,7 @@ Workbench는 분석 화면 전체가 들어 있는 프로그램입니다. Docker
 2. 터미널에 아래 명령을 붙여 넣습니다. 처음에는 이미지를 내려받느라 몇 분 걸릴 수 있습니다.
 
    ```bash
-   docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.24.0
+   docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.25.0
    ```
 
 3. 같은 컴퓨터의 브라우저에서 `http://127.0.0.1:28765/?lang=ko`를 엽니다.
@@ -119,7 +119,7 @@ Workbench는 분석 화면 전체가 들어 있는 프로그램입니다. Docker
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install s1ops==0.24.0
+python -m pip install s1ops==0.25.0
 ```
 
 pip로 설치되는 것은 **SDK뿐**입니다. `s1` 명령은 Docker 이미지 안에 있으므로,
@@ -175,7 +175,7 @@ PY
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/refunds:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.24.0 \
+  ghcr.io/memtomem/s1ops-community:0.25.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -244,7 +244,7 @@ Workbench가 내 파일을 바꾸지 않습니다.
 | `s1: command not found` | 정상입니다. `s1` 명령은 Docker 이미지 안에서 실행합니다. |
 | 개요에 숫자 대신 **로컬 예측으로 시작하기**가 나옴 | 3-3단계 명령을 3-2단계와 **같은 폴더**에서 실행했는지 확인합니다. 다른 폴더에서 실행하면 Docker가 빈 `s1-data/refunds` 폴더를 새로 만들고 Workbench는 그 빈 폴더를 엽니다. 화면에 나오는 `s1 probe` 명령은 이 단계에서 필요하지 않습니다. |
 | 기록을 더 추가했는데 화면이 그대로임 | 화면 위의 **새로고침**을 누릅니다. |
-| 시뮬레이터에서 고른 기준을 파일로 저장하고 싶음 | 시뮬레이터 아래 **CLI로 재현**의 **명령 복사**를 누릅니다. 3-3단계처럼 작업 공간을 `/data`에 연결했다면 복사한 명령은 `docker run`으로 시작합니다. `s1-data/refunds` 폴더로 이동해 그대로 붙여 넣으면 그 폴더에 명령의 `-o` 뒤에 적힌 이름의 파일이 생깁니다. 명령이 `cd`로 시작하면 3-2단계를 실행한 폴더에서 `docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD/s1-data/refunds:/data" ghcr.io/memtomem/s1ops-community:0.24.0 sh`로 이미지 안의 셸을 열고(파일을 써야 하므로 `:ro`를 붙이지 않습니다) 붙여 넣은 뒤 `exit`로 나옵니다. 화면의 다른 `s1 ...` 명령도 이 셸에서 실행합니다. |
+| 시뮬레이터에서 고른 기준을 파일로 저장하고 싶음 | 시뮬레이터 아래 **CLI로 재현**의 **명령 복사**를 누릅니다. 3-3단계처럼 작업 공간을 `/data`에 연결했다면 복사한 명령은 `docker run`으로 시작합니다. `s1-data/refunds` 폴더로 이동해 그대로 붙여 넣으면 그 폴더에 명령의 `-o` 뒤에 적힌 이름의 파일이 생깁니다. 명령이 `cd`로 시작하면 3-2단계를 실행한 폴더에서 `docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD/s1-data/refunds:/data" ghcr.io/memtomem/s1ops-community:0.25.0 sh`로 이미지 안의 셸을 열고(파일을 써야 하므로 `:ro`를 붙이지 않습니다) 붙여 넣은 뒤 `exit`로 나옵니다. 화면의 다른 `s1 ...` 명령도 이 셸에서 실행합니다. |
 | 화면이 영어로 보임 | 상단에서 **한국어**를 고르거나 주소 끝에 `?lang=ko`를 붙입니다. |
 
 명령이 예상과 다르게 끝나면 [종료 코드 안내](REFERENCE.md#cli-exit-codes)를 확인하세요.

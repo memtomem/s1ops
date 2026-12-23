@@ -53,6 +53,9 @@ of the margin `p[answer] - p[label]`. The same record files, repeats and rival; 
 Without the class balance the two tools find the same number of flipped labels in all but 17 of 2,000 repeats.
 Between s1ops' own two columns, taking the labels in turn costs 12.3 and 7.9 points on these files.
 
+Part D has not been run again. The drift report on main also warns by a Kolmogorov-Smirnov test, which the
+rows of part D above, measured on 0.25.0, do not include.
+
 ## What this harness reproduces
 
 Part C, from the checkout or from another copy of s1ops, such as an installed release. The rewrite was held to the scripts of the first run on

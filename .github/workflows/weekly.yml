@@ -1,0 +1,80 @@
+name: Weekly
+
+# What a pull request cannot show: a published advisory, a new release of a dependency, and the
+# platforms and versions the package declares but CI's locked Linux suite does not install.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.14.0"
+          python-version: "3.12"
+      - name: Audit what the Docker image installs
+        run: uvx pip-audit@2.10.1 -r scripts/community-requirements.txt --require-hashes --disable-pip
+      - name: Audit the locked development environment
+        if: always()
+        run: |
+          uv export -q --locked --all-extras --group e2e --no-emit-project -o "$RUNNER_TEMP/all.txt"
+          uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/all.txt" --require-hashes --disable-pip
+      - name: Audit the second numpy and scipy pins, for Python 3.11
+        if: always()
+        run: |
+          uvx --python 3.11 pip-audit@2.10.1 -r "$RUNNER_TEMP/all.txt" --require-hashes --disable-pip
+
+  versions:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: newest dependencies, os: ubuntu-latest, python: "3.14", resolution: highest}
+          - {name: oldest dependencies (SDK), os: ubuntu-latest, python: "3.11", resolution: lowest-direct}
+          - {name: macOS, os: macos-latest, python: "3.13", resolution: locked}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.14.0"
+          python-version: ${{ matrix.python }}
+      - name: Install
+        env:
+          RESOLUTION: ${{ matrix.resolution }}
+        run: |
+          if [ "$RESOLUTION" = locked ]; then
+            uv sync --all-extras --locked
+          else
+            rm uv.lock
+            uv sync --all-extras --resolution "$RESOLUTION"
+          fi
+          uv pip list
+      - name: Test
+        env:
+          RESOLUTION: ${{ matrix.resolution }}
+        run: |
+          if [ "$RESOLUTION" = lowest-direct ]; then
+            # The package's own floors. The web app runs on the image's pinned versions only, and one
+            # test pins digests of fitted floats, whose last digits follow scipy's version.
+            mapfile -t sdk < <(grep -LE "TestClient|create_app|from s1ops\.web" tests/test_*.py | grep -v "^tests/test_web_")
+            uv run --no-sync pytest "${sdk[@]}" \
+              --deselect tests/test_demo_categorical.py::test_the_noul_files_are_unchanged
+          else
+            uv run --no-sync pytest
+          fi

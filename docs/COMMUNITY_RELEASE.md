@@ -2,6 +2,56 @@
 
 [Documentation](README.md) · [Contributing](../CONTRIBUTING.md)
 
+This page is for maintainers. CI runs the source check on every pull request. The hook below runs it
+before a push from a maintainer's clone, and refuses to push to a fork.
+
+## Release in this order
+
+Readers follow the guides on `main`, so the guides name a version only once it can be installed and
+pulled. `tests/test_documentation.py` holds them to one version, at or below the one in
+`container.yml`, which is at or below the package's.
+
+1. **Bump.** In a pull request, change `pyproject.toml`, `s1ops.__version__` and `uv.lock`, and write
+   the [changelog](../CHANGELOG.md) entry from the merged pull requests' notes. Leave the version in the
+   README, the guides and `container.yml` as it is. Merge when CI passes.
+2. **Tag** the merge commit: `git tag -a vX.Y.Z -m "vX.Y.Z"`. It must be an annotated tag, since the
+   container workflow checks the tag object. Push it.
+3. **TestPyPI, then PyPI:** `gh workflow run release.yml --ref vX.Y.Z -f index=testpypi`, compare the
+   hashes of both files with the workflow's `dist` artifact, and repeat with `index=pypi`.
+4. **Docker archives.** From a clean clone of the tag, build each platform under the tag and with the
+   labels the container workflow checks, and smoke-test both:
+
+   ```bash
+   (
+   set -euo pipefail
+   mkdir ../images  # a new folder: the command stops if it exists
+   for arch in amd64 arm64; do
+     docker buildx build --platform linux/$arch --provenance=false --sbom=false --load \
+       --label org.opencontainers.image.source=https://github.com/memtomem/s1ops \
+       --label org.opencontainers.image.version=X.Y.Z \
+       --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
+       -t s1ops-community:X.Y.Z-$arch .
+     uv run --no-project python scripts/container_smoke.py s1ops-community:X.Y.Z-$arch
+     docker save s1ops-community:X.Y.Z-$arch | gzip -n > ../images/s1ops-community-X.Y.Z-linux-$arch.tar.gz
+   done
+   cd ../images
+   shasum -a 256 s1ops-community-X.Y.Z-linux-{amd64,arm64}.tar.gz > SHA256SUMS
+   )
+   ```
+
+   Keep these files: a second build has other checksums.
+5. **GitHub Release** `vX.Y.Z`, with both archives and `SHA256SUMS`.
+6. **Pin the archives.** In a pull request, set `VERSION`, `RELEASE_TAG` (the tag object,
+   `git rev-parse vX.Y.Z`), `RELEASE_COMMIT` (`git rev-parse 'vX.Y.Z^{commit}'`) and both checksum lines
+   in `container.yml`. Merge it and run the workflow on `main`.
+7. **Guides.** When its verify jobs pass, change the version in the README and the guides, and the
+   digest in the README to the one in the workflow's summary, in one pull request. The changelog and
+   notes on earlier versions keep theirs. The README's link to the tagged guide ends in
+   `#install-and-upgrade` from the version after 0.25.0 on.
+
+PyPI shows the README of the tagged commit. Its install command names no version, and its Docker
+commands name the previous image, which stays available.
+
 Work from a fresh clone of the public repository. Keep development archives and local build outputs outside that checkout. Never copy a Git object store between products.
 
 ## Before pushing
@@ -68,10 +118,12 @@ through a reviewed PR.
 
 The manual [container workflow](../.github/workflows/container.yml) promotes the two
 reviewed Docker archives from a published GitHub Release. For each version, review
-the release commit and the SHA-256 of both files independently, update the three
-pins and the version, and merge the workflow through a pull request. Dispatch it
+the release commit and the SHA-256 of both files independently, update the values
+listed in step 6 above, and merge the workflow through a pull request. Dispatch it
 on main. It loads the archives without running them, pushes architecture-specific
-tags and checks the combined version tag. It does not move a floating tag.
+tags and checks the combined version tag. It does not move a floating tag. A version
+that is already published is not pushed again: the workflow then only verifies it, so
+a run whose verification failed can be repeated.
 
 For the first release, check visibility in the package settings. Verify both
 platforms with an unauthenticated client before advertising the pull command.

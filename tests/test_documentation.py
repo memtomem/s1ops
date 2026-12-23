@@ -19,7 +19,7 @@ def test_documentation_navigation():
     if not (ROOT / ".git").exists():
         pytest.skip("Full documentation is only available in the repository")
     docs = ROOT / "docs"
-    pages = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md", *docs.glob("*.md")]
+    pages = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md", ROOT / "CHANGELOG.md", *docs.glob("*.md")]
     index = (docs / "README.md").read_text(encoding="utf-8")
     for page in docs.glob("*.md"):
         if page.name != "README.md":
@@ -106,3 +106,25 @@ def test_the_korean_guide_states_the_same_refund_numbers():
     assert len(rows) == 4
     for lo, hi, counts in rows:
         assert re.search(rf"^\| {re.escape(lo)}과 {re.escape(hi)} {re.escape(counts)}$", korean, re.M), (lo, hi)
+def test_guides_name_one_published_version():
+    """A reader can only pull and install what is published. So the guides stay at the last published
+    version until the new image is on GHCR (docs/COMMUNITY_RELEASE.md), and never run ahead."""
+    from s1ops import __version__
+
+    named = {}
+    for page in [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]:
+        if page.name in {"NEXT_STEPS_PLAN.md", "COMMUNITY_RELEASE.md"}:
+            continue
+        found = re.findall(r"s1ops-community:(\d+\.\d+\.\d+)|s1ops==(\d+\.\d+\.\d+)|/s1ops/(?:releases/tag/|blob/)?v(\d+\.\d+\.\d+)|`s1 (\d+\.\d+\.\d+)`", page.read_text(encoding="utf-8"))
+        for version in (next(filter(None, groups)) for groups in found):
+            named.setdefault(version, set()).add(page.name)
+    assert len(named) == 1, named
+    (guides,) = named
+    workflow = (ROOT / ".github/workflows/container.yml").read_text(encoding="utf-8")
+    image = re.search(r"^  VERSION: (\S+)$", workflow, re.M).group(1)
+    assert workflow.count(f"s1ops-community-{image}-linux-") == 2  # the two checksums are this version's
+
+    def order(version):
+        return tuple(map(int, version.split(".")))
+
+    assert order(guides) <= order(image) <= order(__version__), (guides, image, __version__)

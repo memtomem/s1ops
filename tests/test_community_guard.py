@@ -33,7 +33,15 @@ def test_checks_side_history_even_after_removal(tmp_path, monkeypatch):
     git("commit", "-qm", "unexpected addition")
     git("rm", "-q", other.name)
     git("commit", "-qm", "removed")
-    with pytest.raises(guard.Blocked, match="inventory"):
+    with pytest.raises(guard.Blocked, match="inventory in commit .*'unexpected.txt'.*ADDITIONS"):
+        guard.inspect("HEAD")
+    # Content is named by file, commit, word and line, even when a later commit removed it.
+    git("reset", "-q", "--hard", "HEAD~2")
+    source.write_bytes(b"one\ntwo 1.0+" + b"private")
+    git("commit", "-qam", "marker")
+    source.write_text("clean")
+    git("commit", "-qam", "clean")
+    with pytest.raises(guard.Blocked, match=r"'example.py' in commit \w{7}: .*private' on line 2"):
         guard.inspect("HEAD")
 
 

@@ -81,7 +81,7 @@ run the browser demo and steps 1 and 2; the Workbench and the `s1` commands are 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install s1ops==0.25.0
+python -m pip install s1ops
 ```
 
 Starting with 0.20.0, pip installs the SDK only. Both `import s1` and

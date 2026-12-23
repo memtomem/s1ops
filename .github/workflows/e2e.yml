@@ -22,7 +22,8 @@ concurrency:
 
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    # The reference pictures depend on this image's fonts: moving it means taking them again.
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,6 +35,7 @@ jobs:
         run: python3 -I scripts/community_guard.py
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
+          version: "0.14.0"
           python-version: "3.12"
       - name: Install (fails if uv.lock is stale)
         run: uv sync --all-extras --group e2e --locked

@@ -1,0 +1,87 @@
+name: CLA Assistant
+
+# pull_request_target runs with this repository's token, so nothing of the pull request is checked
+# out or run: both jobs run .github/cla-check.py from the default branch. The names it reads from
+# the event reach the script through files and the API, never through a shell.
+# Two runs for one pull request in the same seconds can leave the older result standing: comment
+# `recheck` to evaluate again. A maintainer reads the status before merging.
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    # `edited` covers a retargeted base, which changes the commits under review.
+    types: [opened, reopened, synchronize, edited]
+
+# Each job grants only what its mode needs. Commenting on a pull request with
+# GITHUB_TOKEN takes `pull-requests: write`; `issues: write` alone returns 403.
+# Both jobs write the `CLA / PR #<n>` commit status, which is the CLA result.
+permissions: {}
+
+jobs:
+  # Passes whether or not anyone is missing: the commit status carries the result.
+  # This check turns red only when the evaluation or the status write fails.
+  CLAAssistant:
+    if: ${{ github.event_name == 'pull_request_target' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Check CLA signatures
+        run: python3 .github/cla-check.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNATURES_PATH: signatures/v1/cla.json
+          SIGNATURES_BRANCH: cla-signatures
+          CLA_DOCUMENT_URL: https://github.com/memtomem/s1ops/blob/main/CLA.md
+          # Account ids, not logins, which can be renamed and taken over. The defaults are Dependabot
+          # and the organization's own account; the repository variable replaces them.
+          CLA_ALLOWLIST: ${{ vars.CLA_ALLOWLIST || '49699333,118508877' }}
+          CLA_SIGNATURE_TEXT: I have read the CLA Document and I hereby sign the CLA
+
+  # Records a signature (or re-evaluates on `recheck`) and rewrites the status on
+  # the pull request's current head commit. Its own run belongs to the default branch.
+  # The `if` only narrows the runs, and the script makes the decision. `contains` ignores
+  # case and is not anchored, so it admits every body the script accepts after stripping
+  # whitespace; an exact comparison here skips a signature followed by a line break.
+  CLASign:
+    if: >-
+      ${{
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        (
+          contains(github.event.comment.body, 'recheck') ||
+          contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')
+        )
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Record CLA signature
+        run: python3 .github/cla-check.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNATURES_PATH: signatures/v1/cla.json
+          SIGNATURES_BRANCH: cla-signatures
+          CLA_DOCUMENT_URL: https://github.com/memtomem/s1ops/blob/main/CLA.md
+          # Account ids, not logins, which can be renamed and taken over. The defaults are Dependabot
+          # and the organization's own account; the repository variable replaces them.
+          CLA_ALLOWLIST: ${{ vars.CLA_ALLOWLIST || '49699333,118508877' }}
+          CLA_SIGNATURE_TEXT: I have read the CLA Document and I hereby sign the CLA

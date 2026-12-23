@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/memtomem/s1ops/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue.
+  - name: Guides
+    url: https://github.com/memtomem/s1ops/blob/main/docs/README.md
+    about: Installation, the CLI walkthrough, the Python SDK and the Workbench (한국어 안내 포함).

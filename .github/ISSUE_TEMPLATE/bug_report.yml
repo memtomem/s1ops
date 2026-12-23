@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in the SDK, the CLI, the Workbench or the Docker image does not work as documented
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. You can write in English or Korean (한국어로 쓰셔도 됩니다).
+
+        **Leave out item text, API keys and a server's raw responses.** A record can be described by its `(dataset, item_id)` and `state_sha256`. Security problems go to [a private advisory](https://github.com/memtomem/s1ops/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the exact error line.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands or the code, in order. `s1 demo` data or a few made-up records are ideal.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - Python SDK (pip install s1ops)
+        - CLI in the Docker image
+        - Workbench (s1 web)
+        - Live monitor (s1 web --monitor)
+        - Browser demo
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: s1ops version
+      description: "`python -c \"import s1ops; print(s1ops.__version__)\"`, or the image tag"
+      placeholder: 0.25.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Python version, and Docker version or browser if they matter
+      placeholder: macOS 27, Python 3.13, Docker Desktop 29
+    validations:
+      required: true

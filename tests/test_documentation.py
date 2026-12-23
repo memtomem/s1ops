@@ -128,3 +128,60 @@ def test_guides_name_one_published_version():
         return tuple(map(int, version.split(".")))
 
     assert order(guides) <= order(image) <= order(__version__), (guides, image, __version__)
+
+
+def _blocks(name, language):
+    source = (ROOT / "docs" / name).read_text(encoding="utf-8")
+    return re.findall(rf"^```{language}\n(.*?)^```", source, re.M | re.S)
+
+
+def _run(args, cwd):
+    import subprocess
+    import sys
+
+    env = {"PYTHONPATH": str(ROOT / "src"), "PATH": ""}
+    return subprocess.run([sys.executable, *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
+
+
+@pytest.mark.parametrize("guide, answers", [("YOUR_DATA.md", "yes review no"), ("YOUR_DATA_KO.md", "예 검토 아니오")])
+def test_the_data_guides_run_as_written(tmp_path, guide, answers):
+    from s1ops.cli import main
+
+    (tmp_path / "predictions.csv").write_text(_blocks(guide, "csv")[0], encoding="utf-8")
+    question = "Does the customer ask for a refund?"
+    command = next(b for b in _blocks(guide, "bash") if "from_csv.py predictions.csv" in b)
+    assert f'--question "{question}" --model refund-v1' in command and "s1-data/mine" in command
+    importer = [str(ROOT / "examples/from_csv.py"), "predictions.csv", "s1-data/mine", "--question", question, "--model", "refund-v1"]
+    assert "inserted=3" in _run(importer, tmp_path)
+    (tmp_path / "predictions.csv").write_text(_blocks(guide, "csv")[0].replace("0.64,,", "0.64,yes,"), encoding="utf-8")
+    assert "labels_filled=1" in _run(importer, tmp_path)
+
+    log, gate = _blocks(guide, "python")
+    (tmp_path / "calls.jsonl").write_text('{"request_id": "r-17", "answer": "no", "confidence": 0.92}\n', encoding="utf-8")
+    assert "inserted=1" in _run(["-c", log], tmp_path)
+    policy = re.search(r'from_files\("([^"]+)"\)', gate).group(1)
+    question_id = policy.split("policy.")[1].split(".")[0]
+    assert main(["policy", "tune", str(tmp_path / "s1-data/mine/records.jsonl"), f"--question={question_id}", "--model=refund-v1",
+                 "--band", "0.2", "0.8", "-o", str(tmp_path / policy)]) == 0
+    assert _run(["-c", gate], tmp_path).strip() == answers
+
+
+def test_the_python_guide_calibrates_with_pip_alone(tmp_path):
+    write, fit = [b for b in _blocks("PYTHON.md", "python") if "my_records.jsonl" in b]
+    _run(["-c", write], tmp_path)
+    shown = _run(["-c", fit], tmp_path).splitlines()
+    assert shown == ["0.188 -> 0.06", "0.143"]
+    assert "# -> " + shown[0] in fit and f"could produce: {shown[1]}" in fit
+    assert (tmp_path / "fits.json").is_file()
+
+
+def test_the_reference_lists_every_exported_exception():
+    import s1ops
+
+    section = (ROOT / "docs/REFERENCE.md").read_text(encoding="utf-8").split("### Exceptions\n", 1)[1]
+    exported = {n: getattr(s1ops, n) for n in s1ops.__all__ if isinstance(getattr(s1ops, n), type) and issubclass(getattr(s1ops, n), Exception)}
+    listed = {}
+    for names, base in re.findall(r"^\| (`.*?`) \| `(\w+)` \|", section, re.M):
+        listed.update({name: base for name in re.findall(r"`(\w+)`", names)})
+    assert set(listed) == set(exported)
+    assert all(issubclass(exported[name], {"ValueError": ValueError, "RuntimeError": RuntimeError}[base]) for name, base in listed.items())

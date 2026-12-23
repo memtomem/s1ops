@@ -1,6 +1,6 @@
 # 내 데이터 넣기
 
-[문서 목록](README.md) / [저장소](../README.md) / [시작하기](GETTING_STARTED_KO.md)
+[문서 목록](README.md) / [저장소](../README.md) / [시작하기](GETTING_STARTED_KO.md) / [English](YOUR_DATA.md)
 
 [시작하기](GETTING_STARTED_KO.md)에서 가상의 기록 300건으로 첫 분석을 해 봤다면, 이번에는
 내 모델의 예측을 넣을 차례입니다. 이 문서는 예/아니오로 답하는 모델(`noul`)을 기준으로

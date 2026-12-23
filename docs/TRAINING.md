@@ -7,7 +7,7 @@ before using a live server. The [CLI walkthrough](CLI.md) covers calibration wit
 
 ## Prepare a checkpoint
 
-**Beta:** `s1 trainset`, its manifest and run record files, `--training-run` and the Checkpoints view can still change; see [Stability](REFERENCE.md#stability). `--training-manifest` and `s1 promote` are not beta.
+**Beta:** `s1 trainset`, its manifest and run record files, `--training-run` and the Checkpoints view can still change; see [Stability](REFERENCE.md#stability). The `--training-manifest` option and `s1 promote` are not beta, but the manifest file they read is, so an upgrade can ask you to export it again.
 
 s1ops starts no training. It writes down what a checkpoint will train on and refuses to fit or evaluate that checkpoint on those items. The trainer is yours; [Kev](https://github.com/jaredpalmer/kev)'s `kev.train --data` takes the rows the recipe below writes.
 

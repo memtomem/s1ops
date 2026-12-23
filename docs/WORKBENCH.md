@@ -286,9 +286,13 @@ go to System 2. With both bounds at 0.50 nothing is sent.
 | 0.10 and 0.90 | 135 | 165 | 13 |
 
 Each wider band removes more mistakes and sends more tickets to review. Which
-row is right depends on what a wrong answer and a review cost you; set both
-under the sliders to compare total cost. The table says nothing about how
-accurately System 2 will handle the tickets it receives.
+row is right depends on what a wrong answer and a review cost you. The cost
+boxes under the sliders take the price of one System 1 call and one System 2
+call; there is no box for the cost of a wrong answer. To include it, add the
+two error cells of **Confusion of the Active Band** (labels true answered
+false, and false answered true) and multiply the sum by what one mistake costs
+you. The table says nothing about how accurately System 2 will handle the
+tickets it receives.
 
 ### Threshold & Escalation Simulator
 

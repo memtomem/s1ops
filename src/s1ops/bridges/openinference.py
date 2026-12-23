@@ -1,6 +1,8 @@
 """OpenInference / Arize Phoenix span exporter for System 1 records.
 
-Compatible with `tracegraph` contracts:
+A file format, never tried against a Phoenix server: spans as JSON lines with OpenInference
+attribute names, not OTLP.
+
 - `safe-v1` redaction profile by default (never emits raw item `state`)
 - Status normalized to `"OK" | "ERROR" | "UNSET"`
 - Single-currency cost guard (`MultipleCurrenciesError`)

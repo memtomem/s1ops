@@ -37,6 +37,7 @@ ADDITIONS = {
     "examples/collect.py",
     "examples/from_csv.py",
     "docs/YOUR_DATA_KO.md",
+    "docs/YOUR_DATA.md",
     "src/s1ops/web/bridge.py",
     "tests/test_web_bridge.py",
     "Dockerfile",

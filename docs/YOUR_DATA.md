@@ -1,0 +1,168 @@
+# Bring your own data
+
+[Documentation](README.md) / [Repository](../README.md) / [한국어](YOUR_DATA_KO.md)
+
+After the [first analysis](../README.md#from-sdk-to-first-analysis) with 300 made-up records, put in
+your own model's predictions. This guide is for a model that answers yes or no (`noul`). The commands
+are for a macOS or Linux terminal, in the virtual environment where the SDK is installed.
+
+## What you need
+
+| Value | Meaning | Without it |
+| --- | --- | --- |
+| An identifier | A unique name for one prediction, such as a ticket number or request ID. It must be the same when you run the import again. | You cannot import it. |
+| The probability of "yes" | A number from 0 to 1. | You cannot import it. |
+| The correct answer | What turned out to be true. | You can import it, but there is no accuracy or calibration until some answers are filled in. |
+
+**The probability is that of "yes", not the confidence in the answer.** If the model says "no, 92%
+sure", the value is 0.08, not 0.92.
+
+If your model returns only "yes" or "no", s1ops can show you very little: deciding which answers to
+trust needs a different confidence for each. Change the call to return log probabilities or a score
+first.
+
+Do not use personal data, such as a customer's name or email address, as an identifier, and do not put
+the original text into a record. A records file holds the identifier, the dataset's name, the question
+ID, the model's name, the probability, the answer and, if you give it, the response time.
+
+## Import a CSV file
+
+This is the quickest way if you can export predictions as a table. Prepare a CSV with the columns `id`
+and `p`. `label` and `latency_ms` are optional.
+
+```csv
+id,p,label,latency_ms
+t-1,0.91,yes,120
+t-2,0.08,no,95
+t-3,0.64,,130
+```
+
+Write `label` as `true`/`false`, `yes`/`no` or `1`/`0`, and leave it empty while you do not know.
+
+Download [from_csv.py](../examples/from_csv.py) and run it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.25.0/examples/from_csv.py
+python from_csv.py predictions.csv s1-data/mine \
+  --question "Does the customer ask for a refund?" --model refund-v1
+```
+
+- `--question` is the question every prediction answered, without any customer's own text. Another
+  wording is another question and is counted separately.
+- `--model` is the model's name. It starts with an ASCII letter or digit, then takes letters, digits and
+  `._:/@+-`, with no spaces, up to 128 characters.
+
+**Check:** the last line shows how many were added, such as `inserted=3`, and
+`s1-data/mine/records.jsonl` exists.
+
+When you learn an answer, fill in its `label` in the same CSV and **run the same command again**. It
+reports what it filled in, such as `labels_filled=1`, and leaves the other records as they were.
+
+## Import from your call log
+
+If your log has one JSON object per line, a few lines convert it. This example assumes lines like
+`{"request_id": "r-17", "answer": "no", "confidence": 0.92}`. Change the field names to yours.
+
+```python
+import json
+import s1ops as s1
+
+question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+rows = []
+with open("calls.jsonl", encoding="utf-8") as log:
+    for line in log:
+        call = json.loads(line)
+        confidence = call["confidence"]
+        answer = str(call["answer"]).strip().lower()
+        if answer not in ("yes", "no"):   # never count an answer like "unknown" as a "no"
+            raise SystemExit(f"{call['request_id']}: answer must be yes or no")
+        rows.append(s1.build_record(
+            dataset="refunds", item_id=call["request_id"],
+            question_id=s1.question_id(question), primitive="noul",
+            model_requested="refund-v1", model_served="refund-v1",
+            answer={"p": confidence if answer == "yes" else 1 - confidence},
+        ))
+print(s1.sync_records("s1-data/mine/records.jsonl", rows))
+```
+
+To add predictions from a running program and their answers later, see
+[Sync a batch and add labels later](PYTHON.md#sync-a-batch-and-add-labels-later). For many records or a
+constant stream, use the [live monitor](MONITOR.md). For choice and score questions, see
+[the record format](PYTHON.md#bring-your-own-records).
+
+## Open it in the Workbench
+
+Run this in the **same folder** as the import, not inside `s1-data/mine`:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
+  -v "$PWD/s1-data/mine:/data:ro" \
+  ghcr.io/memtomem/s1ops-community:0.25.0 \
+  s1 web --workspace /data --host 0.0.0.0 --port 8765
+```
+
+Open `http://127.0.0.1:8775/`.
+
+**Check:** the Overview's prediction quality shows the number you imported, and counts those without an
+answer as awaiting labels.
+
+Calibration needs a few hundred records with known answers before its verdict means much. With fewer, it
+shows a `WARN` about the sample size.
+
+## Common errors
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `p must be in [0, 1], got 91.0` | The probability is a percentage. | Divide by 100. |
+| `label must be one of true, yes, 1, false, no, 0 or blank` | The label holds something else. | Use one of the six, or leave it empty. |
+| `the header needs the column(s) id` | The first line has no `id` or `p` column. | Name the columns `id` and `p`. |
+| `p must be a number` | The `p` cell is empty or not a number. | Put in a number from 0 to 1. |
+| `the row does not have the header's 4 cells` | The row has more or fewer cells than the first line, often from a comma in an unquoted value. | Quote the value, or fix the number of cells. |
+| `model_served must be a model name` | The model's name has a space or another character that is not allowed. | Use a name like `refund-v1`. |
+| `Conflicting decision at batch row N` | Row N of the data, not counting the header, repeats an identifier with other values, or changes the probability or answer of a record already imported. | Give each prediction its own identifier, and a repeated run new ones. To correct an answer already imported, use [the label review](CLI.md#prepare-a-blind-review). |
+
+Importing the same CSV with another `--question` wording raises no error: every row is added again
+under **a new question**. If the Overview shows two groups, compare the wordings.
+
+## Apply a cutoff in your program
+
+Once you have chosen a band in the Workbench, your program can follow it.
+
+1. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then press
+   **Copy command** under **Reproduce with the CLI**.
+2. Run the command. If it starts with `docker run`, go to `s1-data/mine` and paste it there: it mounts
+   that folder writable by itself. Then `cd -` back. If it starts with `cd`, open a shell in the image
+   from the import's folder, paste the command there and leave with `exit`:
+
+   ```bash
+   docker run --rm -it --user "$(id -u):$(id -g)" \
+     -v "$PWD/s1-data/mine:/data" \
+     ghcr.io/memtomem/s1ops-community:0.25.0 sh
+   ```
+3. Read the policy file it wrote into `s1-data/mine`. Its name is the one after `-o` in the command.
+
+```python
+import s1ops as s1
+
+question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+gate = s1.DecisionGate.from_files("s1-data/mine/policy.q-0a75add9f6464fc5.refund-v1.json")
+
+def next_step(p):
+    decision = gate.evaluate_noul(
+        question_id=s1.question_id(question), model_served="refund-v1", p_raw=p,
+    )
+    if decision.escalated:
+        return "review"        # System 2: call a reasoning model or queue it for a person
+    return "yes" if decision.predicted else "no"
+
+print(next_step(0.93), next_step(0.55), next_step(0.04))
+```
+
+With a lower bound of 0.20 and an upper bound of 0.80, this prints `yes review no`.
+
+- `DecisionGate` **only decides where an item goes.** Calling System 2 is your program's job.
+- Check `escalated` first: an escalated decision also carries a `predicted` value.
+- Keep System 1's original prediction for escalated items too, so you can check later whether the band
+  still fits.
+- Another wording or model needs a new policy. The gate
+  [raises an error](PYTHON.md#when-the-gate-raises) for a question or model its policy was not made for.

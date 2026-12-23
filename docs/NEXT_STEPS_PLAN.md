@@ -1,5 +1,7 @@
 # `s1ops` 후속 확장 계획서 (Phase 4 & Ecosystem Integration Plan)
 
+> **과거 기록입니다.** 설계 당시의 판단과 계획을 남긴 문서이며 지금 동작과 다를 수 있습니다. 현재 사용법은 [문서 목록](README.md)을 보세요.
+
 > **현재 상태 요약 (`v0.19.0`)**
 > - **완료된 범위 (Phase 1 ~ Phase 4 대부분)**:
 >   - 벤더 중립 계약(`questions.py`, `records.py`, `schemas.py`) 및 예산 안전 원장(`ledger/journal.py`)
@@ -149,7 +151,7 @@
 - **세부 설계**:
   - [ ] **`packages/ts` 스캐폴딩** (보류)
     - 외부 무거운 의존성 없이 `fits.json`(`temperature` / `platt` / `isotonic`)과 `policy.json`(`s1-policy/1`, `policy_sha256` 검증)을 로드하는 TypeScript `DecisionGate` 클래스 구현
-    - **이름: unscoped `s1ops`** (`import { DecisionGate } from 's1ops'`). PyPI 이름과 같게. 2026-10-26 기준 `s1ops`·`@s1ops/runtime`·`@memtomem/sys1` 모두 registry 404(미등록, 선점 가능). npm `@memtomem` org는 존재하며 owner는 npm 계정 `memtomem`(`npm org ls memtomem`) → 선점이 문제가 되면 `@memtomem/s1ops`
+    - **이름: unscoped `s1ops`** (`import { DecisionGate } from 's1ops'`). PyPI 이름과 같게.
     - **레이아웃: 이 repo의 `packages/ts`**. `routing_rule`·`s1-policy/1`·해시 규칙이 바뀌는 커밋에서 Python과 TS를 함께 검증
     - **parity는 두 층**: (A) 보정된 분포의 라우팅은 bit 동일을 CI 게이트로 강제하며 두 단계를 따로 대조: ① choice/score 재정규화(`records.parse_record`, `gate._normalized`·`gate._calibrated`가 `probability_total` = `math.fsum`로 나눔; noul은 `(1 - p, p)`로 만들 뿐 재정규화하지 않음) — JS에 CPython `math.fsum`과 같은 결과의 정확 합산 필요, ② 이미 정규화된 같은 입력에 대한 `routing.route`(비교만 함, tie-safe). `route` 안에서 다시 정규화하면 경계 판정이 달라짐. (B) 보정 포함 평가는 `temperature`·`platt`의 `exp`/`log`가 엔진마다 마지막 비트가 다를 수 있어 "지원 런타임에서 검증"만 약속(허용 오차 비교는 threshold 경계의 결정을 바꾸므로 쓰지 않음). 기준값은 Python 3.11이 만든 golden vector + 경계값 생성 테스트, 지원 런타임별로 실행
     - `policy_sha256`은 해시 대상 바이트 규칙(필드, 키 순서, 숫자 직렬화)을 먼저 명세하고 두 언어가 같은 바이트를 만드는지 테스트

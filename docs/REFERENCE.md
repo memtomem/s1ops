@@ -235,7 +235,15 @@ The ledger uses exclusive `flock` on `<journal>.lock`, rejects hard-linked ledge
 available. Shell scripts calling `s1` or `s1ops` must run in the [Community container](CLI.md)
 or use the source checkout's launcher. Mount data explicitly and use container paths.
 
-s1ops is beta (`0.x`). The [CLI walkthrough](CLI.md), the Python SDK and `DecisionGate`, and the formats of records, `fits.json` and `policy.json` change with a note: a change that breaks compatibility, or a file an older reader refuses, is named in the release notes of the version that makes it (the version bump's pull request).
+s1ops is beta (`0.x`). The [CLI walkthrough](CLI.md), the Python SDK and `DecisionGate`, and the formats of records, `fits.json` and `policy.json` change with a note: a change that breaks compatibility, or a file an older reader refuses, is named in the [changelog](../CHANGELOG.md) under the version that makes it. GitHub Releases carry the same notes.
+
+| Surface | Rule |
+| --- | --- |
+| Record files (`s1-record/1`, `jev-record/1`), `fits.json`, `policy.json` | change with a note |
+| Python SDK: every name `import s1ops` exports, `DecisionStore`, `sync_records` and `s1ops.bridges.sharing` included, but those listed as beta below | change with a note |
+| CLI commands, their options and [exit codes](#cli-exit-codes), `s1 store` and `s1 share` included, but those listed as beta below | change with a note |
+| `s1 export langfuse` and `s1 export phoenix` files | change with a note. When the same record would be routed differently, `routing_rule` changes too |
+| The monitor's database (`decisions.sqlite3`) | private to `DecisionStore`: use the SDK, the monitor's exports or `s1 store`, not SQL |
 
 These are **beta**: their commands, output and files can still change without such a note.
 
@@ -244,4 +252,24 @@ These are **beta**: their commands, output and files can still change without su
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
 - **Live decision sample**: `s1 policy sample` / `estimate`, the `s1-policy-sample-key/1` key, the `s1-policy-sample/1` report, and `sample_accepted` / `estimate_accepted` in the SDK.
-- **The web workbench**: `s1 web`, its views, and the `/api/*` routes they read.
+- **The web workbench**: `s1 web`, its views and the live monitor, and the `/api/*` routes they read.
+
+`--training-manifest` and `s1 promote` are not beta, although the manifest file they read is: a manifest may have to be exported again after an upgrade, but what an overlap does (exit `2`) changes only with a note.
+
+### Exceptions
+
+Every exception below is exported by `s1ops`. Those that are a `ValueError` mean the input is wrong; catch `ValueError` to cover them all.
+
+| Exception | Is a | Raised by |
+| --- | --- | --- |
+| `RecordError`, `RecordBuildError` | `ValueError` | `read_records`, `parse_record`, `select` / `build_record` |
+| `FitError`, `FitApplyError` | `ValueError` | `load_fits`, `fit_group` / `apply_fits` |
+| `PolicyFingerprintError` | `ValueError` | `load_policies` |
+| `CompareInputError`, `DriftInputError` | `ValueError` | `compare_records` / `audit_drift` |
+| `RoutingInputError` | `ValueError` | `audit_drift` and both exporters, for a record a policy cannot route |
+| `HeldOutItemError`, `SampleKeyError` | `ValueError` | `check_policies` / `estimate_accepted` |
+| `ManifestError`, `TrainRunError`, `TrainedItemError`, `TrainingDataError` | `ValueError` | the training manifest and run record functions |
+| `LedgerCorrupt` | `ValueError` | opening a `Ledger` |
+| `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises) |
+| `BudgetExceeded`, `LedgerUnusable` | `RuntimeError` | `Ledger`, `run_batch` |
+| `BackendError` | `RuntimeError` | a `Backend`; `run_batch` records it as a failed call |

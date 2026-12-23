@@ -46,7 +46,8 @@ class Case:
 
 
 def data_file(given: str | None) -> Path:
-    path = given or os.environ.get("S1_BENCH_DATA")
+    # An empty `--data` is refused, not replaced by the variable: it is a shell variable that was not set.
+    path = os.environ.get("S1_BENCH_DATA") if given is None else given
     if not path:
         raise BenchInputError("no data: pass --data FILE or set S1_BENCH_DATA (see bench/README.md)")
     return Path(path)

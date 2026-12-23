@@ -63,8 +63,12 @@ def write_new(path: str, text: str) -> None:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # a symbolic link is refused too
     except FileExistsError:
         raise BenchInputError(f"--out {path} already exists; a result is written as a new file") from None
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+    except BaseException:
+        os.unlink(path)  # the file this call made: a partial result would block the next run
+        raise
 
 
 def _git(*args: str) -> str | None:
@@ -89,8 +93,9 @@ def measured(source: str, workers: list[dict]) -> dict:
         "source": source,
         **imported_s1ops(),
         "workers": workers,
-        "commit": _git("rev-parse", "HEAD"),
-        "dirty": None if status is None else bool(status),
+        # Of the checkout this harness runs from, which under `--source other` is not the s1ops measured.
+        "harness_commit": _git("rev-parse", "HEAD"),
+        "harness_dirty": None if status is None else bool(status),
         "python": platform.python_version(),
         "versions": {name: _version(name) for name in VERSIONS_OF},
     }
@@ -114,17 +119,20 @@ def _labels_job(job: tuple[Source, str, int, bool, str]) -> dict:
 def run_labels(sources: list[Source], *, flips: list[str], repeats: int, rivals: bool, jobs: int, source: str) -> tuple[list[dict], list[dict]]:
     work = [(s, kind, repeats, rivals, source) for kind in flips for s in sources]
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-        return worker_rows(list(pool.map(_labels_job, work)), source)
+        return worker_rows(list(pool.map(_labels_job, work)), source, imported_s1ops()["s1ops_file"])
 
 
-def worker_rows(done: list[dict], source: str) -> tuple[list[dict], list[dict]]:
-    """Every worker's rows, in order, and the distinct s1ops the workers imported; refused unless
-    each worker imported the s1ops `--source` names and ran with usage reporting switched off."""
+def worker_rows(done: list[dict], source: str, parent: str) -> tuple[list[dict], list[dict]]:
+    """Every worker's rows, in order, and the s1ops the workers imported; refused unless each worker
+    imported the copy the command did (`parent`), which is the one `--source` names, and ran with
+    usage reporting switched off."""
     rows, workers = [], []
     for result in done:
         problem = source_problem(source, result["s1ops_file"])
         if problem:
             raise BenchInputError(f"a worker: {problem}")
+        if result["s1ops_file"] != parent:
+            raise BenchInputError(f"a worker imported s1ops from {result['s1ops_file']}, the command from {parent}")
         if not result["no_usage_reports"]:
             raise BenchInputError("a worker ran without the rivals' usage reporting switched off")
         seen = {"s1ops_file": result["s1ops_file"], "s1ops_version": result["s1ops_version"]}
@@ -163,7 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     part.add_argument("--source", required=True, choices=SOURCES, help="the s1ops this run must import: this checkout's, or any other copy")
     part.add_argument("--flips", nargs="+", choices=labels.FLIPS, default=list(labels.FLIPS), help="how a wrong label is chosen")
     part.add_argument("--repeats", type=int, default=labels.REPEATS, help="repeats per rate (the protocol's is the default)")
-    part.add_argument("--no-rivals", action="store_true", help="measure the s1ops columns only; no rival is imported")
+    part.add_argument("--no-rivals", action="store_true", help="measure the s1ops columns only; cleanlab is not imported")
     part.add_argument("--jobs", type=int, default=1, help="worker processes")
     part.add_argument("--out", help="also write the unrounded rows and what was measured to this new JSON file")
     return parser
@@ -178,14 +186,18 @@ def main(argv: list[str] | None = None) -> int:
             raise BenchInputError(problem)
         if args.repeats < 1 or args.jobs < 1:
             raise BenchInputError("--repeats and --jobs must be at least 1")
+        if len(set(args.flips)) != len(args.flips):
+            raise BenchInputError("--flips names a kind twice")
+        if args.out == "":
+            raise BenchInputError("--out needs a path")
         data = data_file(args.data)
         sources = load_sources(data)
-        if args.out and os.path.lexists(args.out):
+        if args.out is not None and os.path.lexists(args.out):
             # Said before the run rather than after it; `write_new` is what refuses.
             raise BenchInputError(f"--out {args.out} already exists; a result is written as a new file, and nothing was measured")
         rows, workers = run_labels(sources, flips=args.flips, repeats=args.repeats, rivals=not args.no_rivals, jobs=args.jobs, source=args.source)
         about = measured(args.source, workers)
-        if args.out:
+        if args.out is not None:
             write_new(args.out, json.dumps({"part": args.part, "measured": about, "rows": rows}, indent=1) + "\n")
     except ModuleNotFoundError as error:
         print(f"bench: {error.name} is not installed here: use an environment from bench/requirements-*.txt, or --no-rivals", file=sys.stderr)
@@ -196,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     except (BenchInputError, OSError, ValueError) as error:
         print(f"bench: {error}", file=sys.stderr)
         return 1
-    print(f"s1ops {about['s1ops_version']} ({about['source']}: {about['s1ops_file']}), commit {about['commit']}, dirty: {about['dirty']}")
+    print(f"s1ops {about['s1ops_version']} ({about['source']}: {about['s1ops_file']}); harness commit {about['harness_commit']}, with changes: {about['harness_dirty']}")
     for kind in args.flips:
         print()
         print(labels_table(rows, kind))

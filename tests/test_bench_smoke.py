@@ -133,6 +133,74 @@ def test_a_sure_model_finds_every_replaced_label(tmp_path, no_rivals):
                 assert r["hits"] == [r["k"]] * 4 and r["precision"] == 100.0, (kind, rate, column)
 
 
+def test_taking_the_labels_in_turn_is_another_top_k_than_the_order_by_score(tmp_path, no_rivals):
+    """Four labels replaced by `a`: by score they are the first four. In turn, label `a` gives one
+    of them, then `b`, `c` and `d` each give a record that agrees with its label."""
+    case = load_case(_source(_write(tmp_path / "r.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80))))
+    group = case.score
+    chosen = [1, 2, 3, 5]  # labeled b, c, d, b
+    assert [group.classes[group.y[i]] for i in chosen] == ["b", "c", "d", "b"]
+    y = group.y.copy()
+    y[chosen] = group.classes.index("a")
+    relabeled, wrong = labels.relabel(case, y), {group.items[i] for i in chosen}
+    assert labels.s1ops_hits(relabeled, wrong, 4, None, balance=False) == 4
+    assert labels.s1ops_hits(relabeled, wrong, 4, None, balance=True) == 1
+    assert [f.label for f in labels.rank(relabeled, None, balance=True)[:5]] == ["a", "b", "c", "d", "a"]
+    # Thirteen ranks hold four turns of `a`, so all four.
+    assert labels.s1ops_hits(relabeled, wrong, 13, None, balance=True) == 4
+
+
+def test_each_s1ops_column_ranks_with_its_own_temperature_and_order(tmp_path, no_rivals, monkeypatch):
+    case = load_case(_source(_write(tmp_path / "r.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80))))
+    rank, calls = labels.rank, []
+
+    def recorded(records, temperature=None, balance=True):
+        calls.append((temperature, balance))
+        return rank(records, temperature, balance=balance)
+
+    monkeypatch.setattr(labels, "rank", recorded)
+    rows = labels.measure(case, rates=(0.1,), repeats=1, rivals=False)
+    fitted = labels.temperature_of(case)
+    assert fitted != 1.0
+    assert dict(zip((r["column"] for r in rows), calls)) == {
+        "s1ops": (None, True),
+        "s1ops nobal": (None, False),
+        "s1ops T": (fitted, True),
+        "s1ops T nobal": (fitted, False),
+    }
+
+
+def test_the_rival_columns_score_the_labels_as_replaced_on_the_right_probabilities(tmp_path, no_rivals, monkeypatch):
+    """cleanlab stood in for by its own rule for `self_confidence` (the probability of the given
+    label) and a constant for the other method: which method and which probabilities each column
+    passes, and that the lowest scores are the column's answer."""
+    case = load_case(_source(_write(tmp_path / "r.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80))))
+    seen = []
+
+    def quality(y, P, method):
+        seen.append((method, P))
+        if method == "self_confidence":
+            return P[np.arange(len(y)), y]
+        return np.zeros(len(y))  # every record equal: the first k rows in file order
+
+    monkeypatch.setattr(labels, "_cleanlab_scores", lambda: quality)
+    rows = labels.measure(case, rates=(0.1,), repeats=2)
+    assert [r["column"] for r in rows] == list(labels.COLUMNS)
+    by_column = {r["column"]: r for r in rows}
+    # A sure model gives a replaced label 0.01, raw or scaled: the eight lowest are the eight replaced.
+    assert by_column["cl self"]["hits"] == [8, 8] and by_column["cl T self"]["hits"] == [8, 8]
+    assert by_column["s1ops nobal"]["hits"] == [8, 8]
+    for column in ("cl margin", "cl T margin"):
+        expected = [len(set(labels.flip(np.random.default_rng([repeat, 8]), case.score.y, 8, 4)[0].tolist()) & set(range(8))) for repeat in range(2)]
+        assert by_column[column]["hits"] == expected
+    # Two repeats, four columns each, in the columns' order.
+    assert [method for method, _ in seen] == [method for _, method in labels.CLEANLAB.values()] * 2
+    scaled = labels.tempered(case.score.P, labels.temperature_of(case))
+    assert not np.allclose(scaled, case.score.P)
+    for (method, P), (calibrated, _) in zip(seen, list(labels.CLEANLAB.values()) * 2):
+        assert np.array_equal(P, scaled if calibrated else case.score.P), method
+
+
 def test_a_rate_that_replaces_no_label_is_refused(tmp_path, no_rivals):
     case = load_case(_source(_write(tmp_path / "r.jsonl", _sure_rows("val", 40) + _sure_rows("test", 8))))
     with pytest.raises(BenchInputError, match="a rate of 0.05 replaces no label of 8 scored records"):
@@ -310,6 +378,8 @@ def test_a_data_file_is_read_strictly(tmp_path, monkeypatch):
         data_file(None)
     monkeypatch.setenv("S1_BENCH_DATA", "from-env.json")
     assert data_file(None) == Path("from-env.json") and data_file("given.json") == Path("given.json")
+    with pytest.raises(BenchInputError, match="no data"):
+        data_file("")  # an unset shell variable, not a request for the other source
 
     data = tmp_path / "data.json"
     for doc, problem in (
@@ -345,12 +415,18 @@ def test_the_run_names_the_s1ops_it_must_have_imported():
 
 def test_a_worker_that_measured_another_s1ops_or_could_report_usage_is_refused():
     good = {"s1ops_file": CHECKOUT, "s1ops_version": "1.2.3", "no_usage_reports": True, "rows": [{"n": 1}]}
-    rows, workers = bench_run.worker_rows([good, {**good, "rows": [{"n": 2}]}], "checkout")
+    rows, workers = bench_run.worker_rows([good, {**good, "rows": [{"n": 2}]}], "checkout", CHECKOUT)
     assert rows == [{"n": 1}, {"n": 2}] and workers == [{"s1ops_file": CHECKOUT, "s1ops_version": "1.2.3"}]
+    elsewhere = "/somewhere/site-packages/s1ops/__init__.py"
     with pytest.raises(BenchInputError, match="a worker: --source checkout"):
-        bench_run.worker_rows([good, {**good, "s1ops_file": "/somewhere/site-packages/s1ops/__init__.py"}], "checkout")
+        bench_run.worker_rows([good, {**good, "s1ops_file": elsewhere}], "checkout", CHECKOUT)
     with pytest.raises(BenchInputError, match="usage reporting"):
-        bench_run.worker_rows([good, {**good, "no_usage_reports": False}], "checkout")
+        bench_run.worker_rows([good, {**good, "no_usage_reports": False}], "checkout", CHECKOUT)
+    # `other` takes any copy but the checkout's, and still one copy for the command and its workers.
+    other = {**good, "s1ops_file": elsewhere}
+    assert bench_run.worker_rows([other], "other", elsewhere)[1] == [{"s1ops_file": elsewhere, "s1ops_version": "1.2.3"}]
+    with pytest.raises(BenchInputError, match="a worker imported s1ops from /another/s1ops/__init__.py, the command from /somewhere"):
+        bench_run.worker_rows([other, {**good, "s1ops_file": "/another/s1ops/__init__.py"}], "other", elsewhere)
 
 
 def test_a_worker_reads_nothing_before_its_own_checks(tmp_path, monkeypatch):
@@ -382,6 +458,8 @@ def test_the_command_measures_the_checkout_and_writes_what_it_measured(demo_data
     about = doc["measured"]
     assert (about["source"], about["s1ops_file"]) == ("checkout", CHECKOUT)
     assert about["workers"] == [{"s1ops_file": CHECKOUT, "s1ops_version": about["s1ops_version"]}]
+    assert {"harness_commit", "harness_dirty"} <= set(about) and "commit" not in about
+    assert "harness commit" in printed
     assert set(about["versions"]) == set(bench_run.VERSIONS_OF) and about["versions"]["numpy"]
     rows = doc["rows"]
     assert len(rows) == len(labels.FLIPS) * len(labels.RATES) * len(labels.S1OPS)
@@ -432,6 +510,31 @@ def test_the_command_writes_its_result_as_a_new_file_or_not_at_all(demo_data, tm
     assert {p: p.read_bytes() for p in kept} == kept
 
 
+def test_a_result_that_cannot_be_written_leaves_no_file_behind(tmp_path):
+    out = tmp_path / "out.json"
+    with pytest.raises(UnicodeEncodeError):
+        bench_run.write_new(str(out), "half a result " + chr(0xD800))
+    assert not out.exists()  # or the next run would be refused for it
+    bench_run.write_new(str(out), "a result")
+    assert out.read_text() == "a result"
+    with pytest.raises(BenchInputError, match="already exists"):
+        bench_run.write_new(str(out), "another")
+    assert out.read_text() == "a result"
+
+
+def test_the_command_refuses_a_kind_named_twice_and_an_empty_path(demo_data, command_env, capsys):
+    base = ["labels", "--data", str(demo_data), "--source", "checkout", "--no-rivals", "--repeats", "1"]
+    for extra, said in (
+        (["--flips", "random", "random"], "--flips names a kind twice"),
+        (["--out", ""], "--out needs a path"),
+    ):
+        assert bench_run.main([*base, *extra]) == 1
+        captured = capsys.readouterr()
+        assert said in captured.err and not captured.out
+    assert bench_run.main(["labels", "--data", "", "--source", "checkout", "--no-rivals"]) == 1
+    assert "no data" in capsys.readouterr().err
+
+
 def test_a_worker_s_refusal_is_the_command_s_one_line(tmp_path, command_env, capsys):
     """A records file the reader refuses, read in a spawned worker: the command prints the file and
     the line and exits 1, with no traceback and no broken pool."""
@@ -460,10 +563,13 @@ def test_the_table_is_one_line_per_case_and_rate_then_their_mean():
             ("long name", 0.1, "s1ops", 30.0), ("long name", 0.1, "s1ops nobal", 45.25),
         )
     ]
-    assert bench_run.labels_table(rows, "random").splitlines() == [
-        "random flips: precision % among the top k = labels flipped, mean of 2",
-        "           rate         s1ops   s1ops nobal",
-        "a          0.05          10.0          20.0",
-        "long name   0.1          30.0          45.2",
-        "mean                     20.0          32.6",
+    lines = bench_run.labels_table(rows, "random").splitlines()
+    assert lines[0] == "random flips: precision % among the top k = labels flipped, mean of 2"
+    # The values and their order, whatever the padding; the columns line up.
+    assert [line.split() for line in lines[1:]] == [
+        ["rate", "s1ops", "s1ops", "nobal"],
+        ["a", "0.05", "10.0", "20.0"],
+        ["long", "name", "0.1", "30.0", "45.2"],
+        ["mean", "20.0", "32.6"],
     ]
+    assert len({len(line) for line in lines[1:]}) == 1

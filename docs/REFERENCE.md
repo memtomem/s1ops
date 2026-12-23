@@ -8,7 +8,7 @@
 | --- | --- |
 | `0` | Success |
 | `1` | Usage error, missing or malformed input, no matching groups, `lint check --strict` findings, policy fingerprint mismatch, ledger error, `s1 demo` target not new or empty |
-| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on, or `s1 policy sample` on a record whose item its policy's fit was fitted on (no override) |
+| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy tune --certify --use-calib` on a record marked `in_fit_sample`, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on, or `s1 policy sample` on a record whose item its policy's fit was fitted on (no override) |
 | `3` | `model_served` mismatch against the fit or policy (`s1 apply` without `--pass-through-unfitted`, `s1 gate`) |
 | `4` | `s1 drift --fail-on-critical` found a `CRITICAL` question |
 
@@ -44,13 +44,31 @@ A choice or score policy selects the top answer when its probability reaches the
 
 Retuning choice or score data that has such ties can therefore change the threshold, and with it `policy_sha256`, from what s1ops 0.8.0 and earlier wrote; a policy already compiled routes as before; a policy tuned with `--use-calib` must be gated with its `fits.json`.
 
-Without `--use-cp-upper`, the error budget and the false-pass cap are compared with the rate itself, as a floating-point number: `errors / accepted`, the `error_rate` that `s1 policy curve` reports for the same items, and `false_pass / n_false`, the cap policy's `metrics_on_split.false_pass_rate`; so 29 errors of 100 meets a budget of 0.29; s1ops 0.14.0 and earlier compared the count with a rounded product and refused it.
+Without `--use-cp-upper` or `--certify`, the error budget and the false-pass cap are compared with the rate itself, as a floating-point number: `errors / accepted`, the `error_rate` that `s1 policy curve` reports for the same items, and `false_pass / n_false`, the cap policy's `metrics_on_split.false_pass_rate`; so 29 errors of 100 meets a budget of 0.29; s1ops 0.14.0 and earlier compared the count with a rounded product and refused it.
 
-With `--use-cp-upper`, the bound is checked at each candidate threshold on its own, which does not bound the threshold chosen: see [Held-Out Policy Check](#held-out-policy-check-s1-policy-check).
+With `--use-cp-upper`, the bound is checked at each candidate threshold on its own, which does not bound the threshold chosen. [`--certify`](#certify-a-threshold-before-automating) counts the tries on the same records, and [`s1 policy check`](#held-out-policy-check-s1-policy-check) bounds the policy written on records it has not seen.
 
 Retuning a group whose rate sits on such a floating-point boundary can give another threshold or cutoff, in either direction, and with it another `policy_sha256`; a policy already compiled routes as before. Exports of policy-routed records carry `routing_rule` (`s1.routing_rule` on Phoenix spans, `metadata.routing_rule` on Langfuse observations), currently `"3"`; exports from s1ops 0.1.0 and earlier have none, and their `policy_action` and `predicted` may differ for the same policy.
 
 Choice and score probabilities are renormalized with an exactly rounded sum, so retune choice or score policies compiled by 0.1.0 or earlier on Python 3.11 (run `s1 apply` first for `--use-calib` ones).
+
+### Certify a Threshold Before Automating
+
+`s1 policy tune` measures a threshold's error on the records it chose the threshold on, so the error on new records is often higher. Take a model that is wrong 10.5 % of the time whatever its confidence, 500 labeled records and a budget of 0.10, where no threshold is good enough. In 400 simulated runs the default wrote a threshold in 357 of them, `--use-cp-upper` in 54 and `--certify 0.95` in 2 ([the simulation](../tests/test_certified_threshold.py)). `--use-cp-upper` bounds the error of one threshold at 95 %, but many are tried.
+
+`--certify LEVEL` (from 0.5 to under 1) counts the tries. The chance that it writes a threshold whose true accepted error is over `--error-budget` is at most `1 - LEVEL`. It tests fixed thresholds, every 0.01 from an even split of the options, rounded down (0.50 for Noul, 0.33 for three options), to 1, and writes the lowest that passes. The budget must be at least 0.000001 and under 1. When none passes, `threshold` is `null` and the policy escalates everything.
+
+`metrics_on_split.certificate` holds the result: `certified`, `confidence_level`, `thresholds_tested` and `min_accepted`, the fewest accepted answers, all of them right, that could certify any threshold (66 for a Noul question at a budget of 0.10 and `LEVEL` 0.95). Real models make mistakes, so plan for more: the closer a model's error is to the budget, the more labeled records it takes, and a few hundred are often not enough.
+
+The guarantee assumes:
+
+- **Representative records.** They are independent, correctly labeled, and drawn from the traffic the policy will route. `s1 drift` watches for the traffic changing.
+- **One tuning run.** Trying several budgets or levels on the same records and keeping the best is a choice it cannot count.
+- **The policy as written.** A threshold edited by hand is not certified, though the `certificate` stays in the file until you tune again.
+- **One policy at a time.** With several groups in a file, each has its own chance of being wrong.
+- **A calibration that has not seen the records.** With `--use-calib`, a record marked `in_fit_sample` is refused (exit 2), and so are records whose `calib` names no fit (exit 1).
+
+A Noul group needs `--noul-routing threshold`, because the F1 band is not covered. `--use-cp-upper`, `--max-false-pass` and `--band` are refused with it. `s1 promote` takes `--certify` too. The Python function is [`certify_threshold`](PYTHON.md#certify-a-threshold).
 
 ### A Noul Band Is Not Bound by the Budget
 
@@ -128,7 +146,7 @@ There is no failing flag: `jq -e 'all(.policies[]; .meets_budget == true)' repor
 
 In the SDK: `check_policies(read_records(path), policies, read_tuned_on(tuned_path, policies)[0], fits=load_fits(fits_path))`. A policy's group given an empty collection of tuned items is the caller's word that nothing overlaps, and nothing is compared then.
 
-**`--use-cp-upper` bounds each threshold, not the one chosen.** `s1 policy tune --use-cp-upper` checks the bound at every candidate threshold and takes the lowest that passes, so a threshold over the budget gets several chances. In one simulation (`scripts/measure_cp_selection.py`: 2,000 runs per setting, budget 0.10, alpha 0.05; the draws can differ under another numpy) the chosen threshold's true accepted error was over the budget in 1.2% to 2.6% of runs where confidence tracked accuracy, and in 9.3%, 8.8% and 5.2% of runs (300, 1,000 and 3,000 records) where confidence carried no information and every threshold's error was 0.11. The default, which compares the rate itself, chose a threshold over the budget in 40% to 56% and in 71% to 89% of the same runs. A fixed policy whose true accepted error is 0.11, 0.12 or 0.15 is reported as meeting a budget of 0.10, on 100, 300 or 1,000 accepted held-out records, with probability 0.0131 at most (exact, nothing simulated).
+**`--use-cp-upper` bounds each threshold, not the one chosen.** ([Certify a Threshold](#certify-a-threshold-before-automating) reports another simulation, of another model and record count, so its rates differ.) `s1 policy tune --use-cp-upper` checks the bound at every candidate threshold and takes the lowest that passes, so a threshold over the budget gets several chances. In one simulation (`scripts/measure_cp_selection.py`: 2,000 runs per setting, budget 0.10, alpha 0.05; the draws can differ under another numpy) the chosen threshold's true accepted error was over the budget in 1.2% to 2.6% of runs where confidence tracked accuracy, and in 9.3%, 8.8% and 5.2% of runs (300, 1,000 and 3,000 records) where confidence carried no information and every threshold's error was 0.11. The default, which compares the rate itself, chose a threshold over the budget in 40% to 56% and in 71% to 89% of the same runs. A fixed policy whose true accepted error is 0.11, 0.12 or 0.15 is reported as meeting a budget of 0.10, on 100, 300 or 1,000 accepted held-out records, with probability 0.0131 at most (exact, nothing simulated).
 
 
 ### Live Decision Sample (`s1 policy sample`)

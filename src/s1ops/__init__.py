@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     )
     from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
     from s1ops.improve.livecheck import AcceptedSample, SampleKeyError, estimate_accepted, sample_accepted
-    from s1ops.improve.policy import select_threshold
+    from s1ops.improve.policy import CertifiedThreshold, certify_threshold, select_threshold
     from s1ops.improve.trainrun import (
         TrainingDataError,
         TrainRun,
@@ -130,6 +130,8 @@ _LAZY = {
     "load_fits": "s1ops.improve.calibrate",
     "save_fits": "s1ops.improve.calibrate",
     "transform": "s1ops.improve.calibrate",
+    "CertifiedThreshold": "s1ops.improve.policy",
+    "certify_threshold": "s1ops.improve.policy",
     "select_threshold": "s1ops.improve.policy",
     "HeldOutItemError": "s1ops.improve.holdout",
     "check_policies": "s1ops.improve.holdout",
@@ -206,6 +208,8 @@ __all__ = [
     "fit_for",
     "audit_group",
     "compare_records",
+    "CertifiedThreshold",
+    "certify_threshold",
     "select_threshold",
     "HeldOutItemError",
     "check_policies",

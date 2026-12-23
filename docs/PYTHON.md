@@ -93,6 +93,25 @@ Keep the original System 1 prediction for evaluation. Track the review outcome,
 latency and cost separately. Use a verified label to assess quality and measure
 how often the reviewer corrects the initial prediction.
 
+## Certify a threshold
+
+`certify_threshold` looks for the lowest confidence threshold it can show to keep the true error among accepted answers within a budget, at a stated confidence. It returns a `CertifiedThreshold`, whose `threshold` is `None` when the records cannot show one. [What the guarantee assumes](REFERENCE.md#certify-a-threshold-before-automating) applies here too.
+
+```python
+import random
+import s1ops as s1
+
+rng = random.Random(0)
+confidence = [round(rng.uniform(0.5, 1.0), 2) for _ in range(3000)]  # the model's top probability
+correct = [rng.random() < c for c in confidence]                    # whether that answer was right
+
+result = s1.certify_threshold(confidence, correct, budget=0.10, confidence_level=0.95, n_classes=2)
+print(result.threshold, result.accepted, result.errors)
+print(result.min_accepted)  # the fewest accepted answers, all right, that could certify one
+```
+
+`budget` is from 0.000001 to under 1, and `n_classes` is the number of options the question has (2 for Noul). Leave out a choice or score answer with a tie at the top, since `DecisionGate` escalates it at any threshold.
+
 ## Sync a batch and add labels later
 
 For large files and ongoing ingestion use [DecisionStore](MONITOR.md#feed-the-monitor).

@@ -62,6 +62,7 @@ from s1ops.improve.policy import (
     Band,
     CalibInputError,
     DevRecord,
+    NearestThreshold,
     Prices,
     certify_threshold,
     choose,
@@ -709,6 +710,8 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
                 "thresholds_tested": certified.thresholds_tested,
                 "min_accepted": certified.min_accepted,
             }
+            if certified.threshold is None:
+                metrics["certificate"]["nearest"] = _nearest_shown(certified.nearest, grp.n)
         policies.append(replace(policy, metrics_on_split=metrics))
 
     if not policies:
@@ -719,6 +722,22 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         "n_policies": len(policies),
         # The file's rows, plus a null `trainrun_id` for a policy whose model no record names.
         "policies": [{**p.to_dict(), **_trainrun_shown(args, runs, p.model_served)} for p in policies],
+    }
+
+
+def _nearest_shown(nearest: NearestThreshold | None, n: int) -> dict | None:
+    """The plan for a new sample, in records like the group's `n`: ties at the top, which no threshold
+    accepts, included. Rounded up to two digits, since it is an estimate."""
+    if nearest is None:
+        return None
+    # In whole numbers, so the last digit does not hang on a float.
+    records = -(-nearest.accepted_needed * n // nearest.accepted)
+    step = 10 ** max(0, len(str(records)) - 2)
+    return {
+        "threshold": nearest.threshold,
+        "accepted": nearest.accepted,
+        "errors": nearest.errors,
+        "records_needed": -(-records // step) * step,
     }
 
 
@@ -2212,7 +2231,7 @@ def _add_tune_options(p: argparse.ArgumentParser) -> None:
         type=float,
         metavar="LEVEL",
         default=None,
-        help="choose the lowest threshold whose true accepted error is shown to be within --error-budget at this confidence level (such as 0.95), counting that many thresholds were tried; if none can be, the policy escalates everything and metrics_on_split.certificate.min_accepted says how many accepted answers are needed at the least. Per policy, for independent records like those it will route. A noul group needs --noul-routing threshold; not with --use-cp-upper or --max-false-pass",
+        help="choose the lowest threshold whose true accepted error is shown to be within --error-budget at this confidence level (such as 0.95), counting that many thresholds were tried; if none can be, the policy escalates everything and metrics_on_split.certificate.nearest estimates how many labeled records a new sample needs, when any threshold is near. Per policy, for independent records like those it will route. A noul group needs --noul-routing threshold; not with --use-cp-upper or --max-false-pass",
     )
 
 

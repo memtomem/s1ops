@@ -110,6 +110,8 @@ print(result.threshold, result.accepted, result.errors)
 print(result.min_accepted)  # the fewest accepted answers, all right, that could certify one
 ```
 
+When `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. Plan a new sample of about `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included.
+
 `budget` is from 0.000001 to under 1, and `n_classes` is the number of options the question has (2 for Noul). Leave out a choice or score answer with a tie at the top, since `DecisionGate` escalates it at any threshold.
 
 ## Sync a batch and add labels later

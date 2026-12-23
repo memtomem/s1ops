@@ -106,6 +106,27 @@ CERTIFY_MIN_BUDGET = 1e-6
 millions of answers, and the counts leave the range the binomial test is exact in."""
 
 
+_PLAN_POWER = 0.8
+_PLAN_MAX_ACCEPTED = 10**6
+
+
+@dataclass(frozen=True)
+class NearestThreshold:
+    """The threshold a failed `certify_threshold` is estimated to need the fewest records to show.
+
+    A plan, not evidence: `accepted_needed` rests on the same few answers that failed."""
+
+    threshold: float
+    accepted: int
+    errors: int
+    accepted_needed: int
+    """Accepted answers to plan for: a normal approximation, poor at budgets near 0 or 1, of what gives
+    a 4 in 5 chance that this threshold is certified, if its true error is
+    `(errors + 1) / (accepted + 2)`. A sample that accepts the same
+    share as this one holds that many among `accepted_needed * n / accepted` records, where `n` is
+    this sample's size, answers left out for a tie included."""
+
+
 @dataclass(frozen=True)
 class CertifiedThreshold:
     """What `certify_threshold` could show, with the counts at the threshold it chose."""
@@ -119,9 +140,32 @@ class CertifiedThreshold:
     min_accepted: int
     """The fewest accepted answers, all of them right, that certify a threshold. With fewer above
     every threshold no certificate is possible; having this many does not promise one."""
+    nearest: NearestThreshold | None = None
+    """Only when nothing was certified, and `None` then too if no threshold is under the budget with
+    one error more, or each is estimated to need over a million accepted answers."""
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+def _nearest_threshold(
+    grid: np.ndarray, accepted: np.ndarray, errors: np.ndarray, budget: float, share: float, min_accepted: int
+) -> NearestThreshold | None:
+    """The candidate that needs the fewest records, by the textbook sample size of a one-sided test of
+    a proportion (normal approximation), which is a little high at ordinary budgets. One error and one right answer
+    more than were seen keep a threshold that accepted a handful, all right, from looking perfect."""
+    from scipy.stats import norm
+
+    rates = (errors + 1) / (accepted + 2)
+    near = np.flatnonzero((accepted > 0) & (rates < budget))
+    rates, accepted, errors = rates[near], accepted[near], errors[near]
+    spread = norm.isf(share) * math.sqrt(budget * (1 - budget)) + norm.isf(1 - _PLAN_POWER) * np.sqrt(rates * (1 - rates))
+    needed = np.maximum(np.ceil((spread / (budget - rates)) ** 2), min_accepted)
+    within = needed <= _PLAN_MAX_ACCEPTED
+    if not within.any():
+        return None
+    i = int(np.argmin(np.where(within, needed / accepted, np.inf)))
+    return NearestThreshold(float(grid[near[i]]), int(accepted[i]), int(errors[i]), int(needed[i]))
 
 
 def certify_threshold(
@@ -149,6 +193,9 @@ def certify_threshold(
 
     A level under 0.5 is refused: it would be no assurance, and it could pass a threshold whose
     error on these very records is over the budget, which no level from 0.5 up does.
+
+    When nothing passes, `nearest` says how large a new sample to plan for. Testing again, on these
+    records with more added or on new ones, is another try with its own chance of being wrong.
     """
     if isinstance(budget, bool) or not isinstance(budget, (int, float)) or not CERTIFY_MIN_BUDGET <= budget < 1:
         raise ValueError(f"budget must be in [{CERTIFY_MIN_BUDGET:g}, 1) to certify a threshold, got {budget!r}")
@@ -189,6 +236,7 @@ def certify_threshold(
         accepted=0 if chosen is None else int(accepted[chosen]),
         errors=0 if chosen is None else int(errors[chosen]),
         min_accepted=min_accepted,
+        nearest=_nearest_threshold(grid, accepted, errors, budget, share, min_accepted) if chosen is None else None,
     )
 
 

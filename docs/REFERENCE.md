@@ -60,9 +60,14 @@ Choice and score probabilities are renormalized with an exactly rounded sum, so 
 
 `metrics_on_split.certificate` holds the result: `certified`, `confidence_level`, `thresholds_tested` and `min_accepted`, the fewest accepted answers, all of them right, that could certify any threshold (66 for a Noul question at a budget of 0.10 and `LEVEL` 0.95). Real models make mistakes, so plan for more: the closer a model's error is to the budget, the more labeled records it takes, and a few hundred are often not enough.
 
+When nothing is certified, `certificate.nearest` is the threshold estimated to take the fewest records to certify, with its `accepted` and `errors` here and `records_needed`: about how many answered, labeled records to plan for. It aims at a 4 in 5 chance of certifying that threshold, for a sample that accepts the same share of records and a true error of `(errors + 1) / (accepted + 2)`, by a normal approximation that is poor at budgets near 0 or 1. It is a plan and proves nothing, and from a small sample it can be several times too low or too high. `nearest` is `null` when no threshold has that error under the budget, or each is estimated to need over a million accepted answers: the model may need to improve, or the budget to be higher.
+
+Each time you tune again is another try with its own chance of being wrong, on new records as well as on these with more added. So label one new sample of that size, rather than add records until a threshold passes.
+
 The guarantee assumes:
 
 - **Representative records.** They are independent, correctly labeled, and drawn from the traffic the policy will route. `s1 drift` watches for the traffic changing.
+- **Records from separate sources.** Records that share a query, document, customer or conversation tend to be wrong together, so they are worth fewer than their number. In 400 simulated runs of 50 queries with 20 records each, where no threshold was good enough, `--certify 0.95` wrote one in 67, against 2 for independent records ([the simulation](../tests/test_certified_threshold.py)). s1ops cannot see which records belong together. Draw records at random from so many sources that few share one. Keeping one record per source does it too, if the sources send about the same amount of traffic.
 - **One tuning run.** Trying several budgets or levels on the same records and keeping the best is a choice it cannot count.
 - **The policy as written.** A threshold edited by hand is not certified, though the `certificate` stays in the file until you tune again.
 - **One policy at a time.** With several groups in a file, each has its own chance of being wrong.

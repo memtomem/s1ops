@@ -900,7 +900,7 @@ def create_app(
         return {
             "n_total_candidates": len(flags),
             "skipped": {"no_response": skipped.no_response, "unlabeled": skipped.unlabeled},
-            # What the margins were computed from: the fit file's fits, or, with no fit file, the
+            # What the scores were computed from: the fit file's fits, or, with no fit file, the
             # records' own probabilities.
             "distribution": "calibrated" if fits is not None else "raw",
             "top_flags": [

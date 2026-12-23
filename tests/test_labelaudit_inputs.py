@@ -62,8 +62,7 @@ def test_non_temperature_fit_ranks_through_transform(ws, tmp_path: Path, method:
         P = np.array([[r.probs[r.classes.index(c)] for c in fit.classes]])
         q = transform(fit.method, fit.primitive, fit.params, P)[0]
         probs = {c: float(q[i]) for i, c in enumerate(fit.classes)}
-        answer = r.raw["p"] >= 0.5
-        expected = 0.0 if answer == r.label else max(0.0, probs[answer] - probs[r.label])
+        expected = 0.0 if (r.raw["p"] >= 0.5) == r.label else 1.0 - probs[r.label]
         assert flag.score == expected
 
 

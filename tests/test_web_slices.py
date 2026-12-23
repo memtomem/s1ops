@@ -127,10 +127,10 @@ def test_the_web_ranking_is_the_balanced_one(ws, client) -> None:
     rows = [r.raw for r in read_records(ws["records"])]
     fits = load_fits(ws["fits"])
     balanced, _ = rank_with_skips(rows, temperature=fits)
-    by_margin, _ = rank_with_skips(rows, temperature=fits, balance=False)
+    by_score, _ = rank_with_skips(rows, temperature=fits, balance=False)
     web = [f["item_id"] for f in _get(client, "/api/labelaudit")["top_flags"]]
-    assert web == [f.item_id for f in balanced[:15]] != [f.item_id for f in by_margin[:15]]
-    # The page's caption: the given labels take turns, so rank is not margin order.
+    assert web == [f.item_id for f in balanced[:15]] != [f.item_id for f in by_score[:15]]
+    # The page's caption: the given labels take turns, so rank is not score order.
     flags = _get(client, "/api/labelaudit")["top_flags"]
     assert [f["label"] for f in flags[:4]] == ["False", "True", "False", "True"]
     assert flags[0]["score"] < flags[1]["score"]
@@ -499,13 +499,13 @@ def test_the_ranking_card_says_what_was_ranked_and_what_was_left_out(ws, client,
     d = _view(client, topk=30)
     card = _audit(_render(d))
     assert "<h3>Blind Label Audit: disagreement candidates (safe-v1: ids only, no state text)</h3>" in card and "Calibrated" not in card
-    assert "Margins from calibrated probabilities (the fit file&#39;s fits)." not in card  # written by the page, not escaped twice
-    assert "Margins from calibrated probabilities (the fit file's fits). Showing 30 of 160 labeled, answered records (top_k 30)." in card
+    assert "Scores from calibrated probabilities (the fit file&#39;s fits)." not in card  # written by the page, not escaped twice
+    assert "Scores from calibrated probabilities (the fit file's fits). Showing 30 of 160 labeled, answered records (top_k 30)." in card
     assert "Left out: 0 without a response, 0 unlabeled. Every group's records are ranked together" in card
     assert card.count("<tr>") == 1 + 30
 
     raw = _view(TestClient(create_app(Path(ws["records"]).parent, fits_path=tmp_path / "absent.json")))
-    assert "Margins from raw probabilities (no fit file was read). Showing 15 of 160" in _audit(_render(raw))
+    assert "Scores from raw probabilities (no fit file was read). Showing 15 of 160" in _audit(_render(raw))
 
 
 @needs_node
@@ -560,7 +560,11 @@ def test_a_flag_without_a_dataset_is_an_empty_cell_and_a_null_in_the_export(clie
     f = d["labels"]["top_flags"][0]
     assert re.findall(r"<td[^>]*>(.*?)</td>", first) == ["1", "", f["item_id"], f["question_id"], f["label"], f["predicted"], f"{f['score']:.4f}"]
     exported = _js("JSON.parse(toJsonRows(flagsTable(d.labels).spec, flagsTable(d.labels).rows))", prelude=f"const d = {json.dumps(d)};")
-    assert exported[0] == {k: f[k] for k in ("rank", "dataset", "item_id", "question_id", "label", "predicted", "score")}
+    assert exported[0] == {k: f[k] for k in ("rank", "dataset", "item_id", "question_id", "label", "predicted", "score", "score_rule")}
+    csv = _js("toCsv(flagsTable(d.labels).spec, flagsTable(d.labels).rows)", prelude=f"const d = {json.dumps(d)};").split("\r\n")
+    assert csv[0].endswith(",score,score_rule") and csv[1].endswith(",self-confidence/1")
+    assert "score_rule" not in card  # for the export only
+    assert ">Score<" in card and "Score = 1 − p(given label)" in card and "argin" not in card.replace("margin:", "")
 
 
 # --- what the shell sends and keeps ---------------------------------------------------------------

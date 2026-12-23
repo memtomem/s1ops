@@ -1,4 +1,4 @@
-"""Blind label noise auditor: calibrated disagreement ranking, blind sheet with random control, and Wilson lift."""
+"""Blind label noise auditor: self-confidence ranking of label disagreements, blind sheet with random control, and Wilson lift."""
 
 import json
 import math
@@ -29,6 +29,9 @@ from s1ops.improve.calibrate import Fit, fit_for, refusal, transform
 from s1ops.improve.slices import wilson
 
 EPS = 1e-6
+SCORE_RULE = "self-confidence/1"
+"""How `Flag.score` is computed (`disagreement`). Bump it when the rule changes. A flag, key or candidate
+without one is from 0.25.0 or earlier, whose score was `max(0, p[answer] - p[label])`."""
 POLICY_SAMPLE_KEY_SCHEMA = "s1-policy-sample-key/1"
 """What `improve/livecheck.py` writes: its sheets have this module's form, its keys do not."""
 SHEET_TITLE = "Label blind review"
@@ -71,6 +74,7 @@ class Flag:
     label: str
     predicted: str
     score: float
+    score_rule: str = SCORE_RULE
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -157,12 +161,17 @@ def disagreement(
     temperature: Calibration = None,
     line: int = 0,
 ) -> Flag | None:
+    """`row`'s flag, or `None` for a row without an answer or a label.
+
+    The score is 0 when the recorded answer (`_answer`) is the label, else `1 - p[label]` under
+    `temperature`: how little the model believes the given label. The answer is always the recorded one,
+    also where calibration favors another class."""
     record = parse_record(row, line)
     if record.model_served is None or record.label is None:
         return None
     probs = _calibrated(temperature, record)
     answer = _answer(record)
-    score = 0.0 if answer == record.label else max(0.0, probs[answer] - probs[record.label])
+    score = 0.0 if answer == record.label else max(0.0, 1.0 - probs[record.label])
     return Flag(record.dataset, record.item_id, record.question_id, str(record.label), str(answer), score)
 
 
@@ -171,6 +180,11 @@ def rank_with_skips(
     temperature: Calibration = None,
     balance: bool = True,
 ) -> tuple[list[Flag], Skipped]:
+    """Every answered, labeled record's flag, most suspect first, and how many records were left out.
+
+    By score, equal ones by `item_id`. With `balance` the given labels then take turns, in string
+    order, each giving its highest-scored record left: no label crowds out the others, but a list
+    shorter than the number of labels never reaches the later ones."""
     flags: list[Flag] = []
     no_response = unlabeled = 0
     for n, row in enumerate(records, start=1):
@@ -340,6 +354,7 @@ def _render_sheet(
     seed: int,
     question_id: str,
     header: Sequence[str],
+    balance: bool,
 ) -> Sheet:
     """Render a sheet and its key from inputs `build_sheet` has validated: flags of one question,
     options that are exactly its answers, the lines `sheet_question` made. Only the options reach
@@ -361,7 +376,7 @@ def _render_sheet(
     identities = [(f.dataset, f.item_id) for f, _ in items]
     _check_states_given(identities, text_of, "every flagged and control item")
     rng.shuffle(items)
-    key = {"seed": seed, "k": k, "control_k": control_k, "options": list(options), "question_id": question_id, "items": []}
+    key = {"seed": seed, "k": k, "control_k": control_k, "balance": balance, "options": list(options), "question_id": question_id, "items": []}
     for n, (f, arm) in enumerate(items, 1):
         key["items"].append(
             {
@@ -373,6 +388,7 @@ def _render_sheet(
                 "label": f.label,
                 "predicted": f.predicted,
                 "score": f.score,
+                "score_rule": f.score_rule,
             }
         )
     return Sheet(_form([(f.dataset, f.item_id) for f, _ in items], text_of, options, header), key)
@@ -476,7 +492,7 @@ def build_sheet(
         raise SheetInputError(str(e)) from None
     header = sheet_question(question_id, question, eligible[0], chosen)
     flags, _ = rank_with_skips([r.raw for r in eligible], temperature=fit, balance=balance)
-    return _render_sheet(flags, text_of, k, control_k, chosen, seed, question_id, header)
+    return _render_sheet(flags, text_of, k, control_k, chosen, seed, question_id, header, balance)
 
 
 # `답:` is what sheets printed by s1ops 0.6.0 and earlier say, and one may still be with a reviewer.

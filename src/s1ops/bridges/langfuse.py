@@ -127,7 +127,7 @@ def _predict_info(
     }
 
 
-CANDIDATE_KEYS = ("dataset", "item_id", "question_id", "label", "predicted", "score")
+CANDIDATE_KEYS = ("dataset", "item_id", "question_id", "label", "predicted", "score", "score_rule")
 """What an annotation candidate may hold: the fields of a `labelaudit` flag (`Flag.as_dict()`).
 `item_id` and `question_id` are required strings; every value is a scalar."""
 _CANDIDATE_REQUIRED = ("item_id", "question_id")

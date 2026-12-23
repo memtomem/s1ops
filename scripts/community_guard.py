@@ -84,6 +84,8 @@ ADDITIONS = {
     # `s1 policy sample` / `estimate`: the error of live automatic decisions, from a reviewed sample.
     "src/s1ops/improve/livecheck.py",
     "tests/test_policy_sample.py",
+    # The label ranking's score rule and order.
+    "tests/test_labelaudit_score.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

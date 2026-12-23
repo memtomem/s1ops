@@ -146,6 +146,8 @@ s1 labelaudit sheet s1-demo/records.jsonl \
   --top 6 --controls 6
 ```
 
+Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). By default the given labels take turns. When a question has many labels, pass `--no-balance`: with turns, `--top 20` over 77 labels shows one record for each of the first 20 labels and none for the rest. When a file holds questions with different numbers of options, pass `--question`: a label's probability is usually lower among more options, so that question can fill the top.
+
 ### Collect answers
 
 The reviewer can answer in the workbench instead of an editor (`s1 web --sheet SHEET`, the Blind Sheet Review view) and download the completed sheet. When the reviewer has written an answer under every item, `s1 labelaudit estimate SHEET --key KEY` scores the sheet against the key, and `s1 labelaudit patch RECORDS --sheet SHEET --key KEY -o RELABELED.jsonl` applies it: where the reviewer answered otherwise than the label, every labeled record of that item and question takes the answer, whichever model answered it and a failed probe's row as well, as a noul boolean, a choice option or a score level.
@@ -154,7 +156,7 @@ Records of other questions, unlabeled records and items that were not on the she
 
 Nothing is written then. Two sheets of one question cannot be told apart this way, so keep each sheet with its own key. A second run over the patched file changes nothing more (`records_already`). The summary lists each correction by id with its old and new label.
 
-One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; flagged items are the ones a model disagreed with, so a patch moves labels toward the models, which the control arm is there to measure.
+One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
 
 Fits and policies made from the old labels are not changed and no longer describe the file: run `s1 fit` and `s1 policy tune` again. Labels in a states file are not changed either, so a new `s1 probe` from it writes the old ones.
 

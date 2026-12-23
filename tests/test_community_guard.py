@@ -53,7 +53,7 @@ def test_rejects_private_markers(data):
 
 @pytest.mark.parametrize("path", [
     "src/s1ops/cli.py", "src/s1ops/demo.py", "src/s1ops/registry.py",
-    "src/s1ops/web/static/index.html", "scripts/container_demo.py",
+    "src/s1ops/web/static/index.html", "scripts/container_demo.py", "bench/run.py",
 ])
 def test_sdk_rejects_application_even_if_added_to_manifest(tmp_path, path):
     with pytest.raises(release_check.CheckError, match="Application files"):

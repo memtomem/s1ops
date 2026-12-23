@@ -35,4 +35,5 @@ when to trust a prediction and when to ask System 2 for a second look.
 ## Maintain the project
 
 - [Development and browser tests](../CONTRIBUTING.md) and [release checks](COMMUNITY_RELEASE.md)
+- [Benchmark against other tools](../bench/README.md): its [protocol](../bench/PROTOCOL.md) and [results](../bench/RESULTS.md), losses included
 - Design history in Korean — [architecture](ARCHITECTURE_AND_PLAN.md), [design comparisons](REVIEW_AND_COMPARISON.md) and [planning notes](NEXT_STEPS_PLAN.md). These record earlier decisions. Use the guides above for current commands.

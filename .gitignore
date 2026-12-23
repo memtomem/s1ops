@@ -32,6 +32,9 @@ s1-scratch/
 # dev-trio review logs
 .dev-trio/
 
+# benchmark: a local list of records files (bench/README.md)
+bench/*.local.json
+
 # browser tests: npm ci output and screenshots
 e2e/node_modules/
 e2e/artifacts/

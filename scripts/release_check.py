@@ -175,7 +175,7 @@ def check_payloads(wheel: Path, sdist: Path, version: str, sources: set[str]) ->
     )}
     for source in sources:
         if source in {"src/s1ops/cli.py", "src/s1ops/registry.py", "src/s1ops/demo.py"} or source.startswith(
-            ("src/s1ops/web/", "web/", "scripts/", "tests/", "e2e/", "demo/")
+            ("src/s1ops/web/", "web/", "scripts/", "tests/", "e2e/", "demo/", "bench/")
         ):
             raise CheckError("Application files are not part of the SDK")
     files = {path[4:]: path for path in sources if path.startswith(("src/s1/", "src/s1ops/"))}

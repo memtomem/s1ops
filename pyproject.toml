@@ -67,7 +67,8 @@ exclude = [
 
 # Both PyPI artifacts are SDK-only. Keep the application and its tests in the checkout.
 [tool.hatch.build.targets.sdist]
-exclude = ["/docs/README.md"]
+# "README.md" below matches that name in every folder.
+exclude = ["/docs/README.md", "/bench/README.md"]
 include = [
     "src/s1",
     "src/s1ops/__init__.py",

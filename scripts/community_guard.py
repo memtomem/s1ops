@@ -101,6 +101,15 @@ ADDITIONS = {
     "tests/test_cla_check.py",
     # `s1 drift`'s Kolmogorov-Smirnov warning.
     "tests/test_drift_ks.py",
+    # The benchmark against other tools: outside the package, the sdist and the image.
+    "bench/README.md",
+    "bench/PROTOCOL.md",
+    "bench/RESULTS.md",
+    "bench/common.py",
+    "bench/run.py",
+    "bench/parts/labels.py",
+    "bench/requirements-main.txt",
+    "tests/test_bench_smoke.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

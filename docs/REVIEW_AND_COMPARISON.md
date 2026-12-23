@@ -20,6 +20,8 @@ Langfuse, Arize Phoenix, LangSmith, Braintrust 등 기존 LLMOps 플랫폼은 **
 | 6 | **벤치마크 골드 라벨 노이즈** | 평가셋의 `label`을 100% 참값으로 가정하여, 실제로는 라벨 오류(예: YNAT 인간 합의율 34.8%)인데도 모델 튜닝을 잘못된 방향으로 진행 | 모델이 라벨에 준 (온도 보정) 확률이 낮은 불일치일수록 높은 점수로 랭킹하고(기본은 라벨별로 번갈아) **무작위 Control 문항을 섞은 블라인드 검수 시트 (`s1 labelaudit`)**와 **Wilson Conservative Lift**로 후보와 무작위 문항의 라벨 불일치율을 비교 |
 | 7 | **원문 텍스트 유출 위험 (Privacy)** | 기본적으로 입력 프롬프트/문서 원문(`state`)을 관제 서버에 전송·저장 | **`safe-v1` Zero-State 기본값**: 레코드, 예산 원장, Langfuse/Phoenix 익스포터 어디에도 원문 `state`를 기록하지 않으며 `state_sha256`과 확률·메타데이터만 취급 |
 
+> **측정 비교 (2026-12-23)**: 위 표는 설계 의도입니다. 같은 일을 하는 다른 도구(scikit-learn, MAPIE, cleanlab, Evidently, NannyML)와 실제 레코드로 잰 결과는 [bench/RESULTS.md](../bench/RESULTS.md)에 있으며, 진 항목도 그대로 싣습니다. 규칙은 [bench/PROTOCOL.md](../bench/PROTOCOL.md)를 따릅니다.
+
 ### 1.2 상호운용 전략: "대체"가 아닌 "컴파일러 + 브리지"
 - 조직 전체의 System 2 에이전트 트레이싱은 기존처럼 **Langfuse** 또는 **Arize Phoenix (`tracegraph`)**에 유지합니다.
 - System 1 게이트/분류/리랭커 계층의 **문항 린트 → 확률 보정 → 에스컬레이션 밴드 컴파일 → 슬라이스/라벨 감사**는 `s1ops` 로컬 워크벤치에서 수행하고, `s1 export langfuse` 및 `s1 export phoenix`를 통해 `safe-v1` 스팬/스코어/어노테이션 큐로 내보냅니다.

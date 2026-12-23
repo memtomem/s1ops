@@ -523,6 +523,8 @@
       if (seq !== policySeq) return;
       // No labeled group in the whole workspace (the request named none): nothing to simulate yet.
       if (d.group === null && !d.tuned_threshold) {
+        delete viewData.policy;
+        document.querySelectorAll(".band-control").forEach(el => { el.style.display = "none"; });
         document.getElementById("policy-container").innerHTML = noLabeledHtml(uiText("No labeled group to simulate yet.", "아직 시뮬레이션할 그룹이 없습니다."));
         return;
       }

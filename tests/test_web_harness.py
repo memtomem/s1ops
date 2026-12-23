@@ -331,18 +331,25 @@ def test_every_tab_renders_the_unchanged_payload(payloads, case) -> None:
 # What the Korean page keeps in English: status and severity codes, primitives' and statistics' own
 # names, file formats. Commands and options are in <code>, file names hold a dot or an underscore.
 KOREAN_KEEPS = set(
+    "sha rows items source_sha inherited_items "  # a run record's fields, as its file names them
     "noul choice score CRITICAL WARN OK error warning info PSI JSD JS KS ID ms System CSV JSON SVG PNG CLI POSIX Docker SHA USD "
-    "ECE Brier LogLoss NLL MAE McNemar Holm TVD Benjamini Hochberg Clopper Pearson CP TP FP FN TN FDR JL ro safe true false dataset".split()
+    "p_yes p_inverse p_holm policy_sha top_k item_id ece_floor ECE Brier LogLoss NLL MAE McNemar Holm TVD Benjamini Hochberg Clopper Pearson CP TP FP FN TN FDR JL ro safe true false dataset".split()
 )
 
 
-def _served(value: object) -> set[str]:
-    """Every string of a response, its keys included: a record's own setting names are shown."""
+# Mappings whose keys are the reader's own names (criteria, trainer settings, metrics, weight files).
+_NAMED_BY_THE_READER = {"by_criterion", "trainer", "summary", "weights_sha256", "steps"}
+
+
+def _served(value: object, named: bool = False) -> set[str]:
+    """Every string value of a response, and the keys that are the reader's own names. No other key
+    is exempt: the page has its own words for them."""
     if isinstance(value, str):
         return {value}
     if isinstance(value, dict):
-        return set(value) | {s for v in value.values() for s in _served(v)}
-    return {s for v in value for s in _served(v)} if isinstance(value, list) else set()
+        own = set(value) - {"step"} if named else set()
+        return own | {s for k, v in value.items() for s in _served(v, k in _NAMED_BY_THE_READER)}
+    return {s for v in value for s in _served(v, named)} if isinstance(value, list) else set()
 
 
 def _own_english(html: str, served: set[str]) -> list[str]:
@@ -359,10 +366,10 @@ def _own_english(html: str, served: set[str]) -> list[str]:
         for value in sentences:
             rest = rest.replace(value, " ")
         rest = re.sub(r"s1ops|s1(?: [a-z]+)+", " ", rest)
-        rest = re.sub(r"[\w-]*[._]\w[\w.-]*|\S*…", " ", rest, flags=re.A)
+        rest = re.sub(r"[\w-]+(?:\.[\w-]+)*\.(?:jsonl|json|md|pt)\b|\S*…", " ", rest, flags=re.A)
         for value in words:
             rest = re.sub(rf"(?<![A-Za-z]){re.escape(value)}(?![A-Za-z])", " ", rest)
-        if set(re.findall(r"[A-Za-z]{2,}", rest)) - KOREAN_KEEPS:
+        if set(re.findall(r"[A-Za-z][A-Za-z_]+", rest)) - KOREAN_KEEPS:
             found.append(text)
     return found
 
@@ -595,3 +602,27 @@ def test_every_tab_shows_a_hostile_error_message_as_text(loader) -> None:
 def test_the_error_check_catches_a_dropped_esc() -> None:
     functions = _mutated("ERROR</span> ${esc(err.message)}</div>", "ERROR</span> ${err.message}</div>")
     assert "<img" in _render_error("loadAudit", functions=functions)[0][1]
+
+
+@needs_node
+@pytest.mark.parametrize("case, old, new", [
+    ("checkpoints", 'xName: uiText("step", "단계")', 'xName: "step"'),
+    ("lint", 'uiText("suppressed", "숨김")', '"suppressed"'),
+    ("compare", 'name: uiText("shadow", "섀도 모델"), cls', 'name: "shadow", cls'),
+    ("compare", 'uiText("replaceable", "교체 가능")', '"replaceable"'),
+    ("compare-categorical", 'uiText("not replaceable", "교체 불가")', '"not replaceable"'),
+    ("audit-noul", 'log_loss: "로그 손실", ', ""),
+    ("audit-categorical", 'mae: "평균 절대 오차 (MAE)",', ""),
+    ("policy-noul", 'name: uiText("total", "합계"), cls', 'name: "total", cls'),
+    ("slices", 'raw") return uiText("raw", "보정 전")', 'raw") return "raw"'),
+    ("drift", 'uiText("mean", "평균"), cls', '"mean", cls'),
+])
+def test_the_korean_check_catches_a_word_left_in_english(payloads, case, old, new) -> None:
+    script = _script()
+    if case == "compare" and "replaceable" in old:  # the demo's question is not replaceable
+        payloads = copy.deepcopy(payloads)
+        payloads[case]["/api/compare"]["shadow"]["questions"][0]["replaceable"] = True
+    assert script.count(old) == 1, old
+    functions = _all_functions(script=script.replace(old, new)) + '\nuiText.language = "ko";'
+    html = "".join(_render(LOADERS[case], payloads[case], functions=functions))
+    assert _own_english(html, _served(payloads[case]) - _VOCABULARY)

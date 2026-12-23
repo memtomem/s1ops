@@ -354,7 +354,6 @@
       }
       return (shadowHtml + judgeHtml) ? picker + shadowHtml + judgeHtml :
         emptyViewHtml(uiText("No shadow comparison records or judge grades found.", "섀도 비교 기록이나 평가 점수가 없습니다."),
-          uiText("The comparison pairs records.jsonl with a second model's answers to the same items (records_kev.jsonl). The judge audit reads judge_grades.jsonl, your judge's and people's grades. Ask the second model with:", "섀도 비교는 records.jsonl과 같은 항목에 대한 다른 모델의 응답(records_kev.jsonl)을 짝짓습니다. 평가자 감사는 자동 평가와 사람의 점수를 담은 judge_grades.jsonl을 읽습니다. 다른 모델의 응답은 다음 명령으로 수집하세요."),
-          probeCommand("states_local.jsonl", "ledger_shadow.jsonl", "records_kev.jsonl"));
+          uiText("The comparison pairs records.jsonl with a second model's answers to the same items (records_kev.jsonl). The judge audit reads judge_grades.jsonl, your judge's and people's grades. The comparison needs both records files; collect a missing one with:", "섀도 비교는 records.jsonl과 같은 항목에 대한 다른 모델의 응답(records_kev.jsonl)을 짝짓습니다. 평가자 감사는 자동 평가와 사람의 점수를 담은 judge_grades.jsonl을 읽습니다. 비교에는 두 기록 파일이 모두 필요합니다. 없는 쪽을 다음 명령으로 수집하세요."));
     }
 

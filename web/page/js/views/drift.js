@@ -464,12 +464,10 @@
             </div>`;
     }
 
-    // A report without a question: a records file is missing (or both are empty), which is a step to
-    // take and not a failure. The ledger is the canary's own, so its cap is not the reference's.
+    // A report without a question: a records file is missing, or both are empty.
     function driftEmptyHtml() {
       return emptyViewHtml(uiText("Nothing to compare yet", "아직 비교할 기록이 없습니다"),
-        uiText("Drift compares the reference records (records.jsonl) with current ones (records_canary.jsonl), and needs both files. Ask the same questions about current traffic.", "드리프트는 기준 기록(records.jsonl)과 현재 기록(records_canary.jsonl)을 비교하므로 두 파일이 모두 필요합니다. 현재 트래픽에 같은 질문을 실행하세요."),
-        probeCommand("CURRENT_STATES.jsonl", "ledger_canary.jsonl", "records_canary.jsonl"));
+        uiText("Drift compares the reference records (records.jsonl) with current ones (records_canary.jsonl), and needs both files. Collect the missing one by asking the same questions.", "드리프트는 기준 기록(records.jsonl)과 현재 기록(records_canary.jsonl)을 비교하므로 두 파일이 모두 필요합니다. 없는 쪽을 같은 질문으로 수집하세요."));
     }
 
     function renderDrift(d, dq, opts) {

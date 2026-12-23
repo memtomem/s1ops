@@ -518,5 +518,5 @@ def test_the_korean_view_names_the_served_distribution(payloads, served, shown) 
 def test_an_empty_report_names_both_files_and_the_command() -> None:
     empty = {"report": {"questions": []}, "histograms": None}
     for html in (_render(empty), _korean(empty)):
-        assert "records.jsonl" in html and "-o records_canary.jsonl</code>" in html
+        assert "records.jsonl" in html and "records_canary.jsonl" in html
         assert "badge-err" not in html

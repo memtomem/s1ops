@@ -365,27 +365,22 @@
       return Object.keys(fileInfo()).filter(k => files[k] === null || files[k] === undefined);
     }
 
-    // The `s1 probe` command that writes `out`, for an empty view; the words in capitals are the reader's.
-    function probeCommand(states, ledger, out) {
-      return `s1 probe questions.json --states ${states} --backend BACKEND --model MODEL --usd-per-input-token RATE --ledger ${ledger} --cap-usd CAP -o ${out}`;
-    }
-
-    // A view whose files are missing: a step to take, not a failure. `title`, `why` and `cmd` are
-    // the page's own words (nothing served), escaped here all the same.
-    function emptyViewHtml(title, why, cmd) {
+    // A view with nothing to show: a step to take, not a failure. `title` and `why` are the page's
+    // own words, escaped here all the same. The response does not say which file is missing, and
+    // `s1 probe` empties the file it writes, so the command names no file of the workspace.
+    function emptyViewHtml(title, why) {
       return `
         <div class="card next-steps">
           <h3>${esc(title)}</h3>
           <p class="sub">${esc(why)}</p>
-          <code class="next-cmd">${esc(cmd)}</code>
-          <p class="sub">${uiText("Replace the words in capitals, run it in the workspace directory, then press Refresh. The Overview lists every step.", "대문자로 쓴 부분을 내 값으로 바꾸고 작업 공간 폴더에서 실행한 다음 새로고침하세요. 전체 단계는 개요에 있습니다.")}</p>
+          <code class="next-cmd">s1 probe questions.json --states STATES.jsonl --backend BACKEND --model MODEL --usd-per-input-token RATE --ledger NEW_LEDGER.jsonl --cap-usd CAP -o NEW_FILE.jsonl</code>
+          <p class="sub">${uiText("Replace the words in capitals and run it in the workspace directory. s1 probe overwrites its output file, so name one that does not exist yet. File names here are the defaults: a server started with other files reads those. Then press Refresh; the Overview shows which files were found.", "대문자로 쓴 부분을 내 값으로 바꾸고 작업 공간 폴더에서 실행하세요. s1 probe는 출력 파일을 덮어쓰므로 아직 없는 파일 이름을 쓰세요. 여기 적힌 파일 이름은 기본값이며, 서버를 다른 파일로 시작했다면 그 파일을 읽습니다. 그런 다음 새로고침하세요. 찾은 파일은 개요에서 확인할 수 있습니다.")}</p>
         </div>`;
     }
 
     // The empty state of a view that reads labeled records (Calibration, Simulator, Slices).
     function noLabeledHtml(title) {
-      return emptyViewHtml(title, uiText("This view needs records.jsonl with known answers. Give each row of states_local.jsonl its correct answer as \"label\", then collect the model's answers.", "이 화면에는 정답이 있는 records.jsonl이 필요합니다. states_local.jsonl의 각 행에 정답을 \"label\"로 넣고 모델 응답을 수집하세요."),
-        probeCommand("states_local.jsonl", "ledger.jsonl", "records.jsonl"));
+      return emptyViewHtml(title, uiText("This view needs records.jsonl with known answers. If you have the records, add each one's answer as its \"label\". If not, collect them: in the states file, give a row \"label\" when it answers one question, or \"labels\" by question name when it answers several.", "이 화면에는 정답이 있는 records.jsonl이 필요합니다. 기록이 이미 있다면 각 기록에 정답을 \"label\"로 추가하세요. 없다면 새로 수집하세요. 상태 파일의 행이 질문 하나에 답하면 \"label\"을, 여러 질문에 답하면 질문 이름별 \"labels\"를 넣습니다."));
     }
 
     // The overview's first card while the workspace lacks a file of the main path (records, then a

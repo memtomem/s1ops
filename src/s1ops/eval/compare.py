@@ -5,8 +5,9 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
-from s1ops.contracts.records import SCHEMAS, read_records, score_level, score_levels
+from s1ops.contracts.records import SCHEMAS, read_records, score_levels
 from s1ops.improve.trainrun import TrainRuns, load_trainruns
 from s1ops.improve.trainset import check_not_trained, load_trained
 
@@ -32,12 +33,17 @@ class Disagreement:
     label: object = None
 
 
-def _tvd(a: dict[str, float], b: dict[str, float]) -> float:
+def _by_level(dist: dict[str, float]) -> dict[int, float]:
+    """A score distribution by level, lowest first: "01" and "1" are one level."""
+    return {level: dist[key] for level, key in sorted(score_levels(dist).items())}
+
+
+def _tvd(a: dict[Any, float], b: dict[Any, float]) -> float:
     return 0.5 * sum(abs(a.get(k, 0.0) - b.get(k, 0.0)) for k in a.keys() | b.keys())
 
 
-def _top(dist: dict[str, float]) -> str:
-    return max(sorted(dist), key=lambda k: dist[k])
+def _top(levels: dict[int, float]) -> int:
+    return max(levels, key=lambda k: levels[k])
 
 
 def _finite_number(x: object) -> bool:
@@ -92,8 +98,8 @@ def compare(primary: dict, shadow: dict) -> Disagreement:
             primary.get("dataset"), primary["item_id"], primary["question_id"], kind, _tvd(a, b), pa != pb, pa, pb, label
         )
     if kind == "score":
-        a, b = primary["probabilities"], shadow["probabilities"]
-        pa, pb = score_level(_top(a)), score_level(_top(b))
+        a, b = _by_level(primary["probabilities"]), _by_level(shadow["probabilities"])
+        pa, pb = _top(a), _top(b)
         return Disagreement(
             primary.get("dataset"), primary["item_id"], primary["question_id"], kind, _tvd(a, b), pa != pb, pa, pb, label
         )
@@ -183,14 +189,25 @@ def compare_records(
         line_of.update((id(r.raw), r.line) for r in kept)
         return [r.raw for r in kept]
 
+    def answered(rows: Iterable[dict], side: str) -> list[dict]:
+        kept = []
+        for n, r in enumerate(rows, 1):
+            if r.get("model_served") is None:
+                continue
+            for key in ("item_id", "question_id"):
+                if key not in r:
+                    raise CompareInputError(f"{side} record {n} has no {key}")
+            kept.append(r)
+        return kept
+
     if isinstance(primary_records, (str, Path)):
         prim_rows = read(primary_records)
     else:
-        prim_rows = [r for r in primary_records if r.get("model_served") is not None]
+        prim_rows = answered(primary_records, "primary")
     if isinstance(shadow_records, (str, Path)):
         shad_rows = read(shadow_records)
     else:
-        shad_rows = [r for r in shadow_records if r.get("model_served") is not None]
+        shad_rows = answered(shadow_records, "shadow")
 
     def index(rows: list[dict]) -> dict[tuple, dict]:
         idx: dict[tuple, dict] = {}

@@ -32,7 +32,7 @@ API 키, 회원 가입, 저장소 내려받기는 어느 단계에서도 필요�
 Windows에서 WSL2를 권하는 이유는 두 가지입니다. 이 문서의 명령이 `$PWD`, `$(id -u)`처럼
 macOS와 Linux 셸 문법으로 쓰여 있고, 기록을 쌓는 `sync_records`가 macOS와 Linux에서만
 동작하기 때문입니다(PowerShell이나 명령 프롬프트의 Python에서는
-`sync_records requires a local POSIX filesystem with directory locks` 오류로 멈춥니다).
+`sync_records requires a local POSIX filesystem` 오류로 멈춥니다).
 Docker Desktop 설정에서 WSL 통합을 켜면 WSL2 터미널에서 `docker` 명령을 그대로 쓸 수 있고,
 브라우저는 Windows에서 쓰던 것을 그대로 쓰면 됩니다.
 

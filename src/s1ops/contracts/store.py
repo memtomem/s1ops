@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
+from ._validation import require_posix
 from .snapshots import backup, check_file, restore, verify_backup
 from .collection import SyncResult, _check, _fills_label, _unique_fields
 from .records import ANSWER_KEYS, Record, RecordError, build_record, parse_record
@@ -306,6 +307,7 @@ class DecisionStore:
     restore = staticmethod(restore)
 
     def __init__(self, directory: str | Path):
+        require_posix("DecisionStore")
         root = Path(directory).absolute()
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.upgrade_backup: Path | None = None

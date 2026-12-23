@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .records import ANSWER_KEYS, Record, RecordError, build_record, parse_record
+from ._validation import require_posix
+from .records import ANSWER_KEYS, Record, RecordBuildError, RecordError, build_record, parse_record
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,23 @@ def _check(record: Record) -> Record:
         raise ValueError("Unexpected field. Use rows from build_record only") from None
     if rebuilt != row:
         raise ValueError("Expected a row from build_record")
+    try:
+        json.dumps(row)  # equal is not enough: a NumPy integer equals the plain one build_record wrote
+    except TypeError:
+        raise ValueError("Expected a row from build_record") from None
     return record
+
+
+def _check_batch_row(row: dict[str, Any], number: int) -> Record:
+    record = parse_record(deepcopy(row), number)
+    try:
+        return _check(record)
+    except RecordBuildError as e:
+        raise RecordError(number, e.reason) from None
+    except RecordError:
+        raise
+    except ValueError as e:
+        raise ValueError(f"{e} (batch row {number})") from None
 
 
 def _unique_fields(pairs: list[tuple[str, Any]]) -> dict:
@@ -108,14 +125,12 @@ def sync_records(path: str | Path, rows: Iterable[dict[str, Any]]) -> SyncResult
     fills the missing label. Conflicting updates abort the batch. Each call reads the
     full file. Use a trusted local directory and this writer exclusively.
     """
-    if os.name != "posix":
-        raise OSError("sync_records requires a local POSIX filesystem with directory locks")
+    require_posix("sync_records")
     import fcntl
 
     target = Path(path).absolute()
     # Snapshot reused/mutable input dictionaries before acquiring the lock or changing any files.
-    batch = [_check(parse_record(deepcopy(row), i))
-             for i, row in enumerate(rows, 1)]
+    batch = [_check_batch_row(row, i) for i, row in enumerate(rows, 1)]
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:

@@ -86,6 +86,9 @@ ADDITIONS = {
     "tests/test_policy_sample.py",
     # The label ranking's score rule and order.
     "tests/test_labelaudit_score.py",
+    # The SDK on another platform, with NumPy outputs, and other first-use mistakes.
+    "tests/test_sdk_first_hour.py",
+    "src/s1/py.typed",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

@@ -4,6 +4,7 @@
 !scripts/s1
 !scripts/container_demo.py
 !src/s1/__init__.py
+!src/s1/py.typed
 !src/s1ops/__init__.py
 !src/s1ops/cli.py
 !src/s1ops/demo.py

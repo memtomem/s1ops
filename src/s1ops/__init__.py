@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from s1ops.contracts.records import (
         Group,
         Record,
+        RecordBuildError,
         RecordError,
         Selection,
         build_record,
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
         save_policies,
     )
     from s1ops.eval.audit import audit_group
-    from s1ops.eval.compare import compare_records
+    from s1ops.eval.compare import CompareInputError, compare_records
     from s1ops.improve.calibrate import (
         AppliedFits,
         Fit,
@@ -69,8 +70,10 @@ if TYPE_CHECKING:
         load_manifest,
         save_manifest,
     )
+    from s1ops.ledger.journal import BudgetExceeded, Ledger, LedgerCorrupt, LedgerUnusable
     from s1ops.lint.lint import lint_path
     from s1ops.monitor.drift import (
+        DriftInputError,
         DriftReport,
         audit_drift,
         jensen_shannon,
@@ -91,6 +94,7 @@ if TYPE_CHECKING:
         ModelServedMismatchError,
         PolicyIntegrityError,
     )
+    from s1ops.runtime.routing import RoutingInputError
 
 # Imported on first use (PEP 562): `from s1ops.runtime.gate import DecisionGate` then loads only
 # the runtime path, not the fitting stack (scipy.optimize, scikit-learn) or the web app.
@@ -170,6 +174,14 @@ _LAZY = {
     "GateDecision": "s1ops.runtime.gate",
     "ModelServedMismatchError": "s1ops.runtime.gate",
     "PolicyIntegrityError": "s1ops.runtime.gate",
+    "RecordBuildError": "s1ops.contracts.records",
+    "CompareInputError": "s1ops.eval.compare",
+    "DriftInputError": "s1ops.monitor.drift",
+    "RoutingInputError": "s1ops.runtime.routing",
+    "BudgetExceeded": "s1ops.ledger.journal",
+    "Ledger": "s1ops.ledger.journal",
+    "LedgerCorrupt": "s1ops.ledger.journal",
+    "LedgerUnusable": "s1ops.ledger.journal",
 }
 
 __all__ = [
@@ -249,6 +261,14 @@ __all__ = [
     "GateDecision",
     "ModelServedMismatchError",
     "PolicyIntegrityError",
+    "RecordBuildError",
+    "CompareInputError",
+    "DriftInputError",
+    "RoutingInputError",
+    "BudgetExceeded",
+    "Ledger",
+    "LedgerCorrupt",
+    "LedgerUnusable",
 ]
 
 

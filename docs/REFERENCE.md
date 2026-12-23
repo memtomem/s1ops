@@ -85,6 +85,10 @@ So `accepted_error` can exceed the budget: on the demo records, raw, 0.238 at a 
 
 `--max-false-pass` replaces the band with a cutoff that bounds the label-false items that pass. `--band LO HI` writes the band you give (escalate when `LO <= p < HI`) for the one Noul group `--question` and `--model` name, every other field as the F1 path writes it, so a band the web simulator shows, which the 0.10 sweep may not hold, can be compiled; it refuses another primitive, a bound outside `0 <= LO <= HI <= 1`, and `--max-escalation`, `--max-false-pass` and `--noul-routing threshold` (exit `1`), and `s1 promote` does not take it, since it tunes every group.
 
+### Ties in a Score Comparison (`s1 compare`)
+
+When the two highest score levels tie, `s1 compare` and `compare_records` take the lowest level, as the record reader and the gate do. Up to 0.25.0 they took the first key in text order, so `"10"` came before `"2"`: flips, accuracies and `replaceable` can change for score questions with ten or more levels whose answers tie. Levels written with leading zeros (`"01"`) are compared as the levels they name.
+
 ### No Cross-Group Pooling
 
 Metrics, fits, thresholds, and slice reports are keyed strictly to `(question_id, model_served, primitive)`; `s1 slice answerable` / `mine` and the workbench's Slices tab report each group separately. Two commands are exceptions.

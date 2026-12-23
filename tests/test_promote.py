@@ -177,7 +177,7 @@ def test_an_evaluation_item_the_candidate_trained_on_stops_at_compare_with_nothi
     assert _promote(ws, out, current=ws["train"], eval=trained_eval) == 2
     err = capsys.readouterr().err
     # `compare` checks pair by pair, so it names the first one.
-    assert err.startswith(f"s1: promote: compare: {trained_eval}: 1 item(s)") and f"training set of '{CANDIDATE}'" in err
+    assert err.startswith(f"s1: promote: compare: {trained_eval}: line 1: 1 item(s)") and f"training set of '{CANDIDATE}'" in err
     assert not out.exists()
 
 
@@ -185,7 +185,7 @@ def test_a_calibration_item_the_candidate_trained_on_stops_at_fit(ws: dict, tmp_
     trained_cal = _relabeled(ws["train"], tmp_path / "leaky_cal.jsonl", CANDIDATE)
     out = tmp_path / "promotion"
     assert _promote(ws, out, cal=trained_cal) == 2
-    assert capsys.readouterr().err.startswith(f"s1: promote: fit: {trained_cal}: 60 item(s)")
+    assert capsys.readouterr().err.startswith(f"s1: promote: fit: {trained_cal}: line 1: 60 item(s)")
     assert list(out.iterdir()) == []
 
 

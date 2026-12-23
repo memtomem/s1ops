@@ -78,6 +78,7 @@ ADDITIONS = {
     "tests/test_policy_check.py",
     "scripts/measure_cp_selection.py",
     "tests/test_measure_cp_selection.py",
+    "tests/test_issues_292_294.py",
     # Certified thresholds.
     "tests/test_certified_threshold.py",
 }

@@ -230,10 +230,22 @@ def _check_inputs(args: argparse.Namespace) -> None:
     if getattr(args, "func", None) is _cmd_web:
         # Which workbench is asked for comes first: a refused combination is said before a missing file is.
         _check_web_args(args)
-    for dest, (what, producer) in _INPUTS.items():
+    fifos: dict[tuple[int, int], tuple[str, str]] = {}
+    inputs = dict(_INPUTS)
+    if getattr(args, "la_cmd", None) in ("estimate", "patch"):  # `sheet` writes its --key
+        inputs["key"] = ("secret key", "s1 labelaudit sheet")
+    for dest, (what, producer) in inputs.items():
         value = getattr(args, dest, None)
         for one in value if isinstance(value, list) else [value] if value is not None else []:
             _require_file(one, what, producer)
+            st = os.stat(Path(one))
+            if not stat.S_ISFIFO(st.st_mode):
+                continue
+            seen = fifos.get((st.st_dev, st.st_ino))
+            fifos[st.st_dev, st.st_ino] = (dest, what)
+            # `s1 policy check` refuses its records given as --tuned-on itself, whatever the file is.
+            if seen is not None and {seen[0], dest} != {"records", "tuned_on"}:
+                raise CliError(f"{one} is given as the {seen[1]} and as the {what}, and a pipe can be read only once")
 
 
 def _selected(args: argparse.Namespace, sel: Selection) -> list[Group]:
@@ -253,7 +265,7 @@ def _trained(args: argparse.Namespace, records: list[Record]) -> Trained:
 
 def _refuse_trained(args: argparse.Namespace, groups: list[Group], trained: Trained) -> None:
     for grp in groups:
-        check_not_trained(grp.key, grp.items, trained, args.records)
+        check_not_trained(grp.key, grp.items, trained, args.records, dict(zip(grp.items, grp.lines)))
 
 
 def _trainruns(args: argparse.Namespace, records: list[Record]) -> TrainRuns:

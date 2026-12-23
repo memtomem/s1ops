@@ -46,7 +46,8 @@ def clopper_pearson_upper(errors: int, n: int, alpha: float = 0.05) -> float:
         return 1.0
     from scipy.stats import beta as sp_beta
 
-    return float(sp_beta.ppf(1.0 - alpha, errors + 1, n - errors))
+    # Not `ppf(1 - alpha)`: the subtraction loses the digits of a small alpha.
+    return float(sp_beta.isf(alpha, errors + 1, n - errors))
 
 
 def _confidence_and_correct(confidence, correct) -> tuple[np.ndarray, np.ndarray]:

@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TAG_REF = re.compile(r"refs/tags/v(\d+\.\d+\.\d+)")
 # Hatch adds these to every sdist on top of the configured include list.
 HATCH_FORCED = {".gitignore", "PKG-INFO"}
-PACKAGE_DATA = ("s1ops/py.typed",)
+PACKAGE_DATA = ("s1ops/py.typed", "s1/py.typed")
 
 
 class CheckError(Exception):
@@ -139,7 +139,8 @@ assert s1ops.DecisionStore("restored").report() == store.report()
 print(importlib.metadata.version("s1ops"))
 print(s1ops.__file__)
 for path in {data!r}:
-    print(importlib.resources.files("s1ops").joinpath(path.removeprefix("s1ops/")).is_file())
+    package, _, resource = path.partition("/")
+    print(importlib.resources.files(package).joinpath(resource).is_file())
 """
 
 

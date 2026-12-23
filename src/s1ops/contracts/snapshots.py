@@ -10,6 +10,8 @@ import sqlite3
 import stat
 from tempfile import NamedTemporaryFile
 
+from s1ops.contracts._validation import require_posix
+
 
 def check_file(path: Path) -> None:
     info = path.lstat()
@@ -46,6 +48,7 @@ def _name(version: int, digest: str) -> str:
 
 def verify_backup(snapshot: str | Path) -> dict:
     """Verify the original filename, digest, SQLite integrity and record counts."""
+    require_posix("DecisionStore")
     path = Path(snapshot).absolute()
     check_file(path)
     digest = _digest(path)
@@ -78,6 +81,7 @@ def _scratch(folder: Path):
 
 def backup(directory: str | Path, destination: str | Path) -> Path:
     """Snapshot a committed revision without initializing or migrating the source."""
+    require_posix("DecisionStore")
     source = Path(directory).absolute() / "decisions.sqlite3"
     check_file(source)
     folder = Path(destination).absolute()
@@ -105,6 +109,7 @@ def backup(directory: str | Path, destination: str | Path) -> Path:
 
 def restore(snapshot: str | Path, destination: str | Path) -> Path:
     """Restore into a new directory, preserving the snapshot's schema version."""
+    require_posix("DecisionStore")
     path = Path(snapshot).absolute()
     details = verify_backup(path)
     folder = Path(destination).absolute()

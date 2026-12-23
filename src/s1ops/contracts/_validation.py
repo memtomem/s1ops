@@ -1,10 +1,17 @@
 """Shared helpers for turning malformed input into one-line messages that name their file."""
 
 import json
+import os
 import re
 from pathlib import Path
 
 from pydantic import ValidationError
+
+
+def require_posix(feature: str) -> None:
+    """Refuse a feature that rests on POSIX file locks or modes, before it creates anything."""
+    if os.name != "posix":
+        raise OSError(f"{feature} requires a local POSIX filesystem (macOS, Linux or WSL2)")
 
 
 def pydantic_errors(error: ValidationError) -> list[str]:

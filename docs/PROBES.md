@@ -68,6 +68,34 @@ A second run tuned two policies with `s1 policy tune` on answers asked alone (ca
 
 It says nothing about other servers, models or questions.
 
+## Run a batch from Python
+
+`run_batch` is what `s1 probe` runs. This example uses the offline mock, so it needs no key and costs
+nothing. For a live backend, install its extra, pass `HttpSystemOneBackend` or `OpenAIDecisionsBackend`
+with its price per token, set `worst_usd_per_token` in `run_batch` to at least that price (each
+request is reserved at it, and its default suits the mock), and set `cap_usd` to what you are ready
+to spend. A ledger needs macOS, Linux or WSL2.
+
+```python
+import json
+import s1ops as s1
+
+states = [{"item_id": "t-1", "state": "Please refund my order."},
+          {"item_id": "t-2", "state": "Where is my parcel?"}]
+questions = {"refund": s1.NoulQuestion(instructions="Does the customer ask for a refund?")}
+
+with open("records.jsonl", "x", encoding="utf-8") as out, s1.Ledger("ledger.jsonl", cap_usd=1.0) as ledger:
+    s1.run_batch(
+        states, questions, backend=s1.DeterministicMockBackend(), ledger=ledger, model_requested="mock-1",
+        on_record=lambda row: print(json.dumps(row, sort_keys=True), file=out, flush=True),
+    )
+```
+
+`on_record` keeps each answer as it arrives. The output is opened with `"x"`, so a second run stops
+instead of replacing answers you paid for: give it a new name, and keep the ledger, whose cap counts
+both runs. When the next request could pass the cap, `run_batch`
+raises `s1.BudgetExceeded`, and when a measured cost passes its reservation, `s1.LedgerUnusable`.
+
 ## Probe coherence
 
 Unless `--no-expand-probes` is given, `s1 probe` sends each Noul with string instructions, or with a supplied inverse (below), three ways: as written (`probe_role: "noul"`), as a yes/no Choice with the same instructions (`twin`), and as its inverse (`inverse`). `s1 lint probe-audit` then reports, per question and served model, the twin gap `|p - p_yes|` and the inverse error `|p + p_inv - 1|`. Write the inverse yourself when you can, under the question's lint extension:

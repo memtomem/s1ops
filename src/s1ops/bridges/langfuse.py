@@ -109,8 +109,10 @@ def _predict_info(
     p_eff = float(probs_eff[predicted])
 
     brier_val = None
-    if record.label is not None and str(record.label) in probs_eff:
-        lbl_str = str(record.label)
+    lbl_str = None if record.label is None else str(record.label)
+    if record.primitive == "score" and record.label is not None:
+        lbl_str = {score_level(k): k for k in probs_eff}.get(record.label)
+    if lbl_str is not None and lbl_str in probs_eff:
         brier_val = sum(
             (float(p) - (1.0 if k == lbl_str else 0.0)) ** 2
             for k, p in probs_eff.items()

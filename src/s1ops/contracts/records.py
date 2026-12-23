@@ -658,6 +658,15 @@ def _kind(value: object) -> str:
     return type(value).__name__
 
 
+def _plain(value: Any) -> Any:
+    """A NumPy boolean, integer or float, which a model's output holds, as the Python value it stands
+    for; anything else as it is, an array and a NumPy time included (a time in nanoseconds is an `int`
+    to `item`). By type, never by an `item` method: a caller's object may have one."""
+    if not isinstance(value, np.generic) or value.dtype.kind not in "biuf":
+        return value
+    return float(value) if value.dtype.kind == "f" else value.item()  # a longdouble's `item` is itself
+
+
 def _plain_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -703,7 +712,7 @@ def build_record(
     `timeout`, never a server's text) and no answer. `state` is hashed (`state_sha256`, the rule
     `s1 probe` uses) and never written; give it or `state_sha256`, not both. `label` is written when
     given, `None` included; on a failed call only its type is checked, since the options are the
-    question's. `latency_ms` is a finite number >= 0, which the reader does not check but both
+    question's. A NumPy boolean, integer or float in `answer`, `label` or `latency_ms` is written as its Python value. `latency_ms` is a finite number >= 0, which the reader does not check but both
     exporters copy.
 
     The row is checked as every reader checks it (`parse_record` on the row and `read_row` on its
@@ -748,6 +757,7 @@ def build_record(
             raise refuse("an answered call has no error_code")
         if not isinstance(answer, Mapping):
             raise refuse(f"an answered call needs an answer mapping, got {_kind(answer)}")
+    label, latency_ms = _plain(label), _plain(latency_ms)
     if label is not _ABSENT and label is not None and not (
         isinstance(label, (bool, str)) or (isinstance(label, int) and not isinstance(label, bool))
     ):
@@ -774,6 +784,7 @@ def build_record(
             key = own.get(given) if isinstance(given, str) else None
             if key is None:
                 continue
+            value = _plain(value)
             if key == "probabilities":
                 if not isinstance(value, Mapping):
                     raise refuse(f"probabilities must be a mapping, got {_kind(value)}")
@@ -781,6 +792,7 @@ def build_record(
                 # answer otherwise the second time.
                 copied: dict[str, Any] = {}
                 for k, v in value.items():
+                    v = _plain(v)
                     if not isinstance(k, str) or not _plain_number(v):
                         raise refuse("probabilities must map strings to numbers")
                     copied[str(k)] = v

@@ -1717,6 +1717,10 @@ def _os_error_message(e: OSError) -> str:
 def _cmd_probe(args: argparse.Namespace) -> int:
     if args.fan_out and not args.no_expand_probes:
         raise CliError("--fan-out asks each question as written: add --no-expand-probes")
+    # Before the states are read: one FIFO given as both would leave the ledger waiting for a writer.
+    for path in (Path(args.ledger), lock_path(args.ledger)):
+        if path.exists() and not path.is_file():
+            raise CliError(f"--ledger {args.ledger}: {path} must be a regular file")
     q_map = _question_entries(args.questions)
     # Every question, its extension and the backend's refusals are checked before the ledger or
     # the output is opened; run_batch repeats the same deterministic expansion.

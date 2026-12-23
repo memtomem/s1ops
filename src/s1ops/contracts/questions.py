@@ -69,6 +69,11 @@ def question_id(question: QuestionModel | dict[str, Any]) -> str:
     elif isinstance(question, dict):
         parsed = parse_wire_question(question)
         wire = parsed.wire_dict()
+    elif not callable(getattr(question, "model_dump", None)):
+        raise ValueError(
+            f"question_id takes a question, not {type(question).__name__}: give NoulQuestion(instructions=...), "
+            "ChoiceQuestion, ScoreQuestion or a question dict"
+        )
     else:
         wire = question.model_dump(mode="json", exclude_none=True)
     canonical = json.dumps(wire, separators=(",", ":"), ensure_ascii=False)

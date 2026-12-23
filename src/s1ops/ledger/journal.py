@@ -9,17 +9,19 @@ link is refused, since its other name would lock a different file.
 """
 
 import errno
-import fcntl
 import hashlib
 import json
 import math
 import os
+import stat
 import threading
 import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+from s1ops.contracts._validation import require_posix
 
 VERSION = 1
 OUTCOMES = ("measured", "unknown", "unsent")
@@ -234,14 +236,23 @@ def _data_paths(*paths) -> None:
 
 @contextmanager
 def _locked(path: Path):
+    require_posix("a ledger")
+    import fcntl  # not on Windows, where the rest of the package still imports
+
     held = lock_path(path)
     try:
-        lockfile = open(held, "a", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW, 0o666))
+        # Without O_NONBLOCK, opening a FIFO waits for its reader.
+        flags = os.O_NOFOLLOW | os.O_NONBLOCK
+        lockfile = open(held, "a", opener=lambda name, mode: os.open(name, mode | flags, 0o666))
     except OSError as exc:
+        if exc.errno == errno.ENXIO:
+            raise ValueError(f"{held} is not a file; a lock file must be a regular file") from None
         if exc.errno != errno.ELOOP:
             raise
         raise ValueError(f"{held} is a symbolic link; a lock file must be a regular file") from None
     try:
+        if not stat.S_ISREG(os.fstat(lockfile.fileno()).st_mode):
+            raise ValueError(f"{held} is not a file; a lock file must be a regular file")
         try:
             fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -258,9 +269,12 @@ def _one_name(path: Path, lockfile) -> None:
             "elsewhere now; give the journal one stable name"
         )
     try:
-        links = os.stat(path).st_nlink
+        info = os.stat(path)
     except FileNotFoundError:
         return
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"{path} is not a file; a ledger is read back, so it must be a regular file")
+    links = info.st_nlink
     if links > 1:
         raise LedgerUnusable(
             f"{path} has {links} hard links, and each name would lock a different file; give the journal one name"
@@ -295,10 +309,12 @@ def migrate(legacy, journal, *, acknowledge_lost_reservations: bool = False) -> 
         raise ValueError(
             "a legacy ledger cannot reveal reservations lost before migration; acknowledge_lost_reservations=True"
         )
+    require_posix("a ledger")
     legacy, journal = Path(legacy), Path(journal)
     _data_paths(legacy, journal)
     journal.parent.mkdir(parents=True, exist_ok=True)
-    with _locked(legacy), _locked(journal):
+    with _locked(legacy) as held, _locked(journal):
+        _one_name(legacy, held)
         if journal.exists():
             raise FileExistsError(f"{journal} exists; migrate starts a new journal")
         if not legacy.exists():
@@ -373,6 +389,7 @@ def recover(journal, out) -> Path:
 
 class Ledger:
     def __init__(self, path, cap_usd: float) -> None:
+        require_posix("a ledger")
         _amount(cap_usd, "cap_usd")
         _data_paths(path)
         self.path, self.cap = Path(path), cap_usd

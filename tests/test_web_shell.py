@@ -405,13 +405,13 @@ def test_the_overview_leads_with_the_main_paths_missing_steps(tmp_path: Path) ->
     card = next_steps()
     assert "Next steps" in card and "Next steps" not in _js(f"renderOverview({json.dumps(client.get('/api/overview').json())})")
     assert re.findall(r"<strong>(.*?)</strong>", card) == ["Fit a calibration map", "Tune a routing policy"]
-    assert "s1 fit &lt;held-out records&gt; -o fits.json" in card
+    assert "s1 fit CALIBRATION.jsonl -o fits.json" in card
     assert "1 other workspace file is missing" in card and "s1 demo" not in card
     # Without records: the probe step first, and the demo offered.
     Path(ws["records"]).unlink()
     card = next_steps()
     assert re.findall(r"<strong>(.*?)</strong>", card)[:3] == ["Probe a model", "Fit a calibration map", "Tune a routing policy"]
-    assert "--backend &lt;backend&gt;" in card and "<backend>" not in card
+    assert "--backend BACKEND" in card and "&lt;" not in card  # a shell reads <name> as a redirection
     assert "<code>s1 demo s1-demo</code>" in card
 
 

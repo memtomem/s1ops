@@ -9,13 +9,12 @@ remain separate. This mode has no sharing service or external provider.
 
 ## Start locally
 
-Use the matching 0.25.0 checkout, an activated Python 3.11+ virtual environment
-and Docker on a trusted local machine. Run these commands from the checkout
-on macOS or Linux. The SDK works independently of Docker.
+Use Docker and an activated Python 3.11+ virtual environment on a trusted local
+machine, on macOS or Linux. Keep the SDK and the image at the same version. The SDK
+works independently of Docker.
 
 ```bash
-python -m pip install .
-docker build -t s1ops-community:0.25.0 .
+python -m pip install s1ops==0.25.0
 store_dir="$HOME/s1ops-local/monitor"
 mkdir -p -m 700 "$store_dir"
 secrets_dir=$(mktemp -d)
@@ -23,7 +22,7 @@ secrets_dir=$(mktemp -d)
 echo "Password file at $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  s1ops-community:0.25.0 s1 web --monitor --workspace /data \
+  ghcr.io/memtomem/s1ops-community:0.25.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -32,6 +31,14 @@ the contents of the password file. The password is generated locally. Only publi
 on host loopback. Follow the [bridge precautions](WORKBENCH.md#authenticated-docker-bridge).
 This container can write to the mounted directory. Use a dedicated local disk with
 SQLite file locking. Avoid network drives, synced folders and unrelated files.
+
+**On Docker Desktop, write from one side at a time.** File locks did not hold between
+your computer and the container in a test on macOS: the SDK on the host and a
+process in the container writing to the same store at once damaged the database. While an
+SDK process on your computer is writing, do not import files in the browser, and stop it
+before you do. Watching the dashboard only reads: the store stayed intact in that test,
+although a check that lands during a write can fail and is repeated. [Back up](#back-up-and-restore) the
+store before you change how it is written.
 
 For a dry run use a fresh directory. Choose **Download sample CSV** and then
 **Import file**. Select that CSV and confirm **Import decisions**. Expect 40
@@ -74,8 +81,8 @@ Background tabs suspend polling. A long transaction may defer checks until commi
 In the authenticated monitor, open **Connect data**. Choose CSV / JSONL to
 download a sample or import an existing file. For Python SDK, use the same
 host directory as the Docker mount. Check datasets, select one, then choose
-**Open analysis**. The read-only Overview also includes the startup command
-under **Connect a local SDK workspace**. It never opens the writer automatically.
+**Open analysis**. Start the monitor with the command in [Start locally](#start-locally). The read-only
+Overview lists it too (in the 0.25.0 image, for a locally built image). It never opens the writer automatically.
 
 - **All time** includes legacy rows. The hour, day, week and 30-day presets
   compare adjacent, equal-length windows ending at the end of the current
@@ -104,6 +111,32 @@ under **Connect a local SDK workspace**. It never opens the writer automatically
   Aggregation runs in SQLite. Broad substring searches still scan candidates.
 
 ### 한국어 빠른 시작
+
+macOS나 Linux 터미널에서 Docker를 켜고 실행하세요. 소스 코드는 필요하지 않습니다.
+
+```bash
+store_dir="$HOME/s1ops-local/monitor"
+mkdir -p -m 700 "$store_dir"
+secrets_dir=$(mktemp -d)
+(umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
+echo "비밀번호 파일: $secrets_dir/password"
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
+  -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
+  ghcr.io/memtomem/s1ops-community:0.25.0 s1 web --monitor --workspace /data \
+  --host 0.0.0.0 --bridge-key-file /run/key
+```
+
+브라우저의 비공개 창에서 `http://127.0.0.1:8776/?lang=ko`를 열고, 사용자 이름 `s1ops`와
+비밀번호 파일의 내용으로 로그인하세요. Ctrl+C로 종료해도 데이터는 폴더에 남습니다.
+
+**Docker Desktop에서는 한 번에 한쪽만 기록하세요.** 내 컴퓨터의 SDK가 기록하는 동안 화면에서
+파일을 가져오면 데이터베이스가 손상될 수 있습니다. SDK 기록을 멈춘 뒤 가져오세요. 화면으로
+지켜보는 것은 읽기만 하며, 같은 시험에서 데이터베이스는 온전했습니다. 다만 기록 중에는 확인이
+가끔 실패했다가 다시 시도될 수 있습니다.
+
+[시작하기](GETTING_STARTED_KO.md)나 [내 데이터 넣기](YOUR_DATA_KO.md)에서 만든 `records.jsonl`을 그대로
+가져올 수 있습니다. 내 데이터 넣기의 `id,p,label` CSV는 열 이름이 달라 여기로는 가져올 수
+없습니다. 이 화면이 받는 CSV 열은 [파일 가져오기](#import-existing-files)에 있습니다.
 
 **데이터 연결**에서 파일이나 Python SDK를 선택하세요. SDK는 Docker의
 `/data`에 연결한 호스트 폴더에 기록합니다. **데이터셋 확인** 후 데이터셋을
@@ -198,7 +231,7 @@ mounted at `/data`. No password file or network access is required.
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$HOME/s1ops-local:/data" s1ops-community:0.25.0 sh -ec '
+  -v "$HOME/s1ops-local:/data" ghcr.io/memtomem/s1ops-community:0.25.0 sh -ec '
     snapshot=$(s1 store backup /data/monitor /data/backups)
     echo "$snapshot"
     s1 store verify "$snapshot"
@@ -223,6 +256,8 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
   it from existing copies.
 
 ## Run a bounded local check
+
+This is for contributors: the script is in the source repository, not in the package or the image.
 
 From the checkout with development dependencies installed, run
 `uv run --locked python scripts/monitor_soak.py --seconds 300` on macOS or
@@ -252,7 +287,7 @@ print(store.import_file("s1-data/tickets/records.jsonl"))
   subject to Python's CSV field size limit. Empty lines are ignored.
 - JSONL accepts [build_record](PYTHON.md#bring-your-own-records) rows. Keep application
   payloads, raw state and derived calibration fields out of this input.
-- CSV requires the header fields `item_id`, `question_id`, `model_served`. A binary
+- This is not the `id,p` CSV that [from_csv.py](../examples/from_csv.py) converts. CSV requires the header fields `item_id`, `question_id`, `model_served`. A binary
   answer uses `p` in [0, 1]. A blank label means unknown. Use true/false or 1/0.
   Optional columns include `trace_id`, `dataset`, `split`, `model_requested`, `latency_ms`,
   `state_sha256`, `schema` and `primitive`. A failed call has an empty served

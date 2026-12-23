@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+aV3dPEjIoPXJ/4puO7YkdsLjkHcDeZxNEjFqn60WOw='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JAPZh/cYUrgQEjUrCbt/saVcOLyLpFP9GmdEkT6AU8o='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <title>s1ops · Community demo</title>
+<meta name="description" content="Try s1ops in your browser: choose which System 1 predictions to automate and which to review, on 1,200 synthetic support tickets. No install or sign-in.">
 <style>
 *{box-sizing:border-box}
 :root{
@@ -427,8 +428,8 @@ html:lang(ko){word-break:keep-all;overflow-wrap:anywhere}
     <summary>Try this with your own decisions</summary>
     <p>This demo only uses synthetic tickets. Keep your records on your machine.</p>
     <ol>
-      <li>Open the Community checkout on macOS or Linux. In a Python 3.11+ virtual environment run <code>python -m pip install .</code></li>
-      <li>Follow the Docker quickstart in README.md. Open Overview and expand <strong>Connect a local SDK workspace</strong> to test 300 sample decisions.</li>
+      <li>On macOS or Linux, in a Python 3.11+ virtual environment, run <code>python -m pip install s1ops</code></li>
+      <li>Follow <strong>From SDK to first analysis</strong> in the README at <code>github.com/memtomem/s1ops</code> to test 300 sample decisions.</li>
       <li>Use a separate directory for your own data. Collect predictions with <code>build_record</code> and <code>sync_records</code>. Add known labels to compare accuracy and confidence in Calibration.</li>
     </ol>
   </details>
@@ -509,12 +510,13 @@ const korean = {
   "Next": "다음",
   "Try this with your own decisions": "내 모델의 예측으로 분석하기",
   "This demo only uses synthetic tickets. Keep your records on your machine.": "데모에서는 합성 티켓만 사용합니다. 실제 기록은 내 컴퓨터에 보관하세요.",
-  "Open the Community checkout on macOS or Linux. In a Python 3.11+ virtual environment run": "macOS 또는 Linux에서 Community 소스 폴더를 열고 Python 3.11 이상 가상 환경에서 다음 명령을 실행하세요. ",
-  "Follow the Docker quickstart in README.md. Open Overview and expand": "README.md의 Docker 빠른 시작 가이드를 따르세요. Overview에서",
-  "to test 300 sample decisions.": "항목을 펼쳐 예측 예시 300건을 확인하세요.",
+  "On macOS or Linux, in a Python 3.11+ virtual environment, run": "macOS 또는 Linux의 Python 3.11 이상 가상 환경에서 다음 명령을 실행하세요. ",
+  "Follow": "예측 예시 300건을 직접 분석해 보세요. README의",
+  "in the README at": "절을 따라 하면 됩니다. 저장소 주소:",
+  "to test 300 sample decisions.": "",
   "Use a separate directory for your own data. Collect predictions with": "실제 데이터는 별도 폴더에 보관하세요. 예측을 수집할 때는",
   "and": "및",
-  ". Add known labels to compare accuracy and confidence in Calibration.": " 함수를 사용하세요. 정답을 추가하면 Calibration에서 정확도와 신뢰도를 비교할 수 있습니다.",
+  ". Add known labels to compare accuracy and confidence in Calibration.": " 함수를 사용하세요. 정답을 추가하면 신뢰도 보정에서 정확도와 신뢰도를 비교할 수 있습니다.",
   "Synthetic tickets only. All calculations run in this tab. Refresh to reset.": "합성 티켓만 사용하며 모든 계산은 이 탭에서 처리합니다. 새로고침하면 초기화됩니다.",
   "Routing simulator": "자동 분류 시뮬레이터",
   "Choose which support tickets to route automatically and which to review.": "자동 분류할 문의와 직접 검토할 문의를 나누는 기준을 정해 보세요.",

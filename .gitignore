@@ -19,6 +19,11 @@ build/
 *.tmp
 examples/data/
 
+# data folders the guides create
+s1-data/
+s1-state/
+s1-scratch/
+
 
 # memtomem local artifacts (ADR-0011 project_local tier)
 .memtomem/*.local/

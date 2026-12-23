@@ -2,14 +2,13 @@
 
 [Documentation](README.md) / [Repository](../README.md)
 
-Build the [Community image](../README.md#workbench-and-cli-in-docker) and open a shell
-in it. The `s1` and `s1ops` commands are provided by Docker starting in 0.20.0. Your
+Open a shell in the [Community image](../README.md#workbench-and-cli-in-docker). The `s1` and `s1ops` commands are provided by Docker starting in 0.20.0. Your
 Python SDK installation is independent of this shell. Mount a fresh scratch directory
 for the walkthrough. Files created under `/data` persist in that directory.
 
 ```bash
 mkdir -p s1-scratch
-docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" s1ops-community:0.25.0 sh
+docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" ghcr.io/memtomem/s1ops-community:0.25.0 sh
 ```
 
 Run the examples in order in a scratch directory. The demo generates synthetic data and the
@@ -150,7 +149,7 @@ Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-label
 
 ### Collect answers
 
-The reviewer can answer in the workbench instead of an editor (`s1 web --sheet SHEET`, the Blind Sheet Review view) and download the completed sheet. When the reviewer has written an answer under every item, `s1 labelaudit estimate SHEET --key KEY` scores the sheet against the key, and `s1 labelaudit patch RECORDS --sheet SHEET --key KEY -o RELABELED.jsonl` applies it: where the reviewer answered otherwise than the label, every labeled record of that item and question takes the answer, whichever model answered it and a failed probe's row as well, as a noul boolean, a choice option or a score level.
+The reviewer can answer in the workbench instead of an editor (`s1 web --sheet SHEET`, the Blind Sheet Review view; from Docker, start it as in [Review a file](WORKBENCH.md#review-a-file)) and download the completed sheet. When the reviewer has written an answer under every item, `s1 labelaudit estimate SHEET --key KEY` scores the sheet against the key, and `s1 labelaudit patch RECORDS --sheet SHEET --key KEY -o RELABELED.jsonl` applies it: where the reviewer answered otherwise than the label, every labeled record of that item and question takes the answer, whichever model answered it and a failed probe's row as well, as a noul boolean, a choice option or a score level.
 
 Records of other questions, unlabeled records and items that were not on the sheet are copied as they are, without a top-level `state`. The sheet, the key and the records must be of one review. A sheet that asks another question than the key's (its `Question ID:` block), or answers an item the key does not have, exits 1, as does a key that lists one item twice; so does a reviewed item that is missing from the records or carries a label the review was not of.
 

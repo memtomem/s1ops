@@ -545,7 +545,7 @@ def test_empty_records_rank_nothing_and_list_no_group(tmp_path) -> None:
     d = _view(c)
     assert d["labels"] == {"top_flags": [], "skipped": {}} and d["slices"]["groups"] == []
     html = _render(d)
-    assert "<h3>No labeled groups found in workspace.</h3>" in html and "-o NEW_FILE.jsonl</code>" in html
+    assert "<h3>No labeled groups found in workspace.</h3>" in html and "records.jsonl" in html
     assert "The workspace has no records to rank." in _audit(html) and "<table" not in html
     # The card draws no table, so none is on offer to sort or export.
     assert _js("Object.values(slicesTables(d)).map(t => t.rows.length)", prelude=f"const d = {json.dumps(d)};") == []

@@ -464,10 +464,10 @@
             </div>`;
     }
 
-    // A report without a question: a records file is missing, or both are empty.
+    // A report without a question: a records file is missing or empty, or the two share no question.
     function driftEmptyHtml() {
       return emptyViewHtml(uiText("Nothing to compare yet", "아직 비교할 기록이 없습니다"),
-        uiText("Drift compares the reference records (records.jsonl) with current ones (records_canary.jsonl), and needs both files. Collect the missing one by asking the same questions.", "드리프트는 기준 기록(records.jsonl)과 현재 기록(records_canary.jsonl)을 비교하므로 두 파일이 모두 필요합니다. 없는 쪽을 같은 질문으로 수집하세요."));
+        uiText("Drift compares the questions found in both the reference records (records.jsonl) and the current ones (records_canary.jsonl). A file is missing or empty, or the two share no question ID.", "드리프트는 기준 기록(records.jsonl)과 현재 기록(records_canary.jsonl)에 모두 있는 질문을 비교합니다. 파일이 없거나 비어 있거나, 두 파일에 같은 질문 ID가 없습니다."));
     }
 
     function renderDrift(d, dq, opts) {

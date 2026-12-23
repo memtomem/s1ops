@@ -898,7 +898,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 @needs_node
 def test_an_empty_answer_is_a_next_step_and_keeps_nothing() -> None:
     out = _view({"group": None})
-    assert "-o NEW_FILE.jsonl</code>" in out["html"] and "ERROR</span>" not in out["html"]
+    assert "records.jsonl" in out["html"] and "ERROR</span>" not in out["html"]
     assert (out["kept"], out["tables"]) == (False, [])
 
 

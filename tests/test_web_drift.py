@@ -515,8 +515,17 @@ def test_the_korean_view_names_the_served_distribution(payloads, served, shown) 
 
 
 @needs_node
-def test_an_empty_report_names_both_files_and_the_command() -> None:
+def test_an_empty_report_names_both_files() -> None:
     empty = {"report": {"questions": []}, "histograms": None}
     for html in (_render(empty), _korean(empty)):
         assert "records.jsonl" in html and "records_canary.jsonl" in html
         assert "badge-err" not in html
+
+
+@needs_node
+def test_files_that_share_no_question_are_not_called_missing(tmp_path) -> None:
+    _write(tmp_path / "records.jsonl", [_row("noul", i, 0.5, qid="q1") for i in range(3)])
+    _write(tmp_path / "records_canary.jsonl", [_row("noul", i, 0.5, qid="q2") for i in range(3)])
+    d = _get(tmp_path)
+    assert d["report"]["questions"] == []
+    assert "or the two share no question ID" in _render(d) and "같은 질문 ID가 없습니다" in _korean(d)

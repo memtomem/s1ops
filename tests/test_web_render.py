@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from s1ops.cli import build_parser
 from s1ops.demo import generate_workspace
 from s1ops.web.app import STATIC_DIR, create_app
 
@@ -240,14 +239,12 @@ def test_compare_tab_shows_both_sections_with_no_notice(tmp_path: Path) -> None:
     ("renderDrift", {"questions": []}, "records_canary.jsonl"),
 ])
 @pytest.mark.parametrize("language", ["en", "ko"])
-def test_an_empty_view_names_its_files_and_no_command_that_overwrites_one(loader, payload, reads, language) -> None:
+def test_an_empty_view_names_its_files_and_prints_no_command(loader, payload, reads, language) -> None:
     call = {"renderCalib": "renderCalib(d, {})"}.get(loader, f"{loader}(d, '', {{}})")
     html = _node(f"const d = {json.dumps(payload)};\n{_all_functions()}\nuiText.language = {json.dumps(language)};\n"
                  f"process.stdout.write(JSON.stringify({call}));")
-    command = re.search(r"<code[^>]*>(s1 probe .*?)</code>", html).group(1)
-    assert reads in html and "records" not in command and command.endswith("-o NEW_FILE.jsonl") and "badge-err" not in html
-    args = build_parser().parse_args(command.replace(" BACKEND", " mock").replace("RATE", "0.1").replace("CAP", "1").split()[1:])
-    assert args.output == "NEW_FILE.jsonl"
+    # No command: `s1 probe` empties its output, and the view cannot tell which file is missing.
+    assert reads in html and "s1 probe" not in html and "badge-err" not in html
 
 
 @pytest.mark.parametrize("direction, shown", [(None, "Miscalibrated"), ("under-confident", "Miscalibrated (under-confident)")])

@@ -338,7 +338,7 @@ KOREAN_KEEPS = set(
 
 
 # Mappings whose keys are the reader's own names (criteria, trainer settings, metrics, weight files).
-_NAMED_BY_THE_READER = {"by_criterion", "trainer", "summary", "weights_sha256", "steps"}
+_NAMED_BY_THE_READER = {"by_criterion", "trainer", "weights_sha256", "steps"}
 
 
 def _served(value: object, named: bool = False) -> set[str]:
@@ -348,7 +348,7 @@ def _served(value: object, named: bool = False) -> set[str]:
         return {value}
     if isinstance(value, dict):
         own = set(value) - {"step"} if named else set()
-        return own | {s for k, v in value.items() for s in _served(v, k in _NAMED_BY_THE_READER)}
+        return own | {s for k, v in value.items() for s in _served(v, k in _NAMED_BY_THE_READER or (k == "summary" and "trainer" in value))}
     return {s for v in value for s in _served(v, named)} if isinstance(value, list) else set()
 
 

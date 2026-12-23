@@ -365,22 +365,21 @@
       return Object.keys(fileInfo()).filter(k => files[k] === null || files[k] === undefined);
     }
 
-    // A view with nothing to show: a step to take, not a failure. `title` and `why` are the page's
-    // own words, escaped here all the same. The response does not say which file is missing, and
-    // `s1 probe` empties the file it writes, so the command names no file of the workspace.
+    // A view with nothing to show: what it reads, and not a failure. It prints no command: a view does
+    // not know which of its files is missing, while the overview does (and whether it runs in Docker).
+    // `title` and `why` are the page's own words, escaped here all the same.
     function emptyViewHtml(title, why) {
       return `
         <div class="card next-steps">
           <h3>${esc(title)}</h3>
           <p class="sub">${esc(why)}</p>
-          <code class="next-cmd">s1 probe questions.json --states STATES.jsonl --backend BACKEND --model MODEL --usd-per-input-token RATE --ledger NEW_LEDGER.jsonl --cap-usd CAP -o NEW_FILE.jsonl</code>
-          <p class="sub">${uiText("Replace the words in capitals and run it in the workspace directory. s1 probe overwrites its output file, so name one that does not exist yet. File names here are the defaults: a server started with other files reads those. Then press Refresh; the Overview shows which files were found.", "대문자로 쓴 부분을 내 값으로 바꾸고 작업 공간 폴더에서 실행하세요. s1 probe는 출력 파일을 덮어쓰므로 아직 없는 파일 이름을 쓰세요. 여기 적힌 파일 이름은 기본값이며, 서버를 다른 파일로 시작했다면 그 파일을 읽습니다. 그런 다음 새로고침하세요. 찾은 파일은 개요에서 확인할 수 있습니다.")}</p>
+          <p class="sub">${uiText("These are the default file names. The Overview shows which files were found and what writes each one.", "파일 이름은 기본값입니다. 개요에서 어떤 파일을 찾았는지, 각 파일을 무엇으로 만드는지 확인하세요.")}</p>
         </div>`;
     }
 
     // The empty state of a view that reads labeled records (Calibration, Simulator, Slices).
     function noLabeledHtml(title) {
-      return emptyViewHtml(title, uiText("This view needs records.jsonl with known answers. If you have the records, add each one's answer as its \"label\". If not, collect them: in the states file, give a row \"label\" when it answers one question, or \"labels\" by question name when it answers several.", "이 화면에는 정답이 있는 records.jsonl이 필요합니다. 기록이 이미 있다면 각 기록에 정답을 \"label\"로 추가하세요. 없다면 새로 수집하세요. 상태 파일의 행이 질문 하나에 답하면 \"label\"을, 여러 질문에 답하면 질문 이름별 \"labels\"를 넣습니다."));
+      return emptyViewHtml(title, uiText("This view reads the records in records.jsonl that hold both a model's answer and the known correct one (\"label\").", "이 화면은 records.jsonl에서 모델 응답과 정답(\"label\")이 모두 있는 기록을 읽습니다."));
     }
 
     // The overview's first card while the workspace lacks a file of the main path (records, then a

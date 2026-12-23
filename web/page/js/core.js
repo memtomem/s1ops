@@ -134,15 +134,15 @@
     }
 
     // A p- or q-value to four places as plain text; under 0.0001 as "< 0.0001", never as an exact
-    // zero; "N/A" for anything that is not a number.
-    function pText(p) {
+    // zero; "N/A" for anything that is not a number. `digits` asks for more places than four.
+    function pText(p, digits) {
       if (typeof p !== "number" || !Number.isFinite(p)) return uiText("N/A", "해당 없음");
-      return p < 0.0001 ? "< 0.0001" : p.toFixed(4);
+      return p < 0.0001 ? "< 0.0001" : p.toFixed(digits || 4);
     }
 
     // The same, for markup.
-    function fmtP(p) {
-      return esc(pText(p));
+    function fmtP(p, digits) {
+      return esc(pText(p, digits));
     }
 
     // A rate in [0, 1] as a percentage; null (no policy for the group) as "N/A".

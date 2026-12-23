@@ -174,6 +174,54 @@ def test_a_measured_zero_latency_is_printed(payloads) -> None:
     assert "p95 Latency: 0 ms → " in _render(d)
 
 
+@needs_node
+def test_a_card_shows_the_ks_test_and_no_badge_on_a_single_alert(payloads) -> None:
+    """A KS warning beside a model change must not read as critical: the status is the question's worst."""
+    d = json.loads(json.dumps(payloads["noul"]))
+    q = d["report"]["questions"][0]
+    q.update(status="CRITICAL", alerts=["model_served changed", "score distribution shift: KS D=0.080 >= 0.05"], ks_statistic=0.08, ks_p_value=0.00001)
+    html = _render(d)
+    card = _cards(html)[0]
+    assert "KS D = 0.080000 · p = &lt; 0.0001" in card
+    for alert in q["alerts"]:
+        assert f'<div style="margin:4px 0;">{alert.replace(">", "&gt;")}</div>' in card
+    assert card.count(">CRITICAL</span>") == 1
+    assert "Where PSI does not alert, a KS D ≥ 0.05 with p &lt; 0.01 is a WARN." in html
+    d["report"]["ks_test"]["alerts"] = False
+    assert "The KS test is shown and does not alert." in _render(d)
+
+
+@needs_node
+def test_the_questions_table_and_its_exports_carry_the_ks_test(payloads) -> None:
+    report = json.loads(json.dumps(payloads["noul"]["report"]))
+    report["questions"][0].update(ks_statistic=0.08, ks_p_value=0.00001)
+    code = "(() => { const t = driftQuestionsTable(%s); return {csv: toCsv(t.spec, t.rows).split('\\r\\n')[0], json: JSON.parse(toJsonRows(t.spec, t.rows))[0], names: t.spec.columns.map(c => c.name)}; })()"
+    out = _js(code % json.dumps(report))
+    assert ",psi,psi_p_value,ks_statistic,ks_p_value,js_divergence," in out["csv"]
+    assert (out["json"]["ks_statistic"], out["json"]["ks_p_value"]) == (0.08, 0.00001)
+    assert {"PSI p", "KS D", "KS p"} <= set(out["names"]) and "p" not in out["names"]
+
+
+@needs_node
+def test_ks_numbers_by_their_limits_do_not_read_as_the_limits(payloads) -> None:
+    d = json.loads(json.dumps(payloads["noul"]))
+    d["report"]["questions"][0].update(ks_statistic=0.049988, ks_p_value=2 / 201)
+    html = _render(d)
+    assert "KS D = 0.049988 · p = 0.009950" in html and ">0.049988</td>" in html and ">0.009950</td>" in html
+
+
+@needs_node
+def test_a_report_from_before_the_ks_test_still_draws(payloads) -> None:
+    d = json.loads(json.dumps(payloads["noul"]))
+    del d["report"]["ks_test"]
+    for q in d["report"]["questions"]:
+        del q["ks_statistic"], q["ks_p_value"]
+    html = _render(d)
+    assert "KS D = N/A · p = N/A" in html and "a KS D ≥" not in html and "The KS test" not in html
+    row = _js(f"(() => {{ const t = driftQuestionsTable({json.dumps(d['report'])}); return JSON.parse(toJsonRows(t.spec, t.rows))[0]; }})()")
+    assert row["ks_statistic"] is None and row["ks_p_value"] is None
+
+
 # --- the questions table -----------------------------------------------------------------------------
 
 

@@ -99,6 +99,8 @@ ADDITIONS = {
     ".github/workflows/cla.yml",
     ".github/workflows/weekly.yml",
     "tests/test_cla_check.py",
+    # `s1 drift`'s Kolmogorov-Smirnov warning.
+    "tests/test_drift_ks.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

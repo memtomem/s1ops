@@ -68,7 +68,7 @@ A manifest for the model in place goes to `s1 compare` only. `--method`, `--min-
 
 `compare` and `drift` run before anything is written; a later step that fails leaves the files of the steps before it. Each input is read by more than one step, so a FIFO is refused. It exits 0 whatever `replaceable` says: read the report.
 
-`s1 drift` across a rename reports each shared question whose answered `model_served` changed as `CRITICAL`, with that alert, and `--fail-on-critical` exits 4, so read its PSI and quantiles here rather than its status.
+`s1 drift` across a rename reports each shared question whose answered `model_served` changed as `CRITICAL`, with that alert, and `--fail-on-critical` exits 4, so read its PSI, D and quantiles here rather than its status. Their p-values do not apply: they assume two independent samples, and here two models answer the same items.
 
 A later run against the promoted checkpoint's own records is the monitor. When a dataset spans multiple questions with different labels, a states row can carry per-question `"labels": {"<question name>": <label>}` and an optional `"questions": [names]` filter so one `s1 probe` covers them all.
 

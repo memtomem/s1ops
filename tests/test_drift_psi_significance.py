@@ -123,6 +123,7 @@ def test_critical_psi_significant_only_at_the_warn_alpha_is_warn(tmp_path: Path)
     [(0.0099, "CRITICAL", False), (0.01, "WARN", False), (0.0499, "WARN", False), (0.05, "OK", True)],
 )
 def test_alpha_is_strict(tmp_path: Path, monkeypatch, p, status, has_note) -> None:
+    monkeypatch.setattr(drift, "ks_test", lambda *a: (0.0, 1.0))  # PSI's own rule only
     monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (0.3, p))
     q = _status(tmp_path, [0.1] * 5, [0.9] * 5)
     assert q["status"] == status and bool(q["notes"]) is has_note
@@ -134,6 +135,7 @@ def test_alpha_is_strict(tmp_path: Path, monkeypatch, p, status, has_note) -> No
 )
 def test_thresholds_read_the_reported_rounded_psi(tmp_path: Path, monkeypatch, psi_full, status) -> None:
     """The report shows PSI rounded to 6 decimals, and the thresholds read that number, as before #72."""
+    monkeypatch.setattr(drift, "ks_test", lambda *a: (0.0, 1.0))  # PSI's own rule only
     monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (psi_full, 0.001))
     q = _status(tmp_path, [0.1] * 5, [0.9] * 5)
     assert q["psi"] == round(psi_full, 6) and q["status"] == status
@@ -203,7 +205,8 @@ def test_tiny_unequal_and_one_bin_samples(tmp_path: Path, ref, cur) -> None:
     q = _status(tmp_path, ref, cur)
     assert 0.0 < q["psi_p_value"] <= 1.0
     if ref == [0.31] * 20:  # one bin on both sides: PSI 0, every resample ties it
-        assert q["psi"] == 0.0 and q["psi_p_value"] == 1.0 and q["status"] == "OK"
+        assert q["psi"] == 0.0 and q["psi_p_value"] == 1.0
+        assert q["status"] == "WARN" and "KS D=1.000" in q["alerts"][0]  # which only the KS test sees
 
 
 def test_one_by_one_cannot_alert(tmp_path: Path) -> None:
@@ -314,7 +317,8 @@ def test_sampler_matches_exhaustive_enumeration() -> None:
 def test_web_drift_reports_p_notes_and_settings(tmp_path: Path) -> None:
     for seed in range(200):
         ref, cur = _sample(("ref", seed), 40), _sample(("cur", seed), 40)
-        if _status(tmp_path / "probe", ref, cur)["notes"]:
+        probe = _status(tmp_path / "probe", ref, cur)
+        if probe["notes"] and probe["status"] == "OK":
             break
     ws = tmp_path / "ws"
     ws.mkdir()

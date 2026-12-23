@@ -2,7 +2,8 @@
 
 Compares a reference window (`records_ref`) against a current production/canary window (`records_cur`)
 per `question_id` without ever requiring ground-truth labels on the current window:
-1. **Population Stability Index (PSI)** & **Jensen-Shannon Divergence (JSD)** on predicted probabilities.
+1. **Population Stability Index (PSI)** & **Jensen-Shannon Divergence (JSD)** on predicted probabilities, and a
+   two-sample Kolmogorov-Smirnov test of the same scores, which warns of shifts PSI's bins hide.
 2. **Quantile & Entropy Shift**: `p10`, `p50`, `p90`, and mean Shannon entropy delta.
 3. **Escalation & Abstain Drift**: shift in `model_served is None` failure rate and `[band_lo, band_hi)`
    escalation rate under an active `PolicyEntry`.
@@ -37,6 +38,11 @@ PSI_ALPHA_CRITICAL = 0.01
 PSI_RESAMPLES = 1000
 PSI_MIN_RESAMPLES = 1000
 PSI_SEED = 0
+# PSI over ten fixed bins stays far under 0.10 for some shifts that matter, however many records there are, so
+# the Kolmogorov-Smirnov test warns too: at p under KS_ALPHA_WARN, and only for a D of KS_WARN or more,
+# since with enough records any difference at all is significant.
+KS_WARN = 0.05
+KS_ALPHA_WARN = 0.01
 
 
 class DriftInputError(ValueError):
@@ -239,6 +245,28 @@ def jensen_shannon(
     return max(0.0, min(1.0, 0.5 * _kl(p, m) + 0.5 * _kl(q, m)))
 
 
+def ks_test(ref_scores: Sequence[float], cur_scores: Sequence[float]) -> tuple[float | None, float | None]:
+    """`(D, p)` of the two-sided two-sample Kolmogorov-Smirnov test; `(None, None)` when a side is empty.
+
+    SciPy's default method: it tries an exact p for up to 10,000 records a side, which ties can only make
+    too large, and otherwise approximates, which can be a little off either way when one side is tiny.
+    `asymp` alone has no finite p for one record against one. Where the exact method fails SciPy
+    approximates and warns; `console_main` drops that warning, not this function, since a warning filter
+    is the whole process's."""
+    if len(ref_scores) == 0 or len(cur_scores) == 0:
+        return None, None
+    from scipy.stats import ks_2samp
+
+    result = ks_2samp(ref_scores, cur_scores)
+    return float(result.statistic), float(result.pvalue)
+
+
+def ks_test_info(psi_resamples: int = PSI_RESAMPLES) -> dict[str, Any]:
+    """The report's `ks_test` block. `psi_resamples=0` asks for the PSI thresholds alone, so the test
+    is then reported and raises nothing."""
+    return {"min_statistic": KS_WARN, "alpha": KS_ALPHA_WARN, "alerts": psi_resamples != 0}
+
+
 def _primary_score(rec: Record) -> float:
     """Return `p` for `noul`, or max class probability for `choice`/`score`."""
     if rec.primitive == "noul":
@@ -338,6 +366,8 @@ class DriftReport:
     status: str
     alerts: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    ks_statistic: float | None = None
+    ks_p_value: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -407,6 +437,9 @@ def audit_drift(
     a threshold that reaches neither is reported in `notes`. `psi_resamples=0` turns the test off
     (PSI thresholds alone); otherwise it must be at least `PSI_MIN_RESAMPLES`.
 
+    A Kolmogorov-Smirnov D of `KS_WARN` or more with p under `KS_ALPHA_WARN` (`ks_test`, same scores, no
+    bins) makes the status at least WARN, never CRITICAL, unless PSI itself alerted.
+
     Records passed in are re-parsed from their `raw` with the default `sum_tol`, validating any
     stored `calib` in both modes, so one the caller parsed without `use_calib` or with a looser
     tolerance can raise `RecordError` here.
@@ -437,6 +470,8 @@ def audit_drift(
 
         psi_full, psi_p = psi_test(r_scores, c_scores, bins=bins, resamples=psi_resamples, seed=_psi_seed(qid))
         psi_val = round(psi_full, 6)
+        ks_full, ks_p = ks_test(r_scores, c_scores)
+        ks_val = None if ks_full is None else round(ks_full, 6)
         jsd_val = round(jensen_shannon(r_scores, c_scores, bins=bins), 6)
 
         ent_ref = (
@@ -472,6 +507,7 @@ def audit_drift(
         tested = "" if psi_p is None else f" (p={psi_p:.3f}, n_ref={len(r_ok)}, n_cur={len(c_ok)})"
         critical_ok = psi_p is None or psi_p < PSI_ALPHA_CRITICAL
         warn_ok = psi_p is None or psi_p < PSI_ALPHA_WARN
+        psi_alerted = psi_val >= PSI_WARN and warn_ok
         if psi_val >= PSI_CRITICAL and critical_ok:
             alerts.append(f"severe probability distribution shift: PSI={psi_val:.3f} >= {PSI_CRITICAL}{tested}")
             status = "CRITICAL"
@@ -491,6 +527,13 @@ def audit_drift(
                 f"PSI={psi_val:.3f} >= {reached}, but the PSI test did not reach significance at "
                 f"n_ref={len(r_ok)}, n_cur={len(c_ok)} (p={psi_p:.3f}); not alerted"
             )
+        if psi_resamples and not psi_alerted and ks_val is not None and ks_val >= KS_WARN and ks_p < KS_ALPHA_WARN:
+            alerts.append(
+                f"score distribution shift: KS D={ks_val:.3f} >= {KS_WARN} "
+                f"(p < {KS_ALPHA_WARN}, n_ref={len(r_ok)}, n_cur={len(c_ok)})"
+            )
+            if status == "OK":
+                status = "WARN"
         if fail_cur - fail_ref >= 0.05:
             alerts.append(
                 f"failure/abstain rate jumped from {fail_ref:.1%} to {fail_cur:.1%}"
@@ -526,6 +569,8 @@ def audit_drift(
                 status=status,
                 alerts=alerts,
                 notes=notes,
+                ks_statistic=ks_val,
+                ks_p_value=ks_p,
             )
         )
 
@@ -534,6 +579,7 @@ def audit_drift(
         "schema": "s1-drift-report/1",
         "distribution": "calibrated" if use_calib else "raw",
         "psi_test": psi_test_info(psi_resamples),
+        "ks_test": ks_test_info(psi_resamples),
         "summary": {
             "n_questions": len(reports),
             "ok": counts["OK"],

@@ -328,7 +328,7 @@ The tables sort, filter and export as CSV or JSON.
 
 ### Distribution & Model Drift
 
-Baseline vs Canary PSI with its permutation p-value and Jensen-Shannon Divergence on raw probabilities, mean/entropy/escalation rate shift, and silent `model_served` upgrade alerts (`CRITICAL` / `WARN` / `OK`); a table of every question, most severe first, and per question the two score distributions side by side in the PSI's bins, their quantiles, and every per-side statistic next to each other.
+Baseline vs Canary PSI with its permutation p-value, the Kolmogorov-Smirnov D and p, and Jensen-Shannon Divergence on raw probabilities, mean/entropy/escalation rate shift, and silent `model_served` upgrade alerts (`CRITICAL` / `WARN` / `OK`); a table of every question, most severe first, and per question the two score distributions side by side in the PSI's bins, their quantiles, and every per-side statistic next to each other.
 
 ### Checkpoints & Training Runs
 

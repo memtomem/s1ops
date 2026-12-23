@@ -15,6 +15,7 @@ import os
 import shutil
 import stat
 import sys
+import warnings
 from collections import Counter
 from contextvars import ContextVar
 from dataclasses import replace
@@ -2525,13 +2526,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_jdg.set_defaults(func=_cmd_judge)
 
     # drift
-    p_drf = sub.add_parser("drift", help="Distribution PSI, quantile, and model_served drift detector", **_FMT)
+    p_drf = sub.add_parser("drift", help="Score distribution (PSI, Kolmogorov-Smirnov), quantile, and model_served drift detector", **_FMT)
     p_drf.add_argument("reference", help=f"baseline {_H_RECORDS}")
     p_drf.add_argument("current", help=f"current/canary {_H_RECORDS}")
     p_drf.add_argument("--policy", default=None, help=f"{_H_POLICY_IN}; enables escalation-rate drift")
-    p_drf.add_argument("--bins", type=int, default=10, help="histogram bins for PSI and Jensen-Shannon")
+    p_drf.add_argument("--bins", type=int, default=10, help="histogram bins for PSI and Jensen-Shannon; the Kolmogorov-Smirnov test uses none")
     p_drf_dist = p_drf.add_mutually_exclusive_group()
-    p_drf_dist.add_argument("--calibrated", action="store_true", help="compare calibrated probabilities (PSI, JS divergence, quantiles, entropy); every answered record in both files must carry `calib` from `s1 apply`, made by one fit per (question, model) group (or by none, for records applied before s1ops recorded it). The escalation rate always routes what each policy was tuned on")
+    p_drf_dist.add_argument("--calibrated", action="store_true", help="compare calibrated probabilities (PSI, Kolmogorov-Smirnov, JS divergence, quantiles, entropy); every answered record in both files must carry `calib` from `s1 apply`, made by one fit per (question, model) group (or by none, for records applied before s1ops recorded it). The escalation rate always routes what each policy was tuned on")
     p_drf_dist.add_argument("--raw-only", action="store_true", help="compare raw probabilities; the default, kept for scripts written for s1ops 0.1.0")
     p_drf.add_argument("--fit", default=None, help=f"{_H_FIT_IN_MEMORY}; needs --policy or --calibrated, and the report gains a `fit` block saying what was calibrated")
     p_drf.add_argument("--allow-in-sample", action="store_true", help=_H_ALLOW_IN_SAMPLE)
@@ -2761,7 +2762,9 @@ def _flushed(code: int) -> int:
 
 
 def console_main() -> None:
-    """The `s1` and `s1ops` commands: `main`, plus what only a process's owner may do to its stdout."""
+    """The `s1` and `s1ops` commands: `main`, plus what only a process's owner may do to its stdout and warnings."""
+    # `drift.ks_test`: SciPy says so when it approximates a p, and stderr carries error lines only.
+    warnings.filterwarnings("ignore", message="ks_2samp: Exact calculation unsuccessful", category=RuntimeWarning)
     token = _HELP_COLUMNS.set(shutil.get_terminal_size().columns)
     try:
         try:

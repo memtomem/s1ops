@@ -39,6 +39,11 @@ on a tuning split, then evaluate it on untouched labeled items
 (the fraction of automatic answers that are wrong). Record failed calls separately.
 When nothing is accepted, accepted error is undefined.
 
+After the rule is live, its automatic decisions have no labels. Review a random
+sample of them to bound their error
+([`s1 policy sample`](CLI.md#measure-the-error-of-live-decisions)). Labels from escalated
+cases cannot stand in for it: those are the cases the rule did not decide.
+
 Check how many cases your reviewers can handle and measure their actual accuracy
 on escalated cases. If the mix of tickets changes, compare a new labeled sample
 with the baseline before reusing the cutoff. See the [CLI walkthrough](CLI.md)

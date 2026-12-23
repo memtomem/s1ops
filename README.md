@@ -163,6 +163,7 @@ one report or opt into scheduled updates. Revoke from Overview at any time.
 | --- | --- |
 | Follow a beginner guide in Korean (한국어 입문 가이드) | [Getting started](https://github.com/memtomem/s1ops/blob/main/docs/GETTING_STARTED_KO.md) |
 | Fit a calibrator and test a routing policy | [CLI walkthrough](https://github.com/memtomem/s1ops/blob/main/docs/CLI.md) |
+| Measure how often live automatic decisions are wrong | [Review a random sample](https://github.com/memtomem/s1ops/blob/main/docs/CLI.md#measure-the-error-of-live-decisions) |
 | Look up Python SDK classes and methods | [API reference (English)](https://memtomem.com/developers/s1ops/api/) · [API 레퍼런스 (한국어)](https://memtomem.com/ko/developers/s1ops/api/) |
 | Load my decisions and use `DecisionGate` | [Python SDK and record format](https://github.com/memtomem/s1ops/blob/main/docs/PYTHON.md) |
 | Explore charts or switch between projects | [Workbench](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md) |

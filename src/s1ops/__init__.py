@@ -51,6 +51,7 @@ if TYPE_CHECKING:
         transform,
     )
     from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
+    from s1ops.improve.livecheck import AcceptedSample, SampleKeyError, estimate_accepted, sample_accepted
     from s1ops.improve.policy import select_threshold
     from s1ops.improve.trainrun import (
         TrainingDataError,
@@ -133,6 +134,10 @@ _LAZY = {
     "HeldOutItemError": "s1ops.improve.holdout",
     "check_policies": "s1ops.improve.holdout",
     "read_tuned_on": "s1ops.improve.holdout",
+    "AcceptedSample": "s1ops.improve.livecheck",
+    "SampleKeyError": "s1ops.improve.livecheck",
+    "estimate_accepted": "s1ops.improve.livecheck",
+    "sample_accepted": "s1ops.improve.livecheck",
     "ManifestError": "s1ops.improve.trainset",
     "TrainedItemError": "s1ops.improve.trainset",
     "TrainingManifest": "s1ops.improve.trainset",
@@ -205,6 +210,10 @@ __all__ = [
     "HeldOutItemError",
     "check_policies",
     "read_tuned_on",
+    "AcceptedSample",
+    "SampleKeyError",
+    "estimate_accepted",
+    "sample_accepted",
     "ManifestError",
     "TrainedItemError",
     "TrainingManifest",

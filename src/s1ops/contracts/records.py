@@ -913,6 +913,15 @@ def _first_on(first: Record, record: Record) -> str:
     return f"first on line {first.line} of {first.path}"
 
 
+def repeated_item(first: Record, record: Record) -> RecordError:
+    """The refusal of a second record of one item in one group."""
+    return RecordError(
+        record.line,
+        f"item {record.item} (dataset, item_id) appears twice in group {record.key} ({_first_on(first, record)})",
+        record.path,
+    )
+
+
 def select(
     records: Iterable[Record],
     *,
@@ -940,11 +949,7 @@ def select(
             if set(r.classes) != set(classes):
                 _classes_differ(key, classes, r, f"({_first_on(rows[0], r)})")
             if r.item in seen:
-                raise RecordError(
-                    r.line,
-                    f"item {r.item} (dataset, item_id) appears twice in group {key} ({_first_on(seen[r.item], r)})",
-                    r.path,
-                )
+                raise repeated_item(seen[r.item], r)
             seen[r.item] = r
         index = {c: i for i, c in enumerate(classes)}
         P = np.array([[dict(zip(r.classes, r.probs))[c] for c in classes] for r in rows], dtype=float)

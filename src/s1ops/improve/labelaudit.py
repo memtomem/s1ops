@@ -29,6 +29,8 @@ from s1ops.improve.calibrate import Fit, fit_for, refusal, transform
 from s1ops.improve.slices import wilson
 
 EPS = 1e-6
+POLICY_SAMPLE_KEY_SCHEMA = "s1-policy-sample-key/1"
+"""What `improve/livecheck.py` writes: its sheets have this module's form, its keys do not."""
 SHEET_TITLE = "Label blind review"
 SHEET_INSTRUCTION = ("Choose one answer for each item: ", ". Write it after `Answer:`.")
 """What the line under a sheet's title says before and after its options, which it joins with `", "`."""
@@ -337,12 +339,11 @@ def _render_sheet(
     options: Sequence[str],
     seed: int,
     question_id: str,
-    question: QuestionModel | None,
+    header: Sequence[str],
 ) -> Sheet:
     """Render a sheet and its key from inputs `build_sheet` has validated: flags of one question,
-    options that are exactly its answers, the matching question or none. Only the options reach
+    options that are exactly its answers, the lines `sheet_question` made. Only the options reach
     the form unquoted, and `check_options` keeps them to single normalized lines."""
-    header = question_lines(question_id, question)
     if k <= 0 or control_k <= 0:
         raise ValueError("k and control_k must be positive")
     unique: list[Flag] = []
@@ -357,21 +358,9 @@ def _render_sheet(
     flags = [(f, "flag") for f in unique[:k]]
     controls = [(f, "control") for f in rng.sample(unique[k:], control_k)]
     items = flags + controls
-    missing = [(f.dataset, f.item_id) for f, _ in items if (f.dataset, f.item_id) not in text_of]
-    if missing:
-        raise SheetInputError(
-            f"no state for {len(missing)} of the {len(items)} items under review, first {missing[0]!r}; "
-            "the states file must hold every flagged and control item",
-            source="states",
-        )
+    identities = [(f.dataset, f.item_id) for f, _ in items]
+    _check_states_given(identities, text_of, "every flagged and control item")
     rng.shuffle(items)
-    lines = [
-        f"# {SHEET_TITLE}",
-        "",
-        f"{SHEET_INSTRUCTION[0]}{', '.join(options)}{SHEET_INSTRUCTION[1]}",
-        "",
-        *header,
-    ]
     key = {"seed": seed, "k": k, "control_k": control_k, "options": list(options), "question_id": question_id, "items": []}
     for n, (f, arm) in enumerate(items, 1):
         key["items"].append(
@@ -386,15 +375,60 @@ def _render_sheet(
                 "score": f.score,
             }
         )
-        lines += [
-            f"## {n}",
-            "",
-            quote(_render_state(text_of[(f.dataset, f.item_id)], (f.dataset, f.item_id))),
-            "",
-            "Answer: ",
-            "",
-        ]
-    return Sheet("\n".join(lines), key)
+    return Sheet(_form([(f.dataset, f.item_id) for f, _ in items], text_of, options, header), key)
+
+
+def _check_states_given(items: Sequence[Identity], text_of: Mapping[Identity, StateValue], needed: str) -> None:
+    missing = [item for item in items if item not in text_of]
+    if missing:
+        raise SheetInputError(
+            f"no state for {len(missing)} of the {len(items)} items under review, first {missing[0]!r}; "
+            f"the states file must hold {needed}",
+            source="states",
+        )
+
+
+def _form(items: Sequence[Identity], text_of: Mapping[Identity, StateValue], options: Sequence[str], header: Sequence[str]) -> str:
+    lines = [
+        f"# {SHEET_TITLE}",
+        "",
+        f"{SHEET_INSTRUCTION[0]}{', '.join(options)}{SHEET_INSTRUCTION[1]}",
+        "",
+        *header,
+    ]
+    for n, item in enumerate(items, 1):
+        lines += [f"## {n}", "", quote(_render_state(text_of[item], item)), "", "Answer: ", ""]
+    return "\n".join(lines)
+
+
+def render_form(items: Sequence[Identity], text_of: Mapping[Identity, StateValue], options: Sequence[str], header: Sequence[str]) -> str:
+    """A review sheet of `items` in the order given, in the one form `read_sheet` reads. `options`
+    and `header` are what `sheet_options` and `sheet_question` return."""
+    _check_states_given(items, text_of, "every sampled item")
+    return _form(items, text_of, options, header)
+
+
+def sheet_question(question_id: str, question: QuestionModel | Mapping | None, record: Record, options: Sequence[str]) -> list[str]:
+    """The lines under a sheet's title, after checking that a sheet can offer `options` and that
+    `question` (parsed or its wire mapping) is the one `record` answers."""
+    joined = [o for o in options if ", " in o]
+    if joined:
+        # `read_sheet` splits the instruction line back into the options; `patch` and `pull` take
+        # the options from the key or the records, so only a sheet refuses this.
+        raise SheetInputError(f"option {joined[0]!r} cannot be put on a sheet: its instruction line joins the options with ', '")
+    if question is not None:
+        if not isinstance(question, (NoulQuestion, ChoiceQuestion, ScoreQuestion)):
+            try:
+                question = parse_wire_question(dict(question))
+            except ValueError as e:
+                raise SheetInputError(f"question: {e}", source="question") from None
+        if question_id_of(question) != question_id:
+            raise SheetInputError(f"the question is {question_id_of(question)}, the records are for {question_id}", source="question")
+        try:
+            check_question(question, record.primitive, record.classes)
+        except ValueError as e:
+            raise SheetInputError(f"question {question_id}: {e}", source="question") from None
+    return question_lines(question_id, question)
 
 
 def build_sheet(
@@ -438,27 +472,11 @@ def build_sheet(
     try:
         check_sheet_records(eligible)
         chosen = sheet_options(eligible, options)
-        joined = [o for o in chosen if ", " in o]
-        if joined:
-            # `read_sheet` splits the instruction line back into the options; `patch` and `pull` take
-            # the options from the key or the records, so only a sheet refuses this.
-            raise ValueError(f"option {joined[0]!r} cannot be put on a sheet: its instruction line joins the options with ', '")
     except ValueError as e:
         raise SheetInputError(str(e)) from None
-    if question is not None:
-        if not isinstance(question, (NoulQuestion, ChoiceQuestion, ScoreQuestion)):
-            try:
-                question = parse_wire_question(dict(question))
-            except ValueError as e:
-                raise SheetInputError(f"question: {e}", source="question") from None
-        if question_id_of(question) != question_id:
-            raise SheetInputError(f"the question is {question_id_of(question)}, the records are for {question_id}", source="question")
-        try:
-            check_question(question, eligible[0].primitive, eligible[0].classes)
-        except ValueError as e:
-            raise SheetInputError(f"question {question_id}: {e}", source="question") from None
+    header = sheet_question(question_id, question, eligible[0], chosen)
     flags, _ = rank_with_skips([r.raw for r in eligible], temperature=fit, balance=balance)
-    return _render_sheet(flags, text_of, k, control_k, chosen, seed, question_id, question)
+    return _render_sheet(flags, text_of, k, control_k, chosen, seed, question_id, header)
 
 
 # `답:` is what sheets printed by s1ops 0.6.0 and earlier say, and one may still be with a reviewer.
@@ -485,7 +503,9 @@ def _sections(form: str) -> list[_Section]:
     ]
 
 
-def parse_answers(form: str, options: Sequence[str]) -> dict[str, str]:
+def parse_answers(form: str, options: Sequence[str], *, quote_answer: bool = True) -> dict[str, str]:
+    """The answer under each item. What is not an option is quoted in the refusal unless
+    `quote_answer` is false: everything below a misplaced marker counts as its answer, the state too."""
     allowed = set(options)
     out: dict[str, str] = {}
     for sec in _sections(form):
@@ -495,7 +515,9 @@ def parse_answers(form: str, options: Sequence[str]) -> dict[str, str]:
         given = form[sec.markers[0].end() : sec.end]
         answer = _normalized(given)
         if answer not in allowed:
-            raise ValueError(f"item {n}: answer {given.strip()!r} is not one of {sorted(allowed)}")
+            if quote_answer:
+                raise ValueError(f"item {n}: answer {given.strip()!r} is not one of {sorted(allowed)}")
+            raise ValueError(f"item {n}: the answer is not one of {sorted(allowed)}" if answer else f"item {n}: no answer")
         if n in out:
             raise ValueError(f"item {n} is answered more than once; keep one `## {n}` section")
         out[n] = answer
@@ -660,6 +682,8 @@ def check_key(key: object) -> None:
     (one answer would count twice), or an arm with no items (its rate would divide by zero)."""
     if not isinstance(key, Mapping):
         raise ValueError(f"the key must be a JSON object, got {type(key).__name__}")
+    if key.get("schema") == POLICY_SAMPLE_KEY_SCHEMA:
+        raise ValueError("this key is from `s1 policy sample`; `s1 policy estimate` reads it")
     try:
         doc = _Key.model_validate(key)
     except ValidationError as e:

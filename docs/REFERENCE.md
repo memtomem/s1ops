@@ -8,7 +8,7 @@
 | --- | --- |
 | `0` | Success |
 | `1` | Usage error, missing or malformed input, no matching groups, `lint check --strict` findings, policy fingerprint mismatch, ledger error, `s1 demo` target not new or empty |
-| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on (no override) |
+| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on, or `s1 policy sample` on a record whose item its policy's fit was fitted on (no override) |
 | `3` | `model_served` mismatch against the fit or policy (`s1 apply` without `--pass-through-unfitted`, `s1 gate`) |
 | `4` | `s1 drift --fail-on-critical` found a `CRITICAL` question |
 
@@ -130,6 +130,35 @@ In the SDK: `check_policies(read_records(path), policies, read_tuned_on(tuned_pa
 
 **`--use-cp-upper` bounds each threshold, not the one chosen.** `s1 policy tune --use-cp-upper` checks the bound at every candidate threshold and takes the lowest that passes, so a threshold over the budget gets several chances. In one simulation (`scripts/measure_cp_selection.py`: 2,000 runs per setting, budget 0.10, alpha 0.05; the draws can differ under another numpy) the chosen threshold's true accepted error was over the budget in 1.2% to 2.6% of runs where confidence tracked accuracy, and in 9.3%, 8.8% and 5.2% of runs (300, 1,000 and 3,000 records) where confidence carried no information and every threshold's error was 0.11. The default, which compares the rate itself, chose a threshold over the budget in 40% to 56% and in 71% to 89% of the same runs. A fixed policy whose true accepted error is 0.11, 0.12 or 0.15 is reported as meeting a budget of 0.10, on 100, 300 or 1,000 accepted held-out records, with probability 0.0131 at most (exact, nothing simulated).
 
+
+### Live Decision Sample (`s1 policy sample`)
+
+`s1 policy sample RECORDS --policy POLICY --states STATES -o SHEET -k KEY` routes live records by the gate's rule and draws `--size` (default 100, at most 10,000) of the accepted ones uniformly at random, without replacement. The records need no labels; ones they carry must be valid, as in any records file, and are not used. `s1 policy estimate SHEET --key KEY` prints an `s1-policy-sample/1` report from the finished sheet.
+
+| Key | Holds |
+| --- | --- |
+| `question_id`, `model_served`, `primitive`, `policy_sha256`, `fit_sha256`, `routing_rule`, `error_budget`, `alpha` | what the sample was drawn under, from the key |
+| `records_sha256` | the SHA-256 of the records file; `null` for a key made in the SDK, which reads no file |
+| `answered`, `accepted`, `coverage` | the answered records of the policy's group, those not escalated, and their share |
+| `reviewed`, `errors`, `accepted_error` | the reviewed decisions, those the reviewer answered otherwise than System 1, and their share |
+| `accepted_errors_upper`, `accepted_error_upper` | at confidence `1 - alpha`, the most of the `accepted` decisions that are wrong, as a count and as a share |
+| `meets_budget` | `accepted_error_upper <= error_budget`; `null` for a policy without a budget |
+| `wrong` | the reviewed decisions counted in `errors`, by id, with both answers |
+
+What the bound says, and when:
+
+- It is about the accepted decisions in the records file, not about later ones. It is the hypergeometric bound for a finite population, taken so that rounding can only raise it (a count is ruled out when its tail probability is at most `alpha` × (1 − 10⁻⁶)), so it assumes nothing about how the decisions arose, and reviewing all of them gives the count itself.
+- It takes the reviewer's answer as the truth. A reviewer who is wrong moves the count either way.
+- It holds for one sample whose size was settled first, drawn with the fresh seed each run takes. `--seed` repeats an earlier draw (the seed is in the key and the summary). `alpha` and the budget are written into the key when the sample is drawn. Drawing again until the budget is met is not covered, and reports for several weeks are each at `1 - alpha`, not jointly.
+- Every item must be answered. Leaving out the ones that are hard to judge would leave a sample that is no longer random, so an unanswered item is refused (exit `1`).
+- `meets_budget: false` means the review does not show that the budget is met, not that it is exceeded.
+
+A policy tuned with `--use-calib` needs `--fit`, as `s1 policy check` does: another fit than the one the policy records is exit `1`, and an item the fit was fitted on is exit `2`. A sample is of one policy, so a file with several needs `--question` and `--model`. The summary's `not_covered` counts the decisions of the same question that the policy does not decide: failed calls, and answers of another `model_served`, which the gate refuses. An item answered twice in the group is refused, as elsewhere.
+
+The key and the report hold ids and answers, never `state`; the sheet holds the state text of the sampled items. The states file must hold every accepted decision, not only the drawn ones: otherwise drawing again until all have a state would sample only those that do. A state that does not match its record's `state_sha256` is refused, so the reviewer judges what System 1 saw; a record without the hash is not checked. A score sheet made with `--questions` offers every level of the question, also one no record holds. The sheet and the key are written as new files that only you can read; a path that exists is refused (exit `1`), so an earlier key is never replaced. Two sheets of one question cannot be told apart, so keep each with its own key. A reviewed sample is of accepted decisions only, so do not fit or tune on it as if it were all traffic.
+
+In the SDK: `sample_accepted(records, policy, text_of, size, fit=...)` returns an `AcceptedSample` (`form`, `key`), and `estimate_accepted(form, key)` the report.
+
 ### Policy Fingerprint (`policy_sha256`)
 
 Every `PolicyEntry` carries a canonical SHA-256 fingerprint of its routing fields. Verification is opt-in: pass the expected fingerprint to `DecisionGate.evaluate_noul(expected_policy_sha256=...)` or `s1 gate --expected-sha256`, and a mismatch raises `PolicyIntegrityError`.
@@ -172,4 +201,5 @@ These are **beta**: their commands, output and files can still change without su
 - **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field.
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
+- **Live decision sample**: `s1 policy sample` / `estimate`, the `s1-policy-sample-key/1` key, the `s1-policy-sample/1` report, and `sample_accepted` / `estimate_accepted` in the SDK.
 - **The web workbench**: `s1 web`, its views, and the `/api/*` routes they read.

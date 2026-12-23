@@ -2,8 +2,8 @@
 
 Known labels of the scored fold are replaced by wrong ones, each tool ranks the records, and the
 score is the share of the replaced labels among its top k, where k is the number replaced
-(precision in percent, mean over the repeats). Labels that were already wrong count as misses for
-every tool.
+(precision in percent, mean over the repeats). Only a label the benchmark replaced is a hit: a
+label that was wrong before is unknown to it, so a tool that finds one is charged a miss.
 
 The rival is cleanlab's `get_label_quality_scores`; it is imported only when a rival is measured,
 so the s1ops columns run without it.
@@ -18,7 +18,7 @@ import numpy as np
 import s1ops as s1
 from s1ops.improve.labelaudit import rank
 
-from bench.common import Case
+from bench.common import BenchInputError, Case
 
 RATES = (0.05, 0.10)
 REPEATS = 50
@@ -54,24 +54,47 @@ def tempered(P: np.ndarray, temperature: float) -> np.ndarray:
 
 def confusable(case: Case) -> np.ndarray:
     """Row t: the probability of each other class as the wrong label of a record whose label is t,
-    proportional to the mean probability the model gives that class on records labeled t."""
+    proportional to the mean probability the model gives that class on records labeled t. The row
+    of a class no scored record is labeled with is zeros: no label of that class is replaced."""
     P, y = case.score.P, case.score.y
-    F = np.array([P[y == t].mean(0) + 1e-6 for t in range(P.shape[1])])
+    F = np.zeros((P.shape[1], P.shape[1]))
+    labeled = np.unique(y)
+    for t in labeled:
+        F[t] = P[y == t].mean(0) + 1e-6
     np.fill_diagonal(F, 0)
-    return F / F.sum(1, keepdims=True)
+    F[labeled] /= F[labeled].sum(1, keepdims=True)
+    return F
 
 
-def flip(rng: np.random.Generator, y: np.ndarray, k: int, kind: str, F: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """`k` labels of `y` replaced by another class: the rows chosen and the new labels. The rows are
-    drawn first under either kind, so one repeat replaces the same rows' labels in both."""
-    n_classes = len(F)
+def flip(rng: np.random.Generator, y: np.ndarray, k: int, n_classes: int, F: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """`k` labels of `y` replaced by another class: the rows chosen and the new labels. Without `F`
+    the new label is any other class with equal chance; with it, a class drawn from `F`'s row of
+    the old label. The rows are drawn first either way, so one repeat replaces the same rows."""
     chosen = rng.choice(len(y), k, replace=False)
     flipped = y.copy()
-    if kind == "random":
+    if F is None:
         flipped[chosen] = (flipped[chosen] + rng.integers(1, n_classes, k)) % n_classes
     else:
         flipped[chosen] = [rng.choice(n_classes, p=F[t]) for t in flipped[chosen]]
     return chosen, flipped
+
+
+def relabel(case: Case, y: np.ndarray) -> list[dict]:
+    """The scored rows with the labels `y` names, as records for `rank`."""
+    return [{**row, "label": case.score.classes[j]} for row, j in zip(case.rows, y)]
+
+
+def s1ops_hits(relabeled: Sequence[dict], wrong: set, k: int, temperature: float | None, balance: bool) -> int:
+    """How many of the first `k` records s1ops ranks are in `wrong`, a set of `(dataset, item_id)`:
+    an id alone can name two items."""
+    top = rank(relabeled, temperature, balance=balance)[:k]
+    return sum((flag.dataset, flag.item_id) in wrong for flag in top)
+
+
+def cleanlab_hits(quality: Callable, items: Sequence, wrong: set, k: int, y: np.ndarray, P: np.ndarray, method: str) -> int:
+    """The same for the `k` records cleanlab scores lowest; `items[i]` is row i's `(dataset, item_id)`."""
+    top = np.argsort(quality(y, P, method=method), kind="stable")[:k]
+    return sum(items[i] in wrong for i in top)
 
 
 def _cleanlab_scores() -> Callable:
@@ -94,9 +117,12 @@ def measure(
     if kind not in FLIPS:
         raise ValueError(f"flips must be one of {FLIPS}, got {kind!r}")
     group = case.score
-    n = group.n
+    n, n_classes = group.P.shape
+    for rate in rates:
+        if round(rate * n) < 1:
+            raise BenchInputError(f"{case.name}: a rate of {rate} replaces no label of {n} scored records")
     temperature = temperature_of(case)
-    F = confusable(case)
+    F = confusable(case) if kind == "confusable" else None
     quality = _cleanlab_scores() if rivals else None
     scaled = tempered(group.P, temperature) if rivals else None
     columns = COLUMNS if rivals else tuple(S1OPS)
@@ -106,18 +132,14 @@ def measure(
         hits: dict[str, list[int]] = {column: [] for column in columns}
         for repeat in range(repeats):
             rng = np.random.default_rng([repeat, k])
-            chosen, y = flip(rng, group.y, k, kind, F)
-            # An item is `(dataset, item_id)`: an id alone can name two.
+            chosen, y = flip(rng, group.y, k, n_classes, F)
             wrong = {group.items[i] for i in chosen}
-            relabeled = [{**row, "label": group.classes[j]} for row, j in zip(case.rows, y)]
+            relabeled = relabel(case, y)
             for column, (calibrated, balance) in S1OPS.items():
-                top = rank(relabeled, temperature if calibrated else None, balance=balance)[:k]
-                hits[column].append(sum((flag.dataset, flag.item_id) in wrong for flag in top))
+                hits[column].append(s1ops_hits(relabeled, wrong, k, temperature if calibrated else None, balance))
             if rivals:
                 for column, (calibrated, method) in CLEANLAB.items():
-                    scores = quality(y, scaled if calibrated else group.P, method=method)
-                    top = np.argsort(scores, kind="stable")[:k]
-                    hits[column].append(sum(group.items[i] in wrong for i in top))
+                    hits[column].append(cleanlab_hits(quality, group.items, wrong, k, y, scaled if calibrated else group.P, method))
         for column in columns:
             out.append(
                 {

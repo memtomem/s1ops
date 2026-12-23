@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import s1ops as s1
-from s1ops.contracts.records import Group, Record
+from s1ops.contracts.records import Group, Record, RecordError
 
 
 class BenchInputError(ValueError):
@@ -89,15 +89,22 @@ def _one_group(records: list[Record], split: str, source: Source) -> Group:
 
 
 def load_case(source: Source) -> Case:
-    records = s1.read_records(source.path)
-    fit = _one_group(records, source.fit_split, source)
-    score = _one_group(records, source.score_split, source)
+    try:
+        records = s1.read_records(source.path)
+        fit = _one_group(records, source.fit_split, source)
+        score = _one_group(records, source.score_split, source)
+    except (OSError, RecordError) as error:
+        # One message a worker process can hand back: a `RecordError` does not survive pickling.
+        text = str(error)
+        raise BenchInputError(text if str(source.path) in text else f"{source.path}: {text}") from None
     if fit.key != score.key or set(fit.classes) != set(score.classes):
         raise BenchInputError(f"{source.path}: the two splits hold different groups: {fit.key} with {len(fit.classes)} classes, {score.key} with {len(score.classes)}")
     if set(fit.items) & set(score.items):
         raise BenchInputError(f"{source.path}: an item is in both splits, so the fitted fold is not held out")
-    raw = {r.item: r.raw for r in records if r.split == source.score_split}
-    rows = tuple(dict(raw[item]) for item in score.items)
+    # By line, never by item: a row the selection left out (no answer, another model than the one
+    # requested) can carry a selected item's identity.
+    by_line = {r.line: r.raw for r in records}
+    rows = tuple(dict(by_line[line]) for line in score.lines)
     # The rows a part relabels must be the rows the group's `y` was read from.
     if [row["label"] for row in rows] != [score.classes[y] for y in score.y]:
         raise BenchInputError(f"{source.path}: the scored rows and their group disagree on a label")

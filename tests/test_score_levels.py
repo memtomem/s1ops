@@ -16,9 +16,10 @@ import pytest
 from s1ops.bridges.langfuse import _predict_info, build_langfuse_events
 from s1ops.bridges.openinference import build_openinference_spans
 from s1ops.cli import main as cli_main
-from s1ops.contracts.records import MAX_SCORE_LEVEL, RecordError, parse_record, score_level
-from s1ops.contracts.schemas import PolicyEntry
+from s1ops.contracts.records import MAX_SCORE_LEVEL, RecordError, parse_record, read_records, score_level
+from s1ops.contracts.schemas import PolicyEntry, load_policies
 from s1ops.eval.compare import CompareInputError, compare_records
+from s1ops.improve.calibrate import Fit, apply_fits, apply_to_record, load_fits
 from s1ops.runtime.gate import DecisionGate
 
 TOO_LARGE = [
@@ -219,3 +220,88 @@ def test_cli_gate_refuses_a_5000_digit_level_in_our_words(tmp_path: Path, capsys
     assert cli_main(["gate", str(policy), "--question", "q", "--model", "m", "--probs", probs]) == 1
     err = capsys.readouterr().err
     assert err.startswith("s1: score level '1000") and "too large" in err and len(err) < 200
+
+
+def _fit(classes: list[int], t: float = 2.0) -> Fit:
+    return Fit(
+        question_id="q", model_served="m", primitive="score", method="temperature", split="cal", n=9, classes=classes,
+        params={"temperature": t}, nll_before=1.0, nll_after=0.9, fitted_at="t", source_sha256="0" * 64, warnings=[], items=[["d", "fitted"]],
+    )
+
+
+@pytest.mark.parametrize(
+    "keys", [("10", "01", "2"), ("2", "1", "10"), ("010", "1", "002")], ids=["mixed", "plain", "padded"]
+)
+def test_a_calibrated_level_is_written_under_the_records_own_key(keys: tuple[str, ...]) -> None:
+    # T=2 takes square roots: 1/14, 4/14, 9/14 become 1/6, 2/6, 3/6. "10", "01", "2" sort one way as
+    # written, another as text and another as levels, so a value paired by any other order lands wrong.
+    weight = {10: 1, 1: 2, 2: 3}
+    rec = parse_record(_score_row({k: weight[int(k)] ** 2 / 14 for k in keys}))
+    calib = apply_to_record(_fit([1, 2, 10]), rec)["calib"]
+    assert calib["probabilities"] == pytest.approx({k: weight[int(k)] / 6 for k in keys})
+    assert calib["score"] == pytest.approx(3.0)
+
+
+def test_applying_again_repairs_a_calib_written_under_other_keys() -> None:
+    """What `s1 apply` wrote for padded levels up to 0.25.0: refused where `calib` is read, replaced by a new apply."""
+    row = _score_row({"00": 0.2, "01": 0.8})
+    old = {**row, "calib": {"method": "temperature", "probabilities": {"0": 0.9, "1": 0.1}, "score": 0.1}}
+    with pytest.raises(RecordError, match="calib.probabilities keys"):
+        parse_record(old, use_calib=True)
+    (line,) = apply_fits([parse_record(old)], [_fit([0, 1])]).lines
+    assert json.loads(line)["calib"]["probabilities"] == pytest.approx({"00": 1 / 3, "01": 2 / 3})
+    parse_record(json.loads(line), use_calib=True)
+
+
+def _tuned(folder: Path, key: str) -> dict:
+    """`s1 fit`, `apply`, `policy tune --use-calib` and the readers of a stored `calib`, over 40 records keyed by `key`."""
+    folder.mkdir()
+
+    def write(split: str) -> str:
+        rows = []
+        for i in range(40):
+            top = i % 3
+            p = {level: 0.1 + 0.01 * (i % 5) for level in range(3)}
+            p[top] = 1 - sum(v for level, v in p.items() if level != top)
+            label = top if i % 4 else (top + 1) % 3
+            probs = {key.format(level): v for level, v in p.items()}
+            rows.append(_score_row(probs, item_id=f"{split}{i}", dataset="d", split=split, label=label))
+        path = folder / f"{split}.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        return str(path)
+
+    fits, applied, policy = (str(folder / n) for n in ("fits.json", "applied.jsonl", "policy.json"))
+    for argv in (
+        ["fit", write("cal"), "-o", fits],
+        ["apply", write("eval"), "--fit", fits, "-o", applied],
+        ["policy", "tune", applied, "--use-calib", "--error-budget", "0.3", "-o", policy],
+        ["drift", applied, applied, "--calibrated", "--policy", policy],
+        ["export", "langfuse", applied, "--policy", policy, "-o", str(folder / "lf.json")],
+        ["export", "phoenix", applied, "--policy", policy, "-o", str(folder / "ph.json")],
+    ):
+        assert cli_main(argv) == 0, argv
+    (entry,) = json.loads(Path(policy).read_text())["policies"]
+    gate = DecisionGate(load_policies(policy), load_fits(fits))
+    decisions = [
+        gate.evaluate_score(question_id="q", model_served="m", probs_raw={key.format(level): p for level, p in enumerate(probs)})
+        for probs in ((0.02, 0.03, 0.95), (0.34, 0.33, 0.33))
+    ]
+    return {
+        "policy": {k: v for k, v in entry.items() if k not in ("created_at", "source_sha256")},
+        "fit_sha256": load_fits(fits)[0].fit_sha256,
+        "decisions": decisions,
+        "spans": [span["attributes"] for span in build_openinference_spans(read_records(applied), policies=load_policies(policy))],
+    }
+
+
+def test_padded_levels_go_from_apply_to_the_gate_as_plain_ones_do(tmp_path: Path) -> None:
+    plain, padded = _tuned(tmp_path / "plain", "{}"), _tuned(tmp_path / "padded", "{:02d}")
+    assert plain["policy"]["threshold"] is not None and plain["policy"]["calibrated"]
+    assert padded["policy"] == plain["policy"]
+    assert padded["fit_sha256"] == plain["fit_sha256"]
+    assert padded["decisions"] == plain["decisions"]
+    assert [d.escalated for d in plain["decisions"]] == [False, True]
+    for a, b in zip(plain["spans"], padded["spans"], strict=True):
+        assert b["s1.predicted"] == f"0{a['s1.predicted']}"
+        for name in ("s1.p_raw", "s1.p_calib", "s1.p_effective"):
+            assert a[name] is not None and b[name] == a[name]

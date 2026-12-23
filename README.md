@@ -55,6 +55,8 @@ To check the CLI version, run
 `docker run --rm ghcr.io/memtomem/s1ops-community:0.25.0 s1 --version`.
 It should print `s1 0.25.0`.
 
+For a reproducible deployment on either platform, replace the tagged image in the command above with
+`ghcr.io/memtomem/s1ops-community@sha256:940d3cf156c3b309bcde97f7cc84187c223fcc903d494e049502932998efe235`.
 For offline use, download the [AMD64 or ARM64 archive and SHA256SUMS](https://github.com/memtomem/s1ops/releases/tag/v0.25.0) and verify the checksum before loading the image.
 
 Some guides use a local image name. After pulling the public image, run

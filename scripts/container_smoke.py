@@ -59,6 +59,12 @@ print(json.dumps({str(p.relative_to(base)): hashlib.sha256(p.read_bytes()).hexdi
                     raise
                 time.sleep(0.5)
         assert page == (ROOT / "src/s1ops/web/static/index.html").read_bytes()
+        try:
+            opener.open(Request(f"http://{address}/api/overview", headers={"Host": "rebound.example"}), timeout=5)
+        except HTTPError as error:
+            assert error.code == 403
+        else:
+            raise AssertionError("The demo answered another Host")
         overview = json.loads(read("/api/overview"))
         assert overview["temporary_demo"] and overview["n_records"] == 160
         sheet = json.loads(read("/api/sheet"))["sheet"]

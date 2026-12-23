@@ -12,9 +12,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from s1ops.demo import generate_workspace
-from s1ops.web.app import STATIC_DIR, create_app
+from s1ops.web.app import SHEET_REFUSED, STATIC_DIR, create_app
 from s1ops.web.projects import create_projects_app
-from s1ops.web.security import API_CSP, SECURITY_HEADERS, PageScriptError, SecurityHeaders, page_csp, with_security_headers
+from s1ops.web.security import API_CSP, LOCAL_ONLY, LocalAuthority, SECURITY_HEADERS, PageScriptError, SecurityHeaders, page_csp, with_security_headers
 from s1ops import registry
 
 LOOPBACK = {"client": ("127.0.0.1", 50000), "base_url": "http://127.0.0.1:8765"}
@@ -104,7 +104,8 @@ def test_a_500_carries_them_when_served_as_s1_web_serves_it(demo, monkeypatch) -
     assert main(["web", "--workspace", str(demo), "--host", "127.0.0.1", "--port", "8765"]) == 0
     (app,) = served
     assert isinstance(app, SecurityHeaders)
-    inner: FastAPI = app.app
+    assert isinstance(app.app, LocalAuthority)
+    inner: FastAPI = app.app.app
 
     @inner.get("/boom")
     def boom() -> None:
@@ -113,6 +114,35 @@ def test_a_500_carries_them_when_served_as_s1_web_serves_it(demo, monkeypatch) -
     r = TestClient(app, raise_server_exceptions=False, **LOOPBACK).get("/boom")
     assert r.status_code == 500
     assert _once(r) == EXPECTED
+
+
+@pytest.mark.parametrize("args", [["--workspace"], ["--host", "0.0.0.0", "--workspace"], ["--demo"]], ids=["loopback", "docker", "demo"])
+def test_only_a_request_that_names_this_computer_is_answered(demo, monkeypatch, args) -> None:
+    import uvicorn
+
+    from s1ops.cli import main
+
+    served = []
+
+    def run(app, **kw) -> None:  # while the server would run: --demo removes its workspace afterwards
+        served.append(app)
+        # Docker's bridge gives the request another client address, so only its name can be checked.
+        client = TestClient(app, client=("172.17.0.1", 50000), base_url="http://127.0.0.1:8775")
+        assert client.get("/api/overview").json()["n_records"] == 160
+        for path in ("/", "/api/overview", "/api/labelaudit", "/api/sheet"):
+            for headers in ({"Host": "rebound.example"}, {"Host": "192.168.0.7:8775"}, {"Host": "0.0.0.0:8765"}, {"X-Forwarded-For": "10.0.0.1"}, {"Host": "127.0.0.1.evil.example"}):
+                r = client.get(path, headers=headers)
+                assert r.status_code == 403 and r.json()["detail"] == LOCAL_ONLY, (path, headers)
+                assert _once(r) == EXPECTED and r.headers["cache-control"] == "no-store"
+            for host in ("127.0.0.1:8775", "localhost:28765", "localhost"):
+                # The sheet has a stricter rule of its own: a loopback client.
+                expected = 403 if path == "/api/sheet" else 200
+                r = client.get(path, headers={"Host": host})
+                assert r.status_code == expected and (expected == 200 or r.json()["detail"] == SHEET_REFUSED), (path, host)
+
+    monkeypatch.setattr(uvicorn, "run", run)
+    assert main(["web", *args, *([str(demo)] if args[-1] == "--workspace" else [])]) == 0
+    assert len(served) == 1
 
 
 def test_the_registry_page_and_a_project_answer_carry_them_once(tmp_path, demo) -> None:

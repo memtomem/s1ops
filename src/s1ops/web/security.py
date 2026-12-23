@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from starlette.requests import HTTPConnection
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
@@ -80,6 +82,35 @@ def with_security_headers(headers: list[tuple[bytes, bytes]] | tuple[tuple[bytes
     named = {k.lower() for k, _ in out}
     out.extend((k, v) for k, v in SECURITY_HEADERS if k not in named)
     return out
+
+
+LOCAL_ONLY = (
+    "s1 web answers only requests addressed to 127.0.0.1 or localhost: open it at http://127.0.0.1:PORT/, "
+    "with the port you started or published, and without a proxy in between"
+)
+
+
+class LocalAuthority:
+    """An ASGI wrapper that answers only a request addressed to this computer: one `Host` of
+    `127.0.0.1` or `localhost` and no proxy header (`app._local_authority`), else 403 before the app
+    reads anything. The workspace app has no sign-in, and under Docker it listens on every
+    interface, so without this a page whose name was rebound to 127.0.0.1 could read the records'
+    ids, labels and paths. The client's address is not checked: Docker's bridge changes it.
+    It goes inside `SecurityHeaders`, so a refusal carries those headers too."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from s1ops.web.app import _local_authority
+
+        if scope["type"] == "http" and not _local_authority(HTTPConnection(scope)):
+            await JSONResponse({"detail": LOCAL_ONLY}, 403, headers={"Cache-Control": "no-store"})(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await self.app(scope, receive, send)
 
 
 class SecurityHeaders:

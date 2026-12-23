@@ -8,18 +8,19 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
 
 from bench import run as bench_run
 from bench.common import BenchInputError, Source, data_file, load_case, load_sources
-from bench.parts import labels
+from bench.parts import drift, labels
 from s1ops.demo import generate_workspace
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKOUT = str(ROOT / "src" / "s1ops" / "__init__.py")
-RIVALS = ("cleanlab", "cleanlab.rank", "mapie", "evidently", "nannyml")
+RIVALS = ("cleanlab", "cleanlab.rank", "mapie", "evidently", "nannyml", "nannyml.exceptions")
 CLASSES = ("a", "b", "c", "d")
 
 
@@ -303,6 +304,212 @@ def test_a_hit_is_a_replaced_item_not_another_dataset_s_item_of_that_id(tmp_path
     assert labels.cleanlab_hits(scores, group.items, {group.items[39]}, 1, y, group.P, "self_confidence") == 0
 
 
+# --- the drift part ---------------------------------------------------------------------------
+
+
+def _two_level_case(tmp_path: Path, *, wrong_every: int = 5):
+    """100 scored records: the first half answered with 0.55, the second with 0.95, every fifth
+    answer wrong."""
+    test = []
+    for i in range(100):
+        top = 0.55 if i < 50 else 0.95
+        answer, label = "a", "b" if i % wrong_every == 0 else "a"
+        test.append(_row(i, "test", label, {c: top if c == answer else round((1 - top) / 3, 6) for c in CLASSES}))
+    return load_case(_source(_write(tmp_path / "two-level.jsonl", _sure_rows("val", 40) + test)))
+
+
+def test_the_drift_part_runs_its_s1ops_column_on_the_demo_without_a_rival(demo_data, no_rivals):
+    case = load_case(load_sources(demo_data)[0])
+    rows = drift.measure(case, sizes=(50, 300), repeats=4, rival=None)
+    assert [(r["n"], r["shift"], r["column"]) for r in rows] == [(n, s, "s1ops") for n in (50, 300) for s in drift.SHIFTS]
+    for r in rows:
+        assert r["case"] == "demo choice" and len(r["alerts"]) == 4 and set(r["alerts"]) <= {0, 1}
+        assert r["rate"] == 100 * float(np.mean(r["alerts"]))
+    # Another size's draws do not depend on the sizes before it, so sizes can run in parallel.
+    assert drift.measure(case, sizes=(300,), repeats=4, rival=None) == rows[3:]
+
+
+@pytest.mark.parametrize("rival", drift.RIVALS)
+def test_measuring_a_drift_rival_imports_it(demo_data, no_rivals, rival):
+    with pytest.raises(ImportError):
+        drift.measure(load_case(load_sources(demo_data)[0]), repeats=1, rival=rival)
+
+
+def test_each_shift_makes_its_own_records_likelier(tmp_path):
+    case = _two_level_case(tmp_path)
+    chances = drift.weights(case)
+    assert tuple(chances) == drift.SHIFTS and all(abs(w.sum() - 1) < 1e-12 for w in chances.values())
+    assert set(chances["none"]) == {0.01}
+    low = chances["low-conf"]
+    assert np.allclose(low[:50], 3 / 200) and np.allclose(low[50:], 1 / 200)
+    wrong = np.arange(100) % 5 == 0
+    assert np.allclose(chances["errors"][wrong], 2 / 120) and np.allclose(chances["errors"][~wrong], 1 / 120)
+
+
+def test_a_case_without_a_shift_to_make_is_refused(tmp_path):
+    never_wrong = _two_level_case(tmp_path, wrong_every=1000)  # only the first answer is wrong
+    drift.weights(never_wrong)
+    sure = load_case(_source(_write(tmp_path / "sure.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80))))
+    with pytest.raises(BenchInputError, match="case: the low-conf shift .* is no shift"):
+        drift.measure(sure, repeats=1, rival=None)  # one top probability everywhere
+    rows = [_row(i, "test", "a", {"a": 0.5 + i / 100, "b": 0.5 - i / 100}) for i in range(1, 40)]
+    val = [{**r, "split": "val", "item_id": f"v{i}"} for i, r in enumerate(rows)]
+    right = load_case(_source(_write(tmp_path / "right.jsonl", val + rows)))
+    with pytest.raises(BenchInputError, match="the errors shift .* is no shift"):
+        drift.measure(right, repeats=1, rival=None)
+
+
+def test_a_repeat_draws_the_reference_evenly_and_then_the_current_side():
+    chances = np.array([0.0, 0.25, 0.75])
+    for seed in range(5):
+        reference, current = drift.draw(np.random.default_rng([seed, 1]), 200, chances)
+        rng = np.random.default_rng([seed, 1])
+        assert reference.tolist() == rng.integers(0, 3, 200).tolist()
+        assert current.tolist() == rng.choice(3, 200, p=chances).tolist()
+        assert 0 in reference and 0 not in current
+
+
+def test_every_tool_judges_the_same_draws_reference_first(tmp_path, no_rivals, monkeypatch):
+    """The rivals stood in for by functions that keep what they are given; s1ops by its records."""
+    case = _two_level_case(tmp_path)
+    top = case.score.P.max(1)
+    given, audited = [], []
+    monkeypatch.setattr(drift, "rival_alerts", lambda rival: {
+        "one": lambda x, y: given.append((x, y)) or True,
+        "two": lambda x, y: False,
+    })
+    monkeypatch.setattr(drift, "s1ops_alert", lambda x, y: audited.append((x, y)) or len(audited) % 2 == 0)
+    rows = drift.measure(case, sizes=(30,), repeats=2, rival="evidently")
+    assert [(r["shift"], r["column"], r["alerts"], r["rate"]) for r in rows] == [
+        (shift, column, alerts, rate) for shift in drift.SHIFTS
+        for column, alerts, rate in (("s1ops", [0, 1], 50.0), ("one", [1, 1], 100.0), ("two", [0, 0], 0.0))
+    ]
+    draws = []
+    for number, shift in enumerate(drift.SHIFTS):
+        rng = np.random.default_rng([30, number])
+        draws += [drift.draw(rng, 30, drift.weights(case)[shift]) for _ in range(2)]
+    assert len(given) == len(audited) == len(draws) == 6
+    for (reference, current), (x, y), (ref_records, cur_records) in zip(draws, given, audited):
+        assert x.tolist() == top[reference].tolist() and y.tolist() == top[current].tolist()
+        assert [r.item_id for r in ref_records] == [case.rows[i]["item_id"] for i in reference]
+        assert [r.item_id for r in cur_records] == [case.rows[i]["item_id"] for i in current]
+
+
+class _Frame(dict):
+    """A stand-in for `pandas.DataFrame`, which the suite does not install."""
+
+
+def _module(monkeypatch, name: str, **members) -> None:
+    module = ModuleType(name)
+    vars(module).update(members)
+    monkeypatch.setitem(sys.modules, name, module)
+
+
+def test_evidently_is_asked_for_its_own_test_of_the_current_side(monkeypatch):
+    asked, status = [], ["FAIL"]
+
+    class Report:
+        def __init__(self, metrics, include_tests=False):
+            assert metrics == ["drift of score"] and include_tests
+
+        def run(self, current, reference):  # Evidently's order
+            asked.append((current["score"], reference["score"]))
+            return SimpleNamespace(dict=lambda: {"tests": [{"status": SimpleNamespace(value=status[0])}]})
+
+    _module(monkeypatch, "pandas", DataFrame=_Frame)
+    _module(monkeypatch, "evidently", Report=Report)
+    _module(monkeypatch, "evidently.metrics", ValueDrift=lambda column: f"drift of {column}")
+    (column, alert), = drift.rival_alerts("evidently").items()
+    assert column == "evidently" and alert("reference", "current") is True and asked == [("current", "reference")]
+    status[0] = "SUCCESS"
+    assert alert("reference", "current") is False
+    status[0] = "ERROR"
+    with pytest.raises(BenchInputError, match="no verdict: ERROR"):
+        alert("reference", "current")
+
+
+def test_nannyml_is_fitted_on_the_reference_and_only_its_analysis_chunks_count(monkeypatch):
+    made, chunks = [], {"reference": [True], "analysis": [False, False]}
+
+    class CalculatorException(Exception):
+        pass
+
+    class Calculator:
+        def __init__(self, **options):
+            made.append(options)
+
+        def fit(self, frame):
+            if frame["score"] == "too narrow":
+                raise CalculatorException("too many bins")
+            made.append(("fit", frame["score"]))
+            return self
+
+        def calculate(self, frame):
+            made.append(("calculate", frame["score"]))
+            return self
+
+        def filter(self, period):
+            return SimpleNamespace(to_df=lambda: {("score", "jensen_shannon", "alert"): chunks[period]})
+
+    _module(monkeypatch, "pandas", DataFrame=_Frame, isna=lambda value: value != value)
+    _module(monkeypatch, "nannyml.exceptions", CalculatorException=CalculatorException)
+    _module(monkeypatch, "nannyml", UnivariateDriftCalculator=Calculator, thresholds=SimpleNamespace(ConstantThreshold=lambda upper: f"over {upper}"))
+    alerts = drift.rival_alerts("nannyml")
+    assert list(alerts) == ["nannyml", "nannyml JS>0.1"]
+    column = {"column_names": ["score"], "continuous_methods": ["jensen_shannon"]}
+    for name, options in (("nannyml", {}), ("nannyml JS>0.1", {"chunk_number": 1, "thresholds": {"jensen_shannon": "over 0.1"}})):
+        made.clear()
+        chunks["analysis"] = [False, False]
+        assert alerts[name]("reference", "current") is False
+        assert made == [{**column, **options}, ("fit", "reference"), ("calculate", "current")]
+        chunks["analysis"] = [False, True]
+        assert alerts[name]("reference", "current") is True
+        for no_verdict in ([], [False, float("nan")], [True, float("nan")]):
+            chunks["analysis"] = no_verdict
+            with pytest.raises(BenchInputError, match="no verdict for a chunk"):
+                alerts[name]("reference", "current")
+        with pytest.raises(BenchInputError, match="no verdict: too many bins"):
+            alerts[name]("too narrow", "current")
+
+
+def test_a_size_nannyml_cannot_cut_into_ten_chunks_is_refused(tmp_path, no_rivals):
+    case = _two_level_case(tmp_path)
+    with pytest.raises(BenchInputError, match="nannyml needs at least 10 records per side, got a size of 9"):
+        drift.measure(case, sizes=(100, 9), repeats=1, rival="nannyml")
+    assert len(drift.measure(case, sizes=(9,), repeats=1, rival=None)) == 3
+
+
+@pytest.mark.parametrize("status, alert", [("OK", False), ("WARN", True), ("CRITICAL", True)])
+def test_a_warning_is_an_alert_as_a_critical_status_is(monkeypatch, status, alert):
+    monkeypatch.setattr(drift, "audit_drift", lambda reference, current: {"questions": [{"status": status}]})
+    assert drift.s1ops_alert([], []) is alert
+
+
+def test_an_s1ops_alert_is_the_public_report_s_status(tmp_path):
+    case = _two_level_case(tmp_path)
+    records = [drift.parse_record(row) for row in case.rows]
+    assert drift.s1ops_alert(records, records) is False
+    assert drift.s1ops_alert(records, records[:50] * 2) is True  # every current record from the unsure half
+
+
+@pytest.mark.parametrize("primitive", ["noul", "choice", "score"])
+def test_the_rivals_are_given_the_number_s1ops_compares(tmp_path, primitive):
+    from s1ops.monitor.drift import score_histograms
+
+    ws = generate_workspace(tmp_path / "ws")
+    names = ("records_train", "records") if primitive == "noul" else ("records_categorical_train", "records_categorical")
+    rows = [json.loads(line) for name in names for line in Path(ws[name]).read_text(encoding="utf-8").splitlines()]
+    rows = [r for r in rows if r["primitive"] == primitive]
+    key = next((r["question_id"], r["model_served"]) for r in rows if r["model_served"] is not None)
+    rows = [r for r in rows if (r["question_id"], r["model_served"]) == key]
+    splits = list(dict.fromkeys(r["split"] for r in rows))
+    assert len(splits) == 2
+    case = load_case(_source(_write(tmp_path / "one.jsonl", rows), fit_split=splits[0], score_split=splits[1]))
+    records = [drift.parse_record(row) for row in case.rows]
+    (question,) = score_histograms(records, records, bins=1000)["questions"]
+    assert question["ref"]["counts"] == np.histogram(drift.scores_of(case), bins=np.linspace(0, 1, 1001))[0].tolist()
+
+
 # --- the loader -------------------------------------------------------------------------------
 
 
@@ -553,6 +760,71 @@ def test_a_worker_s_refusal_is_the_command_s_one_line(tmp_path, command_env, cap
     good = _data_file(tmp_path, _write(tmp_path / "choice.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80)))
     assert bench_run.main(["labels", "--data", str(good), "--source", "checkout", "--no-rivals", "--repeats", "1", "--out", str(unwritable)]) == 1
     assert "no-such-folder" in capsys.readouterr().err
+
+
+def test_the_drift_command_measures_the_checkout_at_each_size(demo_data, tmp_path, command_env, capsys):
+    out = tmp_path / "drift.json"
+    args = ["drift", "--data", str(demo_data), "--source", "checkout", "--no-rivals", "--repeats", "2", "--sizes", "40", "60"]
+    assert bench_run.main([*args, "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert doc["part"] == "drift" and doc["measured"]["workers"] == [{"s1ops_file": CHECKOUT, "s1ops_version": doc["measured"]["s1ops_version"]}]
+    assert doc["rows"] == drift.measure(load_case(load_sources(demo_data)[0]), sizes=(40, 60), repeats=2, rival=None)
+    for title in ("no shift: false alarms", "low-conf shift: detected", "errors shift: detected"):
+        assert f"{title}, % of 2 repeats" in printed
+    for sizes in (["40", "40"], ["0"]):
+        assert bench_run.main([*args[:8], "--sizes", *sizes]) == 1
+        assert "--sizes needs different numbers" in capsys.readouterr().err
+
+
+def test_a_drift_worker_reads_nothing_before_its_own_checks(tmp_path, command_env):
+    job = (_source(tmp_path / "never-read.jsonl"), 100, 1, None)
+    with pytest.raises(BenchInputError, match="a worker: --source other") as refused:
+        bench_run._drift_job((*job, "other"))
+    assert "never-read" not in str(refused.value)
+    with pytest.raises(BenchInputError, match="usage reporting"):  # `command_env` set other values
+        bench_run._drift_job((*job, "checkout"))
+
+
+def test_a_stored_calib_the_report_refuses_is_the_drift_command_s_one_line(tmp_path, command_env, capsys):
+    """`audit_drift` reads it even for raw probabilities; its own error would break the pool."""
+    rows = [_row(i, split, "a" if i % 3 else "b", {"a": 0.5 + i / 100, "b": 0.5 - i / 100}) for split in ("val", "test") for i in range(1, 41)]
+    rows[45]["calib"] = {"probabilities": "bad"}
+    data = _data_file(tmp_path, _write(tmp_path / "choice.jsonl", rows))
+    args = ["drift", "--data", str(data), "--source", "checkout", "--no-rivals", "--repeats", "1", "--sizes", "20"]
+    assert bench_run.main(args) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("bench: demo choice: line 46: ") and captured.err.count("\n") == 1 and not captured.out
+
+
+def test_a_rival_and_no_rivals_are_refused_together(capsys):
+    with pytest.raises(SystemExit):
+        bench_run.build_parser().parse_args(["drift", "--source", "checkout", "--no-rivals", "--rival", "nannyml"])
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_the_drift_table_is_one_line_per_case_then_the_mean_of_each_size():
+    rows = [
+        {"case": c, "n": n, "shift": shift, "column": column, "alerts": [0, 1], "rate": value}
+        for c, n, shift, column, value in (
+            ("a", 100, "none", "s1ops", 10.0), ("a", 100, "none", "evidently", 20.0),
+            ("a", 100, "errors", "s1ops", 99.0), ("a", 100, "errors", "evidently", 99.0),
+            ("long name", 100, "none", "s1ops", 30.0), ("long name", 100, "none", "evidently", 45.0),
+            ("a", 300, "none", "s1ops", 1.0), ("a", 300, "none", "evidently", 2.0),
+        )
+    ]
+    lines = bench_run.drift_table(rows, "none").splitlines()
+    assert lines[0] == "no shift: false alarms, % of 2 repeats"
+    assert [line.split() for line in lines[1:]] == [
+        ["n", "s1ops", "evidently"],
+        ["a", "100", "10.0", "20.0"],
+        ["long", "name", "100", "30.0", "45.0"],
+        ["mean", "100", "20.0", "32.5"],
+        ["a", "300", "1.0", "2.0"],
+        ["mean", "300", "1.0", "2.0"],
+    ]
+    assert len({len(line) for line in lines[1:]}) == 1
+    assert bench_run.drift_table(rows, "errors").splitlines()[0] == "errors shift: detected, % of 2 repeats"
 
 
 def test_the_table_is_one_line_per_case_and_rate_then_their_mean():

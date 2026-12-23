@@ -40,11 +40,30 @@ def test_demo_matches_generator(tmp_path: Path, capsys) -> None:
     stdout, stderr = capsys.readouterr()
     paths = json.loads(stdout)
     assert sorted(Path(p).name for p in paths.values()) == sorted(p.name for p in out.iterdir())
-    assert len(paths) == 15
+    assert len(paths) == 16
     assert stderr == ""
 
     generate_workspace(tmp_path / "direct")
     assert _workspace(out) == _workspace(tmp_path / "direct")
+
+
+def test_the_holdout_fold_shares_no_item_with_the_folds_a_fit_or_a_policy_is_made_from(tmp_path: Path) -> None:
+    paths = generate_workspace(tmp_path / "ws")
+    holdout = _load(Path(paths["records_holdout"]))
+    evaluated = _load(Path(paths["records"]))
+    assert len(holdout) == 320
+    # One group, the evaluation fold's, so a policy tuned there covers every row.
+    group = {(r["question_id"], r["model_served"], r["primitive"]) for r in evaluated}
+    assert {(r["question_id"], r["model_served"], r["primitive"]) for r in holdout} == group and len(group) == 1
+    # Labeled and raw: `s1 policy check --fit` calibrates the rows it scores.
+    assert all(isinstance(r["label"], bool) and "calib" not in r for r in holdout)
+    assert {r["label"] for r in holdout} == {True, False}
+    items = {(r["dataset"], r["item_id"]) for r in holdout}
+    assert len(items) == 320
+    for fold in ("records_train", "records", "records_kev", "records_canary"):
+        assert not items & {(r["dataset"], r["item_id"]) for r in _load(Path(paths[fold]))}, fold
+    (fit,) = _load(Path(paths["fits"]))["fits"]
+    assert not items & {tuple(item) for item in fit["items"]}
 
 
 def test_demo_seed_changes_the_data(tmp_path: Path, capsys) -> None:

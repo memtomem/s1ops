@@ -47,6 +47,27 @@ print(decision.action, decision.escalated, decision.p_calibrated)  # -> 'ESCALAT
 # gate.evaluate_score(question_id=..., model_served=..., probs_raw={"0": 0.1, "1": 0.2, "2": 0.7})
 ```
 
+## Check a policy on held-out records
+
+`metrics_on_split` is what a policy does on the records it was tuned on. `check_policies` counts the same on records it has not seen, as [`s1 policy check`](CLI.md#check-a-policy-on-held-out-records) does. The policy must be one `s1 policy tune` wrote, since it names its tuning file and a fresh demo's `policy.json` does not: this example reads the `policy_threshold.json` the [CLI walkthrough](CLI.md#tune-a-routing-policy) writes.
+
+```python
+import s1
+
+policies = s1.load_policies("s1-demo/policy_threshold.json")
+tuned, _ = s1.read_tuned_on("s1-demo/records.jsonl", policies)  # refuses a file the policies were not tuned on
+report = s1.check_policies(
+    s1.read_records("s1-demo/records_holdout.jsonl"),
+    policies,
+    tuned,                                   # a record among these items raises HeldOutItemError
+    fits=s1.load_fits("s1-demo/fits.json"),  # for a policy tuned on calibrated probabilities
+)
+row = report["policies"][0]
+print(row["accepted"], row["errors"], round(row["accepted_error_upper"], 3), row["meets_budget"])  # -> 158 21 0.186 False
+```
+
+An empty collection of tuned items for a policy's group is your word that nothing overlaps, and nothing is compared then. See [what the bound says](REFERENCE.md#held-out-policy-check-s1-policy-check).
+
 ## Handle an escalation
 
 Continue with the `decision` from the example above. Your application owns the

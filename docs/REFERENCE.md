@@ -8,7 +8,7 @@
 | --- | --- |
 | `0` | Success |
 | `1` | Usage error, missing or malformed input, no matching groups, `lint check --strict` findings, policy fingerprint mismatch, ledger error, `s1 demo` target not new or empty |
-| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list |
+| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on (no override) |
 | `3` | `model_served` mismatch against the fit or policy (`s1 apply` without `--pass-through-unfitted`, `s1 gate`) |
 | `4` | `s1 drift --fail-on-critical` found a `CRITICAL` question |
 
@@ -45,6 +45,8 @@ A choice or score policy selects the top answer when its probability reaches the
 Retuning choice or score data that has such ties can therefore change the threshold, and with it `policy_sha256`, from what s1ops 0.8.0 and earlier wrote; a policy already compiled routes as before; a policy tuned with `--use-calib` must be gated with its `fits.json`.
 
 Without `--use-cp-upper`, the error budget and the false-pass cap are compared with the rate itself, as a floating-point number: `errors / accepted`, the `error_rate` that `s1 policy curve` reports for the same items, and `false_pass / n_false`, the cap policy's `metrics_on_split.false_pass_rate`; so 29 errors of 100 meets a budget of 0.29; s1ops 0.14.0 and earlier compared the count with a rounded product and refused it.
+
+With `--use-cp-upper`, the bound is checked at each candidate threshold on its own, which does not bound the threshold chosen: see [Held-Out Policy Check](#held-out-policy-check-s1-policy-check).
 
 Retuning a group whose rate sits on such a floating-point boundary can give another threshold or cutoff, in either direction, and with it another `policy_sha256`; a policy already compiled routes as before. Exports of policy-routed records carry `routing_rule` (`s1.routing_rule` on Phoenix spans, `metadata.routing_rule` on Langfuse observations), currently `"3"`; exports from s1ops 0.1.0 and earlier have none, and their `policy_action` and `predicted` may differ for the same policy.
 
@@ -87,6 +89,47 @@ The latency summary is informational: a statistic is `null` when no record has a
 - Attempting to apply a calibration fit or runtime `DecisionGate` to a record whose `model_served` differs from the fitted/compiled model exits with **code `3`** (`ModelServedMismatchError`). For a production file that mixes models, `s1 apply --pass-through-unfitted` calibrates the records it has a fit for, writes the others unchanged (except a top-level `state`, as above), and prints how many of each (with the reason per group); class mismatches and in-sample items are still refused.
 - `s1 drift --fit` and `s1 export langfuse|phoenix --fit` do the same in memory, so no intermediate file is needed: reports and export files equal the ones made through `s1 apply --pass-through-unfitted`, a stored `calib` is replaced on a record the fit file has a fit for and kept on any other, in-sample items exit `2` (`--allow-in-sample`), and class mismatches exit `1`. A refusal to apply the fit, and an input line the record reader refuses, name the input file and its own line. `s1 drift`'s report and the printed export summaries gain a `fit` block with what was calibrated and what was passed through, per file; an export file is unchanged. `s1 drift --fit` needs `--policy` or `--calibrated`, since a raw comparison without a policy compares and routes no calibrated probabilities. The web workbench writes no calibrated records: `s1 web --fit` names the fits file its Calibration view and its label ranking apply in memory. Drift compares raw probabilities and routes the answered records a policy covers on the distribution that policy was tuned on, taking a record's stored `calib` only for a calibrated policy. In the SDK: `apply_fits(read_records(path), fits, pass_through_unfitted=True).records`.
 
+### Held-Out Policy Check (`s1 policy check`)
+
+A policy's `metrics_on_split` is counted on the records its threshold or band was chosen on, which flatters it. `s1 policy check RECORDS --policy POLICY --tuned-on TUNED [--fit FITS]` counts the same things on labeled records the policy has not seen, by the one routing rule, and prints an `s1-policy-check/1` report with one row per policy: `n`, `accepted`, `errors`, `coverage`, `accepted_error`, its one-sided Clopper-Pearson upper bound `accepted_error_upper` at confidence `1 - alpha` (`--alpha`, default 0.05), and `meets_budget`, true when that bound is at or under the policy's `error_budget`.
+
+A noul row also has `false_pass`: of the label-false records, how many are not blocked, their rate and its upper bound. `--max-false-pass` caps that rate on the tuning records only, so this is the held-out evidence about it; it carries no verdict. A count over an empty denominator is 0, and its rate, bound and verdict are `null`; `meets_budget` is also `null` for a policy without an `error_budget`.
+
+The report's keys:
+
+| Key | Holds |
+| --- | --- |
+| `schema`, `alpha`, `routing_rule` | `"s1-policy-check/1"`, the `alpha` used, and the routing rule's version, as exports carry it |
+| `records_sha256`, `tuned_on_sha256` | the SHA-256 of the held-out file and of the `--tuned-on` file, as read (the CLI adds these two; `check_policies` returns the rest) |
+| `policies` | one row per selected policy, in the policy file's order |
+| a row's `question_id`, `model_served`, `primitive`, `policy_sha256`, `mode`, `calibrated`, `fit_sha256`, `error_budget` | the policy's own values |
+| a row's `fit_applied` | the `fit_sha256` of the fit its records are calibrated with, also when it has no record here; `null` for a policy that is not calibrated |
+| a row's `n`, `accepted`, `errors` | integers: the answered, labeled records of its group, those not escalated, and the accepted ones whose answer differs from the label |
+| a row's `coverage`, `accepted_error`, `accepted_error_upper` | numbers or `null`: `accepted / n`, `errors / accepted`, and the bound |
+| a row's `meets_budget` | `true`, `false` or `null` |
+| a noul row's `false_pass` | an object: `n_false` and `false_pass` (integers), `false_pass_rate` and `false_pass_upper` (numbers or `null`) |
+| `no_policy` | one `{question_id, model_served, primitive, n}` per group of the records that no selected policy covers, ordered by that key |
+
+Two overlaps are refused with exit `2`, and neither has an override.
+
+- **The tuning sample.** `--tuned-on` is the records file `s1 policy tune` was given. Its SHA-256 must be the `source_sha256` of every checked policy (exit `1` otherwise, and for a policy that names no file, such as the demo's own `policy.json`), and a held-out record of a policy's group whose `(dataset, item_id)` is among that group's answered, labeled records there is refused. One file given as both is refused before either is read.
+- **The fit's sample.** A policy tuned with `--use-calib` needs `--fit`: the records it scores are calibrated in memory from their raw probabilities, as `s1 apply` would, and an item the fit was fitted on is refused (in the SDK, `apply_fits`' own `FitApplyError`). A fit other than the one the policy records (`fit_sha256`) is exit `1`, whether or not the policy has a record in the file. A `calib` the records already carry is never read, for any policy.
+
+`--question` and `--model` select policies and records alike. A group of the records that no selected policy covers is listed under `no_policy` and counted nowhere, and `--training-manifest` refuses a trained item only in a group that is scored.
+
+What the bound says, and when:
+
+- It holds when the labeled records are a representative sample of the traffic the policy will route: independent draws, picked for labeling by a rule that has nothing to do with whether System 1 was right on them. Records labeled because a reviewer doubted them, or taken from the customers who complained, do not qualify.
+- It holds for one policy, with its fit, and one evaluation, all settled before looking. Choosing among policies by their results on one held-out file makes that file a tuning set, and adding records until the bound passes is another procedure than this one. `alpha` is per policy, not across the policies of a file, and a noul row's two bounds are each at `1 - alpha`, not jointly.
+- `meets_budget: false` means the records do not show that the budget is met, not that it is exceeded: with no error at all, a budget of 0.10 needs 29 accepted records at alpha 0.05.
+- The overlap checks take two values as written: a policy's `source_sha256`, which `policy_sha256` does not cover, and a fit's `items`, which `fit_sha256` does not cover. An edited one is not detected, and an item under another id is another item. A policy with `fit_sha256: null` is checked with the fits file given; a row's `fit_applied` is the `fit_sha256` of the fit its records are calibrated with, `null` for a raw policy.
+
+There is no failing flag: `jq -e 'all(.policies[]; .meets_budget == true)' report.json` exits non-zero unless every checked policy is shown to meet its budget.
+
+In the SDK: `check_policies(read_records(path), policies, read_tuned_on(tuned_path, policies)[0], fits=load_fits(fits_path))`. A policy's group given an empty collection of tuned items is the caller's word that nothing overlaps, and nothing is compared then.
+
+**`--use-cp-upper` bounds each threshold, not the one chosen.** `s1 policy tune --use-cp-upper` checks the bound at every candidate threshold and takes the lowest that passes, so a threshold over the budget gets several chances. In one simulation (`scripts/measure_cp_selection.py`: 2,000 runs per setting, budget 0.10, alpha 0.05; the draws can differ under another numpy) the chosen threshold's true accepted error was over the budget in 1.2% to 2.6% of runs where confidence tracked accuracy, and in 9.3%, 8.8% and 5.2% of runs (300, 1,000 and 3,000 records) where confidence carried no information and every threshold's error was 0.11. The default, which compares the rate itself, chose a threshold over the budget in 40% to 56% and in 71% to 89% of the same runs. A fixed policy whose true accepted error is 0.11, 0.12 or 0.15 is reported as meeting a budget of 0.10, on 100, 300 or 1,000 accepted held-out records, with probability 0.0131 at most (exact, nothing simulated).
+
 ### Policy Fingerprint (`policy_sha256`)
 
 Every `PolicyEntry` carries a canonical SHA-256 fingerprint of its routing fields. Verification is opt-in: pass the expected fingerprint to `DecisionGate.evaluate_noul(expected_policy_sha256=...)` or `s1 gate --expected-sha256`, and a mismatch raises `PolicyIntegrityError`.
@@ -128,4 +171,5 @@ These are **beta**: their commands, output and files can still change without su
 - **Project registry**: `s1 project`, its SQLite file, and `s1 web --db`, which serves every registered project from one workbench and adds, renames and removes projects from its list.
 - **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field.
 - **Langfuse label pull**: `s1 labelaudit pull`.
+- **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
 - **The web workbench**: `s1 web`, its views, and the `/api/*` routes they read.

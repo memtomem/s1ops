@@ -57,17 +57,22 @@ It should print `s1 0.25.0`.
 
 For a reproducible deployment on either platform, replace the tagged image in the command above with
 `ghcr.io/memtomem/s1ops-community@sha256:940d3cf156c3b309bcde97f7cc84187c223fcc903d494e049502932998efe235`.
-For offline use, download the [AMD64 or ARM64 archive and SHA256SUMS](https://github.com/memtomem/s1ops/releases/tag/v0.25.0) and verify the checksum before loading the image.
 
-Some guides use a local image name. After pulling the public image, run
-`docker tag ghcr.io/memtomem/s1ops-community:0.25.0 s1ops-community:0.25.0`
-to follow those commands. To build from the 0.25.0 source checkout instead,
-run `docker build -t s1ops-community:0.25.0 .`.
+For offline use, download the [AMD64 or ARM64 archive and SHA256SUMS](https://github.com/memtomem/s1ops/releases/tag/v0.25.0)
+into one folder. Check the archive, load it and give it the name the guides use. On an ARM64 computer such as an Apple silicon Mac:
+
+```bash
+grep arm64 SHA256SUMS | shasum -a 256 -c - &&
+  docker load -i s1ops-community-0.25.0-linux-arm64.tar.gz &&
+  docker tag s1ops-community:0.25.0-arm64 ghcr.io/memtomem/s1ops-community:0.25.0
+```
+
+On an AMD64 computer, write `amd64` in place of `arm64`.
 
 ### From SDK to first analysis
 
 Run these steps in the same terminal in a fresh directory on macOS or Linux.
-Python 3.11+ is enough to collect decisions. Start Docker for step 3.
+Python 3.11+ is enough to collect decisions (check `python3 --version`: the one that comes with macOS is older). Start Docker for step 3.
 On Windows, use a WSL2 terminal: `sync_records` needs a POSIX filesystem. Without Docker you can still
 run the browser demo and steps 1 and 2; the Workbench and the `s1` commands are in the image only.
 

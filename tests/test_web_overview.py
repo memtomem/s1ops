@@ -583,3 +583,64 @@ def test_batch_announces_start_and_completion_only() -> None:
 """)
     assert out["mid"] == ["Checking workspace reports."]
     assert out["end"] == ["Checking workspace reports.", "7 Error · 1 No status"]
+
+
+def _guide_commands(html: str) -> list[str]:
+    import html as html_mod
+    import re
+
+    return [html_mod.unescape(c) for c in re.findall(r'<code class="next-cmd">(.*?)</code>', html, re.S)]
+
+
+@needs_node
+def test_the_setup_commands_need_no_checkout_and_name_the_served_version(tmp_path: Path) -> None:
+    """The guide is read on the published image, so each command must work with that image and PyPI alone."""
+    from s1ops import __version__
+
+    data = TestClient(create_app(tmp_path)).get("/api/overview").json()
+    commands = _guide_commands(_js(f"connectSdkHtml({json.dumps(data)})"))
+    assert len(commands) == 4
+    assert f"pip install s1ops=={__version__}" in commands[0]
+    assert not any("docker build" in c or "pip install ." in c for c in commands)
+    for command in commands[2:]:
+        assert f" ghcr.io/memtomem/s1ops-community:{__version__} s1 web " in command
+    # The page's source holds no version of its own, so a release has nothing to edit here.
+    source = "".join(p.read_text(encoding="utf-8") for p in (Path(__file__).parents[1] / "web/page").rglob("*.js"))
+    assert "s1ops-community" not in source and "s1ops==0" not in source
+
+
+@needs_node
+def test_a_container_says_how_to_run_the_steps_on_the_host(tmp_path: Path, monkeypatch) -> None:
+    import shlex
+
+    from s1ops import __version__
+    from s1ops.web import app
+
+    image = f"ghcr.io/memtomem/s1ops-community:{__version__}"
+    monkeypatch.setattr(app, "_in_container", lambda: False)
+    outside = TestClient(create_app(tmp_path)).get("/api/overview").json()["display"]
+    assert outside["shell_command"] is None and outside["demo_command"] is None
+
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    words = shlex.split(app.container_shell_command("/data/it's here"))
+    assert words[:2] == ["docker", "run"] and words[-2:] == [image, "sh"]
+    assert "$PWD:/data" in words and words[words.index("-w") + 1] == "/data/it's here"
+    assert app.container_shell_command("/srv") is None
+    assert app.container_shell_command("/data/a\nb") is None
+
+    display = TestClient(create_app(tmp_path)).get("/api/overview").json()["display"]
+    assert display["shell_command"] is None  # this workspace is not under the mount point
+    assert shlex.split(display["demo_command"])[-4:] == [image, "s1", "demo", "s1-demo"]
+
+    shown = {"temporary_demo": True, "display": {**display, "demo_command": "docker run <img src=x>"}}
+    html = _js(f"overviewGuide({json.dumps(shown)})")
+    assert "docker run &lt;img src=x&gt;" in html and "<img" not in html
+    steps = _js(f"nextStepsHtml(['fits'], {json.dumps({**display, 'shell_command': 'docker run -it X sh'})})")
+    assert "docker run -it X sh" in steps
+    # Without records: the sample is offered as lines for the host, where there is no `s1`.
+    card = _js(f"nextStepsHtml(['records'], {json.dumps(display)})")
+    offered = _guide_commands(card)
+    assert f"docker run --rm -p 127.0.0.1:28765:8765 {image}" in offered and display["demo_command"] in offered
+    assert not re.search(r"<code[^>]*>s1 (?:web|demo)", card)
+    in_shell = _js(f"nextStepsHtml(['records'], {json.dumps({**display, 'shell_command': 'docker run -it X sh'})})")
+    assert "--backend mock" in in_shell and "BACKEND" not in in_shell

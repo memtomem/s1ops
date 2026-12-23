@@ -4,16 +4,18 @@
 
 ## Accumulate decisions locally
 
-Install the SDK in a virtual environment. From the repository root run the
-[synthetic example](../examples/collect.py) twice. It appends 40 unique decisions each
-time. Start with a new directory. No network or external model is involved.
+Install the SDK in a virtual environment. Download the
+[synthetic example](../examples/collect.py) and run it twice. It appends 40 unique decisions each
+time. Start in a new folder: the README's example also writes to `s1-data/refunds`. The
+example itself uses no network or external model.
 
 ```bash
-python examples/collect.py s1-data/refunds
-python examples/collect.py s1-data/refunds
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.25.0/examples/collect.py
+python collect.py s1-data/refunds
+python collect.py s1-data/refunds
 ```
 
-In an app, call `record_decision` with your own opaque ID, actual model probability,
+In an app, write a function like the example's `record_decision` and call it with your own opaque ID, actual model probability,
 known label (or `None`) and measured duration. Adapt the question and model identifiers.
 Collect rows in batches and use [sync_records](PYTHON.md#sync-a-batch-and-add-labels-later)
 for retries and late labels. For a read-only single workspace, follow the

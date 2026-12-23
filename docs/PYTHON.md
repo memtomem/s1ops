@@ -110,7 +110,7 @@ print(result.threshold, result.accepted, result.errors)
 print(result.min_accepted)  # the fewest accepted answers, all right, that could certify one
 ```
 
-When `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. Plan a new sample of about `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included.
+After 0.25.0, when `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. Plan a new sample of about `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included.
 
 `budget` is from 0.000001 to under 1, and `n_classes` is the number of options the question has (2 for Noul). Leave out a choice or score answer with a tie at the top, since `DecisionGate` escalates it at any threshold.
 
@@ -119,7 +119,7 @@ When `threshold` is `None`, `result.nearest` is the threshold estimated to take 
 For large files and ongoing ingestion use [DecisionStore](MONITOR.md#feed-the-monitor).
 It indexes records on disk and updates only affected decisions.
 
-Install the SDK from this checkout with `python -m pip install .` on macOS or Linux.
+Install the SDK with `python -m pip install s1ops==0.25.0` on macOS or Linux.
 Use a trusted local directory dedicated to SDK records. Each call validates the
 batch and replaces the file atomically under a directory lock. New files use mode
 0600. Only use this writer for the file. Keep exports from other tools separate.

@@ -73,3 +73,36 @@ def test_the_readme_example_gives_the_numbers_the_guides_state(tmp_path, monkeyp
         wrong = sum((row["p"] >= hi) != row["label"] for row in automatic)
         assert f"| {lo:.2f} and {hi:.2f} | {len(automatic)} | {len(rows) - len(automatic)} | {wrong} |" in guide
     assert "from 74 to 13" in readme
+
+
+def _guides():
+    return [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
+
+
+def test_guides_run_the_published_image():
+    """The image name of a local build pulls nothing, so a guide that uses it needs a checkout."""
+    image = "ghcr.io/memtomem/s1ops-community"
+    named = set()
+    for page in _guides():
+        if page.name in {"COMMUNITY_RELEASE.md", "NEXT_STEPS_PLAN.md"}:
+            continue
+        source = page.read_text(encoding="utf-8")
+        for command in re.findall(r"docker run (?:[^\n`]*\\\n)*[^\n`]*", source):
+            # The first word after `docker run` that is an image: the published name, or `"$image"` where the guide sets it.
+            names = re.findall(r'(?<![\w/.-])(?:ghcr\.io/\S+|s1ops-community\S*|"\$image")', command)
+            assert names and (names[0].startswith((image + ":", image + "@")) or names[0] == '"$image"'), (page.name, command)
+            if names[0] == '"$image"':
+                assert page.name == "SHARING.md" or f"\nimage={image}:" in source, page.name  # SHARING.md takes the bridge setup's
+        for value in re.findall(r"^image=(\S+)", source, re.M):
+            assert value.startswith(image + ":"), (page.name, value)
+        named |= set(re.findall(re.escape(image) + r":([0-9.]+[0-9])", source))
+    assert len(named) == 1, named
+
+
+def test_the_korean_guide_states_the_same_refund_numbers():
+    korean = (ROOT / "docs/GETTING_STARTED_KO.md").read_text(encoding="utf-8")
+    english = (ROOT / "docs/WORKBENCH.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| (0\.\d\d) and (0\.\d\d) (\|.*\|)$", english, re.M)
+    assert len(rows) == 4
+    for lo, hi, counts in rows:
+        assert re.search(rf"^\| {re.escape(lo)}과 {re.escape(hi)} {re.escape(counts)}$", korean, re.M), (lo, hi)

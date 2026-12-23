@@ -175,8 +175,42 @@ def container_tune_command(command: str | None, workspace: str | Path, records: 
         return None
     return (
         'docker run --rm --network none --user "$(id -u):$(id -g)" '
-        f'-v "$PWD:{CONTAINER_MOUNT}" {COMMUNITY_IMAGE}:{__version__} sh -c {shlex.quote(command)}'
+        f'-v "$PWD:{CONTAINER_MOUNT}" {_public_image()} sh -c {shlex.quote(command)}'
     )
+
+
+def _public_image() -> str:
+    return f"{COMMUNITY_IMAGE}:{__version__}"
+
+
+def container_shell_command(workspace: str | Path) -> str | None:
+    """One line for the host's shell that opens a shell of this version's image in `workspace`, for a
+    server that runs in a container with it at or under `/data`; `None` anywhere else, or when the
+    path holds a control character (see `container_tune_command`). Run from the folder mounted there."""
+    where = os.path.abspath(workspace)
+    if not _in_container() or not _under_mount(where) or not where.isprintable():
+        return None
+    return (
+        'docker run --rm -it --network none --user "$(id -u):$(id -g)" '
+        f'-v "$PWD:{CONTAINER_MOUNT}" -w {shlex.quote(where)} {_public_image()} sh'
+    )
+
+
+def setup_display(workspace: str | Path) -> dict[str, str | None]:
+    """What the overview's setup guide names: this version on PyPI, its public image, and, in a
+    container, the host lines for a shell in the workspace, a sample workspace that is kept and a temporary one.
+    They follow the running build, so the page holds no version a release would have to edit."""
+    demo = (
+        'docker run --rm --network none --user "$(id -u):$(id -g)" '
+        f'-v "$PWD:{CONTAINER_MOUNT}" {_public_image()} s1 demo s1-demo'
+    )
+    return {
+        "package": f"s1ops=={__version__}",
+        "image": _public_image(),
+        "shell_command": container_shell_command(workspace),
+        "demo_command": demo if _in_container() else None,
+        "try_command": f"docker run --rm -p 127.0.0.1:28765:8765 {_public_image()}" if _in_container() else None,
+    }
 
 
 def tune_command(
@@ -570,6 +604,7 @@ def create_app(
             "n_groups": len(groups),
             "groups": groups,
             "version": __version__,
+            "display": setup_display(base),
         }
 
     @app.get("/api/audit")

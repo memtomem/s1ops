@@ -212,6 +212,7 @@ store.sync([s1.build_record(
 <h2 id="heading">Import decisions</h2>
 <p id="target"></p>
 <p>Choose a UTF-8 CSV or JSONL file up to 64 MiB. Only import data approved for this local store.</p>
+<p>On Docker Desktop, stop any SDK process on your computer that writes to this store first. Writing from both sides at once can damage the database.</p>
 <label for="file">Decision file</label>
 <input type="file" id="file" accept=".csv,.jsonl">
 <details><summary>File format and limits</summary>
@@ -327,6 +328,7 @@ const korean={
   "Next": "다음",
   "Accuracy uses labeled answers. Latency uses measured answers. Reports include all groups and their identifiers. Individual records stay in this workspace.": "정확도는 정답이 있는 응답, 지연 시간은 측정한 응답을 사용합니다. 보고서에는 모든 그룹과 식별자가 포함됩니다. 개별 기록은 이 작업 공간에 남습니다.",
   "Import decisions": "예측 가져오기",
+  "On Docker Desktop, stop any SDK process on your computer that writes to this store first. Writing from both sides at once can damage the database.": "Docker Desktop을 쓴다면 내 컴퓨터에서 이 저장소에 기록하는 SDK 프로그램을 먼저 멈추세요. 양쪽에서 동시에 쓰면 데이터베이스가 손상될 수 있습니다.",
   "Choose a UTF-8 CSV or JSONL file up to 64 MiB. Only import data approved for this local store.": "최대 64 MiB의 UTF-8 CSV 또는 JSONL 파일을 선택하세요. 이 로컬 저장소에서 사용을 승인한 데이터만 가져오세요.",
   "Decision file": "예측 파일",
   "File format and limits": "파일 형식 및 제한",

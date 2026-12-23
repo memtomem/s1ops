@@ -37,13 +37,13 @@ python -m pip install --upgrade s1ops==0.25.0
 ```
 
 **Upgrading from 0.22.0, 0.23.0 or 0.24.0** · Stop the monitor and all writers, then make a
-[verified backup](MONITOR.md). Keep the original directory and test on a copy.
+[verified backup](MONITOR.md#back-up-and-restore). Keep the original directory and test on a copy.
 Start the new image with the same mount paths, user and bridge key. Compare
 dataset counts and a report before resuming writes. To roll back, stop the new
 container and use your previous image with the untouched original. None of 0.23.0, 0.24.0
 and 0.25.0 changes the monitor's store. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
 
-**0.22.0, 0.23.0 또는 0.24.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md)하세요.
+**0.22.0, 0.23.0 또는 0.24.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md#back-up-and-restore)하세요.
 원본은 보관하고 복사본을 기존 경로에 마운트하세요. 같은 사용자와 인증 키로 새 이미지를 실행한 뒤
 데이터셋별 건수와 리포트를 비교하세요. 복구 시 새 컨테이너를 중지하고 원본과 이전에 쓰던 이미지를 사용하세요.
 0.23.0, 0.24.0, 0.25.0은 모니터 저장소를 바꾸지 않습니다. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
@@ -116,12 +116,13 @@ stops the server. Downloads are yours to keep.
 
 For growing datasets use the [authenticated live monitor](MONITOR.md). It includes
 CSV and JSONL imports, automatic checks, and downloadable quality reports.
-In the 0.25.0 checkout, the last command in **Connect a local SDK workspace**
-starts a writable Live Workbench in a separate terminal. Use **Connect data**
+[Start locally](MONITOR.md#start-locally) starts it in a separate terminal. Use **Connect data**
 and [compare periods](MONITOR.md#compare-periods-in-workbench) without exporting a snapshot.
 
-Expand **Connect a local SDK workspace** on the temporary Overview. The commands
-run on your host in the same directory. The third command opens a separate read-only
+Follow [From SDK to first analysis](../README.md#from-sdk-to-first-analysis). The commands
+run on your host in the same directory, and need no source checkout. (The Overview of the
+0.25.0 image lists similar commands under **Connect a local SDK workspace**, which do need
+one.) The last command opens a separate read-only
 workspace at `http://127.0.0.1:8775/`. Mount the containing directory so new snapshots
 are visible. Press **Refresh** after each [SDK batch](PYTHON.md#sync-a-batch-and-add-labels-later).
 
@@ -135,8 +136,8 @@ held-out sample for fitting. **Advanced CLI steps** lists optional artifacts.
 ## Open a workspace
 
 Use [Keep a workspace](../README.md#keep-a-workspace) to mount a dedicated directory
-read-only. Open `http://127.0.0.1:8765/` on the same machine. If the port is busy, use
-`-p 127.0.0.1:8767:8765` and visit port 8767. Check that Docker is running and the
+read-only. Open `http://127.0.0.1:28765/` on the same machine. If the port is busy, use
+`-p 127.0.0.1:28767:8765` and visit port 28767. Check that Docker is running and the
 terminal still shows the server running. A browser on another machine has a different localhost.
 
 The examples below use paths **inside** the container. For CLI commands, open a
@@ -166,18 +167,20 @@ publish to a LAN, route through a proxy or share this network with untrusted con
 The application cannot verify Docker's host-side port mapping.
 
 Generate a new random key outside the checkout and the data directory. On macOS or
-Linux, run from your project root in one shell, using the [local image](../README.md#workbench-and-cli-in-docker).
+Linux, run from the folder that holds `s1-data`, in one shell.
 
 ```bash
 mkdir -p s1-data s1-state
 secrets_dir=$(mktemp -d)
 (umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
-image=s1ops-community:0.25.0
+image=ghcr.io/memtomem/s1ops-community:0.25.0
 owner="$(id -u):$(id -g)"
+echo "Password file at $secrets_dir/password"
 ```
 
 Open `http://127.0.0.1:8765/` in a private browser window after starting either server.
-Enter username `s1ops` and the contents of `$secrets_dir/password` in the browser prompt.
+Enter username `s1ops` and the contents of the printed password file in the browser prompt. The server keeps this
+terminal, so read the file from another one.
 Do not put passwords in URLs, shell arguments, environment variables, logs or source control.
 Close the private window and stop the container when finished. Use a fresh key for a new
 session. The server reads the key once at startup. Restart to rotate it.
@@ -188,7 +191,15 @@ The default server, registry and temporary demo have no sharing endpoint.
 
 #### Review a file
 
-Use an existing blind sheet, or create the [sample](CLI.md#review-and-export) first.
+Use an existing blind sheet, or make one from the sample in [Keep a workspace](../README.md#keep-a-workspace):
+
+```bash
+docker run --rm --network none --user "$owner" -v "$PWD/s1-data:/data" "$image" \
+  s1 labelaudit sheet s1-demo/records.jsonl --states s1-demo/states_local.jsonl \
+  --questions s1-demo/questions.json --fit s1-demo/fits.json \
+  -o s1-demo/blind_sheet.md -k s1-demo/blind_key.json --top 6 --controls 6
+```
+
 The path below assumes `s1-data/s1-demo/blind_sheet.md`. Mount a directory containing
 only data approved for review. Keep original state files and the separate answer key
 out of this directory when working with real data.
@@ -201,7 +212,7 @@ docker run --rm --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop AL
   --workspace /data/s1-demo --sheet /data/s1-demo/blind_sheet.md
 ```
 
-Select **Review**. Answers are kept in tab memory in bridge mode. Download the sheet
+Select **Blind Sheet Review**. Answers are kept in tab memory in bridge mode. Download the sheet
 before reloading or closing. The mounted source stays unchanged. Stop with Ctrl+C.
 
 #### Manage projects
@@ -219,7 +230,7 @@ docker run --rm --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop AL
   --bridge-key-file /run/secret --db /state/projects.db
 ```
 
-In **Projects**, register an existing directory such as `/data/s1-demo` with slug
+Under **Add a project**, register an existing directory such as `/data/s1-demo` with slug
 `sample`. Use container paths. Removing a registration leaves the workspace intact.
 Use only trusted workspaces without symbolic links to other mounts. A separate
 [SDK example](SHARING.md) shows how to accumulate data in a new project.
@@ -236,7 +247,7 @@ The demo has no categorical canary, so with `--records s1-demo/records_categoric
 
 The Overview workspace checks panel lists failed checks first, then reports with attention items, then warnings. Retry keeps keyboard focus while the report is checked. If it fails again, Retry stays focused. When the action disappears, focus returns to Check all. The filter bar shows the active view's load result, including which report failed when Slices loads only partially.
 
-Open `http://127.0.0.1:8765`. The sidebar groups the views under four sections: Calibrate & route, Questions & labels, Models over time and Human review. The workbench opens on an **Overview** of the workspace: a status table of the views (Compare and its judge audit on two rows; the Simulator, a what-if, has no status), records, groups (with whether each has a fit), and the nine workspace files it reads, present or missing, with what writes a missing one.
+The sidebar groups the views under four sections: Calibrate & route, Questions & labels, Models over time and Human review. The workbench opens on an **Overview** of the workspace: a status table of the views (Compare and its judge audit on two rows; the Simulator, a what-if, has no status), records, groups (with whether each has a fit), and the nine workspace files it reads, present or missing, with what writes a missing one.
 
 The status table requests nothing until you press *Check* on a row or *Check all*; each row then counts its view's items (groups, findings, questions, checkpoints, the judge audit) once each, at the worst status badge that view shows for it (Attention, Warnings, Other, OK; for a calibration group with a complete fit verdict, the after-fit floor stands in for the raw one), and says when nothing was there to count.
 
@@ -376,7 +387,7 @@ An address of no project, or of one removed since, still opens the page: its hea
 
 When the browser restores the list or a project's page on Back instead of loading it again, it shows what was read before, so press Refresh after `s1 project` changed something. The list also changes the registry, as `s1 project` does: its form adds a project (a slug, an absolute directory, optionally a name), and each row has Rename (the display name only) and Remove, which asks once more and takes out the registration only: the directory stays.
 
-What the server answered is written under the list, in its own words when it refused (`project 'tickets' already exists`), and the list is read again after a change. A script on this computer can send the same requests: `curl -X POST http://127.0.0.1:8765/api/registry/projects -H 'Content-Type: application/json' -d '{"slug": "returns", "workspace_path": "/data/returns"}'`, and `PATCH` (`{"name": ...}`) or `DELETE` on `/api/registry/projects/<id>`.
+What the server answered is written under the list, in its own words when it refused (`project 'tickets' already exists`), and the list is read again after a change. A script on this computer can send the same requests: `curl -X POST http://127.0.0.1:8765/api/registry/projects -H 'Content-Type: application/json' -d '{"slug": "returns", "workspace_path": "/data/returns"}'` for a registry served from a checkout, and `PATCH` (`{"name": ...}`) or `DELETE` on `/api/registry/projects/<id>`. The [authenticated bridge](#manage-projects) also needs the sign-in and the page's own address: in another terminal put `printf 'user = "s1ops:%s"' "$(cat "PASSWORD_FILE")" |` before `curl`, with the printed password file's path for `PASSWORD_FILE`, name a directory that exists under `/data`, and add `-K - -H 'Origin: http://127.0.0.1:8765'`.
 
 A `POST` or `PATCH` body must be `application/json`, exactly, and at most 64 KiB (`DELETE` reads no body); a request other than a GET that names another site (an `Origin` other than the workbench's own address, or a `Sec-Fetch-Site` other than `same-origin`) is refused, so a page of another site, or of another port of this computer, cannot change the registry through the browser.
 

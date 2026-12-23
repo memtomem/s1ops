@@ -42,7 +42,7 @@ t-3,0.64,,130
 변환 스크립트 [from_csv.py](../examples/from_csv.py)를 내려받아 실행합니다.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/main/examples/from_csv.py
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.25.0/examples/from_csv.py
 python from_csv.py predictions.csv s1-data/mine \
   --question "Does the customer ask for a refund?" --model refund-v1
 ```
@@ -120,7 +120,7 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
 | `p must be a number` | `p` 칸이 비었거나 숫자가 아닙니다. | 0과 1 사이 숫자를 넣습니다. |
 | `the row does not have the header's 4 cells` | 그 줄의 칸 수가 첫 줄과 다릅니다. 쉼표가 든 값을 따옴표로 감싸지 않았을 때 흔합니다. | 칸 수를 맞추거나 쉼표가 든 값을 큰따옴표로 감쌉니다. |
 | `model_served must be a model name` | 모델 이름에 공백이나 허용되지 않는 글자가 있습니다. | `refund-v1`처럼 영문자나 숫자로 시작하고 영문자, 숫자와 `._:/@+-`만 씁니다. |
-| `Conflicting decision at batch row N` | 같은 식별자가 다른 값으로 두 번 나왔거나, 이미 넣은 건의 확률이나 정답을 바꾸려 했습니다. | 식별자가 겹치지 않게 합니다. 다시 실행한 예측은 새 식별자로 넣습니다. 이미 넣은 정답을 고치려면 [정답 검토](CLI.md#prepare-a-blind-review)의 `s1 labelaudit`를 씁니다. |
+| `Conflicting decision at batch row N` | N은 열 이름 줄을 뺀 데이터의 순서입니다. 빈 줄이나 여러 줄짜리 값이 없다면 CSV의 N+1번째 줄입니다. 같은 식별자가 다른 값으로 두 번 나왔거나, 이미 넣은 건의 확률이나 정답을 바꾸려 했습니다. | 식별자가 겹치지 않게 합니다. 다시 실행한 예측은 새 식별자로 넣습니다. 이미 넣은 정답을 고치려면 [정답 검토](CLI.md#prepare-a-blind-review)의 `s1 labelaudit`를 씁니다. |
 
 질문 문장을 바꾼 뒤 같은 CSV를 다시 넣으면 오류 없이 **새 질문의 기록으로 한 번 더** 들어갑니다.
 개요의 그룹이 둘로 늘었다면 `--question` 문장이 달라졌는지 확인하세요.

@@ -17,7 +17,7 @@ Langfuse, Arize Phoenix, LangSmith, Braintrust 등 기존 LLMOps 플랫폼은 **
 | 3 | **확률 반올림 동점 클러스터 (Tie-Mass)** | 상용 System 1 API(예: `jev-1.13.0`)가 소수점 2자리 반올림 확률을 반환해 `p=1.00`, `p=0.50`에 수백 건이 묶일 때 분위수(quantile) 분할과 순위 기반 임계값이 깨짐 | **`tie_mass`** 진단기로 최빈 동점 비율을 감지하고, 임계값 선택([`select_threshold`](../src/s1ops/improve/policy.py)) 시 동일 확률 그룹 전체를 원자적으로 수용/거절하도록 강제 |
 | 4 | **In-Sample 보정 누수 (Calibration Leakage)** | Temperature / Isotonic 피팅에 사용한 데이터셋에 그대로 보정을 적용해 평가 지표를 부풀림 | `fits.json`에 피팅에 사용된 모든 `[dataset, item_id]`와 `model_served`를 기록하고, `s1 apply` 시 In-sample 중복은 **Exit 2**, 모델 불일치는 **Exit 3**으로 차단 |
 | 5 | **질문 문구 민감도 (Lyon / Negation Trap)** | 부정문(`"Is it not unsafe?"`), 복합 질문(`"A and B"`), 모호한 선택지 등 System 1에서 확신 오답(Confident Error)을 유발하는 문구를 배포 전에 걸러내지 못함 | **정적 질문 린터 (`JL000`–`JL060`)** 및 **오프라인 프로브 일관성 감사 (`s1 lint probe-audit`)**로 Noul vs Yes/No Choice 쌍둥이 괴리율과 반전 합($\|p + p_{\text{inv}} - 1\|$)을 측정 |
-| 6 | **벤치마크 골드 라벨 노이즈** | 평가셋의 `label`을 100% 참값으로 가정하여, 실제로는 라벨 오류(예: YNAT 인간 합의율 34.8%)인데도 모델 튜닝을 잘못된 방향으로 진행 | 온도 보정된 불일치 점수로 후보를 랭킹하고 **무작위 Control 문항을 섞은 블라인드 검수 시트 (`s1 labelaudit`)**와 **Wilson Conservative Lift**로 실제 라벨 오염률을 정량 추정 |
+| 6 | **벤치마크 골드 라벨 노이즈** | 평가셋의 `label`을 100% 참값으로 가정하여, 실제로는 라벨 오류(예: YNAT 인간 합의율 34.8%)인데도 모델 튜닝을 잘못된 방향으로 진행 | 모델이 라벨에 준 (온도 보정) 확률이 낮은 불일치일수록 높은 점수로 랭킹하고(기본은 라벨별로 번갈아) **무작위 Control 문항을 섞은 블라인드 검수 시트 (`s1 labelaudit`)**와 **Wilson Conservative Lift**로 후보와 무작위 문항의 라벨 불일치율을 비교 |
 | 7 | **원문 텍스트 유출 위험 (Privacy)** | 기본적으로 입력 프롬프트/문서 원문(`state`)을 관제 서버에 전송·저장 | **`safe-v1` Zero-State 기본값**: 레코드, 예산 원장, Langfuse/Phoenix 익스포터 어디에도 원문 `state`를 기록하지 않으며 `state_sha256`과 확률·메타데이터만 취급 |
 
 ### 1.2 상호운용 전략: "대체"가 아닌 "컴파일러 + 브리지"

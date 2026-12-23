@@ -22,7 +22,7 @@ A missing input path is an error everywhere, including `s1 ledger status`, excep
 
 ### Zero-State Privacy (`safe-v1`)
 
-Record files, the ledgers `s1 probe` writes, probe outputs, and Langfuse/Phoenix exports never store raw item `state` text (in the SDK, `build_langfuse_events` takes `annotation_candidates` holding only a `labelaudit` flag's fields, `dataset`, `item_id`, `question_id`, `label`, `predicted` and `score`, each a scalar, and refuses any other key, `state` included, with a `ValueError` that names the key, never a value).
+Record files, the ledgers `s1 probe` writes, probe outputs, and Langfuse/Phoenix exports never store raw item `state` text (in the SDK, `build_langfuse_events` takes `annotation_candidates` holding only a `labelaudit` flag's fields, `dataset`, `item_id`, `question_id`, `label`, `predicted`, `score` and `score_rule`, each a scalar, and refuses any other key, `state` included, with a `ValueError` that names the key, never a value).
 
 A record's `state_sha256`, which both exporters copy out, is refused when it is read unless it is absent, `null`, or the 64 lowercase hex characters of a SHA-256 digest, so a records file cannot carry text to an export under that name; the error says the value's type and length and does not show it.
 
@@ -181,6 +181,15 @@ A policy tuned with `--use-calib` needs `--fit`, as `s1 policy check` does: anot
 The key and the report hold ids and answers, never `state`; the sheet holds the state text of the sampled items. The states file must hold every accepted decision, not only the drawn ones: otherwise drawing again until all have a state would sample only those that do. A state that does not match its record's `state_sha256` is refused, so the reviewer judges what System 1 saw; a record without the hash is not checked. A score sheet made with `--questions` offers every level of the question, also one no record holds. The sheet and the key are written as new files that only you can read; a path that exists is refused (exit `1`), so an earlier key is never replaced. Two sheets of one question cannot be told apart, so keep each with its own key. A reviewed sample is of accepted decisions only, so do not fit or tune on it as if it were all traffic.
 
 In the SDK: `sample_accepted(records, policy, text_of, size, fit=...)` returns an `AcceptedSample` (`form`, `key`), and `estimate_accepted(form, key)` the report.
+
+### Label Ranking (`s1 labelaudit`)
+
+`rank`, `sheet` and the workbench score each answered, labeled record: 0 when the model's answer is the label, else `1 - p(label)`, from calibrated probabilities with `--fit` and raw ones without. Equal scores are ordered by `item_id`.
+
+- **Order.** By default the given labels take turns, in string order, each giving its highest-scored record left. A label whose disagreements have run out still takes its turn, with a record scored 0 where the model agrees. `--no-balance` orders by score alone, so every score above 0 comes first.
+- **Which to use.** Neither is better everywhere. With 5 % of the labels changed at random and raw probabilities, precision among as many candidates as there were changed labels was, for turns and `--no-balance`: 45 % and 77 % on a 77-label question, 57 % and 48 % on a 7-label one. When the changed labels were ones the model confuses, both were lower and the gap on 77 labels was smaller (33 % and 50 %). On 18 yes/no files `--no-balance` changed the average precision by between +8 and -19 points.
+- **What it was measured on.** Two Korean text classification sets and two address-matching sets, with simulated label errors. The one set of human-reviewed labels at hand (60 items) was too small to say how well the score finds real errors. A sheet's control arm shows how much more often the reviewer disagrees with the flagged labels than with a random sample of the other items, which is not a count of label errors.
+- **`score_rule`.** Every flag s1ops makes (`rank` rows, the web's, a sheet's key items) names the rule, `self-confidence/1`; a sheet's key also records `balance`. A score without one is from 0.25.0 or earlier: `p(answer) - p(label)`, never below 0. Do not compare scores of two rules. `build_langfuse_events` takes candidates with or without it: pass flags saved by an earlier version as the mappings they are, since `Flag(...)` would mark them with today's rule. s1ops 0.25.0 and earlier refuse a candidate that has it.
 
 ### Policy Fingerprint (`policy_sha256`)
 

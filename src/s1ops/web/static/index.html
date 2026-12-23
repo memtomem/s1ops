@@ -5095,7 +5095,8 @@
           {key: "question_id", name: uiText("Question ID", "질문 ID"), kind: "text"},
           {key: "label", name: uiText("Given label", "주어진 정답"), kind: "text"},
           {key: "predicted", name: uiText("Model answer", "모델 응답"), kind: "text"},
-          {key: "score", name: uiText("Margin", "확률 차이"), kind: "num", digits: 4},
+          {key: "score", name: uiText("Score", "점수"), kind: "num", digits: 4},
+          {key: "score_rule", name: "score_rule", kind: "text", exportOnly: true},
         ]},
         rows: labels && Array.isArray(labels.top_flags) ? labels.top_flags : [],
       };
@@ -5186,9 +5187,9 @@
       }
       const t = flagsTable(l);
       const sk = l.skipped || {};
-      let from = uiText("Margins from {0} probabilities.", "{0} 확률로 계산한 차이입니다.", esc(l.distribution));
-      if (l.distribution === "calibrated") from = uiText("Margins from calibrated probabilities (the fit file's fits).", "보정한 확률을 사용합니다.");
-      if (l.distribution === "raw") from = uiText("Margins from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
+      let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(l.distribution));
+      if (l.distribution === "calibrated") from = uiText("Scores from calibrated probabilities (the fit file's fits).", "보정한 확률을 사용합니다.");
+      if (l.distribution === "raw") from = uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
       const topk = typeof d.topk === "number" ? "top_k " + d.topk : uiText("the server's default top_k", "서버 기본 top_k");
       const left = d.grouped
         ? uiText("Left out: {0} unlabeled. Records without a response have no served model, so they belong to no group and are not counted here.", "정답 없는 {0}건을 제외했습니다. 응답이 없으면 모델과 그룹이 없어 집계하지 않습니다.", fmtNum(sk.unlabeled, 0))
@@ -5199,7 +5200,7 @@
           <div class="sub">${uiText("{0} Showing {1} of {2} labeled, answered records ({3}). {4}", "{0} 정답이 있는 응답 {2}건 중 {1}건 표시 ({3}). {4}", from, t.rows.length, fmtNum(l.n_total_candidates, 0), topk, left)}</div>
           <div class="panel-block scroll-table">
             ${tableHtml(t.spec, t.rows, tstate)}
-            <div class="calib-note">${uiText("Order: the given labels take turns, each label's records by margin, highest first, so rank is not margin order. Margin = p(model's answer) − p(given label) under those probabilities, never below 0, and 0 when the answer is the label.", "정답별로 번갈아 표시하고 각 정답 안에서는 확률 차이가 큰 순으로 정렬합니다. 모델 응답 확률에서 정답 확률을 뺀 값이며 음수는 0으로 처리합니다.")}</div>
+            <div class="calib-note">${uiText("Order: the given labels take turns, each label's records by score, highest first, so rank is not score order. Score = 1 − p(given label) under those probabilities, and 0 when the model's answer is the label.", "정답별로 번갈아 표시하고 각 정답 안에서는 점수가 큰 순으로 정렬합니다. 점수는 1에서 주어진 정답의 확률을 뺀 값이며, 모델 응답이 정답과 같으면 0입니다.")}</div>
           </div>
         </div>`;
     }

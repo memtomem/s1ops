@@ -1131,7 +1131,7 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
     fits = load_fits(args.fit) if getattr(args, "fit", None) else None
     if args.la_cmd == "rank":
         try:
-            flags, skipped = rank_with_skips([r.raw for r in records], temperature=fits)
+            flags, skipped = rank_with_skips([r.raw for r in records], temperature=fits, balance=args.balance)
         except LabelAuditInputError as e:
             if os.environ.get("S1_DEBUG"):
                 raise
@@ -1172,6 +1172,7 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
             question=question,
             fit=fits,
             seed=args.seed,
+            balance=args.balance,
         )
     except LabelAuditInputError as e:
         if os.environ.get("S1_DEBUG"):
@@ -2376,10 +2377,11 @@ def build_parser() -> argparse.ArgumentParser:
     # labelaudit
     p_la = sub.add_parser("labelaudit", help="Out-of-fold label disagreement & blind review sheets", **_FMT)
     sub_la = p_la.add_subparsers(dest="la_cmd", required=True)
-    p_lar = sub_la.add_parser("rank", help="Rank candidate label errors by calibrated disagreement", **_FMT)
+    p_lar = sub_la.add_parser("rank", help="Rank candidate label errors: the less likely the model finds the given label, the higher, the labels taking turns", **_FMT)
     p_lar.add_argument("records", help=_H_RECORDS)
     p_lar.add_argument("--fit", default=None, help=f"{_H_FIT_IN}; each record is ranked on its own group's calibrated distribution (temperature, platt or isotonic), and a record whose group has no fit is refused")
     p_lar.add_argument("--top", type=int, default=20, help="candidates to print")
+    p_lar.add_argument("--no-balance", dest="balance", action="store_false", help="rank by score alone instead of letting the given labels take turns; use it when a question has many labels")
     p_lar.add_argument("--question", default=None, help=_H_QUESTION)
     p_lar.add_argument("--model", default=None, help=_H_MODEL)
     p_las = sub_la.add_parser("sheet", help="Generate blinded markdown review sheet + secret key", **_FMT)
@@ -2389,7 +2391,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_las.add_argument("-o", "--output", required=True, help="markdown review sheet to write")
     p_las.add_argument("-k", "--key", required=True, help="secret answer key JSON to write; keep it away from reviewers")
     p_las.add_argument("--top", type=int, default=10, help="flagged candidates on the sheet")
-    p_las.add_argument("--controls", type=int, default=5, help="random control items mixed in to measure baseline disagreement")
+    p_las.add_argument("--controls", type=int, default=5, help="control items drawn at random from the items not flagged, to measure how often the reviewer disagrees with those labels")
+    p_las.add_argument("--no-balance", dest="balance", action="store_false", help="rank by score alone instead of letting the given labels take turns; use it when a question has many labels")
     p_las.add_argument("--options", default=None, help="comma-separated answer options shown to reviewers, in this order (default: the question's classes, `True,False` for noul); they must be exactly those classes")
     p_las.add_argument("--question", default=None, help=f"{_H_QUESTION}; required when the records hold more than one question, since a sheet asks one")
     p_las.add_argument("--model", default=None, help=_H_MODEL)

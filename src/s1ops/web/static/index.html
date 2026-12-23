@@ -1955,15 +1955,15 @@
     }
 
     // A p- or q-value to four places as plain text; under 0.0001 as "< 0.0001", never as an exact
-    // zero; "N/A" for anything that is not a number.
-    function pText(p) {
+    // zero; "N/A" for anything that is not a number. `digits` asks for more places than four.
+    function pText(p, digits) {
       if (typeof p !== "number" || !Number.isFinite(p)) return uiText("N/A", "해당 없음");
-      return p < 0.0001 ? "< 0.0001" : p.toFixed(4);
+      return p < 0.0001 ? "< 0.0001" : p.toFixed(digits || 4);
     }
 
     // The same, for markup.
-    function fmtP(p) {
-      return esc(pText(p));
+    function fmtP(p, digits) {
+      return esc(pText(p, digits));
     }
 
     // A rate in [0, 1] as a percentage; null (no policy for the group) as "N/A".
@@ -2805,7 +2805,7 @@
         return uiText(v, v.split(", ").map(k => c.labels[k]).join(", "));
       const digits = c.digitsKey ? r[c.digitsKey] : c.digits;
       if (c.kind === "num") return fmtNum(v, digits);
-      if (c.kind === "p") return pText(v);
+      if (c.kind === "p") return pText(v, digits);
       if (c.kind === "range") return Array.isArray(v) ? "[" + fmtNum(v[0], digits) + ", " + fmtNum(v[1], digits) + "]" : uiText("N/A", "해당 없음");
       return v === null || v === undefined ? "" : String(v);
     }
@@ -5648,12 +5648,20 @@
         fmtNum(t.alpha_warn, 2) + uiText(", CRITICAL PSI ≥ 0.25 and p < ", ", 심각 기준 PSI ≥ 0.25 및 p < ") + fmtNum(t.alpha_critical, 2) + ".";
     }
 
+    // The report's KS rule as plain text; nothing for a report without one (s1ops 0.25.0 or earlier).
+    function ksTestText(t) {
+      if (!t) return "";
+      if (!t.alerts) return uiText(" The KS test is shown and does not alert.", " KS 검정은 표시만 하고 경보를 내지 않습니다.");
+      return uiText(" Where PSI does not alert, a KS D ≥ {0} with p < {1} is a WARN.", " PSI 경보가 없어도 KS D ≥ {0} 및 p < {1}이면 경고합니다.", fmtNum(t.min_statistic, 2), fmtNum(t.alpha, 2));
+    }
+
     // Every question of the report, most severe first (then the report's order, by question id).
     function driftQuestionsTable(d) {
       const rows = (d.questions || []).map((q, i) => ({
         i, severity: driftSeverity(q.status), status: q.status, question_id: q.question_id, primitive: q.primitive,
         n_ref: q.n_ref, n_cur: q.n_cur, n_ref_answered: q.n_ref_answered, n_cur_answered: q.n_cur_answered,
         psi: q.psi, psi_p_value: q.psi_p_value, js_divergence: q.js_divergence,
+        ks_statistic: q.ks_statistic === undefined ? null : q.ks_statistic, ks_p_value: q.ks_p_value === undefined ? null : q.ks_p_value,
         failure_rate_ref: q.failure_rate_ref, failure_rate_cur: q.failure_rate_cur,
         escalation_rate_ref: q.escalation_rate_ref, escalation_rate_cur: q.escalation_rate_cur,
         p50_ref: sideStat(q, "ref", q.quantiles_ref && q.quantiles_ref.p50),
@@ -5674,7 +5682,10 @@
           {key: "n_ref_answered", name: uiText("Answered ref", "기준 응답"), kind: "num", digits: 0},
           {key: "n_cur_answered", name: uiText("Answered cur", "현재 응답"), kind: "num", digits: 0},
           {key: "psi", name: "PSI", kind: "num", digits: 4},
-          {key: "psi_p_value", name: "p", kind: "num", digits: 3},
+          {key: "psi_p_value", name: "PSI p", kind: "num", digits: 3},
+          // Six places, as D is reported and compared: at four, 0.049988 would read as the limit it is under.
+          {key: "ks_statistic", name: "KS D", kind: "num", digits: 6},
+          {key: "ks_p_value", name: "KS p", kind: "p", digits: 6},
           {key: "js_divergence", name: "JSD", kind: "num", digits: 4},
           {key: "failure_rate_ref", name: uiText("Failure ref", "기준 실패"), kind: "num", digits: 3},
           {key: "failure_rate_cur", name: uiText("Failure cur", "현재 실패"), kind: "num", digits: 3},
@@ -6056,11 +6067,12 @@
       const summary = `<div class="sub" style="margin:0 0 12px">${uiText("Every question in the report: {0} OK · {1} WARN · {2} CRITICAL.", "전체 질문 · 정상 {0} · 경고 {1} · 심각 {2}", Number(sm.ok), Number(sm.warn), Number(sm.critical))}</div>`;
       const picker = questionPickerHtml("drift-question", all, dq, uiText("All drift questions", "모든 드리프트 질문"));
       const qt = driftQuestionsTable(d);
-      const overview = `<div class="card">${tableHtml(qt.spec, qt.rows, tstate)}<div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(psiTestText(d.psi_test)))}</div></div>`;
+      const overview = `<div class="card">${tableHtml(qt.spec, qt.rows, tstate)}<div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(psiTestText(d.psi_test) + ksTestText(d.ks_test)))}</div></div>`;
       if (dq && !qs.length) return picker + summary + overview + questionMissingHtml(dq, uiText("drift report", "드리프트 보고서"));
       return picker + summary + overview + qs.map((q, index) => {
         const badgeCls = driftStatusClass(q.status);
-        const alertsHtml = (q.alerts || []).map(a => `<div style="margin:4px 0;"><span class="badge ${badgeCls}">${esc(q.status)}</span> ${esc(a)}</div>`).join('')
+        // No badge per alert: the status is the question's worst, which one alert alone may not be.
+        const alertsHtml = (q.alerts || []).map(a => `<div style="margin:4px 0;">${esc(a)}</div>`).join('')
           + (q.notes || []).map(n => `<div class="sub" style="margin:4px 0;">${esc(n)}</div>`).join('');
         const psiP = (q.psi_p_value === null || q.psi_p_value === undefined) ? uiText("N/A", "해당 없음") : q.psi_p_value.toFixed(3);
         const h = hist === undefined || hist === null ? undefined : driftHistFor(hist, q.question_id);
@@ -6083,6 +6095,7 @@
                 <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(d.distribution || 'unknown'))}</div>
                 <div class="kpi">PSI = ${q.psi.toFixed(4)}</div>
                 <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, q.js_divergence.toFixed(4))}</span>
+                <div class="sub">KS D = ${fmtNum(q.ks_statistic, 6)} · p = ${fmtP(q.ks_p_value, 6)}</div>
               </div>
               <div>
                 <div class="sub">${uiText("Served Model Lineage (Ref → Cur)", "응답 모델 변경 (기준 → 현재)")}</div>

@@ -67,7 +67,7 @@ from s1ops.improve.trainrun import TrainRunError, load_trainrun, runs_by_checkpo
 from s1ops.improve.trainset import load_manifest_hashed
 from s1ops.lint.lint import ProbeInputError, audit_probe, lint_path
 from s1ops.lint.rules import RULES
-from s1ops.monitor.drift import DriftInputError, audit_drift, psi_test_info, score_histograms
+from s1ops.monitor.drift import DriftInputError, audit_drift, score_histograms
 from s1ops.runtime.routing import RoutingInputError
 from s1ops.web.page import page_response
 from s1ops.web.security import SecurityHeaders
@@ -1009,13 +1009,7 @@ def create_app(
 
     def _drift_report(inputs: tuple[list[Record], list[Record], Any, Path] | None) -> dict[str, Any]:
         if inputs is None:
-            return {
-                "schema": "s1-drift-report/1",
-                "distribution": "raw",
-                "psi_test": psi_test_info(),
-                "summary": {"n_questions": 0, "ok": 0, "warn": 0, "critical": 0},
-                "questions": [],
-            }
+            return audit_drift([], [])
         refs, curs, policies, canary_file = inputs
         try:
             return audit_drift(refs, curs, policies=policies)

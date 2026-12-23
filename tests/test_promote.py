@@ -307,3 +307,24 @@ def test_a_second_run_into_the_directory_replaces_the_first(ws: dict, tmp_path: 
     second = _json_out(capsys)
     assert first["compare"] == second["compare"] and first["policy"] != second["policy"]
     assert json.loads((out / "promotion.json").read_text()) == second
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_a_promotion_with_tiny_drift_sides_is_strict_json_and_reads_back(ws: dict, tmp_path: Path, capsys, n: int) -> None:
+    """One answer of the current model, or two tied ones: the KS numbers are finite, never NaN."""
+    from s1ops.improve.promotion import load_promotion
+
+    rows = _rows(ws["current"])[:n]
+    for r in rows:
+        r["p"] = 0.4
+    ws["current"] = _write(tmp_path / "current_few.jsonl", rows)
+    out = tmp_path / "promotion"
+    assert _promote(ws, out) == 0
+    capsys.readouterr()
+
+    def refuse(token: str):
+        raise AssertionError(token)
+
+    (q,) = json.loads((out / "promotion.json").read_text(), parse_constant=refuse)["drift"]["questions"]
+    assert 0 < q["ks_statistic"] <= 1 and 0 < q["ks_p_value"] <= 1 and q["status"] == "CRITICAL"
+    load_promotion(out / "promotion.json")

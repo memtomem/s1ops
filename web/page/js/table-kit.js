@@ -70,7 +70,7 @@
         return uiText(v, v.split(", ").map(k => c.labels[k]).join(", "));
       const digits = c.digitsKey ? r[c.digitsKey] : c.digits;
       if (c.kind === "num") return fmtNum(v, digits);
-      if (c.kind === "p") return pText(v);
+      if (c.kind === "p") return pText(v, digits);
       if (c.kind === "range") return Array.isArray(v) ? "[" + fmtNum(v[0], digits) + ", " + fmtNum(v[1], digits) + "]" : uiText("N/A", "해당 없음");
       return v === null || v === undefined ? "" : String(v);
     }

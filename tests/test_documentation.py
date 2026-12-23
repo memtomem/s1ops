@@ -135,23 +135,35 @@ def _blocks(name, language):
     return re.findall(rf"^```{language}\n(.*?)^```", source, re.M | re.S)
 
 
+# The wheel has none of these, so an SDK example must run while they cannot be imported.
+PIP_ONLY = "import sys\nfor name in ('s1ops.cli', 's1ops.demo', 's1ops.registry', 's1ops.web', 'fastapi', 'starlette', 'uvicorn', 'httpx', 'pytest'):\n    sys.modules[name] = None\n"
+
+
 def _run(args, cwd):
     import subprocess
     import sys
 
+    if args[0] == "-c":
+        args = ["-c", PIP_ONLY + args[1]]
     env = {"PYTHONPATH": str(ROOT / "src"), "PATH": ""}
     return subprocess.run([sys.executable, *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
 
 
 @pytest.mark.parametrize("guide, answers", [("YOUR_DATA.md", "yes review no"), ("YOUR_DATA_KO.md", "예 검토 아니오")])
-def test_the_data_guides_run_as_written(tmp_path, guide, answers):
+def test_the_data_guides_run_as_written(tmp_path, monkeypatch, guide, answers):
+    import json
+    import shlex
+
+    from fastapi.testclient import TestClient
+
     from s1ops.cli import main
+    from s1ops.web.app import create_app
 
     (tmp_path / "predictions.csv").write_text(_blocks(guide, "csv")[0], encoding="utf-8")
-    question = "Does the customer ask for a refund?"
     command = next(b for b in _blocks(guide, "bash") if "from_csv.py predictions.csv" in b)
-    assert f'--question "{question}" --model refund-v1' in command and "s1-data/mine" in command
-    importer = [str(ROOT / "examples/from_csv.py"), "predictions.csv", "s1-data/mine", "--question", question, "--model", "refund-v1"]
+    python, script, *arguments = shlex.split(command.split("\n", 1)[1].replace("\\\n", ""))  # the first line downloads the script
+    assert (python, script) == ("python", "from_csv.py")
+    importer = [str(ROOT / "examples" / script), *arguments]
     assert "inserted=3" in _run(importer, tmp_path)
     (tmp_path / "predictions.csv").write_text(_blocks(guide, "csv")[0].replace("0.64,,", "0.64,yes,"), encoding="utf-8")
     assert "labels_filled=1" in _run(importer, tmp_path)
@@ -159,10 +171,15 @@ def test_the_data_guides_run_as_written(tmp_path, guide, answers):
     log, gate = _blocks(guide, "python")
     (tmp_path / "calls.jsonl").write_text('{"request_id": "r-17", "answer": "no", "confidence": 0.92}\n', encoding="utf-8")
     assert "inserted=1" in _run(["-c", log], tmp_path)
-    policy = re.search(r'from_files\("([^"]+)"\)', gate).group(1)
-    question_id = policy.split("policy.")[1].split(".")[0]
-    assert main(["policy", "tune", str(tmp_path / "s1-data/mine/records.jsonl"), f"--question={question_id}", "--model=refund-v1",
-                 "--band", "0.2", "0.8", "-o", str(tmp_path / policy)]) == 0
+    rows = [json.loads(line) for line in (tmp_path / "s1-data/mine/records.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert next(row for row in rows if row["item_id"] == "r-17")["p"] == pytest.approx(0.08)
+
+    # The policy is written by the command the simulator offers, under the name that command gives it.
+    client = TestClient(create_app(workspace_dir=tmp_path / "s1-data/mine"))
+    shown = client.get("/api/simulate-policy", params={"tau_low": 0.2, "tau_high": 0.8}).json()["display"]["tune_command"]
+    words = shlex.split(shown)
+    monkeypatch.chdir(words[1])
+    assert words[:1] + words[2:4] == ["cd", "&&", "s1"] and main(words[4:]) == 0
     assert _run(["-c", gate], tmp_path).strip() == answers
 
 
@@ -176,12 +193,13 @@ def test_the_python_guide_calibrates_with_pip_alone(tmp_path):
 
 
 def test_the_reference_lists_every_exported_exception():
+    """An inventory: each exported name once, with its base class. It does not check who raises it."""
     import s1ops
 
     section = (ROOT / "docs/REFERENCE.md").read_text(encoding="utf-8").split("### Exceptions\n", 1)[1]
     exported = {n: getattr(s1ops, n) for n in s1ops.__all__ if isinstance(getattr(s1ops, n), type) and issubclass(getattr(s1ops, n), Exception)}
     listed = {}
-    for names, base in re.findall(r"^\| (`.*?`) \| `(\w+)` \|", section, re.M):
+    for names, base in re.findall(r"^\| (`[^|]*) \| `(\w+)` \|", section, re.M):
         listed.update({name: base for name in re.findall(r"`(\w+)`", names)})
     assert set(listed) == set(exported)
     assert all(issubclass(exported[name], {"ValueError": ValueError, "RuntimeError": RuntimeError}[base]) for name, base in listed.items())

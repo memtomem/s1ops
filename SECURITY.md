@@ -39,7 +39,7 @@ Who can read what depends on how it was started:
 
 | Mode | Sign-in | Answers | Can write |
 | --- | --- | --- | --- |
-| `s1 web`, `s1 web --demo` | none | requests addressed to `127.0.0.1` or `localhost` | nothing |
+| `s1 web`, `s1 web --demo` | none | after 0.25.0, requests addressed to `127.0.0.1` or `localhost`; up to 0.25.0, any request that reaches the port | nothing |
 | `s1 web --db` | none | the same, from a loopback client only | the project registry |
 | `--bridge-key-file` | the bridge password | requests addressed to `127.0.0.1` or `localhost` that carry it | what the served app can: the registry with `--db`, and approved reports with `--sharing-config` |
 | `--monitor` (needs the bridge) | the bridge password | the same | imports into the decision store |
@@ -63,11 +63,13 @@ Who can read what depends on how it was started:
 
 Explicit report delivery uses HTTPS. Plain HTTP is limited to 127.0.0.1 for local tests.
 
-The SDK, the CLI and the Workbench send nothing on their own: no telemetry and no update check. Two
-features contact another computer, and only when you run them.
+By default the SDK, the CLI and the Workbench send nothing: no telemetry and no update check. Two
+features contact another computer.
 
-- **Sharing** contacts the recipient you configured: `s1 share`, `Sharing` in the SDK, or an approved
-  schedule of a Workbench started with `--sharing-config`.
+- **Sharing**, once you configure a recipient. A preview is local. Sending, checking status, revoking,
+  and in the Workbench reviewing the recipient's policy or your history, each contact the recipient when
+  you ask for it. A schedule you approved in a Workbench started with `--sharing-config` then sends
+  without asking again, after a restart too, until it expires or you revoke it.
 - **A live probe**: `s1 probe` (`--backend systemone` / `openai`), or `run_batch` with a live backend, sends each
   item's state through that backend's SDK to the endpoint configured by `--base-url`, else `TYPESAFE_BASE_URL` /
   `OPENAI_BASE_URL`, else the SDK's own hosted default. The SDK's HTTP client may follow a redirect

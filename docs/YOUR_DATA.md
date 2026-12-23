@@ -103,11 +103,11 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
 
 Open `http://127.0.0.1:8775/`.
 
-**Check:** the Overview's prediction quality shows the number you imported, and counts those without an
-answer as awaiting labels.
+**Check:** the Overview's **Decision quality** card shows the number you imported, and counts those
+without a known label as **awaiting labels**.
 
-Calibration needs a few hundred records with known answers before its verdict means much. With fewer, it
-shows a `WARN` about the sample size.
+Calibration needs a few hundred records with known answers before its verdict means much. Under 100 in a
+group, it shows a `WARN` about the sample size.
 
 ## Common errors
 
@@ -119,7 +119,7 @@ shows a `WARN` about the sample size.
 | `p must be a number` | The `p` cell is empty or not a number. | Put in a number from 0 to 1. |
 | `the row does not have the header's 4 cells` | The row has more or fewer cells than the first line, often from a comma in an unquoted value. | Quote the value, or fix the number of cells. |
 | `model_served must be a model name` | The model's name has a space or another character that is not allowed. | Use a name like `refund-v1`. |
-| `Conflicting decision at batch row N` | Row N of the data, not counting the header, repeats an identifier with other values, or changes the probability or answer of a record already imported. | Give each prediction its own identifier, and a repeated run new ones. To correct an answer already imported, use [the label review](CLI.md#prepare-a-blind-review). |
+| `Conflicting decision at batch row N` | Row N of the data, not counting the header, repeats an identifier with other values, or changes the probability or answer of a record already imported. | Give each prediction its own identifier, and a repeated run new ones. To correct an answer already imported, import the corrected CSV into a new folder. |
 
 Importing the same CSV with another `--question` wording raises no error: every row is added again
 under **a new question**. If the Overview shows two groups, compare the wordings.

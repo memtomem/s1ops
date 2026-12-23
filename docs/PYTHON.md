@@ -11,7 +11,7 @@
 | --- | --- |
 | Write records, audit and calibrate them, compare models, check drift | yes: [start with your own records](#bring-your-own-records) |
 | Route live answers with a compiled policy | yes: [`DecisionGate`](#evaluate-a-policy) |
-| Compile a policy file (`policy.json`) | no: `s1 policy tune` in the image. `select_threshold` and `certify_threshold` return a threshold, not a policy file |
+| Tune a policy on your records and write `policy.json` | not in one step: `s1 policy tune` does it in the image. With pip, `select_threshold` or `certify_threshold` finds a threshold, if one meets the budget, and you build a `PolicyEntry` from it and write it with `save_policies` |
 | Ask a live model | yes, with an extra: `s1ops[typesafe]` for `HttpSystemOneBackend`, `s1ops[openai]` for `OpenAIDecisionsBackend` |
 | Send an export to Langfuse yourself | yes: `s1ops[langfuse]` installs their client; s1ops itself only writes the file |
 
@@ -113,13 +113,14 @@ application does with these; sending the item to review is the safe default.
 
 | Raised | When |
 | --- | --- |
-| `ModelServedMismatchError` | the policies for this question are for another `model_served` |
+| `ModelServedMismatchError` | the policies for this question and primitive are for another `model_served` |
 | `KeyError` | no policy for this question. Changing the wording or the option order makes it another question |
-| `PolicyIntegrityError` | the policy is not the one named by `expected_policy_sha256`, or the fits file holds another fit than the policy was tuned through |
+| `PolicyIntegrityError` | the policy is not the one named by `expected_policy_sha256`, or the policy records the fit it was tuned through (`fit_sha256`) and the fits file holds another. A policy with `fit_sha256: null` takes any fit |
 | `ValueError` | a probability outside 0 to 1, a distribution that does not sum to 1 ± 0.02, options that differ from the fit's, a policy for another primitive, or a calibrated policy without its fits file |
 
 `load_policies` and `load_fits`, and so `DecisionGate.from_files`, raise a `ValueError` naming the file
-for a malformed one (`PolicyFingerprintError` for a policy edited after it was compiled).
+for a malformed one. `PolicyFingerprintError` means a policy's routing fields no longer match the
+`policy_sha256` stored with them; a policy without one, or an edit to another field, is not detected.
 
 ## Certify a threshold
 

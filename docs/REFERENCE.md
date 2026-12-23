@@ -235,15 +235,15 @@ The ledger uses exclusive `flock` on `<journal>.lock`, rejects hard-linked ledge
 available. Shell scripts calling `s1` or `s1ops` must run in the [Community container](CLI.md)
 or use the source checkout's launcher. Mount data explicitly and use container paths.
 
-s1ops is beta (`0.x`). The [CLI walkthrough](CLI.md), the Python SDK and `DecisionGate`, and the formats of records, `fits.json` and `policy.json` change with a note: a change that breaks compatibility, or a file an older reader refuses, is named in the [changelog](../CHANGELOG.md) under the version that makes it. GitHub Releases carry the same notes.
+s1ops is beta (`0.x`). The surfaces in this table change with a note: a change that breaks compatibility, or a file an older reader refuses, is named in the [changelog](../CHANGELOG.md) under the version that makes it. GitHub Releases carry the same notes.
 
-| Surface | Rule |
+| Surface | What is covered |
 | --- | --- |
-| Record files (`s1-record/1`, `jev-record/1`), `fits.json`, `policy.json` | change with a note |
-| Python SDK: every name `import s1ops` exports, `DecisionStore`, `sync_records` and `s1ops.bridges.sharing` included, but those listed as beta below | change with a note |
-| CLI commands, their options and [exit codes](#cli-exit-codes), `s1 store` and `s1 share` included, but those listed as beta below | change with a note |
-| `s1 export langfuse` and `s1 export phoenix` files | change with a note. When the same record would be routed differently, `routing_rule` changes too |
-| The monitor's database (`decisions.sqlite3`) | private to `DecisionStore`: use the SDK, the monitor's exports or `s1 store`, not SQL |
+| File formats | records (`s1-record/1`, `jev-record/1`), `fits.json`, `policy.json`, and the files `s1 export` writes. When the same record would be routed differently, an export's `routing_rule` changes too |
+| Python SDK | every name `s1ops` exports, `DecisionGate`, `DecisionStore` and `sync_records` included, and `Sharing` and `Quality` in `s1ops.bridges.sharing` |
+| CLI | the commands, their options and [exit codes](#cli-exit-codes), `s1 store` and `s1 share` included |
+
+What is listed as beta below is not covered, whichever row it belongs to. Open the monitor's database (`decisions.sqlite3`) only through `DecisionStore` or `s1 store`: its tables are not a format.
 
 These are **beta**: their commands, output and files can still change without such a note.
 
@@ -258,18 +258,20 @@ These are **beta**: their commands, output and files can still change without su
 
 ### Exceptions
 
-Every exception below is exported by `s1ops`. Those that are a `ValueError` mean the input is wrong; catch `ValueError` to cover them all.
+`s1ops` exports every exception below. Those marked * only after 0.25.0: up to it, import them from the module given. Most are a `ValueError`, so catching that covers a file, a record or an argument the SDK refuses.
 
 | Exception | Is a | Raised by |
 | --- | --- | --- |
-| `RecordError`, `RecordBuildError` | `ValueError` | `read_records`, `parse_record`, `select` / `build_record` |
-| `FitError`, `FitApplyError` | `ValueError` | `load_fits`, `fit_group` / `apply_fits` |
+| `RecordError`, `RecordBuildError`* (`s1ops.contracts.records`) | `ValueError` | `read_records`, `parse_record`, `select` / `build_record` |
+| `FitError`, `FitApplyError` | `ValueError` | `load_fits`, `fit_group` (also when a fit does not converge) / `apply_fits` |
 | `PolicyFingerprintError` | `ValueError` | `load_policies` |
-| `CompareInputError`, `DriftInputError` | `ValueError` | `compare_records` / `audit_drift` |
-| `RoutingInputError` | `ValueError` | `audit_drift` and both exporters, for a record a policy cannot route |
+| `CompareInputError`* (`s1ops.eval.compare`), `DriftInputError`* (`s1ops.monitor.drift`) | `ValueError` | `compare_records` / `audit_drift` |
+| `RoutingInputError`* (`s1ops.runtime.routing`) | `ValueError` | `audit_drift` and both exporters, for a record a policy cannot route |
 | `HeldOutItemError`, `SampleKeyError` | `ValueError` | `check_policies` / `estimate_accepted` |
-| `ManifestError`, `TrainRunError`, `TrainedItemError`, `TrainingDataError` | `ValueError` | the training manifest and run record functions |
-| `LedgerCorrupt` | `ValueError` | opening a `Ledger` |
+| `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions |
+| `TrainedItemError` | `ValueError` | `compare_records` with a manifest, for an item the checkpoint trained on |
+| `TrainingDataError` | `ValueError` | `build_trainrun`, for a data item the manifest does not list |
+| `LedgerCorrupt`* (`s1ops.ledger.journal`) | `ValueError` | opening a `Ledger` |
 | `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises) |
-| `BudgetExceeded`, `LedgerUnusable` | `RuntimeError` | `Ledger`, `run_batch` |
-| `BackendError` | `RuntimeError` | a `Backend`; `run_batch` records it as a failed call |
+| `BudgetExceeded`*, `LedgerUnusable`* (`s1ops.ledger.journal`) | `RuntimeError` | `Ledger`, `run_batch` |
+| `BackendError` | `RuntimeError` | a `Backend`. `run_batch` retries what can be retried and records a failure that remains as a failed call |

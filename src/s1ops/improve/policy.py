@@ -9,6 +9,9 @@ Supports two complementary policy modes:
 3. False-Pass Cap (`select_false_pass_cutoff`, `FalsePassCut`):
    For a `noul` consumer that acts only on FALSE: the smallest cutoff at which at most a given share of
    label-false items reach `p >= cutoff`, written as a band with `lo == hi`.
+4. Certified Threshold (`certify_threshold`, `CertifiedThreshold`):
+   The lowest threshold whose true accepted error is shown to be within the budget at a stated
+   confidence, counting that many thresholds were tried on the same records.
 
 Tuning on calibrated probabilities (`tuned_rows`, `tuned_fit_sha256`, `CalibInputError`): the checks
 `s1 policy tune --use-calib`, `s1 policy curve --use-calib` and the web simulator run on a group.
@@ -47,6 +50,17 @@ def clopper_pearson_upper(errors: int, n: int, alpha: float = 0.05) -> float:
     return float(sp_beta.isf(alpha, errors + 1, n - errors))
 
 
+def _confidence_and_correct(confidence, correct) -> tuple[np.ndarray, np.ndarray]:
+    confidence, correct = np.asarray(confidence, dtype=float), np.asarray(correct)
+    if confidence.ndim != 1 or correct.shape != confidence.shape:
+        raise ValueError("confidence and correctness must be equal-length 1-D vectors")
+    if not np.isfinite(confidence).all() or ((confidence < 0) | (confidence > 1)).any():
+        raise ValueError("confidence must be finite and in [0, 1]")
+    if not np.isin(correct, [False, True]).all():
+        raise ValueError("correctness must be boolean")
+    return confidence, correct.astype(bool)
+
+
 def select_threshold(
     confidence,
     correct,
@@ -69,14 +83,7 @@ def select_threshold(
         raise ValueError("invalid error budget or minimum accepted count")
     if use_cp_upper and not (math.isfinite(alpha) and 0 < alpha < 1):
         raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
-    confidence, correct = np.asarray(confidence, dtype=float), np.asarray(correct)
-    if confidence.ndim != 1 or correct.shape != confidence.shape:
-        raise ValueError("confidence and correctness must be equal-length 1-D vectors")
-    if not np.isfinite(confidence).all() or ((confidence < 0) | (confidence > 1)).any():
-        raise ValueError("confidence must be finite and in [0, 1]")
-    if not np.isin(correct, [False, True]).all():
-        raise ValueError("correctness must be boolean")
-    correct = correct.astype(bool)
+    confidence, correct = _confidence_and_correct(confidence, correct)
     if not len(confidence):
         return None
     order = np.argsort(-confidence, kind="stable")
@@ -92,6 +99,97 @@ def select_threshold(
     else:
         ok = np.flatnonzero((errors[ends] / accepted <= budget) & (accepted >= min_accepted))
     return float(ordered[ends[ok[-1]]]) if len(ok) else None
+
+
+CERTIFY_MIN_BUDGET = 1e-6
+"""The smallest budget `certify_threshold` takes: under it no certificate is possible with fewer than
+millions of answers, and the counts leave the range the binomial test is exact in."""
+
+
+@dataclass(frozen=True)
+class CertifiedThreshold:
+    """What `certify_threshold` could show, with the counts at the threshold it chose."""
+
+    threshold: float | None
+    """`None`: no threshold could be certified, so accept nothing."""
+    confidence_level: float
+    thresholds_tested: int
+    accepted: int
+    errors: int
+    min_accepted: int
+    """The fewest accepted answers, all of them right, that certify a threshold. With fewer above
+    every threshold no certificate is possible; having this many does not promise one."""
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def certify_threshold(
+    confidence,
+    correct,
+    budget: float,
+    *,
+    confidence_level: float = 0.95,
+    n_classes: int = 2,
+) -> CertifiedThreshold:
+    """The lowest threshold whose true accepted error is at most `budget`, at `confidence_level`.
+
+    `select_threshold` measures the error of the threshold it picked on the records it picked it
+    on, so the true error is often over the budget. Here, over repeated samples, the chance of
+    returning a threshold whose true error exceeds `budget` is at most `1 - confidence_level`. That
+    holds for independent, correctly labeled records drawn from what the policy will route, and for
+    one call: trying several budgets or levels and keeping the best is a choice it does not count.
+
+    The candidates are fixed before the data is seen: every 0.01 from `1 / n_classes` (rounded
+    down), the least a top answer can have, to 1. Each is tested against "its error exceeds
+    `budget`" with an exact binomial test, from the highest down (the fallback procedure of Wiens
+    and Dmitrienko, 2005). Each of the M tests owns `(1 - confidence_level) / M`, and one that passes
+    hands its level to the next. The first wrong pass then has at most the shares since the last
+    failed test, and those shares sum to `1 - confidence_level` whatever the tests' dependence.
+
+    A level under 0.5 is refused: it would be no assurance, and it could pass a threshold whose
+    error on these very records is over the budget, which no level from 0.5 up does.
+    """
+    if isinstance(budget, bool) or not isinstance(budget, (int, float)) or not CERTIFY_MIN_BUDGET <= budget < 1:
+        raise ValueError(f"budget must be in [{CERTIFY_MIN_BUDGET:g}, 1) to certify a threshold, got {budget!r}")
+    if isinstance(confidence_level, bool) or not isinstance(confidence_level, (int, float)) or not 0.5 <= confidence_level < 1:
+        raise ValueError(f"confidence_level must be in [0.5, 1), got {confidence_level!r}")
+    if isinstance(n_classes, bool) or not isinstance(n_classes, int) or n_classes < 2:
+        raise ValueError(f"n_classes must be an integer of at least 2, got {n_classes!r}")
+    confidence, correct = _confidence_and_correct(confidence, correct)
+    from scipy.stats import binom
+
+    grid = np.arange(100, 100 // n_classes - 1, -1) / 100.0
+    order = np.argsort(confidence, kind="stable")
+    ascending = confidence[order]
+    wrong_below = np.r_[0, np.cumsum(~correct[order])]
+    below = np.searchsorted(ascending, grid, side="left")  # `conf >= threshold` accepts, as in routing
+    accepted = len(ascending) - below
+    errors = wrong_below[-1] - wrong_below[below]
+    # With nothing accepted this is P(Bin(0, budget) <= 0) = 1, which never passes.
+    p_values = binom.cdf(errors, accepted, budget)
+
+    share = (1.0 - confidence_level) / len(grid)
+    # The logarithms can land one off at an exact boundary, so the test itself decides.
+    min_accepted = math.ceil(math.log(share) / math.log1p(-budget))
+    if min_accepted > 1 and binom.cdf(0, min_accepted - 1, budget) <= share:
+        min_accepted -= 1
+    elif binom.cdf(0, min_accepted, budget) > share:
+        min_accepted += 1
+    chosen, run = None, 0
+    for i, p_value in enumerate(p_values):
+        if p_value <= share * (run + 1):
+            chosen, run = i, run + 1
+        else:
+            run = 0
+    return CertifiedThreshold(
+        threshold=None if chosen is None else float(grid[chosen]),
+        confidence_level=float(confidence_level),
+        thresholds_tested=len(grid),
+        accepted=0 if chosen is None else int(accepted[chosen]),
+        errors=0 if chosen is None else int(errors[chosen]),
+        min_accepted=min_accepted,
+    )
 
 
 @dataclass(frozen=True)

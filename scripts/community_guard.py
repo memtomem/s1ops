@@ -79,6 +79,8 @@ ADDITIONS = {
     "scripts/measure_cp_selection.py",
     "tests/test_measure_cp_selection.py",
     "tests/test_issues_292_294.py",
+    # Certified thresholds.
+    "tests/test_certified_threshold.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

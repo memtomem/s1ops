@@ -56,10 +56,12 @@ from s1ops.improve.labelaudit import (
     pull_labels,
 )
 from s1ops.improve.policy import (
+    CERTIFY_MIN_BUDGET,
     Band,
     CalibInputError,
     DevRecord,
     Prices,
+    certify_threshold,
     choose,
     grid as band_grid,
     select_false_pass_cutoff,
@@ -533,6 +535,14 @@ def _check_policy_args(args: argparse.Namespace) -> None:
         raise CliError(f"--error-budget must be a number in [0, 1], got {args.error_budget!r}")
     if args.max_false_pass is not None and not (math.isfinite(args.max_false_pass) and 0.0 <= args.max_false_pass < 1.0):
         raise CliError(f"--max-false-pass must be a number in [0, 1), got {args.max_false_pass!r}")
+    if args.certify is not None:
+        if not (math.isfinite(args.certify) and 0.5 <= args.certify < 1.0):
+            raise CliError(f"--certify must be a confidence level in [0.5, 1), such as 0.95, got {args.certify!r}")
+        if not CERTIFY_MIN_BUDGET <= args.error_budget < 1.0:
+            raise CliError(f"--certify needs an --error-budget in [{CERTIFY_MIN_BUDGET:g}, 1), got {args.error_budget!r}")
+        for flag, given in (("--use-cp-upper", args.use_cp_upper), ("--max-false-pass", args.max_false_pass is not None), ("--band", args.band is not None)):
+            if given:
+                raise CliError(f"--certify chooses the --error-budget threshold itself and does not cover {flag}; pass one of them")
     if args.band is not None:
         lo, hi = args.band
         if not (math.isfinite(lo) and math.isfinite(hi) and 0.0 <= lo <= hi <= 1.0):
@@ -603,6 +613,10 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError("--max-false-pass applies to noul groups, and none is selected")
     if by_threshold and selected and not any(grp.primitive == "noul" for grp in selected):
         raise CliError("--noul-routing applies to noul groups, and none is selected")
+    if args.certify is not None:
+        if not by_threshold and any(grp.primitive == "noul" for grp in selected):
+            raise CliError("--certify covers a threshold, and a noul group is routed by the F1 band; add --noul-routing threshold")
+        _check_certifiable_calib(args.records, selected, tuned)
     if args.band is not None:
         if not selected:
             raise _no_groups(args, sel, args.records)
@@ -622,13 +636,20 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
             conf, correct = top_label(grp.P, grp.y)
         else:
             conf, correct, _ = routed_confidence(grp.primitive, grp.P, grp.y)
-        tau = select_threshold(
-            conf,
-            correct,
-            budget=args.error_budget,
-            use_cp_upper=args.use_cp_upper,
-            alpha=args.cp_alpha,
-        )
+        certified = None
+        if args.certify is not None:
+            certified = certify_threshold(
+                conf, correct, args.error_budget, confidence_level=args.certify, n_classes=len(grp.classes)
+            )
+            tau = certified.threshold
+        else:
+            tau = select_threshold(
+                conf,
+                correct,
+                budget=args.error_budget,
+                use_cp_upper=args.use_cp_upper,
+                alpha=args.cp_alpha,
+            )
 
         band_lo = None
         band_hi = None
@@ -675,6 +696,13 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
             trainrun_id=_trainrun_id(runs, grp.model_served),
         )
         metrics = routed_metrics(policy, grp, use_cp_upper=args.use_cp_upper, cp_alpha=args.cp_alpha)
+        if certified is not None:
+            metrics["certificate"] = {
+                "confidence_level": certified.confidence_level,
+                "certified": certified.threshold is not None,
+                "thresholds_tested": certified.thresholds_tested,
+                "min_accepted": certified.min_accepted,
+            }
         policies.append(replace(policy, metrics_on_split=metrics))
 
     if not policies:
@@ -686,6 +714,24 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         # The file's rows, plus a null `trainrun_id` for a policy whose model no record names.
         "policies": [{**p.to_dict(), **_trainrun_shown(args, runs, p.model_served)} for p in policies],
     }
+
+
+def _check_certifiable_calib(path: str, groups: list[Group], tuned: dict[GroupKey, list[Record]]) -> None:
+    """Refuse a calibration a certificate cannot stand on. One fitted on an item has seen its label, so
+    the item is no independent evidence of the error rate (`s1 apply --allow-in-sample` marks such
+    records). One that names no fit gives a policy the gate runs with any fit, certified or not."""
+    for grp in groups:
+        rows = tuned.get(grp.key, [])
+        if rows and _tuned_fit_sha256(path, grp, rows) is None:
+            raise CliError(
+                f"{path}: {grp.question_id} ({grp.model_served}): --certify needs calibrated records that name their fit (calib.fit_sha256); run `s1 apply` again"
+            )
+        for r in rows:
+            if r.raw["calib"].get("in_fit_sample"):
+                raise CliError(
+                    f"{path}: line {r.line}: --certify needs records the calibration was not fitted on, and item {r.item} was (calib.in_fit_sample)",
+                    EXIT_IN_SAMPLE,
+                )
 
 
 def _false_pass_policy(args: argparse.Namespace, grp: Group, src_sha: str, tuned: dict[GroupKey, list[Record]]) -> PolicyEntry:
@@ -2009,7 +2055,7 @@ _H_COST_S1 = "USD cost of one System 1 call"
 _H_COST_SYS2 = "USD cost of escalating one item to System 2 (LLM or human)"
 
 
-_TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sys2", "max_escalation", "max_false_pass", "noul_routing")
+_TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sys2", "max_escalation", "max_false_pass", "noul_routing", "certify")
 
 
 def _add_tune_options(p: argparse.ArgumentParser) -> None:
@@ -2031,6 +2077,13 @@ def _add_tune_options(p: argparse.ArgumentParser) -> None:
         choices=("band", "threshold"),
         default=None,
         help="what routes a noul group: band (the default) is the F1 escalation band under --max-escalation; threshold writes mode error_budget, accepting when max(p, 1 - p) reaches the --error-budget threshold, so the budget bounds accepted_error on the split",
+    )
+    p.add_argument(
+        "--certify",
+        type=float,
+        metavar="LEVEL",
+        default=None,
+        help="choose the lowest threshold whose true accepted error is shown to be within --error-budget at this confidence level (such as 0.95), counting that many thresholds were tried; if none can be, the policy escalates everything and metrics_on_split.certificate.min_accepted says how many accepted answers are needed at the least. Per policy, for independent records like those it will route. A noul group needs --noul-routing threshold; not with --use-cp-upper or --max-false-pass",
     )
 
 
@@ -2111,7 +2164,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs=2,
         metavar=("LO", "HI"),
         default=None,
-        help="write this escalation band (escalate when LO <= p < HI) for the one noul group --question and --model select, in place of the F1 band; 0 <= LO <= HI <= 1. Not with --max-escalation, --max-false-pass or --noul-routing threshold",
+        help="write this escalation band (escalate when LO <= p < HI) for the one noul group --question and --model select, in place of the F1 band; 0 <= LO <= HI <= 1. Not with --max-escalation, --max-false-pass, --certify or --noul-routing threshold",
     )
     p_pt.add_argument("--use-calib", action="store_true", help=_H_USE_CALIB)
     p_pt.add_argument("--training-manifest", action="append", help=_H_TRAINING_MANIFEST)

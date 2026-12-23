@@ -36,6 +36,16 @@
       return status === 'CRITICAL' ? 'badge-err' : (status === 'WARN' ? 'badge-warn' : 'badge-ok');
     }
 
+    // A side's name as the page shows it; "reference" / "current" stay the keys in rows and exports.
+    function driftSideName(side) {
+      return side === "reference" ? uiText("reference", "기준") : uiText("current", "현재");
+    }
+
+    // The report's PSI test by name; a method this page does not know keeps its served name.
+    function psiMethodName(method) {
+      return method === "permutation-by-bin-counts" ? uiText(method, "구간별 건수 순열") : String(method);
+    }
+
     function driftSeverity(status) {
       return status === "CRITICAL" ? 2 : (status === "WARN" ? 1 : (status === "OK" ? 0 : -1));
     }
@@ -43,7 +53,7 @@
     // The report's PSI test settings as plain text (the caller escapes it).
     function psiTestText(t) {
       if (!t || t.method === "none") return uiText("PSI test off: a PSI over its threshold alerts on its own.", "PSI 검정 꺼짐. 기준을 넘으면 바로 경보를 표시합니다.");
-      return uiText("PSI test: ", "PSI 검정 ") + String(t.method) + ", " + fmtNum(t.resamples, 0) + uiText(" resamples (seed ", " 회 재표집 (시드 ") + fmtNum(t.seed, 0) + uiText("); WARN needs PSI ≥ 0.10 and p < ", "). 경고 기준 PSI ≥ 0.10 및 p < ") +
+      return uiText("PSI test: ", "PSI 검정 · ") + psiMethodName(t.method) + ", " + fmtNum(t.resamples, 0) + uiText(" resamples (seed ", "회 재표집 (시드 ") + fmtNum(t.seed, 0) + uiText("); WARN needs PSI ≥ 0.10 and p < ", "). 경고 기준 PSI ≥ 0.10 및 p < ") +
         fmtNum(t.alpha_warn, 2) + uiText(", CRITICAL PSI ≥ 0.25 and p < ", ", 심각 기준 PSI ≥ 0.25 및 p < ") + fmtNum(t.alpha_critical, 2) + ".";
     }
 
@@ -94,7 +104,7 @@
           {key: "p50_cur", name: uiText("p50 cur", "현재 p50"), kind: "num", digits: 3},
           {key: "p95_ms_ref", name: uiText("p95 ms ref", "기준 p95 (ms)"), kind: "num", digits: 2},
           {key: "p95_ms_cur", name: uiText("p95 ms cur", "현재 p95 (ms)"), kind: "num", digits: 2},
-          {key: "model_changed", name: uiText("Model changed", "모델 변경"), kind: "text"},
+          {key: "model_changed", name: uiText("Model changed", "모델 변경"), kind: "text", labels: yesNoLabels()},
           {key: "model_mismatch_count_cur", name: uiText("Requested ≠ served", "요청과 응답 모델 불일치"), kind: "num", digits: 0},
           {key: "alerts", name: uiText("Alerts", "경보"), kind: "num", digits: 0},
           {key: "notes", name: uiText("Notes", "참고"), kind: "num", digits: 0},
@@ -127,7 +137,7 @@
     }
 
     function driftQuestionContext(q, index) {
-      return "question " + (index + 1) + ": " + q.question_id;
+      return uiText("question ", "질문 ") + (index + 1) + ": " + q.question_id;
     }
 
     function driftBinsTable(q, h, context) {
@@ -277,7 +287,7 @@
       const range = `[${String(r.lo)}, ${String(r.hi)}${r.closed ? "]" : ")"}`;
       const count = side === "reference" ? r.ref_count : r.cur_count;
       const share = side === "reference" ? r.ref_share : r.cur_share;
-      return uiText("{0}, bin {1}\n{2} of {3} answered ({4}%)\nPSI term {5}", "{0}, 구간 {1}\n응답 {3}건 중 {2}건 ({4}%)\nPSI 기여도 {5}", side, range, fmtNum(count, 0), fmtNum(n, 0), fmtNum(share === null ? NaN : share * 100, 1), fmtNum(r.psi_term, 4));
+      return uiText("{0}, bin {1}\n{2} of {3} answered ({4}%)\nPSI term {5}", "{0}, 구간 {1}\n응답 {3}건 중 {2}건 ({4}%)\nPSI 기여도 {5}", driftSideName(side), range, fmtNum(count, 0), fmtNum(n, 0), fmtNum(share === null ? NaN : share * 100, 1), fmtNum(r.psi_term, 4));
     }
 
     // Both sides' share of answered records per bin, reference left and current right in each bin.
@@ -311,13 +321,13 @@
         digits: 1, xName: q.primitive === "noul" ? uiText("p (true)", "p (참)") : uiText("top-class probability", "최상위 분류 확률"), yName: ""});
       [["reference", "ref", q.quantiles_ref, "ser-1"], ["current", "cur", q.quantiles_cur, "ser-2"]].forEach(([side, key, qs, cls], i) => {
         const mid = mt + lane * i + lane / 2;
-        body += `<text x="${px(ml - 6)}" y="${px(mid + 3)}" text-anchor="end">${esc(side)}</text>`;
+        body += `<text x="${px(ml - 6)}" y="${px(mid + 3)}" text-anchor="end">${esc(driftSideName(side))}</text>`;
         const v = k => sideStat(q, key, qs ? qs[k] : null);
         if (v("p50") === null) {
           body += `<text class="axis-name" x="${px(ml + 8)}" y="${px(mid + 3)}">${uiText("No answered records", "응답 기록 없음")}</text>`;
           return;
         }
-        const tip = uiText("{0}: p10 {1}, p50 {2}, p90 {3}, mean {4}", "{0} · p10 {1}, p50 {2}, p90 {3}, 평균 {4}", side, fmtNum(v("p10")), fmtNum(v("p50")), fmtNum(v("p90")), fmtNum(v("mean")));
+        const tip = uiText("{0}: p10 {1}, p50 {2}, p90 {3}, mean {4}", "{0} · p10 {1}, p50 {2}, p90 {3}, 평균 {4}", driftSideName(side), fmtNum(v("p10")), fmtNum(v("p50")), fmtNum(v("p90")), fmtNum(v("mean")));
         body += svgBars([{x0: x(finite(v("p10"))), x1: x(finite(v("p90"))), y0: mid + 6, y1: mid - 6, tip}], cls);
         body += svgLine([{x: x(finite(v("p50"))), y: mid - 10}, {x: x(finite(v("p50"))), y: mid + 10}], cls, false);
         body += svgDots([{x: x(finite(v("mean"))), y: mid, tip}], cls, "diamond");
@@ -355,7 +365,7 @@
       const x = scaleLinear(0, 1, ml, W - mr);
       const xTicks = niceTicks(0, 1, 5);
       const noul = q.primitive === "noul";
-      const sideLabel = sideKey === "cur" ? "current" : "reference";
+      const sideLabel = driftSideName(sideKey === "cur" ? "current" : "reference");
       const cls = sideKey === "cur" ? "ser-2" : "ser-1";
       let body = "";
       models.forEach((m, li) => {
@@ -421,7 +431,7 @@
              {name: uiText("served model (current, right)", "응답 모델 (현재, 오른쪽)"), cls: "ser-2", shape: "square", noLine: true}]
           : [{name: uiText("served model (current)", "응답 모델 (현재)"), cls: "ser-2", shape: "square", noLine: true}]);
         figs.push(`<div>${chartFigure({legend, svg: driftModelHistogramHtml(q, h, "cur", ids.modelBins),
-          caption: uiText("Current window split across {0} served models on one shared y-scale{1}.{2} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.", "현재 응답 모델 {0}개의 분포를 공통 세로축에 표시합니다{1}{2}. 건수와 비율은 모델별 점수 구간 표에도 있습니다. PSI와 상태는 질문 전체 기준입니다.", curModels.length, refN > 0 ? uiText(", each beside the pooled reference distribution", ", 전체 기준 분포와 나란히 표시") : "", laneLimitNote(curModels.length, "models"))})}</div>`);
+          caption: uiText("Current window split across {0} served models on one shared y-scale{1}.{2} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.", "현재 응답 모델 {0}개의 분포를 공통 세로축에 {1}표시합니다.{2} 건수와 비율은 모델별 점수 구간 표에도 있습니다. PSI와 상태는 질문 전체 기준입니다.", curModels.length, refN > 0 ? uiText(", each beside the pooled reference distribution", "전체 기준 분포와 나란히 ") : "", laneLimitNote(curModels.length, "models"))})}</div>`);
       }
       if (refModels.length > 1) {
         const legend = svgLegend([{name: uiText("served model (reference)", "응답 모델 (기준)"), cls: "ser-1", shape: "square", noLine: true}]);
@@ -443,7 +453,7 @@
       const qLegend = svgLegend([
         {name: uiText("p10 to p90", "p10~p90"), cls: "ser-1", shape: "square", noLine: true},
         {name: "p50", cls: "ser-1"},
-        {name: "mean", cls: "ser-1", shape: "diamond", noLine: true},
+        {name: uiText("mean", "평균"), cls: "ser-1", shape: "diamond", noLine: true},
       ]);
       return `
             <div class="grid-2">
@@ -454,10 +464,16 @@
             </div>`;
     }
 
+    // A report without a question: a records file is missing or empty, or the two share no question.
+    function driftEmptyHtml() {
+      return emptyViewHtml(uiText("Nothing to compare yet", "아직 비교할 기록이 없습니다"),
+        uiText("Drift compares the questions found in both the reference records (records.jsonl) and the current ones (records_canary.jsonl). A file is missing or empty, or the two share no question ID.", "드리프트는 기준 기록(records.jsonl)과 현재 기록(records_canary.jsonl)에 모두 있는 질문을 비교합니다. 파일이 없거나 비어 있거나, 두 파일에 같은 질문 ID가 없습니다."));
+    }
+
     function renderDrift(d, dq, opts) {
       const all = d.questions || [];
       if (all.length === 0) {
-        return `<div class="card">${uiText("No canary drift records found.", "카나리 드리프트 기록이 없습니다.")}</div>`;
+        return driftEmptyHtml();
       }
       const tstate = (opts && opts.tstate) || {};
       const hist = opts ? opts.hist : undefined;
@@ -491,7 +507,7 @@
             <div style="margin-bottom:12px;">${alertsHtml}</div>
             <div class="grid-4">
               <div>
-                <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(d.distribution || 'unknown'))}</div>
+                <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(distributionName(d.distribution)))}</div>
                 <div class="kpi">PSI = ${q.psi.toFixed(4)}</div>
                 <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, q.js_divergence.toFixed(4))}</span>
                 <div class="sub">KS D = ${fmtNum(q.ks_statistic, 6)} · p = ${fmtP(q.ks_p_value, 6)}</div>

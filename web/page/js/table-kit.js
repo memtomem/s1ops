@@ -365,6 +365,23 @@
       return Object.keys(fileInfo()).filter(k => files[k] === null || files[k] === undefined);
     }
 
+    // A view with nothing to show: what it reads, and not a failure. It prints no command: a view does
+    // not know which of its files is missing, while the overview does (and whether it runs in Docker).
+    // `title` and `why` are the page's own words, escaped here all the same.
+    function emptyViewHtml(title, why) {
+      return `
+        <div class="card next-steps">
+          <h3>${esc(title)}</h3>
+          <p class="sub">${esc(why)}</p>
+          <p class="sub">${uiText("These are the default file names. The Overview shows which files were found and what writes each one.", "파일 이름은 기본값입니다. 개요에서 어떤 파일을 찾았는지, 각 파일을 무엇으로 만드는지 확인하세요.")}</p>
+        </div>`;
+    }
+
+    // The empty state of a view that reads labeled records (Calibration, Simulator, Slices).
+    function noLabeledHtml(title) {
+      return emptyViewHtml(title, uiText("This view reads the records in records.jsonl that hold both a model's answer and the known correct one (\"label\").", "이 화면은 records.jsonl에서 모델 응답과 정답(\"label\")이 모두 있는 기록을 읽습니다."));
+    }
+
     // The overview's first card while the workspace lacks a file of the main path (records, then a
     // fit, then a policy): each missing step in that order with the command that writes its file.
     // The other files feed one view each; they are counted here and listed under Workspace files.

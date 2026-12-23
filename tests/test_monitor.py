@@ -4,6 +4,7 @@ import secrets
 from fastapi.testclient import TestClient
 
 from s1ops.cli import main
+from s1ops import __version__
 from s1ops.web import monitor
 from s1ops.web.bridge import BridgeAuth
 from s1ops.web.security import SecurityHeaders
@@ -35,7 +36,8 @@ def test_upload_and_snapshot(tmp_path, monkeypatch):
     assert client.post(POST, content=CSV, headers={"Origin": HOST}).status_code == 415
     monkeypatch.setattr(monitor, "MAX_UPLOAD", len(CSV))
     assert client.post(POST, content=CSV+b"x", headers=HEADERS).status_code == 413
-    assert client.get("/api/monitor").json()["revision"] == 0
+    first = client.get("/api/monitor").json()
+    assert (first["revision"], first["version"]) == (0, __version__)
     assert client.post(POST, content=CSV, headers=HEADERS).json()["inserted"] == 1
     assert client.get("/api/monitor?since=1").status_code == 204
     assert client.get("/api/monitor?offset=-1").status_code == 422

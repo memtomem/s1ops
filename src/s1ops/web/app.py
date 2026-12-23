@@ -677,10 +677,14 @@ def create_app(
         # when none does. Auto reads calibrated, so a group without any `calib` parses to its raw
         # distribution already; explicit false reads raw, as before auto existed.
         records = _get_records(use_calib=use_calib is not False)
-        if not records:
+        filtered = question_id is not None or model_served is not None or primitive is not None
+        sel = _select(records) if records else None
+        if not filtered and (sel is None or not sel.groups):
+            # A workspace without a labeled group yet is an empty view, as in the other tabs.
+            return {"group": None}
+        if sel is None:
             raise HTTPException(status_code=404, detail="No records loaded")
 
-        sel = _select(records)
         matching = [
             grp
             for grp in sel.groups
@@ -691,7 +695,6 @@ def create_app(
         if not matching:
             raise HTTPException(status_code=404, detail="No matching labeled group found")
         # With no filter, open on a noul group, the only kind the band simulation applies to.
-        filtered = question_id is not None or model_served is not None or primitive is not None
         chosen_grp = matching[0] if filtered else next((g for g in matching if g.primitive == "noul"), matching[0])
         if use_calib is None:
             tuned = tuned_rows(records)[chosen_grp.key]

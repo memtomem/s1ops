@@ -1537,6 +1537,7 @@
   </style>
 </head>
 <body>
+  <noscript><p lang="en">The Workbench needs JavaScript. Turn it on for this address, then reload.</p><p lang="ko">Workbench를 사용하려면 JavaScript가 필요합니다. 이 주소에서 JavaScript를 켠 뒤 새로고침하세요.</p></noscript>
   <button type="button" class="skip-link" data-act="skip-main">Skip to main content</button>
   <header>
     <div class="brand">
@@ -1825,6 +1826,18 @@
     window.addEventListener("unhandledrejection", ev => showPageFailure(ev.reason));
     document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
     document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
+
+    // The served name of the probabilities a report used, as the page shows it (plain text).
+    function distributionName(distribution) {
+      if (distribution === "raw") return uiText("raw", "보정 전");
+      if (distribution === "calibrated") return uiText("calibrated", "보정 후");
+      return distribution ? String(distribution) : uiText("unknown", "알 수 없는");
+    }
+
+    // Display words of a yes / no text column; the cell's value, sort and export stay "yes" / "no".
+    function yesNoLabels() {
+      return {yes: "예", no: "아니요"};
+    }
 
     // Every server-derived string goes through esc() before it reaches innerHTML.
     function esc(v) {
@@ -3100,6 +3113,23 @@
       return Object.keys(fileInfo()).filter(k => files[k] === null || files[k] === undefined);
     }
 
+    // A view with nothing to show: what it reads, and not a failure. It prints no command: a view does
+    // not know which of its files is missing, while the overview does (and whether it runs in Docker).
+    // `title` and `why` are the page's own words, escaped here all the same.
+    function emptyViewHtml(title, why) {
+      return `
+        <div class="card next-steps">
+          <h3>${esc(title)}</h3>
+          <p class="sub">${esc(why)}</p>
+          <p class="sub">${uiText("These are the default file names. The Overview shows which files were found and what writes each one.", "파일 이름은 기본값입니다. 개요에서 어떤 파일을 찾았는지, 각 파일을 무엇으로 만드는지 확인하세요.")}</p>
+        </div>`;
+    }
+
+    // The empty state of a view that reads labeled records (Calibration, Simulator, Slices).
+    function noLabeledHtml(title) {
+      return emptyViewHtml(title, uiText("This view reads the records in records.jsonl that hold both a model's answer and the known correct one (\"label\").", "이 화면은 records.jsonl에서 모델 응답과 정답(\"label\")이 모두 있는 기록을 읽습니다."));
+    }
+
     // The overview's first card while the workspace lacks a file of the main path (records, then a
     // fit, then a policy): each missing step in that order with the command that writes its file.
     // The other files feed one view each; they are counted here and listed under Workspace files.
@@ -3803,7 +3833,7 @@
       const what = strategy === "width" ? uiText("10 equal-width bins", "동일 너비 10구간") : uiText("10 equal-mass bins", "동일 표본 수 10구간");
       // Plain text: svgFrame escapes the title and description.
       return svgFrame({w: W, h: H, details, title: uiText("Reliability of ", "신뢰도 ") + [g.question_id, g.model_served, g.primitive].join(" · "),
-        desc: uiText("Observed rate against mean predicted probability in {0}, {1}, with each bin's 95% Wilson interval and record count.", "평균 예측 확률과 실제 비율 비교 ({0}, {1}). 구간별 95% 윌슨 신뢰구간과 기록 수를 표시합니다.", what, series.map(s => s.name).join(" and "))}, body);
+        desc: uiText("Observed rate against mean predicted probability in {0}, {1}, with each bin's 95% Wilson interval and record count.", "평균 예측 확률과 실제 비율 비교 ({0}, {1}). 구간별 95% 윌슨 신뢰구간과 기록 수를 표시합니다.", what, series.map(s => s.name).join(uiText(" and ", ", ")))}, body);
     }
 
     // The group's tables for one strategy: its bins and its metrics, keyed by table id (the
@@ -3848,7 +3878,10 @@
         metrics: {
           spec: {id: "calib:metrics:" + key, context, caption: uiText("Metrics with bootstrap 95% CIs", "부트스트랩 95% 신뢰구간과 지표"), file: `calibration-metrics-${file}`, columns: [
             ...groupCols,
-            {key: "metric", name: uiText("Metric", "지표"), kind: "text"},
+            {key: "metric", name: uiText("Metric", "지표"), kind: "text", labels: {
+              accuracy: "정확도", brier: "Brier 점수", log_loss: "로그 손실", ece_width: "ECE (동일 너비)",
+              ece_mass: "ECE (동일 표본 수)", confidence_gap: "확신도 차이", mae: "평균 절대 오차 (MAE)",
+            }},
             {key: "before", name: uiText("Before", "보정 전"), kind: "num", digits: 4},
             {key: "before_ci", name: uiText("Before 95% CI", "보정 전 95% 신뢰구간"), kind: "range", digits: 4},
             {key: "after", name: uiText("After", "보정 후"), kind: "num", digits: 4},
@@ -3915,7 +3948,7 @@
           </div>`;
       }
       const groups = d.groups || [];
-      if (!groups.length) return `<div class="card">${uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다.")}</div>`;
+      if (!groups.length) return noLabeledHtml(uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다."));
       const strategy = opts && opts.cbins === "width" ? "width" : "mass";
       return groups.map((g, i) => auditCardHtml(g, strategy, tstate, i)).join("");
     }
@@ -3953,7 +3986,7 @@
                     <div class="sub">${uiText("Raw ECE (mass) vs Noise Floor (p95)", "보정 전 ECE (동일 표본 수)와 잡음 기준 (p95)")}</div>
                     <div class="kpi">${bef.ece_mass.toFixed(4)} <span class="sub">${uiText("/ floor {0}", "/ 잡음 기준 {0}", floor.p95.toFixed(4))}</span></div>
                     <span class="badge ${ aboveFloor ? 'badge-warn' : 'badge-ok' }">
-                      ${ aboveFloor ? uiText("Miscalibrated ({0})", "보정 오차 큼 ({0})", esc(g.direction || 'over-confident')) : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
+                      ${ aboveFloor ? uiText("Miscalibrated", "보정 오차 큼") + (g.direction ? ` (${esc(g.direction)})` : "") : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
                     </span>
                     <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 확신과 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
                   </div>
@@ -4073,7 +4106,7 @@
           spec: {id: "policy:curve:" + key, domId: "policy-curve-table", allRows: true, caption: uiText("Threshold operating curve", "신뢰도 기준별 성능 곡선"), file: `policy-curve-${file}`, columns: [
             ...groupCols,
             {key: "threshold", name: uiText("Threshold", "신뢰도 기준"), kind: "num", digits: 4},
-            {key: "tuned", name: uiText("Tuned", "최적 기준"), kind: "text"},
+            {key: "tuned", name: uiText("Tuned", "최적 기준"), kind: "text", labels: {tuned: "선택됨"}},
             {key: "accepted", name: uiText("Accepted", "자동 분류"), kind: "num", digits: 0},
             {key: "coverage", name: uiText("Coverage", "자동 분류 비율"), kind: "num", digits: 4},
             {key: "errors", name: uiText("Errors", "오류"), kind: "num", digits: 0},
@@ -4094,7 +4127,7 @@
             {key: "band", name: uiText("Band [lo, hi)", "구간 [하한, 상한)"), kind: "text"},
             {key: "lo", name: "lo", kind: "num", digits: 2, exportOnly: true},
             {key: "hi", name: "hi", kind: "num", digits: 2, exportOnly: true},
-            {key: "role", name: uiText("Role", "역할"), kind: "text", labels: {active: "선택", recommended: "추천", frontier: "파레토 경계"}},
+            {key: "role", name: uiText("Role", "역할"), kind: "text", labels: bandRoleLabels()},
             {key: "n", name: "n", kind: "num", digits: 0, exportOnly: true},
             {key: "escalated", name: uiText("Escalated", "이관"), kind: "num", digits: 0, exportOnly: true},
             {key: "escalation_rate", name: uiText("Escalation rate", "이관율"), kind: "num", digits: 3},
@@ -4186,9 +4219,14 @@
         desc: uiText("Total cost per 1,000 decisions against coverage over {0} thresholds, with its System 2 delegation part and its expected error part.", "기준 {0}개에 대한 자동 분류 비율별 총비용과 System 2 이관 비용, 예상 오류 비용입니다.", rows.length)}, body);
     }
 
+    // A band's roles in Korean, for the table and the chart's tooltip alike.
+    function bandRoleLabels() {
+      return {active: "선택", recommended: "추천", frontier: "파레토 경계"};
+    }
+
     // One band as a tooltip line. Plain concatenation: the builder that takes it escapes it.
     function bandTip(b) {
-      return String(b.band ?? "") + (b.role ? " (" + b.role + ")" : "") + ": F1 " + fmtNum(b.f1, 3) + uiText(", accuracy ", ", 정확도 ") + fmtNum(b.accuracy, 3) +
+      return String(b.band ?? "") + (b.role ? " (" + cellText({key: "role", labels: bandRoleLabels()}, b) + ")" : "") + ": F1 " + fmtNum(b.f1, 3) + uiText(", accuracy ", ", 정확도 ") + fmtNum(b.accuracy, 3) +
         uiText(", escalated ", ", 이관 ") + fmtRate(b.escalation_rate) + uiText(", cost ", ", 비용 ") + fmtUsd(b.cost_usd);
     }
 
@@ -4265,7 +4303,7 @@
         ...mark,
       ]);
       const costLegend = svgLegend([
-        {name: "total", cls: "ser-1"},
+        {name: uiText("total", "합계"), cls: "ser-1"},
         {name: uiText("System 2 delegation", "System 2 이관"), cls: "ser-2", dashed: true},
         {name: uiText("expected error cost", "예상 오류 비용"), cls: "ser-3", dotted: true},
         ...mark,
@@ -4374,10 +4412,10 @@
         return `${head}<div class="sub">${uiText("{0} has no policy for this group.", "{0}에 이 그룹의 정책이 없습니다.", esc(cp.file))}</div>`;
       }
       const fitOf = sha => (sha ? uiText(" (fit {0})", " (보정 {0})", esc(sha)) : "");
-      const facts = `<div class="sub">${uiText("{0}: mode {1}, policy_sha256 ", "{0} 모드 {1}, policy_sha256 ", esc(cp.file), esc(p.mode))}<code>${esc(p.policy_sha256)}</code>${uiText(", tuned on {0} probabilities{1}.", ", 기준 확률 {0}{1}.", p.calibrated ? "calibrated" : "raw", p.calibrated ? fitOf(p.fit_sha256) : "")}</div>`;
+      const facts = `<div class="sub">${uiText("{0}: mode {1}, policy_sha256 ", "{0} 모드 {1}, policy_sha256 ", esc(cp.file), esc(p.mode))}<code>${esc(p.policy_sha256)}</code>${uiText(", tuned on {0} probabilities{1}.", ", 기준 확률 {0}{1}.", distributionName(p.calibrated ? "calibrated" : "raw"), p.calibrated ? fitOf(p.fit_sha256) : "")}</div>`;
       if (cp.same_distribution !== true) {
         return `${head}${facts}
-            <div><span class="badge badge-warn">${uiText("Not compared", "비교 제외")}</span>${uiText(" This simulation is on {0} probabilities{1}, which the policy does not route, so its numbers are not set beside the simulator's.", " 시뮬레이션의 확률 유형({0}{1})이 정책과 달라 비교하지 않습니다.", esc(d.distribution || "unknown"), d.distribution === "calibrated" ? fitOf(cp.group_fit_sha256) : "")}</div>`;
+            <div><span class="badge badge-warn">${uiText("Not compared", "비교 제외")}</span>${uiText(" This simulation is on {0} probabilities{1}, which the policy does not route, so its numbers are not set beside the simulator's.", " 시뮬레이션의 확률 유형({0}{1})이 정책과 달라 비교하지 않습니다.", esc(distributionName(d.distribution)), d.distribution === "calibrated" ? fitOf(cp.group_fit_sha256) : "")}</div>`;
       }
       if (p.mode !== "escalation_band") {
         const t = d.tuned_threshold || {};
@@ -4435,7 +4473,7 @@
       const what = d.band_supported ? uiText("the active band", "선택 구간") : uiText("the error-budget threshold", "허용 오류율 기준");
       return `
             <h3 class="section-head">${uiText("Reproduce with the CLI", "CLI로 재현")}</h3>
-            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다.", what, esc(d.distribution || "unknown"))} ${where}</div>
+            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다.", what, esc(distributionName(d.distribution)))} ${where}</div>
             <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
             <button type="button" class="tool" data-act="policy-copy-command">${uiText("Copy command", "명령 복사")}</button>
             <span id="policy-command-status" class="sub" role="status"></span>`;
@@ -4499,8 +4537,15 @@
         throw err;
       }
       if (seq !== policySeq) return;
+      // No labeled group in the whole workspace (the request named none): nothing to simulate yet.
+      if (d.group === null && !d.tuned_threshold) {
+        delete viewData.policy;
+        document.querySelectorAll(".band-control").forEach(el => { el.style.display = "none"; });
+        document.getElementById("policy-container").innerHTML = noLabeledHtml(uiText("No labeled group to simulate yet.", "아직 시뮬레이션할 그룹이 없습니다."));
+        return;
+      }
       const t = d.tuned_threshold;
-      const distLine = `<div class="sub">${uiText("On {0} probabilities", "확률 유형 {0}", esc(d.distribution || 'unknown'))}</div>`;
+      const distLine = `<div class="sub">${uiText("On {0} probabilities", "확률 유형 {0}", esc(distributionName(d.distribution)))}</div>`;
       // The simulator's threshold is the one `s1 policy tune` writes for the same group, budget and
       // distribution (by empirical error rate; the simulator has no --use-cp-upper). A noul policy
       // routes by it only under --noul-routing threshold; the default band is not bounded by it.
@@ -4806,7 +4851,7 @@
       const n = Number(d.n_findings);
       const t = lintFindingsTable(d);
       const counters = [["error", "badge-err"], ["warning", "badge-warn"], ["info", "badge-info"], ["suppressed", "badge-none"]]
-        .map(([key, cls]) => `<span class="badge ${cls}">${key} ${esc(fmtNum(c[key], 0))}</span>`).join(" · ");
+        .map(([key, cls]) => `<span class="badge ${cls}">${key === "suppressed" ? uiText("suppressed", "숨김") : key} ${esc(fmtNum(c[key], 0))}</span>`).join(" · ");
       const table = t.rows.length
         ? `<div class="panel-block scroll-table">${tableHtml(t.spec, t.rows, tstate)}</div>
           <div class="calib-note">${uiText("Evidence names the section of the research report a rule rests on; that report is not shipped with s1ops.", "근거는 각 규칙의 연구 보고서 절을 가리킵니다. 보고서는 제품에 포함되지 않습니다.")}</div>`
@@ -4991,7 +5036,7 @@
     function slicesForestHtml(g, minN, details) {
       const rows = (g.answerability || []).slice(0, laneLimit());
       const f = laneFrame(rows.length);
-      let body = laneAxes(f, "accuracy");
+      let body = laneAxes(f, uiText("accuracy", "정확도"));
       rows.forEach((m, i) => {
         const mid = f.mid(i), tip = sliceTip(m, minN);
         const ci = Array.isArray(m.ci) ? m.ci : [], nullCi = Array.isArray(m.null_ci) ? m.null_ci : [];
@@ -5008,7 +5053,7 @@
 
     // An error slice's tooltip (plain text: the chart kit escapes it).
     function errorSliceTip(e, fdrq) {
-      const rate = (errors, n, r) => fmtNum(errors, 0) + " of " + fmtNum(n, 0) + uiText(" wrong (", " 오답 (") + fmtRate(r) + ")";
+      const rate = (errors, n, r) => uiText("{0} of {1} wrong ({2})", "{1}건 중 {0}건 오답 ({2})", fmtNum(errors, 0), fmtNum(n, 0), fmtRate(r));
       const odds = `${e.odds_ratio !== null ? e.odds_ratio.toFixed(2) : uiText("N/A", "해당 없음")}`;
       return String(e.feature) + uiText("\ninside: ", "\n구간 안 ") + rate(e.slice_errors, e.slice_n, e.slice_error_rate) +
         uiText("\noutside: ", "\n구간 밖 ") + rate(e.rest_errors, e.rest_n, e.rest_error_rate) + uiText("\nodds ratio ", "\n오즈비 ") + odds +
@@ -5087,9 +5132,9 @@
             {key: "rest_errors", name: uiText("Rest errors", "나머지 오류"), kind: "num", digits: 0},
             {key: "rest_error_rate", name: uiText("Rest error rate", "나머지 오류율"), kind: "num", digits: 3},
             {key: "odds_ratio", name: uiText("Odds ratio", "오즈비"), kind: "num", digits: 2},
-            {key: "p_value", name: "p-value", kind: "p"},
-            {key: "q_value", name: "q-value", kind: "p"},
-            {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true},
+            {key: "p_value", name: uiText("p-value", "p값"), kind: "p"},
+            {key: "q_value", name: uiText("q-value", "q값"), kind: "p"},
+            {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true, labels: yesNoLabels()},
             {key: "significant", name: "significant", kind: "text", exportOnly: true},
           ]},
           rows: errors,
@@ -5179,8 +5224,8 @@
             <span class="badge badge-none badge-id">${esc(g.primitive)}</span> (n=${g.n})
           </h3>
           ${groupLinksHtml(g, "slices")}
-          <div class="sub">${uiText("Predictions from {0} probabilities. Answerable: n ≥ {1} and the accuracy CI's lower end above the null CI's upper end.", "{0} 확률로 예측합니다. n ≥ {1}이고 정확도 하한이 귀무 기준 상한보다 높으면 응답 가능합니다.", esc(o.dist || 'unknown'), Number(o.minN))}</div>
-          <div class="sub" style="margin:6px 0 12px">${slices.length} ${slices.length === 1 ? "slice" : "slices"}: ${answerabilitySummaryHtml(slices, o.minN)}</div>
+          <div class="sub">${uiText("Predictions from {0} probabilities. Answerable: n ≥ {1} and the accuracy CI's lower end above the null CI's upper end.", "{0} 확률로 예측합니다. n ≥ {1}이고 정확도 하한이 귀무 기준 상한보다 높으면 응답 가능합니다.", esc(distributionName(o.dist)), Number(o.minN))}</div>
+          <div class="sub" style="margin:6px 0 12px">${uiText("{0} {1}: ", "구간 {0}개 · ", slices.length, slices.length === 1 ? "slice" : "slices")}${answerabilitySummaryHtml(slices, o.minN)}</div>
           <div class="grid-2">
             <div>${forest}</div>
             <div>${dumbbell}</div>
@@ -5199,13 +5244,13 @@
       }
       const t = flagsTable(l);
       const sk = l.skipped || {};
-      let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(l.distribution));
+      let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(distributionName(l.distribution)));
       if (l.distribution === "calibrated") from = uiText("Scores from calibrated probabilities (the fit file's fits).", "보정한 확률을 사용합니다.");
       if (l.distribution === "raw") from = uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
       const topk = typeof d.topk === "number" ? "top_k " + d.topk : uiText("the server's default top_k", "서버 기본 top_k");
       const left = d.grouped
         ? uiText("Left out: {0} unlabeled. Records without a response have no served model, so they belong to no group and are not counted here.", "정답 없는 {0}건을 제외했습니다. 응답이 없으면 모델과 그룹이 없어 집계하지 않습니다.", fmtNum(sk.unlabeled, 0))
-        : `${uiText("Left out: {0} without a response, {1} unlabeled. Every group's records are ranked together, as ", "응답 없는 {0}건과 정답 없는 {1}건을 제외했습니다. 모든 그룹을 함께 정렬합니다. ", fmtNum(sk.no_response, 0), fmtNum(sk.unlabeled, 0))}<code>s1 labelaudit rank</code> without <code>--question</code>${uiText("; choose a group to rank one.", ". 그룹을 선택하면 따로 정렬합니다.")}`;
+        : `${uiText("Left out: {0} without a response, {1} unlabeled. Every group's records are ranked together, as ", "응답 없는 {0}건과 정답 없는 {1}건을 제외했습니다. 모든 그룹을 함께 정렬합니다. ", fmtNum(sk.no_response, 0), fmtNum(sk.unlabeled, 0))}<code>s1 labelaudit rank</code>${uiText(" without ", " 명령에서 다음 옵션을 뺀 것과 같습니다: ")}<code>--question</code>${uiText("; choose a group to rank one.", ". 그룹을 선택하면 따로 정렬합니다.")}`;
       return `
         <div class="card">
           ${head}
@@ -5234,7 +5279,7 @@
         const s = d.slices || {};
         const groups = s.groups || [];
         const cards = groups.map((g, index) => sliceCardHtml(g, {minN: s.min_n, dist: s.distribution, fdrq: d.fdrq, tstate, index})).join("");
-        slicePart = groups.length ? cards : `<div class="card">${uiText("No labeled groups found in workspace.", "정답이 있는 그룹이 없습니다.")}</div>`;
+        slicePart = groups.length ? cards : noLabeledHtml(uiText("No labeled groups found in workspace.", "정답이 있는 그룹이 없습니다."));
       }
       // Each report or its own error card: neither reads the other's files.
       const labelPart = d.labelsError ? errorHtml(d.labelsError, uiText("Blind Label Audit", "블라인드 정답 감사")) : labelAuditCardHtml(d, tstate);
@@ -5335,11 +5380,11 @@
       const m = q.mcnemar || null;
       const test = m
         ? uiText("\nonly primary correct ", "\n기본 모델만 정답 ") + fmtNum(m.a_only, 0) + uiText(", only shadow correct ", ", 섀도 모델만 정답 ") + fmtNum(m.b_only, 0) +
-          "\np = " + pText(m.p) + uiText(", Holm-adjusted p = ", ", Holm 보정 p = ") + pText(m.p_holm) + ", " + (m.significant_05 === true ? uiText("significant", "유의함") : uiText("not significant", "유의하지 않음")) + uiText(" at 0.05", " 유의수준 0.05")
+          "\np = " + pText(m.p) + uiText(", Holm-adjusted p = ", ", Holm 보정 p = ") + pText(m.p_holm) + ", " + (m.significant_05 === true ? uiText("significant", "유의함") : uiText("not significant", "유의하지 않음")) + uiText(" at 0.05", " (유의수준 0.05)")
         : "";
       return String(q.question_id) + uiText("\nprimary ", "\n기본 ") + String(q.primary_model) + ": " + fmtRate(q.primary_accuracy) +
         uiText("\nshadow ", "\n섀도 ") + String(q.shadow_model) + ": " + fmtRate(q.shadow_accuracy) + " (" + fmtPoints(q.accuracy_delta) + ")" +
-        uiText("\nover ", "\n대상 ") + fmtNum(q.n_labeled, 0) + uiText(" labeled pairs of ", " 정답이 있는 쌍 ") + fmtNum(q.n, 0) + test +
+        uiText("\nover {0} labeled pairs of {1}", "\n전체 {1}쌍 중 정답이 있는 {0}쌍", fmtNum(q.n_labeled, 0), fmtNum(q.n, 0)) + test +
         "\n" + (q.replaceable === true ? uiText("replaceable", "교체 가능") : uiText("not replaceable", "교체 불가"));
     }
 
@@ -5395,9 +5440,9 @@
           {key: "b_only", name: uiText("Only shadow correct", "섀도 모델만 정답"), kind: "num", digits: 0},
           {key: "p", name: "p", kind: "p"},
           {key: "p_holm", name: "p (Holm)", kind: "p"},
-          {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true},
+          {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true, labels: yesNoLabels()},
           {key: "significant_05", name: "significant_05", kind: "text", exportOnly: true},
-          {key: "replaceable_text", name: uiText("Replaceable", "교체 가능"), kind: "text", showOnly: true},
+          {key: "replaceable_text", name: uiText("Replaceable", "교체 가능"), kind: "text", showOnly: true, labels: yesNoLabels()},
           {key: "replaceable", name: "replaceable", kind: "text", exportOnly: true},
         ]},
         rows,
@@ -5469,8 +5514,8 @@
       const noLane = unlabeled ? uiText(" {0} of {1} questions have no labeled pair, so no accuracy and no lane; every question is in the table.", " 질문 {1}개 중 {0}개는 정답 쌍이 없어 차트에서 제외합니다. 표에는 모두 표시합니다.", unlabeled, all.length) : "";
       const chart = labeled.length ? chartFigure({
         legend: svgLegend([
-          {name: "primary", cls: "ser-1", shape: "circle", noLine: true},
-          {name: "shadow", cls: "ser-2", shape: "square", noLine: true},
+          {name: uiText("primary", "기본 모델"), cls: "ser-1", shape: "circle", noLine: true},
+          {name: uiText("shadow", "섀도 모델"), cls: "ser-2", shape: "square", noLine: true},
         ]),
         svg: compareDumbbellHtml(all, domId),
         caption: uiText("One lane per question, by question id: each model's accuracy over the question's labeled pairs (the primary record's label, the shadow's where the primary has none). ", "질문 ID순으로 두 모델의 정확도를 표시합니다. 기본 기록의 정답을 우선하고 없으면 섀도 기록의 정답을 사용합니다. ") +
@@ -5596,7 +5641,8 @@
         judgeHtml = `<div class="sub" style="margin:0 0 8px">${uiText("The judge audit covers every graded item; the question filter does not apply to it.", "평가자 감사는 모든 채점 항목을 포함하며 질문 필터가 적용되지 않습니다.")}</div>` + judgeHtml;
       }
       return (shadowHtml + judgeHtml) ? picker + shadowHtml + judgeHtml :
-        `<div class="card">${uiText("No shadow comparison records or judge grades found.", "섀도 비교 기록이나 평가 점수가 없습니다.")}</div>`;
+        emptyViewHtml(uiText("No shadow comparison records or judge grades found.", "섀도 비교 기록이나 평가 점수가 없습니다."),
+          uiText("The comparison pairs records.jsonl with a second model's answers to the same items (records_kev.jsonl) and needs both. The judge audit reads judge_grades.jsonl, your judge's and people's grades.", "섀도 비교는 records.jsonl과 같은 항목에 대한 다른 모델의 응답(records_kev.jsonl)을 짝지으며 두 파일이 모두 필요합니다. 평가자 감사는 자동 평가와 사람의 점수를 담은 judge_grades.jsonl을 읽습니다."));
     }
 
     // --- drift monitor ----------------------------------------------------------------------------
@@ -5637,6 +5683,16 @@
       return status === 'CRITICAL' ? 'badge-err' : (status === 'WARN' ? 'badge-warn' : 'badge-ok');
     }
 
+    // A side's name as the page shows it; "reference" / "current" stay the keys in rows and exports.
+    function driftSideName(side) {
+      return side === "reference" ? uiText("reference", "기준") : uiText("current", "현재");
+    }
+
+    // The report's PSI test by name; a method this page does not know keeps its served name.
+    function psiMethodName(method) {
+      return method === "permutation-by-bin-counts" ? uiText(method, "구간별 건수 순열") : String(method);
+    }
+
     function driftSeverity(status) {
       return status === "CRITICAL" ? 2 : (status === "WARN" ? 1 : (status === "OK" ? 0 : -1));
     }
@@ -5644,7 +5700,7 @@
     // The report's PSI test settings as plain text (the caller escapes it).
     function psiTestText(t) {
       if (!t || t.method === "none") return uiText("PSI test off: a PSI over its threshold alerts on its own.", "PSI 검정 꺼짐. 기준을 넘으면 바로 경보를 표시합니다.");
-      return uiText("PSI test: ", "PSI 검정 ") + String(t.method) + ", " + fmtNum(t.resamples, 0) + uiText(" resamples (seed ", " 회 재표집 (시드 ") + fmtNum(t.seed, 0) + uiText("); WARN needs PSI ≥ 0.10 and p < ", "). 경고 기준 PSI ≥ 0.10 및 p < ") +
+      return uiText("PSI test: ", "PSI 검정 · ") + psiMethodName(t.method) + ", " + fmtNum(t.resamples, 0) + uiText(" resamples (seed ", "회 재표집 (시드 ") + fmtNum(t.seed, 0) + uiText("); WARN needs PSI ≥ 0.10 and p < ", "). 경고 기준 PSI ≥ 0.10 및 p < ") +
         fmtNum(t.alpha_warn, 2) + uiText(", CRITICAL PSI ≥ 0.25 and p < ", ", 심각 기준 PSI ≥ 0.25 및 p < ") + fmtNum(t.alpha_critical, 2) + ".";
     }
 
@@ -5695,7 +5751,7 @@
           {key: "p50_cur", name: uiText("p50 cur", "현재 p50"), kind: "num", digits: 3},
           {key: "p95_ms_ref", name: uiText("p95 ms ref", "기준 p95 (ms)"), kind: "num", digits: 2},
           {key: "p95_ms_cur", name: uiText("p95 ms cur", "현재 p95 (ms)"), kind: "num", digits: 2},
-          {key: "model_changed", name: uiText("Model changed", "모델 변경"), kind: "text"},
+          {key: "model_changed", name: uiText("Model changed", "모델 변경"), kind: "text", labels: yesNoLabels()},
           {key: "model_mismatch_count_cur", name: uiText("Requested ≠ served", "요청과 응답 모델 불일치"), kind: "num", digits: 0},
           {key: "alerts", name: uiText("Alerts", "경보"), kind: "num", digits: 0},
           {key: "notes", name: uiText("Notes", "참고"), kind: "num", digits: 0},
@@ -5728,7 +5784,7 @@
     }
 
     function driftQuestionContext(q, index) {
-      return "question " + (index + 1) + ": " + q.question_id;
+      return uiText("question ", "질문 ") + (index + 1) + ": " + q.question_id;
     }
 
     function driftBinsTable(q, h, context) {
@@ -5878,7 +5934,7 @@
       const range = `[${String(r.lo)}, ${String(r.hi)}${r.closed ? "]" : ")"}`;
       const count = side === "reference" ? r.ref_count : r.cur_count;
       const share = side === "reference" ? r.ref_share : r.cur_share;
-      return uiText("{0}, bin {1}\n{2} of {3} answered ({4}%)\nPSI term {5}", "{0}, 구간 {1}\n응답 {3}건 중 {2}건 ({4}%)\nPSI 기여도 {5}", side, range, fmtNum(count, 0), fmtNum(n, 0), fmtNum(share === null ? NaN : share * 100, 1), fmtNum(r.psi_term, 4));
+      return uiText("{0}, bin {1}\n{2} of {3} answered ({4}%)\nPSI term {5}", "{0}, 구간 {1}\n응답 {3}건 중 {2}건 ({4}%)\nPSI 기여도 {5}", driftSideName(side), range, fmtNum(count, 0), fmtNum(n, 0), fmtNum(share === null ? NaN : share * 100, 1), fmtNum(r.psi_term, 4));
     }
 
     // Both sides' share of answered records per bin, reference left and current right in each bin.
@@ -5912,13 +5968,13 @@
         digits: 1, xName: q.primitive === "noul" ? uiText("p (true)", "p (참)") : uiText("top-class probability", "최상위 분류 확률"), yName: ""});
       [["reference", "ref", q.quantiles_ref, "ser-1"], ["current", "cur", q.quantiles_cur, "ser-2"]].forEach(([side, key, qs, cls], i) => {
         const mid = mt + lane * i + lane / 2;
-        body += `<text x="${px(ml - 6)}" y="${px(mid + 3)}" text-anchor="end">${esc(side)}</text>`;
+        body += `<text x="${px(ml - 6)}" y="${px(mid + 3)}" text-anchor="end">${esc(driftSideName(side))}</text>`;
         const v = k => sideStat(q, key, qs ? qs[k] : null);
         if (v("p50") === null) {
           body += `<text class="axis-name" x="${px(ml + 8)}" y="${px(mid + 3)}">${uiText("No answered records", "응답 기록 없음")}</text>`;
           return;
         }
-        const tip = uiText("{0}: p10 {1}, p50 {2}, p90 {3}, mean {4}", "{0} · p10 {1}, p50 {2}, p90 {3}, 평균 {4}", side, fmtNum(v("p10")), fmtNum(v("p50")), fmtNum(v("p90")), fmtNum(v("mean")));
+        const tip = uiText("{0}: p10 {1}, p50 {2}, p90 {3}, mean {4}", "{0} · p10 {1}, p50 {2}, p90 {3}, 평균 {4}", driftSideName(side), fmtNum(v("p10")), fmtNum(v("p50")), fmtNum(v("p90")), fmtNum(v("mean")));
         body += svgBars([{x0: x(finite(v("p10"))), x1: x(finite(v("p90"))), y0: mid + 6, y1: mid - 6, tip}], cls);
         body += svgLine([{x: x(finite(v("p50"))), y: mid - 10}, {x: x(finite(v("p50"))), y: mid + 10}], cls, false);
         body += svgDots([{x: x(finite(v("mean"))), y: mid, tip}], cls, "diamond");
@@ -5956,7 +6012,7 @@
       const x = scaleLinear(0, 1, ml, W - mr);
       const xTicks = niceTicks(0, 1, 5);
       const noul = q.primitive === "noul";
-      const sideLabel = sideKey === "cur" ? "current" : "reference";
+      const sideLabel = driftSideName(sideKey === "cur" ? "current" : "reference");
       const cls = sideKey === "cur" ? "ser-2" : "ser-1";
       let body = "";
       models.forEach((m, li) => {
@@ -6022,7 +6078,7 @@
              {name: uiText("served model (current, right)", "응답 모델 (현재, 오른쪽)"), cls: "ser-2", shape: "square", noLine: true}]
           : [{name: uiText("served model (current)", "응답 모델 (현재)"), cls: "ser-2", shape: "square", noLine: true}]);
         figs.push(`<div>${chartFigure({legend, svg: driftModelHistogramHtml(q, h, "cur", ids.modelBins),
-          caption: uiText("Current window split across {0} served models on one shared y-scale{1}.{2} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.", "현재 응답 모델 {0}개의 분포를 공통 세로축에 표시합니다{1}{2}. 건수와 비율은 모델별 점수 구간 표에도 있습니다. PSI와 상태는 질문 전체 기준입니다.", curModels.length, refN > 0 ? uiText(", each beside the pooled reference distribution", ", 전체 기준 분포와 나란히 표시") : "", laneLimitNote(curModels.length, "models"))})}</div>`);
+          caption: uiText("Current window split across {0} served models on one shared y-scale{1}.{2} Histogram counts and shares only; official PSI and status stay on the pooled question distribution. The same values are in the Score bins by served model table.", "현재 응답 모델 {0}개의 분포를 공통 세로축에 {1}표시합니다.{2} 건수와 비율은 모델별 점수 구간 표에도 있습니다. PSI와 상태는 질문 전체 기준입니다.", curModels.length, refN > 0 ? uiText(", each beside the pooled reference distribution", "전체 기준 분포와 나란히 ") : "", laneLimitNote(curModels.length, "models"))})}</div>`);
       }
       if (refModels.length > 1) {
         const legend = svgLegend([{name: uiText("served model (reference)", "응답 모델 (기준)"), cls: "ser-1", shape: "square", noLine: true}]);
@@ -6044,7 +6100,7 @@
       const qLegend = svgLegend([
         {name: uiText("p10 to p90", "p10~p90"), cls: "ser-1", shape: "square", noLine: true},
         {name: "p50", cls: "ser-1"},
-        {name: "mean", cls: "ser-1", shape: "diamond", noLine: true},
+        {name: uiText("mean", "평균"), cls: "ser-1", shape: "diamond", noLine: true},
       ]);
       return `
             <div class="grid-2">
@@ -6055,10 +6111,16 @@
             </div>`;
     }
 
+    // A report without a question: a records file is missing or empty, or the two share no question.
+    function driftEmptyHtml() {
+      return emptyViewHtml(uiText("Nothing to compare yet", "아직 비교할 기록이 없습니다"),
+        uiText("Drift compares the questions found in both the reference records (records.jsonl) and the current ones (records_canary.jsonl). A file is missing or empty, or the two share no question ID.", "드리프트는 기준 기록(records.jsonl)과 현재 기록(records_canary.jsonl)에 모두 있는 질문을 비교합니다. 파일이 없거나 비어 있거나, 두 파일에 같은 질문 ID가 없습니다."));
+    }
+
     function renderDrift(d, dq, opts) {
       const all = d.questions || [];
       if (all.length === 0) {
-        return `<div class="card">${uiText("No canary drift records found.", "카나리 드리프트 기록이 없습니다.")}</div>`;
+        return driftEmptyHtml();
       }
       const tstate = (opts && opts.tstate) || {};
       const hist = opts ? opts.hist : undefined;
@@ -6092,7 +6154,7 @@
             <div style="margin-bottom:12px;">${alertsHtml}</div>
             <div class="grid-4">
               <div>
-                <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(d.distribution || 'unknown'))}</div>
+                <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(distributionName(d.distribution)))}</div>
                 <div class="kpi">PSI = ${q.psi.toFixed(4)}</div>
                 <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, q.js_divergence.toFixed(4))}</span>
                 <div class="sub">KS D = ${fmtNum(q.ks_statistic, 6)} · p = ${fmtP(q.ks_p_value, 6)}</div>
@@ -6889,7 +6951,7 @@
 
     // A step's values as a tooltip: the step, then each metric as the record holds it.
     function stepTip(s, metrics) {
-      return "step " + String(s.step) + metrics.filter(m => typeof s[m] === "number").map(m => "\n" + m + " " + String(s[m])).join("");
+      return uiText("step ", "단계 ") + String(s.step) + metrics.filter(m => typeof s[m] === "number").map(m => "\n" + m + " " + String(s[m])).join("");
     }
 
     // One metric against the step: a line through the steps that record it, each on its own value
@@ -6902,7 +6964,7 @@
       const [y0, y1] = niceDomain(...extent(rows.map(s => s[metric])));
       const y = scaleLinear(y0, y1, mt + ph, mt);
       const xTicks = niceTicks(x0, x1 > x0 ? x1 : x0 + 1, 5).filter(Number.isInteger), yTicks = niceTicks(y0, y1, 4);
-      let body = svgAxes({x, y, xTicks, yTicks, left: ml, right: W - mr, top: mt, bottom: mt + ph, digits: 0, yDigits: tickDigits(yTicks), nameGap: 46, xName: "step", yName: metric});
+      let body = svgAxes({x, y, xTicks, yTicks, left: ml, right: W - mr, top: mt, bottom: mt + ph, digits: 0, yDigits: tickDigits(yTicks), nameGap: 46, xName: uiText("step", "단계"), yName: metric});
       const pts = rows.map(s => ({x: x(s.step), y: y(s[metric])}));
       body += svgLine(pts, "ser-1", false);
       if (rows.length <= curveDotLimit()) body += svgDots(pts, "ser-1", "circle");
@@ -6941,13 +7003,15 @@
       if (typeof c.n_trained_hits === "number" && c.n_trained_hits > 0) {
         warn("badge-err", uiText("ON TRAINED ITEMS", "학습 항목 포함"), uiText("{0} item(s) among its answered records are in its training set", "응답 중 {0}개 항목을 학습에 사용했습니다", Number(c.n_trained_hits)) +
           (hit ? `${uiText(", first ", ", 첫 항목 ")}<span class="mono">${esc(itemText(hit.first_trained_hit))}</span>${uiText(" in {0}", " 파일 {0}", esc(baseName(hit.file)))}` : "") +
-          `${uiText(". With ", ". 다음 옵션으로 ")}<code>--training-manifest</code>, <code>s1 fit</code>, <code>audit</code>, <code>policy</code> and <code>compare</code>${uiText(" refuse them (exit 2); this workbench's other views read the records without a manifest.", " 사용 시 거부합니다 (종료 코드 2). 다른 화면은 명세 없이 기록을 읽습니다.")}`);
+          uiText(". With {0}, {1} refuse them (exit 2); this workbench's other views read the records without a manifest.", ". {0} 옵션을 지정하면 {1} 명령은 학습에 사용한 항목을 거부합니다 (종료 코드 2). 다른 화면은 명세 없이 기록을 읽습니다.",
+            "<code>--training-manifest</code>", ["s1 fit", "audit", "policy"].map(c => `<code>${c}</code>`).join(", ") + uiText(" and ", ", ") + "<code>compare</code>"));
       }
       if (typeof c.n_trained !== "number") {
         warn("badge-none", uiText("TRAINING SET UNKNOWN", "학습 데이터 미확인"), uiText("No training manifest names this model here, so none of its records can be called held out.", "이 모델을 지정한 학습 명세가 없어 평가 데이터 분리 여부를 확인할 수 없습니다.") +
           (c.run ? uiText(" Its run record is shown below without one.", " 명세 없이 실행 기록만 표시합니다.") : ""));
       } else if (!(c.n_records > 0)) {
-        warn("badge-warn", uiText("NO RECORDS", "기록 없음"), `${uiText("It answered no record in this workspace's record files. ", "작업 공간에 이 모델의 응답이 없습니다. ")}<code>--training-manifest</code> and <code>--training-run</code>${uiText(" exit 1 on a file that holds no answer under this name: probe it under exactly this name.", " 에서 이 이름의 응답이 없으면 종료 코드 1을 반환합니다. 같은 이름으로 응답을 수집하세요.")}`);
+        warn("badge-warn", uiText("NO RECORDS", "기록 없음"), uiText("It answered no record in this workspace's record files. {0} and {1} exit 1 on a file that holds no answer under this name: probe it under exactly this name.", "작업 공간에 이 모델의 응답이 없습니다. {0} 또는 {1}을 지정했을 때 이 이름의 응답이 없으면 명령이 종료 코드 1을 반환합니다. 같은 이름으로 응답을 수집하세요.",
+          "<code>--training-manifest</code>", "<code>--training-run</code>"));
       }
       if (c.run && c.run.manifest_loaded === false) {
         warn("badge-warn", uiText("MANIFEST DIFFERS", "명세 불일치"), `${uiText("The run was recorded against a manifest file with SHA-256 ", "실행 당시 명세 파일의 SHA-256 ")}<span class="mono">${esc(rec.manifest ? rec.manifest.sha256 : "")}</span>${uiText(", which none of this checkpoint's manifests here is: exported again since, or not in this workspace.", ". 일치하는 명세가 없습니다. 다시 내보냈거나 다른 작업 공간에 있습니다.")}`);

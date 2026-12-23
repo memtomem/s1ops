@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
+from s1ops import __version__
 from s1ops.contracts.store import DecisionStore
 from s1ops.web.bridge import authenticated
 from s1ops.web.page import page_response
@@ -77,7 +78,7 @@ def create_monitor(directory: Path) -> FastAPI:
     def metrics(offset: int = Query(0, ge=0, le=2**53 - 1), since: int | None = Query(None, ge=0),
                 dataset_id: int | None = Query(None, gt=0, le=2**53-1)):
         data = store.report(offset=offset, limit=25, since=since, dataset_id=dataset_id)
-        return Response(status_code=204) if data is None else data
+        return Response(status_code=204) if data is None else {**data, "version": __version__}
 
     @app.post("/api/monitor/import/{format}")
     async def upload(request: Request, format: Literal["csv", "jsonl"],

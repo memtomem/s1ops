@@ -473,3 +473,59 @@ def test_current_split_with_empty_reference_draws_current_models_only(payloads) 
     assert '<rect class="bar ser-1"' not in svg
     assert '<rect class="bar ser-2"' in svg
     assert "NaN" not in svg and "Infinity" not in svg
+
+
+# --- Korean --------------------------------------------------------------------------------------
+
+# What the Korean view keeps in English: served ids and status codes, primitives, file formats and
+# the statistics' own names. The report's alerts and notes are the server's sentences.
+KEPT = {"noul", "choice", "score", "CRITICAL", "WARN", "OK", "PSI", "JSD", "JS", "KS", "ID", "ms", "System", "CSV", "JSON", "SVG", "PNG"}
+
+
+def _korean(d: dict) -> str:
+    return _node(f"const d = {json.dumps(d)};\n{_all_functions()}\nuiText.language = 'ko';\n"
+                 "process.stdout.write(JSON.stringify(renderDrift(d.report, '', driftOpts(d, {tstate: {}}))));")
+
+
+def _english_words(html: str, served: set[str]) -> set[str]:
+    texts = re.findall(r'(?:data-tip|aria-label|title|placeholder)="([^"]*)"', html) + re.findall(r">([^<>]+)<", html)
+    words = set()
+    for text in map(html_lib.unescape, texts):
+        for value in sorted(served, key=len, reverse=True):
+            text = text.replace(value, " ")
+        words |= set(re.findall(r"[A-Za-z]{2,}", text))
+    return words - KEPT
+
+
+@needs_node
+@pytest.mark.parametrize("case", ["noul", "categorical", "empty"])
+def test_the_korean_view_leaves_no_english_of_the_pages_own(payloads, case) -> None:
+    d = payloads[case]
+    served = set()
+    for q in d["report"]["questions"]:
+        served |= {q["question_id"], *q["ref_models"], *q["cur_models"], *q["alerts"], *q["notes"]}
+    assert _english_words(_korean(d), {s for s in served if len(s) > 1}) == set()
+
+
+@needs_node
+@pytest.mark.parametrize("served, shown", [("raw", "보정 전 확률"), ("calibrated", "보정 후 확률"), ("other", "other 확률")])
+def test_the_korean_view_names_the_served_distribution(payloads, served, shown) -> None:
+    d = {**payloads["noul"], "report": {**payloads["noul"]["report"], "distribution": served}}
+    assert shown in _korean(d)
+
+
+@needs_node
+def test_an_empty_report_names_both_files() -> None:
+    empty = {"report": {"questions": []}, "histograms": None}
+    for html in (_render(empty), _korean(empty)):
+        assert "records.jsonl" in html and "records_canary.jsonl" in html
+        assert "badge-err" not in html
+
+
+@needs_node
+def test_files_that_share_no_question_are_not_called_missing(tmp_path) -> None:
+    _write(tmp_path / "records.jsonl", [_row("noul", i, 0.5, qid="q1") for i in range(3)])
+    _write(tmp_path / "records_canary.jsonl", [_row("noul", i, 0.5, qid="q2") for i in range(3)])
+    d = _get(tmp_path)
+    assert d["report"]["questions"] == []
+    assert "or the two share no question ID" in _render(d) and "같은 질문 ID가 없습니다" in _korean(d)

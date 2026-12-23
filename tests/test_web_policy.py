@@ -702,7 +702,7 @@ def test_a_new_request_drops_the_kept_payload_and_a_late_answer_does_not_bring_i
     steps = HELD_STEPS.replace("__FIRST__", json.dumps(payloads["noul"])).replace("__SECOND__", json.dumps(payloads["choice"]))
     out = _view({}, steps=steps)
     assert out == {"first": "noul", "pendingKept": False, "pendingTables": 0, "last": "choice", "shown": True}
-    mutant = _mutated("      delete viewData.policy;\n", "")
+    mutant = _mutated("      if (!ctx.inPlace) {\n        delete viewData.policy;\n      }\n", "")
     assert _view({}, steps=steps, functions=mutant)["pendingKept"] is True
 
 
@@ -893,3 +893,28 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 """
     out = _node(js)
     assert out == {"onSend": ["inp-tau-low"], "afterSuccess": ["inp-tau-low"], "afterError": ["inp-tau-low", "inp-tau-low"], "errShown": True}
+
+
+@needs_node
+def test_an_empty_answer_is_a_next_step_and_keeps_nothing() -> None:
+    out = _view({"group": None})
+    assert "records.jsonl" in out["html"] and "ERROR</span>" not in out["html"]
+    assert (out["kept"], out["tables"]) == (False, [])
+
+
+@needs_node
+def test_an_empty_answer_in_place_drops_the_last_simulation(payloads) -> None:
+    out = _view({}, steps=f"""
+  const controls = [{{style: {{display: ""}}}}];
+  document.querySelectorAll = selector => selector === ".band-control" ? controls : [];
+  run(loadPolicy, "policy-container");
+  pending.shift().resolve({json.dumps(payloads["noul"])});
+  await tick();
+  out.before = [snapshot().kept, controls[0].style.display];
+  const again = loadPolicy({{inPlace: true}});
+  pending.shift().resolve({{group: null}});
+  await again;
+  out.after = [snapshot().kept, controls[0].style.display];
+  out.tables = snapshot().tables;
+""")
+    assert out == {"before": [True, ""], "after": [False, "none"], "tables": []}

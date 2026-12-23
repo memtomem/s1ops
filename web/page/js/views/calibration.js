@@ -114,7 +114,7 @@
       const what = strategy === "width" ? uiText("10 equal-width bins", "동일 너비 10구간") : uiText("10 equal-mass bins", "동일 표본 수 10구간");
       // Plain text: svgFrame escapes the title and description.
       return svgFrame({w: W, h: H, details, title: uiText("Reliability of ", "신뢰도 ") + [g.question_id, g.model_served, g.primitive].join(" · "),
-        desc: uiText("Observed rate against mean predicted probability in {0}, {1}, with each bin's 95% Wilson interval and record count.", "평균 예측 확률과 실제 비율 비교 ({0}, {1}). 구간별 95% 윌슨 신뢰구간과 기록 수를 표시합니다.", what, series.map(s => s.name).join(" and "))}, body);
+        desc: uiText("Observed rate against mean predicted probability in {0}, {1}, with each bin's 95% Wilson interval and record count.", "평균 예측 확률과 실제 비율 비교 ({0}, {1}). 구간별 95% 윌슨 신뢰구간과 기록 수를 표시합니다.", what, series.map(s => s.name).join(uiText(" and ", ", ")))}, body);
     }
 
     // The group's tables for one strategy: its bins and its metrics, keyed by table id (the
@@ -159,7 +159,10 @@
         metrics: {
           spec: {id: "calib:metrics:" + key, context, caption: uiText("Metrics with bootstrap 95% CIs", "부트스트랩 95% 신뢰구간과 지표"), file: `calibration-metrics-${file}`, columns: [
             ...groupCols,
-            {key: "metric", name: uiText("Metric", "지표"), kind: "text"},
+            {key: "metric", name: uiText("Metric", "지표"), kind: "text", labels: {
+              accuracy: "정확도", brier: "Brier 점수", log_loss: "로그 손실", ece_width: "ECE (동일 너비)",
+              ece_mass: "ECE (동일 표본 수)", confidence_gap: "확신도 차이", mae: "평균 절대 오차 (MAE)",
+            }},
             {key: "before", name: uiText("Before", "보정 전"), kind: "num", digits: 4},
             {key: "before_ci", name: uiText("Before 95% CI", "보정 전 95% 신뢰구간"), kind: "range", digits: 4},
             {key: "after", name: uiText("After", "보정 후"), kind: "num", digits: 4},
@@ -226,7 +229,7 @@
           </div>`;
       }
       const groups = d.groups || [];
-      if (!groups.length) return `<div class="card">${uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다.")}</div>`;
+      if (!groups.length) return noLabeledHtml(uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다."));
       const strategy = opts && opts.cbins === "width" ? "width" : "mass";
       return groups.map((g, i) => auditCardHtml(g, strategy, tstate, i)).join("");
     }
@@ -264,7 +267,7 @@
                     <div class="sub">${uiText("Raw ECE (mass) vs Noise Floor (p95)", "보정 전 ECE (동일 표본 수)와 잡음 기준 (p95)")}</div>
                     <div class="kpi">${bef.ece_mass.toFixed(4)} <span class="sub">${uiText("/ floor {0}", "/ 잡음 기준 {0}", floor.p95.toFixed(4))}</span></div>
                     <span class="badge ${ aboveFloor ? 'badge-warn' : 'badge-ok' }">
-                      ${ aboveFloor ? uiText("Miscalibrated ({0})", "보정 오차 큼 ({0})", esc(g.direction || 'over-confident')) : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
+                      ${ aboveFloor ? uiText("Miscalibrated", "보정 오차 큼") + (g.direction ? ` (${esc(g.direction)})` : "") : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
                     </span>
                     <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 확신과 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
                   </div>

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import html as html_lib
 import io
 import json
 import re
@@ -327,6 +328,64 @@ def test_every_tab_renders_the_unchanged_payload(payloads, case) -> None:
     assert _render(LOADERS[case], payloads[case])
 
 
+# What the Korean page keeps in English: status and severity codes, primitives' and statistics' own
+# names, file formats. Commands and options are in <code>, file names hold a dot or an underscore.
+KOREAN_KEEPS = set(
+    "sha rows items source_sha inherited_items "  # a run record's fields, as its file names them
+    "noul choice score CRITICAL WARN OK error warning info PSI JSD JS KS ID ms System CSV JSON SVG PNG CLI POSIX Docker SHA USD "
+    "p_yes p_inverse p_holm policy_sha top_k item_id ece_floor ECE Brier LogLoss NLL MAE McNemar Holm TVD Benjamini Hochberg Clopper Pearson CP TP FP FN TN FDR JL ro safe true false dataset".split()
+)
+
+
+# Mappings whose keys are the reader's own names (criteria, trainer settings, metrics, weight files).
+_NAMED_BY_THE_READER = {"by_criterion", "trainer", "weights_sha256", "steps"}
+
+
+def _served(value: object, named: bool = False) -> set[str]:
+    """Every string value of a response, and the keys that are the reader's own names. No other key
+    is exempt: the page has its own words for them."""
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        own = set(value) - {"step"} if named else set()
+        return own | {s for k, v in value.items() for s in _served(v, k in _NAMED_BY_THE_READER or (k == "summary" and "trainer" in value))}
+    return {s for v in value for s in _served(v, named)} if isinstance(value, list) else set()
+
+
+def _own_english(html: str, served: set[str]) -> list[str]:
+    """Texts and labels of `html` that hold an English word which is neither served nor kept."""
+    html = re.sub(r"<code[^>]*>.*?</code>", " ", html, flags=re.S)
+    texts = re.findall(r'(?:data-tip|aria-label|title|placeholder)="([^"]*)"', html) + re.findall(r">([^<>]+)<", html)
+    longest = sorted((s for s in served if len(s) > 1), key=len, reverse=True)
+    sentences = [s for s in longest if re.search(r"[\s=/]", s)]
+    words = [s for s in longest if not re.search(r"[\s=/]", s)]
+    found = []
+    for text in map(html_lib.unescape, texts):
+        # Served sentences whole, then commands and names in the page's prose, then served words.
+        rest = text
+        for value in sentences:
+            rest = rest.replace(value, " ")
+        rest = re.sub(r"s1ops|s1(?: [a-z]+)+", " ", rest)
+        rest = re.sub(r"[\w-]+(?:\.[\w-]+)*\.(?:jsonl|json|md|pt)\b|\S*…", " ", rest, flags=re.A)
+        for value in words:
+            rest = re.sub(rf"(?<![A-Za-z]){re.escape(value)}(?![A-Za-z])", " ", rest)
+        if set(re.findall(r"[A-Za-z][A-Za-z_]+", rest)) - KOREAN_KEEPS:
+            found.append(text)
+    return found
+
+
+# Each view's own English words, given to the check as if served, would hide a missing translation.
+_VOCABULARY = {"raw", "calibrated", "before", "after", "reference", "current", "yes", "no", "mean", "accuracy", "n"}
+
+
+@needs_node
+@pytest.mark.parametrize("case", sorted(LOADERS))
+def test_the_korean_page_leaves_no_english_of_its_own(payloads, case) -> None:
+    functions = _all_functions() + '\nuiText.language = "ko";'
+    html = "".join(_render(LOADERS[case], payloads[case], functions=functions))
+    assert _own_english(html, _served(payloads[case]) - _VOCABULARY) == []
+
+
 def _mutated(old: str, new: str) -> str:
     script = _script()
     assert script.count(old) == 1, old
@@ -339,8 +398,8 @@ def _mutated(old: str, new: str) -> str:
     [
         pytest.param("drift", '드리프트 모니터 ")}<span class="badge badge-info badge-id">${esc(q.question_id)}',
                      '드리프트 모니터 ")}<span class="badge badge-info badge-id">${q.question_id}', id="string-value"),
-        pytest.param("policy-noul", """확률 유형 {0}", esc(d.distribution || 'unknown'))""",
-                     """확률 유형 {0}", d.distribution || 'unknown')""", id="policy-value"),
+        pytest.param("policy-noul", """확률 유형 {0}", esc(distributionName(d.distribution)))""",
+                     """확률 유형 {0}", distributionName(d.distribution))""", id="policy-value"),
         # Empty or null in the demo: caught only by the filled cases.
         pytest.param("drift-filled", "margin:4px 0;\">${esc(n)}</div>", "margin:4px 0;\">${n}</div>", id="drift-note"),
         # The calibration view's kits: a table cell (metric names are mapping keys), the chart's
@@ -365,8 +424,8 @@ def _mutated(old: str, new: str) -> str:
         pytest.param("slices", 'r="10" data-tip="${esc(p.tip)}" />', 'r="10" data-tip="${p.tip}" />', id="slices-mark-tip"),
         pytest.param("slices", "<title>${esc(spec.title)}</title>", "<title>${spec.title}</title>", id="slices-chart-title"),
         pytest.param("slices-categorical", "${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>", id="slices-table-cell"),
-        pytest.param("slices", 'esc(l.distribution)', 'l.distribution', id="slices-ranking-distribution"),
-        pytest.param("slices-categorical", "esc(o.dist || 'unknown')", "o.dist || 'unknown'", id="slices-distribution"),
+        pytest.param("slices", 'esc(distributionName(l.distribution))', 'distributionName(l.distribution)', id="slices-ranking-distribution"),
+        pytest.param("slices-categorical", "esc(distributionName(o.dist))", "distributionName(o.dist)", id="slices-distribution"),
         # The compare view: a lane's name and a mark's tooltip (both hold a question id), a flipped
         # pair's cell (an option name), and a model's name in a card.
         pytest.param("compare", 'text-anchor="end">${esc(text)}</text>', 'text-anchor="end">${text}</text>', id="compare-lane-name"),
@@ -543,3 +602,27 @@ def test_every_tab_shows_a_hostile_error_message_as_text(loader) -> None:
 def test_the_error_check_catches_a_dropped_esc() -> None:
     functions = _mutated("ERROR</span> ${esc(err.message)}</div>", "ERROR</span> ${err.message}</div>")
     assert "<img" in _render_error("loadAudit", functions=functions)[0][1]
+
+
+@needs_node
+@pytest.mark.parametrize("case, old, new", [
+    ("checkpoints", 'xName: uiText("step", "단계")', 'xName: "step"'),
+    ("lint", 'uiText("suppressed", "숨김")', '"suppressed"'),
+    ("compare", 'name: uiText("shadow", "섀도 모델"), cls', 'name: "shadow", cls'),
+    ("compare", 'uiText("replaceable", "교체 가능")', '"replaceable"'),
+    ("compare-categorical", 'uiText("not replaceable", "교체 불가")', '"not replaceable"'),
+    ("audit-noul", 'log_loss: "로그 손실", ', ""),
+    ("audit-categorical", 'mae: "평균 절대 오차 (MAE)",', ""),
+    ("policy-noul", 'name: uiText("total", "합계"), cls', 'name: "total", cls'),
+    ("slices", 'raw") return uiText("raw", "보정 전")', 'raw") return "raw"'),
+    ("drift", 'uiText("mean", "평균"), cls', '"mean", cls'),
+])
+def test_the_korean_check_catches_a_word_left_in_english(payloads, case, old, new) -> None:
+    script = _script()
+    if case == "compare" and "replaceable" in old:  # the demo's question is not replaceable
+        payloads = copy.deepcopy(payloads)
+        payloads[case]["/api/compare"]["shadow"]["questions"][0]["replaceable"] = True
+    assert script.count(old) == 1, old
+    functions = _all_functions(script=script.replace(old, new)) + '\nuiText.language = "ko";'
+    html = "".join(_render(LOADERS[case], payloads[case], functions=functions))
+    assert _own_english(html, _served(payloads[case]) - _VOCABULARY)

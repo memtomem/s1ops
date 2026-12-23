@@ -42,6 +42,21 @@ def test_a_filter_that_matches_nothing_is_404_not_another_group(ws) -> None:
         assert r.json()["detail"] == "No matching labeled group found"
 
 
+@pytest.mark.parametrize("records", [None, "", "unlabeled"])
+def test_a_workspace_without_a_labeled_group_is_an_empty_answer_not_an_error(ws, tmp_path, records) -> None:
+    root = tmp_path / "empty"
+    root.mkdir()
+    if records is not None:
+        rows = [json.loads(line) for line in Path(ws["records"]).read_text().splitlines()[:3]]
+        text = "".join(json.dumps({k: v for k, v in r.items() if k != "label"}) + "\n" for r in rows)
+        (root / "records.jsonl").write_text(text if records else "")
+    client = TestClient(create_app(workspace_dir=root))
+    r = client.get("/api/simulate-policy")
+    assert (r.status_code, r.json()) == (200, {"group": None})
+    # A request that names a group still never gets another answer.
+    assert client.get("/api/simulate-policy?primitive=noul").status_code == 404
+
+
 @pytest.mark.parametrize("primitive", ["choice", "score"])
 def test_choice_and_score_groups_get_a_threshold_curve_and_no_band(ws, primitive: str) -> None:
     workspace = _mixed_workspace(ws)

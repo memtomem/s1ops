@@ -296,7 +296,7 @@
 
     // A step's values as a tooltip: the step, then each metric as the record holds it.
     function stepTip(s, metrics) {
-      return "step " + String(s.step) + metrics.filter(m => typeof s[m] === "number").map(m => "\n" + m + " " + String(s[m])).join("");
+      return uiText("step ", "단계 ") + String(s.step) + metrics.filter(m => typeof s[m] === "number").map(m => "\n" + m + " " + String(s[m])).join("");
     }
 
     // One metric against the step: a line through the steps that record it, each on its own value
@@ -309,7 +309,7 @@
       const [y0, y1] = niceDomain(...extent(rows.map(s => s[metric])));
       const y = scaleLinear(y0, y1, mt + ph, mt);
       const xTicks = niceTicks(x0, x1 > x0 ? x1 : x0 + 1, 5).filter(Number.isInteger), yTicks = niceTicks(y0, y1, 4);
-      let body = svgAxes({x, y, xTicks, yTicks, left: ml, right: W - mr, top: mt, bottom: mt + ph, digits: 0, yDigits: tickDigits(yTicks), nameGap: 46, xName: "step", yName: metric});
+      let body = svgAxes({x, y, xTicks, yTicks, left: ml, right: W - mr, top: mt, bottom: mt + ph, digits: 0, yDigits: tickDigits(yTicks), nameGap: 46, xName: uiText("step", "단계"), yName: metric});
       const pts = rows.map(s => ({x: x(s.step), y: y(s[metric])}));
       body += svgLine(pts, "ser-1", false);
       if (rows.length <= curveDotLimit()) body += svgDots(pts, "ser-1", "circle");
@@ -348,13 +348,15 @@
       if (typeof c.n_trained_hits === "number" && c.n_trained_hits > 0) {
         warn("badge-err", uiText("ON TRAINED ITEMS", "학습 항목 포함"), uiText("{0} item(s) among its answered records are in its training set", "응답 중 {0}개 항목을 학습에 사용했습니다", Number(c.n_trained_hits)) +
           (hit ? `${uiText(", first ", ", 첫 항목 ")}<span class="mono">${esc(itemText(hit.first_trained_hit))}</span>${uiText(" in {0}", " 파일 {0}", esc(baseName(hit.file)))}` : "") +
-          `${uiText(". With ", ". 다음 옵션으로 ")}<code>--training-manifest</code>, <code>s1 fit</code>, <code>audit</code>, <code>policy</code> and <code>compare</code>${uiText(" refuse them (exit 2); this workbench's other views read the records without a manifest.", " 사용 시 거부합니다 (종료 코드 2). 다른 화면은 명세 없이 기록을 읽습니다.")}`);
+          uiText(". With {0}, {1} refuse them (exit 2); this workbench's other views read the records without a manifest.", ". {0} 옵션을 지정하면 {1} 명령은 학습에 사용한 항목을 거부합니다 (종료 코드 2). 다른 화면은 명세 없이 기록을 읽습니다.",
+            "<code>--training-manifest</code>", ["s1 fit", "audit", "policy"].map(c => `<code>${c}</code>`).join(", ") + uiText(" and ", ", ") + "<code>compare</code>"));
       }
       if (typeof c.n_trained !== "number") {
         warn("badge-none", uiText("TRAINING SET UNKNOWN", "학습 데이터 미확인"), uiText("No training manifest names this model here, so none of its records can be called held out.", "이 모델을 지정한 학습 명세가 없어 평가 데이터 분리 여부를 확인할 수 없습니다.") +
           (c.run ? uiText(" Its run record is shown below without one.", " 명세 없이 실행 기록만 표시합니다.") : ""));
       } else if (!(c.n_records > 0)) {
-        warn("badge-warn", uiText("NO RECORDS", "기록 없음"), `${uiText("It answered no record in this workspace's record files. ", "작업 공간에 이 모델의 응답이 없습니다. ")}<code>--training-manifest</code> and <code>--training-run</code>${uiText(" exit 1 on a file that holds no answer under this name: probe it under exactly this name.", " 에서 이 이름의 응답이 없으면 종료 코드 1을 반환합니다. 같은 이름으로 응답을 수집하세요.")}`);
+        warn("badge-warn", uiText("NO RECORDS", "기록 없음"), uiText("It answered no record in this workspace's record files. {0} and {1} exit 1 on a file that holds no answer under this name: probe it under exactly this name.", "작업 공간에 이 모델의 응답이 없습니다. {0} 또는 {1}을 지정했을 때 이 이름의 응답이 없으면 명령이 종료 코드 1을 반환합니다. 같은 이름으로 응답을 수집하세요.",
+          "<code>--training-manifest</code>", "<code>--training-run</code>"));
       }
       if (c.run && c.run.manifest_loaded === false) {
         warn("badge-warn", uiText("MANIFEST DIFFERS", "명세 불일치"), `${uiText("The run was recorded against a manifest file with SHA-256 ", "실행 당시 명세 파일의 SHA-256 ")}<span class="mono">${esc(rec.manifest ? rec.manifest.sha256 : "")}</span>${uiText(", which none of this checkpoint's manifests here is: exported again since, or not in this workspace.", ". 일치하는 명세가 없습니다. 다시 내보냈거나 다른 작업 공간에 있습니다.")}`);

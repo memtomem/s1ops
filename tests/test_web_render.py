@@ -231,3 +231,28 @@ def test_compare_tab_shows_both_sections_with_no_notice(tmp_path: Path) -> None:
     assert "Rubric Judge Audit" in html
     assert NO_FILES not in html
     assert NO_PAIRS not in html
+
+
+@pytest.mark.parametrize("loader, payload, reads", [
+    ("renderCalib", {"groups": []}, "records.jsonl"),
+    ("renderCompare", {"shadow": None, "judge": None}, "records_kev.jsonl"),
+    ("renderDrift", {"questions": []}, "records_canary.jsonl"),
+])
+@pytest.mark.parametrize("language", ["en", "ko"])
+def test_an_empty_view_names_its_files_and_prints_no_command(loader, payload, reads, language) -> None:
+    call = {"renderCalib": "renderCalib(d, {})"}.get(loader, f"{loader}(d, '', {{}})")
+    html = _node(f"const d = {json.dumps(payload)};\n{_all_functions()}\nuiText.language = {json.dumps(language)};\n"
+                 f"process.stdout.write(JSON.stringify({call}));")
+    # No command: `s1 probe` empties its output, and the view cannot tell which file is missing.
+    assert reads in html and "s1 probe" not in html and "badge-err" not in html
+
+
+@pytest.mark.parametrize("direction, shown", [(None, "Miscalibrated"), ("under-confident", "Miscalibrated (under-confident)")])
+def test_a_miscalibrated_group_names_only_a_served_direction(tmp_path, direction, shown) -> None:
+    root = tmp_path / "w"
+    generate_workspace(root)
+    g = TestClient(create_app(workspace_dir=root)).get("/api/audit").json()["groups"][0]
+    g = {**g, "direction": direction}
+    html = _node(f"{_all_functions()}\nprocess.stdout.write(JSON.stringify(auditCardHtml({json.dumps(g)}, 'mass', {{}}, 0)));")
+    badges = [" ".join(b.split()) for b in re.findall(r'<span class="badge badge-warn">([^<]*)</span>', html)]
+    assert shown in badges

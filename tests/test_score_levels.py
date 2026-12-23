@@ -11,6 +11,7 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from s1ops.bridges.langfuse import _predict_info, build_langfuse_events
@@ -19,7 +20,7 @@ from s1ops.cli import main as cli_main
 from s1ops.contracts.records import MAX_SCORE_LEVEL, RecordError, parse_record, read_records, score_level
 from s1ops.contracts.schemas import PolicyEntry, load_policies
 from s1ops.eval.compare import CompareInputError, compare_records
-from s1ops.improve.calibrate import Fit, apply_fits, apply_to_record, load_fits
+from s1ops.improve.calibrate import Fit, apply_fits, apply_to_record, load_fits, transform
 from s1ops.runtime.gate import DecisionGate
 
 TOO_LARGE = [
@@ -224,7 +225,7 @@ def test_cli_gate_refuses_a_5000_digit_level_in_our_words(tmp_path: Path, capsys
 
 def _fit(classes: list[int], t: float = 2.0) -> Fit:
     return Fit(
-        question_id="q", model_served="m", primitive="score", method="temperature", split="cal", n=9, classes=classes,
+        question_id="q", model_served="m", primitive="score", method="temperature", split="cal", n=1, classes=classes,
         params={"temperature": t}, nll_before=1.0, nll_after=0.9, fitted_at="t", source_sha256="0" * 64, warnings=[], items=[["d", "fitted"]],
     )
 
@@ -240,6 +241,21 @@ def test_a_calibrated_level_is_written_under_the_records_own_key(keys: tuple[str
     calib = apply_to_record(_fit([1, 2, 10]), rec)["calib"]
     assert calib["probabilities"] == pytest.approx({k: weight[int(k)] / 6 for k in keys})
     assert calib["score"] == pytest.approx(3.0)
+
+
+def test_unpadded_levels_are_written_bit_for_bit_as_before() -> None:
+    fit, rec = _fit([1, 2, 10], t=1.7), parse_record(_score_row({"10": 0.123, "1": 0.456, "2": 0.421}))
+    q = transform(fit.method, fit.primitive, fit.params, np.array([rec.probs]))[0]
+    before = {str(c): float(v) for c, v in zip(fit.classes, q)}
+    calib = json.loads(apply_fits([rec], [fit]).lines[0])["calib"]
+    assert json.dumps(calib["probabilities"]) == json.dumps(before, sort_keys=True)
+
+
+def test_each_record_of_a_group_keeps_its_own_spelling() -> None:
+    spellings = [("0", "1"), ("00", "01"), ("0", "001"), ("0", "1")]
+    records = [parse_record(_score_row(dict(zip(keys, (0.2, 0.8))), item_id=f"i{n}")) for n, keys in enumerate(spellings)]
+    applied = [json.loads(line)["calib"]["probabilities"] for line in apply_fits(records, [_fit([0, 1])]).lines]
+    assert applied == [pytest.approx(dict(zip(keys, (1 / 3, 2 / 3)))) for keys in spellings]
 
 
 def test_applying_again_repairs_a_calib_written_under_other_keys() -> None:

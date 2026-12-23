@@ -340,8 +340,9 @@ def fitted_items(fits: list[Fit]) -> dict[GroupKey, frozenset[ItemKey]]:
 
 def apply_to_record(fit: Fit, record: Record, *, in_fit_sample: bool = False) -> dict:
     """A new row: `record.raw` with `calib` added or replaced and the item `state` left out
-    (`safe-v1`); `record` is not modified. `record` is an answered record as parsed, `raw` included,
-    whose classes are the fit's; `apply_fits` checks this for its callers."""
+    (`safe-v1`); `record` is not modified. It must be an answered record parsed on its raw distribution
+    (`use_calib=False`), its `raw` unchanged since, with the fit's classes: `apply_fits` parses each
+    record again and checks the classes, and this function does neither."""
     order = {c: i for i, c in enumerate(record.classes)}
     P = np.array([[record.probs[order[c]] for c in fit.classes]])
     Q = transform(fit.method, fit.primitive, fit.params, P)[0]

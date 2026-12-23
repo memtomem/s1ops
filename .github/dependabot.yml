@@ -14,3 +14,8 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
+    ignore:
+      # Digest updates of the 3.12 image still come. Another Python is a change of its own: CI and
+      # the hashed requirements have to cover it first.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

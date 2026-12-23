@@ -26,9 +26,28 @@ jobs:
       contents: read
       packages: write
     steps:
+      # A published version is never pushed again. The verify job below still runs, so a run whose
+      # verification failed can be repeated. Anything but 200 and 404 is an unknown state: stop.
+      - name: Look for a published image of this version
+        id: published
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:${IMAGE#ghcr.io/}:pull" | jq -r .token)
+          code=$(curl -sS -o answer.json -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+            "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$VERSION")
+          case "$code" in
+            200) echo "::notice::$IMAGE:$VERSION is already published. Nothing is pushed; it is verified below." ;;
+            404)
+              # Only the registry's own word for a missing tag allows a push.
+              jq -e '.errors[0].code == "MANIFEST_UNKNOWN"' answer.json ;;
+            *) echo "::error::The registry answered $code for $IMAGE:$VERSION"; exit 1 ;;
+          esac
+          echo "code=$code" >> "$GITHUB_OUTPUT"
       # No checkout or build. Only the two independently reviewed release files
       # can reach the registry. Re-pin both checksums for each new version.
       - name: Check the published release and download pinned images
+        if: steps.published.outputs.code == '404'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,6 +64,7 @@ jobs:
           037795e082a34cb480d120afc1176c526edfb4740ded33d61f95d35269841686  s1ops-community-0.25.0-linux-arm64.tar.gz
           SUMS
       - name: Verify platforms without running image code
+        if: steps.published.outputs.code == '404'
         run: |
           set -euo pipefail
           for arch in amd64 arm64; do
@@ -54,6 +74,7 @@ jobs:
             docker tag "$source" "$IMAGE:$VERSION-$arch"
           done
       - name: Publish and verify the versioned multi-platform manifest
+        if: steps.published.outputs.code == '404'
         env:
           REGISTRY_TOKEN: ${{ github.token }}
         run: |
@@ -67,8 +88,14 @@ jobs:
             docker push --platform "linux/$arch" "$IMAGE:$VERSION-$arch"
           done
           docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+      - name: Check the published manifest and report its digest
+        run: |
+          set -euo pipefail
           docker buildx imagetools inspect "$IMAGE:$VERSION" --raw |
             jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "Digest for the README: \`$IMAGE@$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
   verify:
     needs: publish

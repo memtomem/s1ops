@@ -15,7 +15,7 @@ precedence over the saved choice. The default is English.
 드리프트를 설치형의 **자동 분류 시뮬레이터**, **신뢰도 보정 및 잡음 기준**,
 **드리프트 및 카나리 모니터**에서 더 자세히 분석할 수 있습니다.
 
-## Install 0.25.0
+## Install and upgrade
 
 Run Docker on your computer. The image includes the Workbench and CLI. The optional
 Python SDK installs separately. Use Python 3.11 or later in a virtual environment.

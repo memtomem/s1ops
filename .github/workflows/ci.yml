@@ -34,6 +34,7 @@ jobs:
       # enable-cache stays at its default "auto", which skips the cache on release and tag runs.
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
+          version: "0.14.0"
           python-version: ${{ matrix.python }}
       - name: Install (fails if uv.lock is stale)
         run: uv sync --all-extras --locked
@@ -106,6 +107,7 @@ jobs:
         run: python3 -I scripts/community_guard.py
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
+          version: "0.14.0"
           python-version: "3.12"
       - name: Check Docker dependencies and run the Community image
         run: |
@@ -129,6 +131,7 @@ jobs:
         run: python3 -I scripts/community_guard.py
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
+          version: "0.14.0"
           python-version: "3.12"
       - name: Check version declarations
         run: uv run --no-project python scripts/release_check.py version

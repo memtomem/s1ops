@@ -7,9 +7,10 @@ Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT
 ## Development Setup
 
 ```bash
-# Clone
-git clone https://github.com/memtomem/s1ops.git
+# Fork the repository on GitHub, then clone your fork with its full history (the source check reads it)
+git clone https://github.com/YOUR-NAME/s1ops.git
 cd s1ops
+git switch -c my-change
 
 # Install (requires Python 3.11+ and uv; Node.js too, or the web page's renderer tests are skipped)
 uv sync --all-extras
@@ -22,18 +23,43 @@ uv run scripts/s1 demo examples/data
 uv run scripts/s1 web --workspace examples/data --host 127.0.0.1 --port 8765
 ```
 
-No linter or type checker is configured. CI runs the locked suite on Python 3.11–3.14 and
-`scripts/release_check.py` on the built wheel and sdist.
+The suite needs macOS, Linux or WSL2. No linter or type checker is configured. On a pull request CI
+runs the source check described below, the locked suite on Python 3.11–3.14, the browser tests, the
+Docker image on AMD64 and ARM64, and `scripts/release_check.py` on the built wheel and sdist. A first
+pull request may wait for a maintainer to approve its CI run.
+
+## Adding a file
+
+`scripts/community_guard.py` compares every commit of a pull request with a reviewed list of public
+files, so CI fails on any new path until your branch lists it, best in the same commit. Add yours, and check:
+
+| You add | Also change |
+| --- | --- |
+| Any file | `ADDITIONS` in `scripts/community_guard.py` |
+| A document | A link in [the documentation index](docs/README.md) |
+| A module in a new package folder | `include` for the sdist in `pyproject.toml`, and `.dockerignore` |
+| A public name of the SDK | `_LAZY`, `__all__` and the `TYPE_CHECKING` block of `src/s1ops/__init__.py` |
+| A part of the Workbench page | `web/page/parts.txt` |
+| A dependency | `uv.lock`, and `scripts/community-requirements.txt` as [release checks](docs/COMMUNITY_RELEASE.md#sdk-and-docker-checks) export it |
+
+Run `python3 -I scripts/community_guard.py` after you commit. It also refuses a few words that name
+products outside this repository, and says which word, file and commit. It reads every commit, so
+amend the commit rather than add another on top. `tests/test_public_tree.py`, part of the suite,
+refuses local home directory paths in the files as they are now.
 
 ## Documentation
 
 Start with the [documentation index](docs/README.md). Keep installation and the first demo in the root README.
 Maintain CLI examples in [the walkthrough](docs/CLI.md) and the checkpoint recipe in [the training guide](docs/TRAINING.md).
-After adding a document, link it from the index and review its path under [release checks](docs/COMMUNITY_RELEASE.md).
+After adding a document, follow [Adding a file](#adding-a-file).
 
 ## Workbench development
 
-The web workbench is one served file, `src/s1ops/web/static/index.html`, assembled from its parts in `web/page/` (the stylesheets, the markup, the shared script files (core, view state, chart and table kits, shell) and one script file per view, in the order `web/page/parts.txt` lists them). Edit a part, then rebuild the page and commit both; `tests/test_web_page_build.py` fails when the two differ:
+The live monitor (`src/s1ops/web/static/monitor.html`) and the browser demo (`demo/index.html`, whose
+digest [release checks](docs/COMMUNITY_RELEASE.md#changing-the-demo) explain) are single files edited directly.
+The web workbench is one served file too, `src/s1ops/web/static/index.html`, assembled from its parts in `web/page/` (the stylesheets, the markup, the shared script files (core, view state, chart and table kits, shell) and one script file per view, in the order `web/page/parts.txt` lists them). Both interfaces are in English and Korean: text goes through `uiText("English", "한국어")` in the
+Workbench, and through the `korean` dictionary in the monitor and the demo. If you do not
+write Korean, repeat the English and say so in the pull request, and a maintainer translates it. Edit a part, then rebuild the page and commit both; `tests/test_web_page_build.py` fails when the two differ:
 
 ```bash
 python scripts/build_page.py           # write index.html from web/page/
@@ -49,7 +75,8 @@ uv run playwright install chromium        # or S1_E2E_CHANNEL=chrome with Chrome
 uv run pytest e2e
 ```
 
-That workflow also compares each view, in both themes, with a reference picture in `e2e/baseline/` (`e2e/test_visual.py`; the time a view loaded and the workspace's temporary folder are covered first). A picture depends on the fonts and browser that drew it, so the references are taken on that workflow's Linux runner and compared only there (`S1_E2E_VISUAL`); a local run skips them. After a change to how the page looks, run the E2E workflow by hand on the branch with `update_baseline` checked, download its `e2e-baseline` artifact, and commit its files into `e2e/baseline/`.
+That workflow also compares each view, in both themes, with a reference picture in `e2e/baseline/` (`e2e/test_visual.py`; the time a view loaded and the workspace's temporary folder are covered first). A picture depends on the fonts and browser that drew it, so the references are taken on that workflow's Linux runner and compared only there (`S1_E2E_VISUAL`); a local run skips them. After a change to how the page looks, run the E2E workflow by hand on the branch with `update_baseline` checked, download its `e2e-baseline` artifact, and commit its files into `e2e/baseline/`. Running that workflow needs write access: from a fork, leave
+the pictures alone, say in the pull request that the change is visible, and a maintainer retakes them.
 
 ## Project Structure
 
@@ -67,8 +94,8 @@ That workflow also compares each view, in both themes, with a reference picture 
 3. Add tests for new behavior. A new CLI argument needs `help=`; a user-facing failure is one
    `s1: <message>` line with the exit code listed in [CLI exit codes](docs/REFERENCE.md#cli-exit-codes).
 4. Make sure `uv run pytest` passes.
-5. Write a commit message that says why, in the Conventional Commits form the history uses
-   (`feat(web): ...`, `fix(registry): ...`).
+5. Write a commit message that says why. `feat(web): ...` or `fix(registry): ...` is welcome.
+   Put the note for users in the pull request: the changelog is written from it at release.
 6. Sign the CLA on your first pull request (see below).
 
 Features marked **beta** in [the stability policy](docs/REFERENCE.md#stability) can still change shape; if your change
@@ -77,11 +104,13 @@ touches one, say so in the pull request.
 ## Contributor License Agreement (CLA)
 
 Before we can merge your first pull request, you need to sign the
-[Contributor License Agreement](CLA.md). You sign by replying on your pull request with:
+[Contributor License Agreement](CLA.md). A bot asks on the pull request, and records your signature
+when you reply with this sentence alone:
 
 > I have read the CLA Document and I hereby sign the CLA
 
-You only need to sign once per GitHub account.
+You only need to sign once per GitHub account. Every commit's author email has to belong to a GitHub
+account, or the check cannot tell who signed.
 
 The CLA is adapted from the Apache Software Foundation Individual Contributor License Agreement
 with one additional section covering future licensing rights. This preserves DAPADA Inc.'s

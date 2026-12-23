@@ -1,0 +1,16 @@
+# Actions are pinned by commit and the base image by digest, so nothing moves them without this.
+# Python packages are left out: scripts/community-requirements.txt is exported from uv.lock and CI
+# compares the two, so a lock-only pull request always fails. weekly.yml audits both instead.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}

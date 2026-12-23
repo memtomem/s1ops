@@ -89,6 +89,16 @@ ADDITIONS = {
     # The SDK on another platform, with NumPy outputs, and other first-use mistakes.
     "tests/test_sdk_first_hour.py",
     "src/s1/py.typed",
+    # Repository operations: issue forms, the CLA check, dependency updates and the weekly run.
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
+    ".github/pull_request_template.md",
+    ".github/dependabot.yml",
+    ".github/cla-check.py",
+    ".github/workflows/cla.yml",
+    ".github/workflows/weekly.yml",
+    "tests/test_cla_check.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",
@@ -121,8 +131,10 @@ def tree(ref: str) -> dict[str, str]:
 
 
 def check_content(data: bytes) -> None:
-    if RESTRICTED.search(data):
-        raise Blocked("Non-Community content detected")
+    found = RESTRICTED.search(data)
+    if found:
+        line = data.count(b"\n", 0, found.start()) + 1
+        raise Blocked(f"Non-Community content detected: {found.group().decode()!r} on line {line}")
 
 
 def inspect(tip: str) -> None:
@@ -133,9 +145,14 @@ def inspect(tip: str) -> None:
     # Check side parents and deleted files too. Do not trust remote tracking refs.
     for rev in git("rev-list", commit, "--not", BASE).splitlines():
         files = tree(rev.decode())
-        if not files.keys() <= approved:
-            raise Blocked("Path outside the approved Community inventory")
+        extra = sorted(files.keys() - approved)
+        if extra:
+            raise Blocked(
+                f"Path outside the approved Community inventory in commit {rev.decode()[:7]}: {', '.join(map(repr, extra))}. "
+                "Add a new public file to ADDITIONS in scripts/community_guard.py"
+            )
         pending = set(files.values()) - seen
+        path_of = {oid: path for path, oid in files.items()}
         if not pending:
             continue
         response = subprocess.run(
@@ -150,7 +167,10 @@ def inspect(tip: str) -> None:
             if kind != b"blob" or name.decode() != oid:
                 raise Blocked("Missing source object")
             pos = end + 1
-            check_content(response[pos:pos + int(size)])
+            try:
+                check_content(response[pos:pos + int(size)])
+            except Blocked as err:
+                raise Blocked(f"{path_of[oid]!r} in commit {rev.decode()[:7]}: {err}. Every commit is checked, so amend it out of the history") from None
             pos += int(size) + 1
         seen.update(pending)
 

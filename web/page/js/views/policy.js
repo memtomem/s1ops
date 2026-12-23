@@ -90,7 +90,7 @@
           spec: {id: "policy:curve:" + key, domId: "policy-curve-table", allRows: true, caption: uiText("Threshold operating curve", "신뢰도 기준별 성능 곡선"), file: `policy-curve-${file}`, columns: [
             ...groupCols,
             {key: "threshold", name: uiText("Threshold", "신뢰도 기준"), kind: "num", digits: 4},
-            {key: "tuned", name: uiText("Tuned", "최적 기준"), kind: "text"},
+            {key: "tuned", name: uiText("Tuned", "최적 기준"), kind: "text", labels: {tuned: "선택됨"}},
             {key: "accepted", name: uiText("Accepted", "자동 분류"), kind: "num", digits: 0},
             {key: "coverage", name: uiText("Coverage", "자동 분류 비율"), kind: "num", digits: 4},
             {key: "errors", name: uiText("Errors", "오류"), kind: "num", digits: 0},
@@ -111,7 +111,7 @@
             {key: "band", name: uiText("Band [lo, hi)", "구간 [하한, 상한)"), kind: "text"},
             {key: "lo", name: "lo", kind: "num", digits: 2, exportOnly: true},
             {key: "hi", name: "hi", kind: "num", digits: 2, exportOnly: true},
-            {key: "role", name: uiText("Role", "역할"), kind: "text", labels: {active: "선택", recommended: "추천", frontier: "파레토 경계"}},
+            {key: "role", name: uiText("Role", "역할"), kind: "text", labels: bandRoleLabels()},
             {key: "n", name: "n", kind: "num", digits: 0, exportOnly: true},
             {key: "escalated", name: uiText("Escalated", "이관"), kind: "num", digits: 0, exportOnly: true},
             {key: "escalation_rate", name: uiText("Escalation rate", "이관율"), kind: "num", digits: 3},
@@ -203,9 +203,14 @@
         desc: uiText("Total cost per 1,000 decisions against coverage over {0} thresholds, with its System 2 delegation part and its expected error part.", "기준 {0}개에 대한 자동 분류 비율별 총비용과 System 2 이관 비용, 예상 오류 비용입니다.", rows.length)}, body);
     }
 
+    // A band's roles in Korean, for the table and the chart's tooltip alike.
+    function bandRoleLabels() {
+      return {active: "선택", recommended: "추천", frontier: "파레토 경계"};
+    }
+
     // One band as a tooltip line. Plain concatenation: the builder that takes it escapes it.
     function bandTip(b) {
-      return String(b.band ?? "") + (b.role ? " (" + b.role + ")" : "") + ": F1 " + fmtNum(b.f1, 3) + uiText(", accuracy ", ", 정확도 ") + fmtNum(b.accuracy, 3) +
+      return String(b.band ?? "") + (b.role ? " (" + cellText({key: "role", labels: bandRoleLabels()}, b) + ")" : "") + ": F1 " + fmtNum(b.f1, 3) + uiText(", accuracy ", ", 정확도 ") + fmtNum(b.accuracy, 3) +
         uiText(", escalated ", ", 이관 ") + fmtRate(b.escalation_rate) + uiText(", cost ", ", 비용 ") + fmtUsd(b.cost_usd);
     }
 
@@ -282,7 +287,7 @@
         ...mark,
       ]);
       const costLegend = svgLegend([
-        {name: "total", cls: "ser-1"},
+        {name: uiText("total", "합계"), cls: "ser-1"},
         {name: uiText("System 2 delegation", "System 2 이관"), cls: "ser-2", dashed: true},
         {name: uiText("expected error cost", "예상 오류 비용"), cls: "ser-3", dotted: true},
         ...mark,
@@ -391,10 +396,10 @@
         return `${head}<div class="sub">${uiText("{0} has no policy for this group.", "{0}에 이 그룹의 정책이 없습니다.", esc(cp.file))}</div>`;
       }
       const fitOf = sha => (sha ? uiText(" (fit {0})", " (보정 {0})", esc(sha)) : "");
-      const facts = `<div class="sub">${uiText("{0}: mode {1}, policy_sha256 ", "{0} 모드 {1}, policy_sha256 ", esc(cp.file), esc(p.mode))}<code>${esc(p.policy_sha256)}</code>${uiText(", tuned on {0} probabilities{1}.", ", 기준 확률 {0}{1}.", p.calibrated ? "calibrated" : "raw", p.calibrated ? fitOf(p.fit_sha256) : "")}</div>`;
+      const facts = `<div class="sub">${uiText("{0}: mode {1}, policy_sha256 ", "{0} 모드 {1}, policy_sha256 ", esc(cp.file), esc(p.mode))}<code>${esc(p.policy_sha256)}</code>${uiText(", tuned on {0} probabilities{1}.", ", 기준 확률 {0}{1}.", distributionName(p.calibrated ? "calibrated" : "raw"), p.calibrated ? fitOf(p.fit_sha256) : "")}</div>`;
       if (cp.same_distribution !== true) {
         return `${head}${facts}
-            <div><span class="badge badge-warn">${uiText("Not compared", "비교 제외")}</span>${uiText(" This simulation is on {0} probabilities{1}, which the policy does not route, so its numbers are not set beside the simulator's.", " 시뮬레이션의 확률 유형({0}{1})이 정책과 달라 비교하지 않습니다.", esc(d.distribution || "unknown"), d.distribution === "calibrated" ? fitOf(cp.group_fit_sha256) : "")}</div>`;
+            <div><span class="badge badge-warn">${uiText("Not compared", "비교 제외")}</span>${uiText(" This simulation is on {0} probabilities{1}, which the policy does not route, so its numbers are not set beside the simulator's.", " 시뮬레이션의 확률 유형({0}{1})이 정책과 달라 비교하지 않습니다.", esc(distributionName(d.distribution)), d.distribution === "calibrated" ? fitOf(cp.group_fit_sha256) : "")}</div>`;
       }
       if (p.mode !== "escalation_band") {
         const t = d.tuned_threshold || {};
@@ -452,7 +457,7 @@
       const what = d.band_supported ? uiText("the active band", "선택 구간") : uiText("the error-budget threshold", "허용 오류율 기준");
       return `
             <h3 class="section-head">${uiText("Reproduce with the CLI", "CLI로 재현")}</h3>
-            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다.", what, esc(d.distribution || "unknown"))} ${where}</div>
+            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다.", what, esc(distributionName(d.distribution)))} ${where}</div>
             <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
             <button type="button" class="tool" data-act="policy-copy-command">${uiText("Copy command", "명령 복사")}</button>
             <span id="policy-command-status" class="sub" role="status"></span>`;
@@ -516,8 +521,13 @@
         throw err;
       }
       if (seq !== policySeq) return;
+      // No labeled group in the whole workspace (the request named none): nothing to simulate yet.
+      if (d.group === null && !d.tuned_threshold) {
+        document.getElementById("policy-container").innerHTML = noLabeledHtml(uiText("No labeled group to simulate yet.", "아직 시뮬레이션할 그룹이 없습니다."));
+        return;
+      }
       const t = d.tuned_threshold;
-      const distLine = `<div class="sub">${uiText("On {0} probabilities", "확률 유형 {0}", esc(d.distribution || 'unknown'))}</div>`;
+      const distLine = `<div class="sub">${uiText("On {0} probabilities", "확률 유형 {0}", esc(distributionName(d.distribution)))}</div>`;
       // The simulator's threshold is the one `s1 policy tune` writes for the same group, budget and
       // distribution (by empirical error rate; the simulator has no --use-cp-upper). A noul policy
       // routes by it only under --noul-routing threshold; the default band is not bounded by it.

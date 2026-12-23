@@ -92,11 +92,11 @@
       const m = q.mcnemar || null;
       const test = m
         ? uiText("\nonly primary correct ", "\n기본 모델만 정답 ") + fmtNum(m.a_only, 0) + uiText(", only shadow correct ", ", 섀도 모델만 정답 ") + fmtNum(m.b_only, 0) +
-          "\np = " + pText(m.p) + uiText(", Holm-adjusted p = ", ", Holm 보정 p = ") + pText(m.p_holm) + ", " + (m.significant_05 === true ? uiText("significant", "유의함") : uiText("not significant", "유의하지 않음")) + uiText(" at 0.05", " 유의수준 0.05")
+          "\np = " + pText(m.p) + uiText(", Holm-adjusted p = ", ", Holm 보정 p = ") + pText(m.p_holm) + ", " + (m.significant_05 === true ? uiText("significant", "유의함") : uiText("not significant", "유의하지 않음")) + uiText(" at 0.05", " (유의수준 0.05)")
         : "";
       return String(q.question_id) + uiText("\nprimary ", "\n기본 ") + String(q.primary_model) + ": " + fmtRate(q.primary_accuracy) +
         uiText("\nshadow ", "\n섀도 ") + String(q.shadow_model) + ": " + fmtRate(q.shadow_accuracy) + " (" + fmtPoints(q.accuracy_delta) + ")" +
-        uiText("\nover ", "\n대상 ") + fmtNum(q.n_labeled, 0) + uiText(" labeled pairs of ", " 정답이 있는 쌍 ") + fmtNum(q.n, 0) + test +
+        uiText("\nover {0} labeled pairs of {1}", "\n전체 {1}쌍 중 정답이 있는 {0}쌍", fmtNum(q.n_labeled, 0), fmtNum(q.n, 0)) + test +
         "\n" + (q.replaceable === true ? uiText("replaceable", "교체 가능") : uiText("not replaceable", "교체 불가"));
     }
 
@@ -152,9 +152,9 @@
           {key: "b_only", name: uiText("Only shadow correct", "섀도 모델만 정답"), kind: "num", digits: 0},
           {key: "p", name: "p", kind: "p"},
           {key: "p_holm", name: "p (Holm)", kind: "p"},
-          {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true},
+          {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true, labels: yesNoLabels()},
           {key: "significant_05", name: "significant_05", kind: "text", exportOnly: true},
-          {key: "replaceable_text", name: uiText("Replaceable", "교체 가능"), kind: "text", showOnly: true},
+          {key: "replaceable_text", name: uiText("Replaceable", "교체 가능"), kind: "text", showOnly: true, labels: yesNoLabels()},
           {key: "replaceable", name: "replaceable", kind: "text", exportOnly: true},
         ]},
         rows,
@@ -226,8 +226,8 @@
       const noLane = unlabeled ? uiText(" {0} of {1} questions have no labeled pair, so no accuracy and no lane; every question is in the table.", " 질문 {1}개 중 {0}개는 정답 쌍이 없어 차트에서 제외합니다. 표에는 모두 표시합니다.", unlabeled, all.length) : "";
       const chart = labeled.length ? chartFigure({
         legend: svgLegend([
-          {name: "primary", cls: "ser-1", shape: "circle", noLine: true},
-          {name: "shadow", cls: "ser-2", shape: "square", noLine: true},
+          {name: uiText("primary", "기본 모델"), cls: "ser-1", shape: "circle", noLine: true},
+          {name: uiText("shadow", "섀도 모델"), cls: "ser-2", shape: "square", noLine: true},
         ]),
         svg: compareDumbbellHtml(all, domId),
         caption: uiText("One lane per question, by question id: each model's accuracy over the question's labeled pairs (the primary record's label, the shadow's where the primary has none). ", "질문 ID순으로 두 모델의 정확도를 표시합니다. 기본 기록의 정답을 우선하고 없으면 섀도 기록의 정답을 사용합니다. ") +
@@ -353,6 +353,8 @@
         judgeHtml = `<div class="sub" style="margin:0 0 8px">${uiText("The judge audit covers every graded item; the question filter does not apply to it.", "평가자 감사는 모든 채점 항목을 포함하며 질문 필터가 적용되지 않습니다.")}</div>` + judgeHtml;
       }
       return (shadowHtml + judgeHtml) ? picker + shadowHtml + judgeHtml :
-        `<div class="card">${uiText("No shadow comparison records or judge grades found.", "섀도 비교 기록이나 평가 점수가 없습니다.")}</div>`;
+        emptyViewHtml(uiText("No shadow comparison records or judge grades found.", "섀도 비교 기록이나 평가 점수가 없습니다."),
+          uiText("The comparison pairs records.jsonl with a second model's answers to the same items (records_kev.jsonl). The judge audit reads judge_grades.jsonl, your judge's and people's grades. Ask the second model with:", "섀도 비교는 records.jsonl과 같은 항목에 대한 다른 모델의 응답(records_kev.jsonl)을 짝짓습니다. 평가자 감사는 자동 평가와 사람의 점수를 담은 judge_grades.jsonl을 읽습니다. 다른 모델의 응답은 다음 명령으로 수집하세요."),
+          probeCommand("states_local.jsonl", "ledger_shadow.jsonl", "records_kev.jsonl"));
     }
 

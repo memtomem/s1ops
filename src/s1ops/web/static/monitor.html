@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA5NjlhMiIvPjx0ZXh0IHg9IjE2IiB5PSIyMS41IiBmb250LWZhbWlseT0iTWVubG8sQ29uc29sYXMsbW9ub3NwYWNlIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5zMTwvdGV4dD48L3N2Zz4=" />
 <title>Live quality · s1ops Workbench</title>
 <style>
 :root{color-scheme:light;--fg:#132742;--muted:#51657d;--bg:#f4f7fb;--card:white;--line:#d7e1ec;--blue:#075da1;--green:#087763;--soft:#e1f6ef;--warning:#aa4319;--tint:#e8f2ff}
@@ -124,7 +124,8 @@ button[aria-pressed=true]{background:var(--tint);border-color:var(--blue)}
 </style>
 </head>
 <body>
-<header><div><span id="brand">s1ops</span><strong>Workbench</strong><span class="muted">/ Local monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
+<noscript><p lang="en">The monitor needs JavaScript. Turn it on for this address, then reload.</p><p lang="ko">모니터를 사용하려면 JavaScript가 필요합니다. 이 주소에서 JavaScript를 켠 뒤 새로고침하세요.</p></noscript>
+<header><div><span id="brand">s1ops</span><strong>Workbench</strong><small id="version"></small><span class="muted">/ Local monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
 <main>
 <div class="row">
 <div><h1>Decision quality</h1><p id="updated">Reading local store…</p></div>
@@ -791,6 +792,7 @@ function draw(data){
   el("coverage").textContent=rate(data.labeled,answered);
   el("waiting").textContent=count(answered-data.labeled)+tr(" awaiting labels");
   el("groups").textContent=count(data.groups_count)+(data.groups_count===1?tr(" group"):tr(" groups"));
+  el("version").textContent=data.version?"v"+data.version:"";
   el("updated").textContent=data.updated_at?tr("Last write ")+new Date(data.updated_at).toLocaleString(language==="ko"?"ko-KR":"en-US")+tr(" · Revision ")+data.revision:tr("Waiting for the first batch");
   el("empty").hidden=!!data.groups_count;
   el("empty").querySelector("strong").textContent=data.failed?tr("All attempts failed. Check the requested model and error codes."):tr("Start with a CSV or JSONL file");

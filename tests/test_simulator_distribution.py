@@ -113,4 +113,4 @@ def test_the_policy_tab_sends_use_calib_only_when_chosen() -> None:
     assert body.index('params.set("use_calib"') < body.index("fetchJson(`/api/simulate-policy?${params}`, ctx.signal)")
     select = html[html.index('<select id="inp-dist">'):html.index("</select>", html.index('<select id="inp-dist">'))]
     assert [part.split('"')[0] for part in select.split('value="')[1:]] == ["", "false", "true"]
-    assert body.count("${distLine}") == 2 and "esc(d.distribution" in body
+    assert body.count("${distLine}") == 2 and "esc(distributionName(d.distribution))" in body

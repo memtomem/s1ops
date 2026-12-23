@@ -214,7 +214,7 @@
       const n = Number(d.n_findings);
       const t = lintFindingsTable(d);
       const counters = [["error", "badge-err"], ["warning", "badge-warn"], ["info", "badge-info"], ["suppressed", "badge-none"]]
-        .map(([key, cls]) => `<span class="badge ${cls}">${key} ${esc(fmtNum(c[key], 0))}</span>`).join(" · ");
+        .map(([key, cls]) => `<span class="badge ${cls}">${key === "suppressed" ? uiText("suppressed", "숨김") : key} ${esc(fmtNum(c[key], 0))}</span>`).join(" · ");
       const table = t.rows.length
         ? `<div class="panel-block scroll-table">${tableHtml(t.spec, t.rows, tstate)}</div>
           <div class="calib-note">${uiText("Evidence names the section of the research report a rule rests on; that report is not shipped with s1ops.", "근거는 각 규칙의 연구 보고서 절을 가리킵니다. 보고서는 제품에 포함되지 않습니다.")}</div>`

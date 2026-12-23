@@ -893,3 +893,10 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 """
     out = _node(js)
     assert out == {"onSend": ["inp-tau-low"], "afterSuccess": ["inp-tau-low"], "afterError": ["inp-tau-low", "inp-tau-low"], "errShown": True}
+
+
+@needs_node
+def test_an_empty_answer_is_a_next_step_and_keeps_nothing() -> None:
+    out = _view({"group": None})
+    assert "-o records.jsonl</code>" in out["html"] and "ERROR</span>" not in out["html"]
+    assert (out["kept"], out["tables"]) == (False, [])

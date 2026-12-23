@@ -5,6 +5,18 @@
     document.querySelector("[data-act=page-reload]").addEventListener("click", () => location.reload());
     document.querySelector("[data-act=page-failure-dismiss]").addEventListener("click", () => { document.getElementById("page-failure").hidden = true; });
 
+    // The served name of the probabilities a report used, as the page shows it (plain text).
+    function distributionName(distribution) {
+      if (distribution === "raw") return uiText("raw", "보정 전");
+      if (distribution === "calibrated") return uiText("calibrated", "보정 후");
+      return distribution ? String(distribution) : uiText("unknown", "알 수 없는");
+    }
+
+    // Display words of a yes / no text column; the cell's value, sort and export stay "yes" / "no".
+    function yesNoLabels() {
+      return {yes: "예", no: "아니요"};
+    }
+
     // Every server-derived string goes through esc() before it reaches innerHTML.
     function esc(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));

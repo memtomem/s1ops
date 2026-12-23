@@ -135,7 +135,7 @@
     function slicesForestHtml(g, minN, details) {
       const rows = (g.answerability || []).slice(0, laneLimit());
       const f = laneFrame(rows.length);
-      let body = laneAxes(f, "accuracy");
+      let body = laneAxes(f, uiText("accuracy", "정확도"));
       rows.forEach((m, i) => {
         const mid = f.mid(i), tip = sliceTip(m, minN);
         const ci = Array.isArray(m.ci) ? m.ci : [], nullCi = Array.isArray(m.null_ci) ? m.null_ci : [];
@@ -152,7 +152,7 @@
 
     // An error slice's tooltip (plain text: the chart kit escapes it).
     function errorSliceTip(e, fdrq) {
-      const rate = (errors, n, r) => fmtNum(errors, 0) + " of " + fmtNum(n, 0) + uiText(" wrong (", " 오답 (") + fmtRate(r) + ")";
+      const rate = (errors, n, r) => uiText("{0} of {1} wrong ({2})", "{1}건 중 {0}건 오답 ({2})", fmtNum(errors, 0), fmtNum(n, 0), fmtRate(r));
       const odds = `${e.odds_ratio !== null ? e.odds_ratio.toFixed(2) : uiText("N/A", "해당 없음")}`;
       return String(e.feature) + uiText("\ninside: ", "\n구간 안 ") + rate(e.slice_errors, e.slice_n, e.slice_error_rate) +
         uiText("\noutside: ", "\n구간 밖 ") + rate(e.rest_errors, e.rest_n, e.rest_error_rate) + uiText("\nodds ratio ", "\n오즈비 ") + odds +
@@ -231,9 +231,9 @@
             {key: "rest_errors", name: uiText("Rest errors", "나머지 오류"), kind: "num", digits: 0},
             {key: "rest_error_rate", name: uiText("Rest error rate", "나머지 오류율"), kind: "num", digits: 3},
             {key: "odds_ratio", name: uiText("Odds ratio", "오즈비"), kind: "num", digits: 2},
-            {key: "p_value", name: "p-value", kind: "p"},
-            {key: "q_value", name: "q-value", kind: "p"},
-            {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true},
+            {key: "p_value", name: uiText("p-value", "p값"), kind: "p"},
+            {key: "q_value", name: uiText("q-value", "q값"), kind: "p"},
+            {key: "significant_text", name: uiText("Significant", "유의함"), kind: "text", showOnly: true, labels: yesNoLabels()},
             {key: "significant", name: "significant", kind: "text", exportOnly: true},
           ]},
           rows: errors,
@@ -323,8 +323,8 @@
             <span class="badge badge-none badge-id">${esc(g.primitive)}</span> (n=${g.n})
           </h3>
           ${groupLinksHtml(g, "slices")}
-          <div class="sub">${uiText("Predictions from {0} probabilities. Answerable: n ≥ {1} and the accuracy CI's lower end above the null CI's upper end.", "{0} 확률로 예측합니다. n ≥ {1}이고 정확도 하한이 귀무 기준 상한보다 높으면 응답 가능합니다.", esc(o.dist || 'unknown'), Number(o.minN))}</div>
-          <div class="sub" style="margin:6px 0 12px">${slices.length} ${slices.length === 1 ? "slice" : "slices"}: ${answerabilitySummaryHtml(slices, o.minN)}</div>
+          <div class="sub">${uiText("Predictions from {0} probabilities. Answerable: n ≥ {1} and the accuracy CI's lower end above the null CI's upper end.", "{0} 확률로 예측합니다. n ≥ {1}이고 정확도 하한이 귀무 기준 상한보다 높으면 응답 가능합니다.", esc(distributionName(o.dist)), Number(o.minN))}</div>
+          <div class="sub" style="margin:6px 0 12px">${uiText("{0} {1}: ", "구간 {0}개 · ", slices.length, slices.length === 1 ? "slice" : "slices")}${answerabilitySummaryHtml(slices, o.minN)}</div>
           <div class="grid-2">
             <div>${forest}</div>
             <div>${dumbbell}</div>
@@ -343,13 +343,13 @@
       }
       const t = flagsTable(l);
       const sk = l.skipped || {};
-      let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(l.distribution));
+      let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(distributionName(l.distribution)));
       if (l.distribution === "calibrated") from = uiText("Scores from calibrated probabilities (the fit file's fits).", "보정한 확률을 사용합니다.");
       if (l.distribution === "raw") from = uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
       const topk = typeof d.topk === "number" ? "top_k " + d.topk : uiText("the server's default top_k", "서버 기본 top_k");
       const left = d.grouped
         ? uiText("Left out: {0} unlabeled. Records without a response have no served model, so they belong to no group and are not counted here.", "정답 없는 {0}건을 제외했습니다. 응답이 없으면 모델과 그룹이 없어 집계하지 않습니다.", fmtNum(sk.unlabeled, 0))
-        : `${uiText("Left out: {0} without a response, {1} unlabeled. Every group's records are ranked together, as ", "응답 없는 {0}건과 정답 없는 {1}건을 제외했습니다. 모든 그룹을 함께 정렬합니다. ", fmtNum(sk.no_response, 0), fmtNum(sk.unlabeled, 0))}<code>s1 labelaudit rank</code> without <code>--question</code>${uiText("; choose a group to rank one.", ". 그룹을 선택하면 따로 정렬합니다.")}`;
+        : `${uiText("Left out: {0} without a response, {1} unlabeled. Every group's records are ranked together, as ", "응답 없는 {0}건과 정답 없는 {1}건을 제외했습니다. 모든 그룹을 함께 정렬합니다. ", fmtNum(sk.no_response, 0), fmtNum(sk.unlabeled, 0))}<code>s1 labelaudit rank</code>${uiText(" without ", " 명령에서 다음 옵션을 뺀 것과 같습니다: ")}<code>--question</code>${uiText("; choose a group to rank one.", ". 그룹을 선택하면 따로 정렬합니다.")}`;
       return `
         <div class="card">
           ${head}
@@ -378,7 +378,7 @@
         const s = d.slices || {};
         const groups = s.groups || [];
         const cards = groups.map((g, index) => sliceCardHtml(g, {minN: s.min_n, dist: s.distribution, fdrq: d.fdrq, tstate, index})).join("");
-        slicePart = groups.length ? cards : `<div class="card">${uiText("No labeled groups found in workspace.", "정답이 있는 그룹이 없습니다.")}</div>`;
+        slicePart = groups.length ? cards : noLabeledHtml(uiText("No labeled groups found in workspace.", "정답이 있는 그룹이 없습니다."));
       }
       // Each report or its own error card: neither reads the other's files.
       const labelPart = d.labelsError ? errorHtml(d.labelsError, uiText("Blind Label Audit", "블라인드 정답 감사")) : labelAuditCardHtml(d, tstate);

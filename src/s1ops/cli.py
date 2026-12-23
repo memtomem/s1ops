@@ -15,6 +15,7 @@ import os
 import shutil
 import stat
 import sys
+from collections import Counter
 from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
@@ -55,6 +56,7 @@ from s1ops.improve.labelaudit import (
     patch_labels,
     pull_labels,
 )
+from s1ops.improve.livecheck import MAX_REVIEWED, MIN_ALPHA, SampleKeyError, estimate_accepted, plan, sample_accepted
 from s1ops.improve.policy import (
     CERTIFY_MIN_BUDGET,
     Band,
@@ -184,6 +186,7 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
     "fit": ("fits file", "s1 fit"),
     "policy": ("policy file", "s1 policy tune"),
     "sheet": ("review sheet", "s1 labelaudit sheet"),
+    "sample_sheet": ("review sheet", "s1 policy sample"),
     "canary": ("canary records file", None),
     "export": ("Langfuse export", "s1 export langfuse"),
     "scores": ("Langfuse scores file", None),
@@ -234,6 +237,8 @@ def _check_inputs(args: argparse.Namespace) -> None:
     inputs = dict(_INPUTS)
     if getattr(args, "la_cmd", None) in ("estimate", "patch"):  # `sheet` writes its --key
         inputs["key"] = ("secret key", "s1 labelaudit sheet")
+    if getattr(args, "policy_cmd", None) == "estimate":  # and so does `policy sample`
+        inputs["key"] = ("secret key", "s1 policy sample")
     for dest, (what, producer) in inputs.items():
         value = getattr(args, dest, None)
         for one in value if isinstance(value, list) else [value] if value is not None else []:
@@ -558,8 +563,9 @@ def _check_policy_args(args: argparse.Namespace) -> None:
 
 
 def _cmd_policy(args: argparse.Namespace) -> int:
-    # `check` takes none of the tuning options `_policy` reads first.
-    report = _policy_check(args) if args.policy_cmd == "check" else _policy(args)
+    # None of the three takes the tuning options `_policy` reads first.
+    own = {"check": _policy_check, "sample": _policy_sample, "estimate": _policy_estimate}
+    report = own.get(args.policy_cmd, _policy)(args)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
 
@@ -845,6 +851,129 @@ def _policy_check(args: argparse.Namespace) -> dict[str, Any]:
         skipped = f"skipped {sel.no_response} without a response, {sel.unlabeled} unlabeled"
         raise CliError(f"no labeled records in {args.records} for any policy{where} in {args.policy} ({skipped})")
     return {"schema": POLICY_CHECK_SCHEMA, "records_sha256": src_sha, "tuned_on_sha256": tuned_sha, **report}
+
+
+def _write_new(files: list[tuple[str, str]]) -> None:
+    """Write each `(path, text)` as a new file only its owner can read, or none of them.
+
+    Nothing that exists is replaced, whatever name it is reached by: an input, the other output under
+    another name, or the key of a sheet that is still with a reviewer."""
+    made: list[str] = []
+    try:
+        for path, text in files:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # a symbolic link is refused too
+            made.append(path)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+    except BaseException as e:
+        for done in made:
+            os.unlink(done)
+        if isinstance(e, FileExistsError):
+            raise _exists(path) from None
+        raise
+
+
+def _exists(path: str) -> CliError:
+    return CliError(f"{path} already exists or is the other output; the sheet and its key are written as two new files")
+
+
+def _policy_sample(args: argparse.Namespace) -> dict[str, Any]:
+    """What `s1 policy sample` prints, after writing the sheet and its key: how many live decisions
+    the policy accepted, and what a review of the drawn ones can show."""
+    if not MIN_ALPHA <= args.alpha < 1.0:
+        raise CliError(f"--alpha must be at least {MIN_ALPHA} and under 1, got {args.alpha!r}")
+    if not 1 <= args.size <= MAX_REVIEWED:
+        raise CliError(f"--size must be from 1 to {MAX_REVIEWED}, got {args.size}")
+    for path in (args.output, args.key):
+        if os.path.lexists(path):
+            raise _exists(path)
+    records, src_sha = read_records_hashed(args.records)
+    chosen = [
+        p
+        for p in load_policies(args.policy)
+        if not (args.question and p.question_id != args.question) and not (args.model and p.model_served != args.model)
+    ]
+    if not chosen:
+        raise CliError(f"no policy in {args.policy} matches --question / --model")
+    if len(chosen) > 1:
+        shown = ", ".join(f"{p.question_id} ({p.model_served})" for p in chosen[:5]) + (", ..." if len(chosen) > 5 else "")
+        raise CliError(f"{args.policy} holds {len(chosen)} policies ({shown}); a sample is of one: pass --question and --model")
+    policy = chosen[0]
+    key = (policy.question_id, policy.model_served, policy.primitive)
+    if policy.calibrated and not args.fit:
+        raise CliError(
+            f"{args.policy}: the policy for {policy.question_id} ({policy.model_served}) was tuned on calibrated "
+            "probabilities; pass --fit with the fits.json it was tuned through"
+        )
+    if args.fit and not policy.calibrated:
+        raise CliError(f"--fit is for a policy tuned on calibrated probabilities, and the one in {args.policy} is not")
+    fit = next((x for x in load_fits(args.fit) if x.key == key), None) if args.fit else None
+    if args.fit and fit is None:
+        raise CliError(f"{args.fit}: no fit for {key}")
+    states = _load_jsonl_dicts(Path(args.states), reject_duplicate_keys=True)
+    try:
+        check_states(states)
+    except ValueError as e:
+        raise CliError(f"{args.states}: {e}") from None
+    question = _question_from_file(args.questions, policy.question_id) if args.questions else None
+    try:
+        sample = sample_accepted(
+            records,
+            policy,
+            # Keyed as `s1 probe` keys the records it writes from these rows: no `dataset` is "default".
+            {(row.get("dataset", "default"), str(row["item_id"])): row["state"] for row in states},
+            args.size,
+            fit=fit,
+            question=question,
+            alpha=args.alpha,
+            seed=args.seed,
+        )
+    except SheetInputError as e:
+        if os.environ.get("S1_DEBUG"):
+            raise
+        raise CliError(f"{ {'question': args.questions, 'states': args.states}.get(e.source, args.records)}: {e}") from None
+    except FitApplyError as e:
+        if e.kind != "in_sample":
+            raise
+        # `apply_fits` words it for `s1 apply`, naming an override this command does not have.
+        raise CliError(f"{args.records}: line {e.line}: the fit given was fitted on this record's item", EXIT_IN_SAMPLE) from None
+    sheet_key = {**sample.key, "records_sha256": src_sha}
+    shown_plan = plan(sheet_key)
+    same_question = [r for r in records if r.question_id == policy.question_id and r.primitive == policy.primitive]
+    others = Counter(r.model_served for r in same_question if r.model_served not in (None, policy.model_served))
+    _write_new([(args.key, json.dumps(sheet_key, indent=2) + "\n"), (args.output, sample.form)])
+    return {
+        "sheet": str(args.output),
+        "key": str(args.key),
+        "question_id": policy.question_id,
+        "model_served": policy.model_served,
+        "answered": sheet_key["answered"],
+        "accepted": sheet_key["accepted"],
+        "size": args.size,
+        "seed": sheet_key["seed"],
+        "alpha": args.alpha,
+        "error_budget": policy.error_budget,
+        **shown_plan,
+        "question_shown": question is not None,
+        # Decisions of the same question that this policy does not decide, so the sample says nothing about them.
+        "not_covered": {
+            "no_response": sum(r.model_served is None for r in same_question),
+            "other_models": dict(sorted(others.items())),
+        },
+    }
+
+
+def _policy_estimate(args: argparse.Namespace) -> dict[str, Any]:
+    form = _read_text(Path(args.sample_sheet))
+    key = _read_json(Path(args.key))
+    try:
+        return estimate_accepted(form, key)
+    except SampleKeyError as e:
+        raise CliError(f"{args.key}: {e}") from None
+    except ValueError as e:
+        if os.environ.get("S1_DEBUG"):
+            raise
+        raise CliError(f"{args.sample_sheet}: {e}") from None
 
 
 def _cmd_slice(args: argparse.Namespace) -> int:
@@ -2187,6 +2316,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_pk.add_argument("--model", default=None, help="only the policy and the records of this model_served")
     p_pk.add_argument("--alpha", type=float, default=0.05, help="each upper bound is a one-sided Clopper-Pearson bound at confidence 1 - alpha, per policy")
     p_pk.add_argument("--training-manifest", action="append", help="training manifest from `s1 trainset export`, repeatable: refuse (exit 2) a checked group whose model trained on any of its items")
+    p_ps = sub_pol.add_parser("sample", help="(beta) Draw a random sample of the live decisions a policy accepts, as a blind review sheet: the records need no labels", **_FMT)
+    p_ps.add_argument("records", help=f"live {_H_RECORDS}; labels are optional and not used, and a `calib` they carry is not read")
+    p_ps.add_argument("--policy", required=True, help="policy.json from `s1 policy tune`")
+    p_ps.add_argument("--fit", default=None, help="fits.json from `s1 fit`, needed for a policy tuned with --use-calib: the records are calibrated in memory from their raw probabilities, and an item the fit was fitted on is refused (exit 2)")
+    p_ps.add_argument("--states", required=True, help="local-only states JSONL, as for `s1 labelaudit sheet`; it must hold every accepted item, not only the sampled ones, so that the draw does not depend on which have a state")
+    p_ps.add_argument("--questions", default=None, help="questions JSON file, to print the question's wording and option criteria on the sheet")
+    p_ps.add_argument("--question", default=None, help="the policy of this question_id, when the file holds several")
+    p_ps.add_argument("--model", default=None, help="the policy of this model_served, when the file holds several")
+    p_ps.add_argument("--size", type=int, default=100, help="accepted decisions to review")
+    p_ps.add_argument("--alpha", type=float, default=0.05, help="the bound `s1 policy estimate` reports is at confidence 1 - alpha; written into the key, so it is chosen before the answers are known")
+    p_ps.add_argument("--seed", type=int, default=None, help="repeat the draw of an earlier key's seed; without it a fresh one is drawn and written into the key")
+    p_ps.add_argument("-o", "--output", required=True, help="markdown review sheet to write, a new file")
+    p_ps.add_argument("-k", "--key", required=True, help="secret key JSON to write, a new file; it holds System 1's answers, so keep it away from reviewers")
+    p_pe = sub_pol.add_parser("estimate", help="(beta) Bound how many of the accepted live decisions are wrong, from a finished `s1 policy sample` sheet", **_FMT)
+    p_pe.add_argument("sample_sheet", metavar="sheet", help="review sheet completed by the reviewer")
+    p_pe.add_argument("--key", required=True, help="secret key JSON from `s1 policy sample`")
     p_pol.set_defaults(func=_cmd_policy)
 
     # slice

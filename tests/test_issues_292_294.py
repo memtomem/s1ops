@@ -78,6 +78,7 @@ def _finishes(args):
 @needs_fifo
 @pytest.mark.parametrize("command", [["drift", "F", "F"], ["compare", "F", "F"], ["compare", "F", "LINK"], ["audit", "F", "--fit", "F"],
                                      ["labelaudit", "estimate", "F", "--key", "F"],
+                                     ["policy", "estimate", "F", "--key", "F"],
                                      ["labelaudit", "patch", "RECORDS", "--sheet", "F", "--key", "LINK", "-o", "OUT"],
                                      ["audit", "RECORDS", "--training-manifest", "F", "--training-manifest", "F"]])
 def test_one_fifo_as_two_inputs_is_refused(ws, tmp_path, capsys, command):

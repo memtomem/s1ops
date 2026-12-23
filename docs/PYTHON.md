@@ -68,6 +68,8 @@ print(row["accepted"], row["errors"], round(row["accepted_error_upper"], 3), row
 
 An empty collection of tuned items for a policy's group is your word that nothing overlaps, and nothing is compared then. See [what the bound says](REFERENCE.md#held-out-policy-check-s1-policy-check).
 
+For live decisions, which have no labels, `sample_accepted` draws a random sample of the accepted ones as a blind review sheet and `estimate_accepted` bounds how many of all of them are wrong. See [the live decision sample](REFERENCE.md#live-decision-sample-s1-policy-sample).
+
 ## Handle an escalation
 
 Continue with the `decision` from the example above. Your application owns the

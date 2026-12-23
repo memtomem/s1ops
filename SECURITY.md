@@ -26,9 +26,9 @@ s1ops is beta (`0.x`); only the latest published minor receives security fixes.
 - Commands that copy input rows (`s1 apply`, `s1 labelaudit patch`) drop the row's top-level
   `state` key only: text you put under another key, or nested in metadata, is copied as it is. The
   ledger refuses a top-level `state` metadata key.
-- A local states file is read by two commands only: `s1 probe` sends each state to the selected
-  backend, and `s1 labelaudit sheet` writes the reviewed items' state text into the review sheet,
-  which is meant for a human reviewer.
+- A local states file is read by three commands only: `s1 probe` sends each state to the selected
+  backend, and `s1 labelaudit sheet` and `s1 policy sample` write the reviewed items' state text
+  into a review sheet, which is meant for a human reviewer.
 - Backend errors carry an error code, never the server's text (a server may echo the state).
 
 ### Web workbench (`s1 web`)

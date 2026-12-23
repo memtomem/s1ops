@@ -92,6 +92,26 @@ s1 policy check s1-demo/records_holdout.jsonl --policy s1-demo/policy_false_pass
 
 On the demo, the threshold policy accepted 74 of the 160 records it was tuned on and was wrong on 7 (0.095, inside its budget of 0.10). Of the 320 held-out records it accepts 158 and is wrong on 21 (0.133), with a 95% upper bound of 0.186, so `meets_budget` is `false`. The false-pass policy let 1 of 79 label-false records pass where it was tuned (0.013, under its cap of 0.02) and lets 2 of 146 pass here (0.014), with an upper bound of 0.042. See [what the bound says](REFERENCE.md#held-out-policy-check-s1-policy-check).
 
+## Measure the error of live decisions
+
+`s1 policy check` needs labels, and live decisions have none. The ones you do learn are mostly the escalated ones, which say nothing about the decisions System 1 made alone. `s1 policy sample` draws a random sample of the decisions a policy accepts and writes it as a blind review sheet, and `s1 policy estimate` turns the finished sheet into a bound on how many of all the accepted decisions are wrong.
+
+```bash
+s1 policy sample s1-demo/records.jsonl --policy s1-demo/policy_threshold.json --fit s1-demo/fits.json \
+  --states s1-demo/states_local.jsonl --questions s1-demo/questions.json --size 40 --seed 0 \
+  -o s1-demo/live_sheet.md -k s1-demo/live_key.json
+```
+
+The demo has no live traffic with states, so this reads `records.jsonl`; its labels are not used. `--seed 0` repeats the draw described here; leave it out for a real review, so that each sample is a fresh one. The policy accepts 74 of the 160 decisions. Before anyone reviews, the summary says what 40 reviews can show: `errors_allowed` is 1, so the budget of 0.10 is shown to be met only if the reviewer finds at most one error, and `smallest_size` is 22, the fewest reviews that could show it with none.
+
+Give the reviewer the sheet only, answered in an editor or in the workbench (`s1 web --sheet`), and keep `live_key.json`, which holds System 1's answers. When every item has an answer:
+
+```console
+s1 policy estimate s1-demo/live_sheet.md --key s1-demo/live_key.json
+```
+
+A reviewer who answers as the demo's labels do disagrees with 5 of the 40. The report then says that at most 15 of the 74 accepted decisions are wrong at 95% confidence (0.203), so `meets_budget` is `false`, and lists the five by id. See [what the estimate says](REFERENCE.md#live-decision-sample-s1-policy-sample).
+
 ## Calibrate choices and scores
 
 ```bash

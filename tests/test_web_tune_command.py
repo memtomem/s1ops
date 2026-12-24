@@ -66,6 +66,19 @@ def test_the_noul_command_names_the_simulation(ws) -> None:
                     "-o", f"policy.{g['question_id']}.{g['model_served']}.json"]
 
 
+def test_a_band_at_the_starting_budget_names_none(ws, tmp_path, monkeypatch) -> None:
+    """The simulator's starting budget is nobody's choice, so the band's policy is not held to it (#341)."""
+    root = tmp_path / "w"
+    shutil.copytree(Path(ws["records"]).parent, root)
+    client = TestClient(create_app(root))
+    for asked, recorded in ((None, None), (0.1, None), (0.2, 0.2)):
+        d = _get(client, tau_low=0.3, tau_high=0.6, **({} if asked is None else {"error_budget": asked}))
+        argv = _run(d["display"]["tune_command"], monkeypatch)
+        assert ("--error-budget" in argv) == (recorded is not None)
+        (policy,) = load_policies(_output(str(root), argv))
+        assert (policy.band_lo, policy.band_hi, policy.error_budget) == (0.3, 0.6, recorded)
+
+
 def test_raw_probabilities_leave_out_use_calib(ws) -> None:
     d = _get(TestClient(create_app(Path(ws["records"]).parent)), use_calib=False)
     assert d["distribution"] == "raw" and "--use-calib" not in _split(d["display"]["tune_command"])[1]
@@ -76,6 +89,7 @@ def test_a_choice_or_score_command_has_no_band(ws, primitive) -> None:
     client = TestClient(create_app(Path(ws["records"]).parent, records_path=ws["records_categorical"]))
     argv = _split(_get(client, primitive=primitive)["display"]["tune_command"])[1]
     assert "--band" not in argv and argv[2] == "records_categorical.jsonl"
+    assert argv[argv.index("--error-budget") + 1] == "0.1"  # it routes these, so it is always named
 
 
 @pytest.mark.parametrize(
@@ -86,12 +100,12 @@ def test_every_value_stays_one_argument_and_none_is_an_option(tmp_path, model) -
     ws = tmp_path / "work space; $(x)"
     ws.mkdir()
     rec = ws / "-records 'x'.jsonl"
-    command = tune_command(ws, rec, ("q-1", model, "noul"), band=(0.25, 0.75), use_calib=False, error_budget=0.1, cost_s1=0.0, cost_sys2=1.0)
+    command = tune_command(ws, rec, ("q-1", model, "noul"), band=(0.25, 0.75), use_calib=False, error_budget=0.2, cost_s1=0.0, cost_sys2=1.0)
     where, argv = _split(command)
     assert where == str(ws)
     args = build_parser().parse_args(argv)
     assert (args.records, args.question, args.model, args.band) == ("./-records 'x'.jsonl", "q-1", model, [0.25, 0.75])
-    assert (args.use_calib, args.error_budget, args.cost_s1, args.cost_sys2) == (False, 0.1, 0.0, 1.0)
+    assert (args.use_calib, args.error_budget, args.cost_s1, args.cost_sys2) == (False, 0.2, 0.0, 1.0)
     assert "/" not in args.output and args.output.startswith("policy.q-1.") and args.output.endswith(".json")
 
 

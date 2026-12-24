@@ -65,6 +65,7 @@ from s1ops.improve.promotion import load_promotion
 from s1ops.improve.slices import mine_error_slices, parse_feature_rows, slice_inputs_by_group, slice_report, wilson
 from s1ops.improve.trainrun import TrainRunError, load_trainrun, runs_by_checkpoint
 from s1ops.improve.trainset import load_manifest_hashed
+from s1ops.improve.tune import ERROR_BUDGET
 from s1ops.lint.lint import ProbeInputError, audit_probe, lint_path
 from s1ops.lint.rules import RULES
 from s1ops.monitor.drift import DriftInputError, audit_drift, score_histograms
@@ -257,7 +258,10 @@ def tune_command(
         argv += ["--band", repr(band[0]), repr(band[1])]
     if use_calib:
         argv.append("--use-calib")
-    argv += ["--error-budget", repr(error_budget), "--cost-s1", repr(cost_s1), "--cost-sys2", repr(cost_sys2), "-o", out]
+    # A band is held to a budget only when one was chosen, which the simulator's starting value is not.
+    if band is None or error_budget != ERROR_BUDGET:
+        argv += ["--error-budget", repr(error_budget)]
+    argv += ["--cost-s1", repr(cost_s1), "--cost-sys2", repr(cost_sys2), "-o", out]
     command = f"cd {shlex.quote(ws)} && " + " ".join(shlex.quote(a) for a in argv)
     return command if command.isprintable() else None
 
@@ -687,7 +691,7 @@ def create_app(
         tau_high: float = Query(default=0.75, ge=0.0, le=1.0),
         cost_s1: float = Query(default=0.00004, ge=0.0, le=1e6, allow_inf_nan=False),
         cost_sys2: float = Query(default=0.004, ge=0.0, le=1e6, allow_inf_nan=False),
-        error_budget: float = Query(default=0.10, ge=0.0, le=1.0),
+        error_budget: float = Query(default=ERROR_BUDGET, ge=0.0, le=1.0),
         use_calib: bool | None = Query(default=None),
     ) -> dict[str, Any]:
         # Unset (auto): calibrated when any record tuned into the chosen group carries `calib`, raw

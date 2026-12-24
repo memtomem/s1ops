@@ -307,11 +307,17 @@ def tune_python(
     same file. The paths are absolute, but for a server in a container, whose paths are not those of
     the computer the package is on: there they are relative to the folder mounted at `/data`, with
     their links followed, and `None` when that folder does not hold both, or when the written file is
-    a link, which may lead to another file on the host. Every value is a literal
+    a link, which may lead to another file on the host. `None` too when the written file is the records
+    file, which the code would replace (`s1 policy tune` refuses it). Every value is a literal
     (`repr`), so no name is read as code."""
     qid, model, primitive = group
     name = tuned_policy_name(qid, model, primitive if name_primitive else None)
     folder, rec = _absolute(workspace), _absolute(records)
+    try:
+        if os.path.samefile(os.path.join(folder, name), rec):
+            return None
+    except OSError:  # nothing is there yet
+        pass
     if _in_container():
         if not (_under_mount(folder) and _under_mount(rec)) or os.path.islink(os.path.join(folder, name)):
             return None

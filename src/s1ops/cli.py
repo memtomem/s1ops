@@ -216,6 +216,19 @@ def _require_file(value: str, what: str, hint: str | None) -> None:
         raise CliError(f"{what} is a directory: {p}")
 
 
+def _file_replaced(args: argparse.Namespace) -> os.stat_result | None:
+    """The file or pipe `--output` would write over, for a command that replaces one that exists.
+    Not a terminal, which can be both `/dev/stdin` and `/dev/stdout`."""
+    output = getattr(args, "output", None)
+    if output is None or getattr(args, "la_cmd", None) == "sheet" or getattr(args, "policy_cmd", None) == "sample":
+        return None  # a review sheet is always a new file (`_refuse_existing`)
+    try:
+        st = os.stat(Path(output))  # as the command opens it
+    except OSError:
+        return None
+    return st if stat.S_ISREG(st.st_mode) or stat.S_ISFIFO(st.st_mode) else None
+
+
 def _check_inputs(args: argparse.Namespace) -> None:
     if getattr(args, "lint_cmd", None) == "check":
         # lint reports an unreadable questions file as a JL000 finding in its own (--format json) report.
@@ -224,6 +237,7 @@ def _check_inputs(args: argparse.Namespace) -> None:
         # Which workbench is asked for comes first: a refused combination is said before a missing file is.
         _check_web_args(args)
     fifos: dict[tuple[int, int], tuple[str, str]] = {}
+    replaced = _file_replaced(args)
     inputs = dict(_INPUTS)
     # `labelaudit sheet` and `policy sample` write their --key.
     if getattr(args, "la_cmd", None) in ("estimate", "patch") or getattr(args, "policy_cmd", None) == "estimate":
@@ -239,6 +253,9 @@ def _check_inputs(args: argparse.Namespace) -> None:
         for one in value if isinstance(value, list) else [value] if value is not None else []:
             _require_file(one, what, hint)
             st = os.stat(Path(one))
+            # `path` (a journal, a questions file) is left to its command, which replaces no file.
+            if replaced is not None and dest != "path" and os.path.samestat(replaced, st):
+                raise CliError(f"--output {Path(args.output)} is the same file as {one}")
             if not stat.S_ISFIFO(st.st_mode):
                 continue
             seen = fifos.get((st.st_dev, st.st_ino))
@@ -1098,10 +1115,6 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
 
 def _labelaudit_patch(args: argparse.Namespace) -> int:
     output = Path(args.output)
-    if output.exists():
-        for other in (args.records, args.sheet, args.key):
-            if output.samefile(other):
-                raise CliError(f"--output {output} is the same file as {other}")
     form_text = _read_text(Path(args.sheet))
     key_doc = _read_json(Path(args.key))
     records = read_records(args.records)
@@ -1134,10 +1147,6 @@ def _labelaudit_patch(args: argparse.Namespace) -> int:
 
 def _labelaudit_pull(args: argparse.Namespace) -> int:
     output = Path(args.output)
-    if output.exists():
-        for other in (args.records, args.export, args.scores):
-            if output.samefile(other):
-                raise CliError(f"--output {output} is the same file as {other}")
     export_doc = _read_json(Path(args.export))
     scores_doc = _read_json(Path(args.scores))
     records = read_records(args.records)
@@ -1316,10 +1325,6 @@ def _cmd_trainset(args: argparse.Namespace) -> int:
     parent = load_manifest(args.parent) if args.parent else None
     built = build_manifest(records, split=args.split, checkpoint=args.checkpoint, source_sha256=src_sha, parent=parent, source=args.records)
     output = Path(args.output)
-    if output.exists():
-        for other in (args.records, args.parent):
-            if other and output.samefile(other):
-                raise CliError(f"--output {output} is the same file as {other}")
     save_manifest(built.manifest, output)
     summary: dict[str, Any] = {
         "output": str(output),
@@ -1341,11 +1346,6 @@ def _cmd_trainset(args: argparse.Namespace) -> int:
 
 def _cmd_trainset_record(args: argparse.Namespace) -> int:
     output = Path(args.output)
-    inputs = [args.manifest, args.data, *args.weights, args.trainer, args.summary, args.steps, args.parent_run]
-    if output.exists():
-        for other in inputs:
-            if other and output.samefile(other):
-                raise CliError(f"--output {output} is the same file as {other}")
     manifest, manifest_sha = load_manifest_hashed(args.manifest)
     run = build_trainrun(
         manifest,

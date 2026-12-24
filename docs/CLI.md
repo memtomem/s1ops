@@ -16,6 +16,7 @@ probe uses the built-in mock. Several commands replace demo fits and policies.
 Use a fresh workspace for the [Python walkthrough](PYTHON.md).
 
 If a command exits early, check the [exit code](REFERENCE.md#cli-exit-codes).
+After 0.25.0, no command writes its `--output` over one of its own inputs, by the same name or a link: it exits 1 before reading anything (`s1 probe` reads its inputs before it refuses its ledger), so give the output another name (`s1 apply` onto its own records too, which worked before and removed every `state`).
 
 For an existing live monitor, see [back up, verify and restore](MONITOR.md#back-up-and-restore) with `s1 store`.
 

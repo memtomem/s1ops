@@ -201,9 +201,17 @@ def test_the_export_refuses_a_record_of_another_run_than_the_policy_names(tmp_pa
     again = tmp_path / "again.json"
     assert cli_main(["policy", "tune", records, "-o", str(again), "--training-run", str(retrained)]) == 0
     assert cli_main(["export", "langfuse", records, "--policy", str(again), "-o", str(out), "--training-run", str(retrained)]) == 0
-    assert {o["metadata"]["trainrun_id"] for o in json.loads(out.read_text())["observations"]} == {_id(retrained)}
+    exported = json.loads(out.read_text())["observations"]
+    assert {o["metadata"]["trainrun_id"] for o in exported} == {_id(retrained)}
+    # The ids do not hold the run: a second export of the name keeps apart only under its own --run-name.
+    for name, shared in (([], len(exported)), (["--run-name", "first-run"], 0)):
+        assert cli_main([*export, "--training-run", str(run), *name]) == 0
+        assert len({o["id"] for o in exported} & {o["id"] for o in json.loads(out.read_text())["observations"]}) == shared
     assert cli_main([*export, "--training-run", str(run)]) == 0
     assert cli_main(export) == 0  # no record given: nothing to compare the policy's run with
+    payload = json.loads(out.read_text())
+    assert "training_runs" not in payload and "n_training_runs" not in payload["summary"]
+    assert payload["observations"] and all("trainrun_id" not in o["metadata"] for o in payload["observations"])
 
 
 def test_policy_curve_prints_the_run(tmp_path: Path, run: Path, capsys) -> None:

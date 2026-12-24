@@ -5,6 +5,7 @@ counted as the active band is) and the page's Current Policy section."""
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 from pathlib import Path
 
@@ -50,6 +51,62 @@ def _rewrite(path: Path, **fields) -> None:
 
 
 # ---- the route ----
+
+
+def _own_file(root: Path, client: TestClient, monkeypatch, **params) -> Path:
+    """Run the command the simulator offers, as a user does; the file it wrote."""
+    words = shlex.split(_get(client, **params)["display"]["tune_command"])
+    assert words[0] == "cd" and words[2:4] == ["&&", "s1"]
+    monkeypatch.chdir(words[1])
+    assert cli_main(words[4:]) == 0
+    return root / words[words.index("-o") + 1]
+
+
+def test_the_policy_the_copied_command_writes_is_read_on_the_next_request(ws, tmp_path, monkeypatch) -> None:
+    root = _copy(ws, tmp_path)
+    (root / "policy.json").unlink()
+    client = TestClient(create_app(root))
+    params = dict(tau_low=0.2, tau_high=0.6)
+    assert _get(client, **params)["current_policy"] is None
+    own = _own_file(root, client, monkeypatch, **params)
+    d = _get(client, **params)
+    (written,) = load_policies(own)
+    assert d["current_policy"]["file"] == own.name and d["current_policy"]["policy"] == written.to_dict()
+    assert d["current_policy"]["same_distribution"] is True and d["current_policy"]["band"] == d["active_band"]
+    # Only the simulator reads it: a policy tried out does not route the drift report.
+    assert all(q["escalation_rate_ref"] is None for q in client.get("/api/drift").json()["questions"])
+
+
+def test_policy_json_comes_first_and_the_flag_reads_no_other_file(ws, tmp_path, monkeypatch) -> None:
+    root = _copy(ws, tmp_path)
+    client = TestClient(create_app(root))
+    own = _own_file(root, client, monkeypatch, tau_low=0.2, tau_high=0.6)
+    own.write_text("not read", encoding="utf-8")
+    assert _get(client)["current_policy"]["file"] == "policy.json"
+    # Without this group in policy.json, the group's own file is the next one, broken or not.
+    _rewrite(root / "policy.json", model_served="another")
+    assert own.name in client.get("/api/simulate-policy").json()["detail"]
+    named = TestClient(create_app(root, policy_path=root / "policy.json"))
+    assert _get(named)["current_policy"] == {**_get(named)["current_policy"], "file": "policy.json", "policy": None}
+
+
+@pytest.mark.parametrize("question_id", ["q" * 300, "../policy", "a\u0000b", "a\nb"])
+def test_a_question_id_that_names_no_file_is_simulated_as_before(ws, tmp_path, question_id) -> None:
+    root = _copy(ws, tmp_path)
+    (root / "policy.json").unlink()
+    rows = [{**json.loads(line), "question_id": question_id} for line in (root / "records.jsonl").read_text(encoding="utf-8").splitlines()]
+    (root / "records.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    d = _get(TestClient(create_app(root)))
+    assert d["group"]["question_id"] == question_id and d["current_policy"] is None
+
+
+def test_a_file_under_the_group_s_name_with_another_group_s_policy_is_not_taken(ws, tmp_path, monkeypatch) -> None:
+    root = _copy(ws, tmp_path)
+    (root / "policy.json").unlink()
+    client = TestClient(create_app(root))
+    own = _own_file(root, client, monkeypatch)
+    _rewrite(own, model_served="another")
+    assert _get(client)["current_policy"] is None
 
 
 def test_the_demo_policy_is_served_and_its_band_counted(ws) -> None:
@@ -212,7 +269,11 @@ def test_a_policy_on_another_distribution_is_not_compared(noul) -> None:
 
 @needs_node
 def test_no_file_and_no_policy_are_said(noul) -> None:
-    assert "No policy file was read" in _view({**noul, "current_policy": None})["html"]
+    html = _view({**noul, "current_policy": None})["html"]
+    assert "No policy file was read" in html and "Run the command below, then press Refresh" in html
+    # No command is served for a name that cannot be printed: then there is none below.
+    html = _view({**noul, "current_policy": None, "display": {**noul["display"], "tune_command": None}})["html"]
+    assert "No policy file was read" in html and "Run the command below" not in html
     html = _view({**noul, "current_policy": {**noul["current_policy"], "policy": None, "same_distribution": None, "band": None}})["html"]
     assert "policy.json has no policy for this group." in html
 

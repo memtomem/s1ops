@@ -37,7 +37,7 @@ from starlette.requests import HTTPConnection
 from s1ops import __version__
 from s1ops.contracts._validation import UNDECODABLE
 from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, select, surrogate_problem
-from s1ops.contracts.schemas import load_policies
+from s1ops.contracts.schemas import PolicyEntry, load_policies
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import CompareInputError, compare_records
 from s1ops.eval.judge import agreement as judge_agreement
@@ -213,6 +213,12 @@ def setup_display(workspace: str | Path) -> dict[str, str | None]:
     }
 
 
+def tuned_policy_name(question_id: str, model_served: str) -> str:
+    """The file `tune_command` writes a group's policy to, and the one the simulator looks for.
+    Two model names can share one (`a/b` and `a:b`), so a reader checks the policy's own key."""
+    return f"policy.{question_id}.{re.sub(r'[^A-Za-z0-9._-]+', '_', model_served)}.json"
+
+
 def tune_command(
     workspace: str | Path,
     records: str | Path,
@@ -236,7 +242,7 @@ def tune_command(
     ws = os.path.abspath(workspace)
     rec = os.path.abspath(records)
     inside = os.path.commonpath([ws, rec]) == ws
-    out = f"policy.{qid}.{re.sub(r'[^A-Za-z0-9._-]+', '_', model)}.json"
+    out = tuned_policy_name(qid, model)
     rel = os.path.relpath(rec, ws) if inside else rec
     # A name the parser would read as an option is not one: `./` before a file, `=` after a flag.
     argv = ["s1", "policy", "tune", "./" + rel if rel.startswith("-") else rel, f"--question={qid}", f"--model={model}"]
@@ -266,6 +272,10 @@ def _load_or_400(what: str | Path, fn: Any, *args: Any, **kwargs: Any) -> Any:
         message = f"cannot read: {e.strerror or e}"
     prefix = f"{what}: "
     raise HTTPException(status_code=400, detail=message if message.startswith(prefix) else prefix + message) from None
+
+
+def _entry(policies: Sequence[PolicyEntry] | None, key: GroupKey) -> PolicyEntry | None:
+    return next((e for e in policies or () if (e.question_id, e.model_served, e.primitive) == key), None)
 
 
 def _record_health(records: list[Record]) -> dict[str, Any]:
@@ -708,9 +718,22 @@ def create_app(
             except CalibInputError as e:
                 raise HTTPException(status_code=400, detail=f"{rec_file.name}: {e}") from None
         # The policy file the workbench reads, as the drift and checkpoint views do: a malformed one
-        # is a 400 naming it, a missing one leaves `current_policy` null.
+        # is a 400 naming it, a missing one leaves `current_policy` null. Where it holds none for this
+        # group, the file the copied command below writes is read. Only here: a policy tried out must
+        # not start routing the drift report, which would refuse records it cannot route.
         pol_file = _policy_file()
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
+        entry = _entry(policies, chosen_grp.key)
+        own_name = tuned_policy_name(chosen_grp.question_id, chosen_grp.model_served)
+        # A question id is any string: one that names no file here has none to read, which is no error.
+        is_a_name = "/" not in own_name and own_name.isprintable() and len(os.fsencode(own_name)) <= 255
+        if entry is None and policy_path is None and is_a_name:
+            own_file = base / own_name
+            if _present(own_file):
+                own = _load_or_400(own_file, load_policies, own_file)
+                entry = _entry(own, chosen_grp.key)
+                if entry is not None:
+                    pol_file, policies = own_file, own
 
         # The threshold counts what an `error_budget` policy routes, as `s1 policy tune` tunes it
         # (`--noul-routing threshold` for noul; a choice or score tie at the top escalates).
@@ -770,7 +793,6 @@ def create_app(
         out["display"]["container_command"] = container_tune_command(out["display"]["tune_command"], base, rec_file)
         current = None
         if policies is not None:
-            entry = next((e for e in policies if (e.question_id, e.model_served, e.primitive) == chosen_grp.key), None)
             current = {
                 "file": pol_file.name,
                 "policy": entry.to_dict() if entry is not None else None,

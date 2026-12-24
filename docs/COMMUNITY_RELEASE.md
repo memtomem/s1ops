@@ -49,6 +49,12 @@ pulled. `tests/test_documentation.py` holds them to one version, at or below the
    notes on earlier versions keep theirs. The README's link to the tagged guide ends in
    `#install-and-upgrade` from the version after 0.25.0 on.
 
+   Read each sentence that names a version instead of replacing the number: the tests check only
+   commands, image tags and links. `git grep -nE 'After [0-9]|[0-9] image' -- README.md docs` finds
+   the ones that go stale. For the version after 0.25.0:
+   - `PYTHON.md` and `REFERENCE.md`: "After 0.25.0" on `nearest` becomes "Since X.Y.Z".
+   - `WORKBENCH.md` and `MONITOR.md`: remove the notes on what the Overview of the 0.25.0 image lists.
+
 PyPI shows the README of the tagged commit. Its install command names no version, and its Docker
 commands name the previous image, which stays available.
 

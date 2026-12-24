@@ -91,8 +91,8 @@ label and leaves the rest as it was.
 
 To add predictions from a running program and their answers later, see
 [Sync a batch and add labels later](PYTHON.md#sync-a-batch-and-add-labels-later). For many records or a
-constant stream, use the [live monitor](MONITOR.md). For choice and score questions, see
-[the record format](PYTHON.md#bring-your-own-records).
+constant stream, use the [live monitor](MONITOR.md). For a model that picks one of
+several options or a level, see [choice and score questions](PYTHON.md#choice-and-score-questions).
 
 ## Open it in the Workbench
 
@@ -196,3 +196,44 @@ With a lower bound of 0.20 and an upper bound of 0.80, this prints `yes review n
   still fits.
 - Another wording or model needs a new policy. The gate
   [raises an error](PYTHON.md#when-the-gate-raises) for a question or model its policy was not made for.
+
+## Check that the cutoff still holds
+
+A month later, import the new predictions into **another folder**, with the same `--question` and
+`--model` and new identifiers, for example `s1-data/next`. This check needs no answers:
+
+```python
+import s1ops as s1
+
+policies = s1.load_policies("s1-data/mine/policy.json")
+report = s1.audit_drift("s1-data/mine/records.jsonl", "s1-data/next/records.jsonl", policies=policies)
+for question in report["questions"]:
+    print(question["status"], "sent to review:", question["escalation_rate_ref"], "->", question["escalation_rate_cur"])
+```
+
+`WARN` or `CRITICAL` means something changed; `question["alerts"]` says what. `OK` means no alert was
+raised. With few predictions that says little, since a shift has to be significant to raise one. The share sent to review never raises an alert, so compare the two numbers yourself.
+If nothing is printed, the two folders hold no common question: compare the wordings.
+
+To count mistakes you need some of the new answers. **Pick the predictions to label at random** from all
+the new ones, not the ones that look wrong or went to review: the count covers labeled predictions only.
+Fill in their answers, then run:
+
+```python
+import s1ops as s1
+
+policies = s1.load_policies("s1-data/mine/policy.json")
+tuned, _ = s1.read_tuned_on("s1-data/mine/records.jsonl", policies)
+row = s1.check_policies(s1.read_records("s1-data/next/records.jsonl"), policies, tuned)["policies"][0]
+print(row["accepted"], "of", row["n"], "decided without review,", row["errors"], "of them wrong")
+print("upper bound on the error rate:", row["accepted_error_upper"])
+```
+
+- The last number is an upper bound at 95% confidence on how often such decisions are wrong, for randomly
+  picked predictions only ([what the bound assumes](REFERENCE.md#held-out-policy-check-s1-policy-check)).
+  With few of them it can be far above the rate you see. It is `None` when none was decided without review.
+- `row["meets_budget"]` compares that bound with the policy's `error_budget`, which is 0.10 unless you
+  set it, also for a band you chose yourself.
+- `s1-data/mine/records.jsonl` must be as it was when you made the policy. If you filled in answers there
+  since, make the policy again. Use new
+  identifiers: a labeled prediction whose identifier was among those the policy was made from is refused.

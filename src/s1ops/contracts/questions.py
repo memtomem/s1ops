@@ -18,6 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class NoulQuestion(BaseModel):
+    """A yes/no question, answered by the probability `p` of true.
+
+    `NoulQuestion(instructions="Does the customer ask for a refund?")`. `criteria` optionally says
+    what each answer means: `{"true": ..., "false": ...}`.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["noul"] = "noul"
@@ -32,6 +38,14 @@ class NoulQuestion(BaseModel):
 
 
 class ChoiceQuestion(BaseModel):
+    """A question answered by one of several named options.
+
+    `criteria` maps each option to its description, in the order the model was shown them:
+    `ChoiceQuestion(instructions="Which team?", criteria={"billing": "Payments", "other": "Anything else"})`.
+    A record's `choice`, `label` and probability keys are these names. Another order, name or
+    description is another question (`question_id`).
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["choice"] = "choice"
@@ -43,6 +57,15 @@ class ChoiceQuestion(BaseModel):
 
 
 class ScoreQuestion(BaseModel):
+    """A question answered by a level of an ordered scale, lowest first.
+
+    `criteria` lists what each level means, and a level is its position from 0:
+    `ScoreQuestion(instructions="How urgent?", criteria=["can wait", "today", "now"])` has the levels
+    0, 1 and 2. A record's `label` is that integer and its probability keys the integer as a string
+    (`"0"`). Its `score` is a number, usually the expected level (such as 1.6), which nothing
+    routes on: the gate picks the most probable level.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["score"] = "score"

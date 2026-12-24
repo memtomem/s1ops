@@ -160,9 +160,10 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:28765:8765 -v "$PWD/s1-d
 Open `http://127.0.0.1:28765/`. The server listens on the container interface. Docker publishes the port only on the
 host's loopback address. For real review sheets and project management, follow the
 [authenticated Docker bridge guide](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#authenticated-docker-bridge).
-[Accumulate SDK records and preview optional sharing](https://github.com/memtomem/s1ops/blob/main/docs/SHARING.md).
-Sharing defaults to off. In a configured Workbench, preview six counts and approve
-one report or opt into scheduled updates. Revoke from Overview at any time.
+
+Sharing is off by default and optional. It sends six counts to a compatible service that your
+organization runs; this repository does not include one.
+[How sharing works](https://github.com/memtomem/s1ops/blob/main/docs/SHARING.md).
 
 ## Where to go next
 

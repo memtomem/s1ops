@@ -1,5 +1,7 @@
 # `s1ops` 아키텍처 설계 및 단계별 구현 계획서 (Architecture & Roadmap)
 
+> **과거 기록입니다.** 설계 당시의 판단과 계획을 남긴 문서이며 지금 동작과 다를 수 있습니다. 현재 사용법은 [문서 목록](README.md)을 보세요.
+
 > [!IMPORTANT]
 > **핵심 설계 의사결정 (Resolved Design Decisions)**
 > 1. **포지셔닝 (벤더 중립 범용 System 1 LLMOps)**: `/v1/systemone` (`jev-1.13.0`, `kev-1.0`, `laya`, `von`), OpenAI Decisions (`/v1/decisions`, `gpt-6-luna`), 로컬 분류/리랭커 헤드 등 **정형 확률 분포(`noul` / `choice` / `score`)를 반환하는 모든 초저지연 의사결정 모델**을 지원합니다.

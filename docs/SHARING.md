@@ -28,6 +28,10 @@ such as fits, policies or a separate canary sample. Registration only stores the
 
 ## Review a report before sharing
 
+Sharing is [in beta](REFERENCE.md#stability). This repository contains only the sending side. The service that receives reports is not
+included, and `reports.example.org` below is a placeholder. Without a compatible service from
+your organization, you can skip the rest of this page: everything else in s1ops works without it.
+
 Sharing is off by default. SDK collection and local analysis do not grant permission.
 An authorized user can approve a personal snapshot or enable dashboard sharing separately. Verify the recipient and obtain approval to share
 these counts. Do not include secrets or personal data in the organization or project slug.

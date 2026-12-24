@@ -6,14 +6,16 @@ Please report security issues via [GitHub private advisory](https://github.com/m
 or by email to **contact@dapada.co.kr**. Do NOT open public issues for vulnerabilities. We aim to
 acknowledge security reports within 2 business days.
 
+Tell us which version and which part (SDK, CLI, Workbench, monitor or image) is affected and how to
+reproduce it, with synthetic data. We agree on a disclosure date with you and publish the advisory
+with the fix. Reports about this repository, the `s1ops` package on PyPI, the
+`s1ops-community` image and the browser demo are in scope. A model provider, Langfuse, or a service
+that receives quality reports is not; report those to whoever runs them.
+
 ## Supported Versions
 
-s1ops is beta (`0.x`); only the latest published minor receives security fixes.
-
-| Version | Supported |
-|---------|-----------|
-| 0.14.x  | Yes       |
-| < 0.14  | No        |
+s1ops is beta (`0.x`). Only the latest published minor version receives security fixes, so upgrade
+before reporting if you can. The [changelog](CHANGELOG.md) names it.
 
 ## Security Measures
 
@@ -32,6 +34,15 @@ s1ops is beta (`0.x`); only the latest published minor receives security fixes.
 - Backend errors carry an error code, never the server's text (a server may echo the state).
 
 ### Web workbench (`s1 web`)
+
+Who can read what depends on how it was started:
+
+| Mode | Sign-in | Answers | Can write |
+| --- | --- | --- | --- |
+| `s1 web`, `s1 web --demo` | none | after 0.25.0, requests addressed to `127.0.0.1` or `localhost`; up to 0.25.0, any request that reaches the port, but for the review sheet (below) | nothing |
+| `s1 web --db` | none | in 0.25.0 and after, requests addressed to `127.0.0.1` or `localhost` from a loopback client | the project registry |
+| `--bridge-key-file` | the bridge password | requests addressed to `127.0.0.1` or `localhost` that carry it | what the served app can: the registry with `--db`, and approved reports with `--sharing-config` |
+| `--monitor` (needs the bridge) | the bridge password | the same | imports into the decision store |
 
 - The default mode has no authentication. After 0.25.0 it answers only a request whose one `Host` is `127.0.0.1` or
   `localhost` and that carries no proxy header, so a web page whose name was rebound to this computer
@@ -52,8 +63,15 @@ s1ops is beta (`0.x`); only the latest published minor receives security fixes.
 
 Explicit report delivery uses HTTPS. Plain HTTP is limited to 127.0.0.1 for local tests.
 
-- In addition to explicit sharing, s1ops can run a live `s1 probe` (`--backend systemone` / `openai`), through
-  that backend's SDK, to the endpoint configured by `--base-url`, else `TYPESAFE_BASE_URL` /
+By default the SDK, the CLI and the Workbench send nothing: no telemetry and no update check. Two
+features contact another computer.
+
+- **Sharing**, once you configure a recipient. A preview is local. Sending, checking status, revoking,
+  and in the Workbench reviewing the recipient's policy or your history, each contact the recipient when
+  you ask for it. A schedule you approved in a Workbench started with `--sharing-config` then sends
+  without asking again, after a restart too, until it expires or you revoke it.
+- **A live probe**: `s1 probe` (`--backend systemone` / `openai`), or `run_batch` with a live backend, sends each
+  item's state through that backend's SDK to the endpoint configured by `--base-url`, else `TYPESAFE_BASE_URL` /
   `OPENAI_BASE_URL`, else the SDK's own hosted default. The SDK's HTTP client may follow a redirect
   the server answers with. `s1 labelaudit pull` reads a Langfuse response you fetched yourself.
 - Spend on a live backend is reserved before each request and settled after it, under a file lock;

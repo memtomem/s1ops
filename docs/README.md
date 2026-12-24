@@ -4,6 +4,13 @@
 
 **처음이신가요?** [한국어 입문 가이드](GETTING_STARTED_KO.md)에서 설치부터 첫 분석까지 한 단계씩 따라 해 보세요.
 
+## Project status
+
+s1ops is a public beta (0.x). Commands, file formats and Python APIs can change between minor
+releases; the [changelog](../CHANGELOG.md) lists each change, and [Reference](REFERENCE.md#stability)
+says what is stable. The SDK, CLI, Workbench and live monitor run on your own machine and need no
+account. The service that receives optional quality reports is not part of this repository.
+
 ## Start with a System 1 decision
 
 s1ops is an LLMOps toolkit for System 1 models. Use these guides to decide
@@ -19,7 +26,7 @@ when to trust a prediction and when to ask System 2 for a second look.
 
 [Import CSV or JSONL, monitor live quality and export reports](MONITOR.md)
 
-[내 데이터 넣기 (Korean): turn your own model's answers into records](YOUR_DATA_KO.md)
+[Turn your own model's answers into records](YOUR_DATA.md) · [내 데이터 넣기 (Korean)](YOUR_DATA_KO.md)
 
 [Accumulate SDK records and review optional sharing](SHARING.md) · [Authenticated Docker bridge](WORKBENCH.md#authenticated-docker-bridge)
 

@@ -2644,7 +2644,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--seed", type=int, default=42, help="random seed for the generated data")
     p_demo.set_defaults(func=_cmd_demo)
 
-    share = sub.add_parser("share", help="preview or explicitly share one aggregate quality report", **_FMT)
+    share = sub.add_parser("share", help="(beta) preview or explicitly share one aggregate quality report", **_FMT)
     share.add_argument("action", choices=["preview", "send", "status", "revoke"], help="preview offline, send one approved report, check status or revoke")
     share.add_argument("source", nargs="?", help="records JSONL for preview or send")
     share.add_argument("--origin", required=True, help="trusted service HTTPS origin")

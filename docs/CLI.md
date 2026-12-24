@@ -200,6 +200,9 @@ s1 export phoenix s1-demo/records.jsonl -o s1-demo/phoenix_spans.jsonl --policy 
 s1 export phoenix s1-demo/records_categorical.jsonl -o s1-demo/phoenix_categorical.jsonl --policy s1-demo/policy_categorical.json
 ```
 
+`s1 export phoenix` writes one JSON object per line with OpenInference attribute names. It has not been
+tried against a Phoenix server, and it is not an OTLP file: expect to convert it before a server takes it.
+
 ### Review in Langfuse
 
 This feature is [in beta](REFERENCE.md#stability).

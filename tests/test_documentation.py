@@ -128,3 +128,90 @@ def test_guides_name_one_published_version():
         return tuple(map(int, version.split(".")))
 
     assert order(guides) <= order(image) <= order(__version__), (guides, image, __version__)
+
+
+def _blocks(name, language):
+    source = (ROOT / "docs" / name).read_text(encoding="utf-8")
+    return re.findall(rf"^```{language}\n(.*?)^```", source, re.M | re.S)
+
+
+# The wheel has none of these, so an SDK example must run while they cannot be imported.
+PIP_ONLY = "import sys\nfor name in ('s1ops.cli', 's1ops.demo', 's1ops.registry', 's1ops.web', 'fastapi', 'starlette', 'uvicorn', 'httpx', 'pytest'):\n    sys.modules[name] = None\n"
+
+
+def _run(args, cwd):
+    import subprocess
+    import sys
+
+    # A script file runs through runpy, under the same restriction as a snippet.
+    code = args[1] if args[0] == "-c" else f"import runpy\nsys.argv = {args!r}\nrunpy.run_path({args[0]!r}, run_name='__main__')\n"
+    args = ["-c", PIP_ONLY + code]
+    env = {"PYTHONPATH": str(ROOT / "src"), "PATH": ""}
+    return subprocess.run([sys.executable, *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
+
+
+@pytest.mark.parametrize("guide, answers", [("YOUR_DATA.md", "yes review no"), ("YOUR_DATA_KO.md", "예 검토 아니오")])
+def test_the_data_guides_run_as_written(tmp_path, monkeypatch, guide, answers):
+    import json
+    import shlex
+
+    from fastapi.testclient import TestClient
+
+    from s1ops.cli import main
+    from s1ops.web.app import create_app
+
+    (tmp_path / "predictions.csv").write_text(_blocks(guide, "csv")[0], encoding="utf-8")
+    command = next(b for b in _blocks(guide, "bash") if "from_csv.py predictions.csv" in b)
+    python, script, *arguments = shlex.split(command.split("\n", 1)[1].replace("\\\n", ""))  # the first line downloads the script
+    assert (python, script) == ("python", "from_csv.py")
+    importer = [str(ROOT / "examples" / script), *arguments]
+    assert "inserted=3" in _run(importer, tmp_path)
+    (tmp_path / "predictions.csv").write_text(_blocks(guide, "csv")[0].replace("0.64,,", "0.64,yes,"), encoding="utf-8")
+    assert "labels_filled=1" in _run(importer, tmp_path)
+
+    log, gate = _blocks(guide, "python")
+    (tmp_path / "calls.jsonl").write_text('{"request_id": "r-17", "answer": "no", "confidence": 0.92}\n', encoding="utf-8")
+    assert "inserted=1" in _run(["-c", log], tmp_path)
+    rows = [json.loads(line) for line in (tmp_path / "s1-data/mine/records.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert next(row for row in rows if row["item_id"] == "r-17")["p"] == pytest.approx(0.08)
+
+    # The log alone gives nothing to simulate until a row is run again with its answer.
+    alone = tmp_path / "log-only"
+    alone.mkdir()
+    (alone / "calls.jsonl").write_text((tmp_path / "calls.jsonl").read_text(encoding="utf-8"), encoding="utf-8")
+    _run(["-c", log], alone)
+    only = TestClient(create_app(workspace_dir=alone / "s1-data/mine"))
+    assert only.get("/api/simulate-policy").json() == {"group": None}
+    labeled = log.replace('question_id=s1.question_id(question), primitive="noul",', 'question_id=s1.question_id(question), primitive="noul", label=False,')
+    assert labeled != log and "labels_filled=1" in _run(["-c", labeled], alone)
+    assert only.get("/api/simulate-policy").json()["display"]["tune_command"]
+
+    # The policy is written by the command the simulator offers, under the name that command gives it.
+    client = TestClient(create_app(workspace_dir=tmp_path / "s1-data/mine"))
+    shown = client.get("/api/simulate-policy", params={"tau_low": 0.2, "tau_high": 0.8}).json()["display"]["tune_command"]
+    words = shlex.split(shown)
+    monkeypatch.chdir(words[1])
+    assert words[:1] + words[2:4] == ["cd", "&&", "s1"] and main(words[4:]) == 0
+    assert _run(["-c", gate], tmp_path).strip() == answers
+
+
+def test_the_python_guide_calibrates_with_pip_alone(tmp_path):
+    write, fit = [b for b in _blocks("PYTHON.md", "python") if "my_records.jsonl" in b]
+    _run(["-c", write], tmp_path)
+    shown = _run(["-c", fit], tmp_path).splitlines()
+    assert shown == ["0.188 -> 0.06", "0.143"]
+    assert "# -> " + shown[0] in fit and f"could produce: {shown[1]}" in fit
+    assert (tmp_path / "fits.json").is_file()
+
+
+def test_the_reference_lists_every_exported_exception():
+    """An inventory: each exported name once, with its base class. It does not check who raises it."""
+    import s1ops
+
+    section = (ROOT / "docs/REFERENCE.md").read_text(encoding="utf-8").split("### Exceptions\n", 1)[1]
+    exported = {n: getattr(s1ops, n) for n in s1ops.__all__ if isinstance(getattr(s1ops, n), type) and issubclass(getattr(s1ops, n), Exception)}
+    listed = {}
+    for names, base in re.findall(r"^\| (`[^|]*) \| `(\w+)` \|", section, re.M):
+        listed.update({name: base for name in re.findall(r"`(\w+)`", names)})
+    assert set(listed) == set(exported)
+    assert all(issubclass(exported[name], {"ValueError": ValueError, "RuntimeError": RuntimeError}[base]) for name, base in listed.items())

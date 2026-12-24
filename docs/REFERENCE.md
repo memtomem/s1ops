@@ -235,7 +235,15 @@ The ledger uses exclusive `flock` on `<journal>.lock`, rejects hard-linked ledge
 available. Shell scripts calling `s1` or `s1ops` must run in the [Community container](CLI.md)
 or use the source checkout's launcher. Mount data explicitly and use container paths.
 
-s1ops is beta (`0.x`). The [CLI walkthrough](CLI.md), the Python SDK and `DecisionGate`, and the formats of records, `fits.json` and `policy.json` change with a note: a change that breaks compatibility, or a file an older reader refuses, is named in the release notes of the version that makes it (the version bump's pull request).
+s1ops is beta (`0.x`). The surfaces in this table change with a note: a change that breaks compatibility, or a file an older reader refuses, is named in the [changelog](../CHANGELOG.md) under the version that makes it. GitHub Releases carry the same notes.
+
+| Surface | What is covered |
+| --- | --- |
+| File formats | records (`s1-record/1`, `jev-record/1`), `fits.json`, `policy.json`, and the files `s1 export` writes. When the same record would be routed differently, an export's `routing_rule` changes too |
+| Python SDK | every name `s1ops` exports, `DecisionGate`, `DecisionStore` and `sync_records` included |
+| CLI | the commands, their options and [exit codes](#cli-exit-codes), `s1 store` included |
+
+What is listed as beta below is not covered, whichever row it belongs to. Open the monitor's database (`decisions.sqlite3`) only through `DecisionStore` or `s1 store`: its tables are not a format.
 
 These are **beta**: their commands, output and files can still change without such a note.
 
@@ -244,4 +252,27 @@ These are **beta**: their commands, output and files can still change without su
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
 - **Live decision sample**: `s1 policy sample` / `estimate`, the `s1-policy-sample-key/1` key, the `s1-policy-sample/1` report, and `sample_accepted` / `estimate_accepted` in the SDK.
-- **The web workbench**: `s1 web`, its views, and the `/api/*` routes they read.
+- **Quality report sharing**: `s1 share`, `Sharing` and `Quality` in `s1ops.bridges.sharing`, `--sharing-config`, and what they send to a recipient.
+- **The web workbench**: `s1 web`, its views and the live monitor, and the `/api/*` routes they read.
+
+`--training-manifest` and `s1 promote` are not beta, although the manifest file they read is: a manifest may have to be exported again after an upgrade, but what an overlap does (exit `2`) changes only with a note.
+
+### Exceptions
+
+`s1ops` exports every exception below. Those marked * only after 0.25.0: up to it, import them from the module given. Most are a `ValueError`, so catching that covers a file, a record or an argument the SDK refuses.
+
+| Exception | Is a | Raised by |
+| --- | --- | --- |
+| `RecordError`, `RecordBuildError`* (`s1ops.contracts.records`) | `ValueError` | `read_records`, `parse_record`, `select` / `build_record` |
+| `FitError`, `FitApplyError` | `ValueError` | `load_fits`, `fit_group` (also when a fit does not converge) / `apply_fits` |
+| `PolicyFingerprintError` | `ValueError` | `load_policies` |
+| `CompareInputError`* (`s1ops.eval.compare`), `DriftInputError`* (`s1ops.monitor.drift`) | `ValueError` | `compare_records` / `audit_drift` |
+| `RoutingInputError`* (`s1ops.runtime.routing`) | `ValueError` | `audit_drift` and both exporters, for a record a policy cannot route |
+| `HeldOutItemError`, `SampleKeyError` | `ValueError` | `check_policies` / `estimate_accepted` |
+| `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions |
+| `TrainedItemError` | `ValueError` | `compare_records` with a manifest, for an item the checkpoint trained on |
+| `TrainingDataError` | `ValueError` | `build_trainrun`, for a data item the manifest does not list |
+| `LedgerCorrupt`* (`s1ops.ledger.journal`) | `ValueError` | opening a `Ledger` |
+| `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises) |
+| `BudgetExceeded`*, `LedgerUnusable`* (`s1ops.ledger.journal`) | `RuntimeError` | `Ledger`, `run_batch` |
+| `BackendError` | `RuntimeError` | a `Backend`. `run_batch` records it as a failed call, after the retries you allow (`max_retries`, 0 by default) |

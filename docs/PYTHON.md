@@ -2,9 +2,22 @@
 
 [Documentation](README.md) / [Repository](../README.md)
 
+## What pip installs
+
+`python -m pip install s1ops` installs the Python SDK. The `s1` command and the Workbench are in the
+[Docker image](WORKBENCH.md#install-and-upgrade) or a source checkout.
+
+| I want to… | With pip alone |
+| --- | --- |
+| Write records, audit and calibrate them, compare models, check drift | yes: [start with your own records](#bring-your-own-records) |
+| Route live answers with a compiled policy | yes: [`DecisionGate`](#evaluate-a-policy) |
+| Tune a policy on your records and write `policy.json` | not in one step: `s1 policy tune` does it in the image. With pip, `select_threshold` or `certify_threshold` finds a threshold, if one meets the budget, and you build a `PolicyEntry` from it and write it with `save_policies` |
+| Ask a live model | yes, with an extra: `s1ops[typesafe]` for `HttpSystemOneBackend`, `s1ops[openai]` for `OpenAIDecisionsBackend` |
+| Send an export to Langfuse yourself | yes: `s1ops[langfuse]` installs their client; s1ops itself only writes the file |
+
 ## Evaluate a policy
 
-Install the SDK with `python -m pip install s1ops`. Both Python imports work without a server.
+Both Python imports work without a server.
 For the file-based example below, generate [a sample workspace](../README.md#keep-a-workspace)
 in Docker and start Python in the host's `s1-data` directory. To use your own data without Docker,
 start with [Bring your own records](#bring-your-own-records).
@@ -92,6 +105,22 @@ use the selected label instead of converting it to a boolean.
 Keep the original System 1 prediction for evaluation. Track the review outcome,
 latency and cost separately. Use a verified label to assess quality and measure
 how often the reviewer corrects the initial prediction.
+
+### When the gate raises
+
+The gate never falls back to another policy or to an uncalibrated answer. Decide what your
+application does with these; sending the item to review is the safe default.
+
+| Raised | When |
+| --- | --- |
+| `ModelServedMismatchError` | the policies for this question and primitive are for another `model_served` |
+| `KeyError` | no policy for this question. Changing the wording or the option order makes it another question |
+| `PolicyIntegrityError` | the policy is not the one named by `expected_policy_sha256`, or the policy records the fit it was tuned through (`fit_sha256`) and the fits file holds another. A policy with `fit_sha256: null` skips this comparison |
+| `ValueError` | a probability outside 0 to 1, a distribution that does not sum to 1 ± 0.02, options that differ from the fit's, a policy for another primitive, or a calibrated policy without its fits file |
+
+`load_policies` and `load_fits`, and so `DecisionGate.from_files`, raise a `ValueError` naming the file
+for a malformed one. `PolicyFingerprintError` means a policy's routing fields no longer match the
+`policy_sha256` stored with them; a policy without one, or an edit to another field, is not detected.
 
 ## Certify a threshold
 
@@ -183,9 +212,30 @@ with open("my_records.jsonl", "w", encoding="utf-8") as f:
         f.write(json.dumps(row, sort_keys=True) + "\n")
 ```
 
-```bash
-s1 audit my_records.jsonl
+Now fit a calibration on one half and measure it on the other. This needs no `s1` command:
+
+```python
+import s1
+
+records = list(s1.read_records("my_records.jsonl"))
+
+def half(split):
+    # The example asked for "jev-latest" and got "jev-1.13.0". select() leaves such records out
+    # unless you say the difference is expected; they are grouped by the model that answered.
+    return s1.select(records, split=split, allow_model_mismatch=True).groups[0]
+
+cal, held_out = half("cal"), half("eval")
+fit = s1.fit_group(cal, method="temperature", split="cal")  # `split` is recorded in the fit
+after = s1.transform(fit.method, fit.primitive, fit.params, held_out.P)
+report = s1.audit_group(held_out, reps=500, after=after)
+print(round(report["before"]["ece_mass"], 3), "->", round(report["after"]["ece_mass"], 3))  # -> 0.188 -> 0.06
+print(round(report["ece_floor"]["mass"]["p95"], 3))  # the gap chance alone could produce: 0.143
+s1.save_fits([fit], "fits.json")
 ```
+
+Without `allow_model_mismatch=True` this file gives no group; `select(...).model_mismatch` counts what
+was left out. In the image, `s1 audit my_records.jsonl` prints a report for every group,
+whichever model name was asked for.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -195,7 +245,16 @@ s1 audit my_records.jsonl
 | `error_code` | failed calls | a code of 1 to 64 characters, `[A-Za-z0-9][A-Za-z0-9._:-]*`, such as `timeout` or `http_503` (not `HTTP 503` or `backend/timeout`), never a server's text; a failed call has no answer and no `latency_ms` |
 | `dataset` | no | defaults to `"default"`; `None` writes JSON `null`; `(dataset, item_id)` is an item's identity |
 | `split`, `label`, `latency_ms` | no | written when given; `label` is a boolean, a choice option, an integer score level, or `None` (written as `null`; leave it out for no `label` key), and on a failed call only its type is checked; `latency_ms` a finite number >= 0 (not a boolean) |
+| `trace_id` | no | your own trace's identifier: an ASCII letter or digit, then letters, digits and `._:-`, 128 characters at most. The [monitor](MONITOR.md) groups calls by it |
 | `state` or `state_sha256` | no | the item's text (or JSON) is hashed with `s1.state_sha256` and dropped; or give the hash, 64 lowercase hexadecimal characters |
+
+One record holds one answer. What the answer looks like depends on the primitive:
+
+| Primitive | `answer` you pass | In the record |
+|---|---|---|
+| `noul` | `{"p": 0.83}` | `"p": 0.83`, the probability of true |
+| `choice` | `{"choice": "refund", "probabilities": {"refund": 0.7, "other": 0.3}, "confidence": 0.7}` | the same three keys |
+| `score` | `{"score": 1, "probabilities": {"0": 0.2, "1": 0.8}, "confidence": 0.8}` | the same three keys, levels as strings |
 
 The builder writes no `calib`: `s1 apply` adds it, from a `fits.json`.
 

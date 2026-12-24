@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from s1ops.contracts._validation import pydantic_errors, read_json_file
+from s1ops.contracts._validation import PicklableError, pydantic_errors, read_json_file
 from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, read_row, reparse, score_levels, without_state
 from s1ops.eval.metrics import EPS, log_loss
 
@@ -25,7 +25,7 @@ class FitError(ValueError):
     pass
 
 
-class FitApplyError(FitError):
+class FitApplyError(PicklableError, FitError):
     """`apply_fits` refused a record. Carries its 1-based line, its file (`Record.path`, `None` for a
     record built by `parse_record`) and why: `kind` is `"in_sample"`, `"model_mismatch"` (a fit exists
     for this question and primitive, under another model) or `"other"`. The message starts with the

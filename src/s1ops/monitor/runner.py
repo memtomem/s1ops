@@ -23,6 +23,7 @@ import math
 import time
 from typing import Any, NamedTuple, Protocol
 
+from s1ops.contracts._validation import PicklableError
 from s1ops.contracts.questions import (
     ChoiceQuestion,
     NoulQuestion,
@@ -58,7 +59,7 @@ class BackendResponse:
     latency_ms: float
 
 
-class BackendError(RuntimeError):
+class BackendError(PicklableError, RuntimeError):
     """A backend attempt that produced no usable answer.
 
     The message is `error_code` plus a fixed phrase, never server-supplied text: a server may echo

@@ -35,6 +35,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from s1ops.contracts._validation import PicklableError
 from s1ops.contracts.records import surrogate_problem
 
 APPLICATION_ID = 0x53316F70  # "S1op"
@@ -60,7 +61,7 @@ _TMP_PREFIX, _TMP_SUFFIX = ".s1-registry-", ".tmp"
 SLUG_RULE = "1-63 characters of a-z, 0-9 and '-', starting with a letter or digit"
 
 
-class RegistryError(ValueError):
+class RegistryError(PicklableError, ValueError):
     """A refused registry operation. `kind` is `invalid` (an argument), `exists` (a slug or file already
     there), `missing` (no such project), `busy` (a lock it needs stayed taken past the timeout) or
     `unusable` (the file is not a registry this version can use)."""

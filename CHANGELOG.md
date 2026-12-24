@@ -1,5 +1,55 @@
 # Community changelog
 
+## 0.26.0
+
+This release prepares s1ops for a public beta: setup works from PyPI and the published image alone, and drift, label review and certified thresholds find more. Read the first list before you upgrade.
+
+**What changes for existing users**
+
+- **The Workbench answers only at `127.0.0.1` or `localhost`.** A LAN address, another host name, or a proxy that adds its headers gets a 403. Before, a web page whose name was pointed at your computer could have read a workspace's ids, labels and paths. The authenticated bridge already had this rule.
+- **`s1 drift` can say `WARN` where it said `OK`.** A Kolmogorov-Smirnov test finds score shifts that PSI's ten bins hide. It never makes a question `CRITICAL`, so `--fail-on-critical` is unaffected. [Drift alerts](docs/REFERENCE.md#drift-alerts-need-evidence-s1-drift)
+- **`s1 labelaudit` scores a label by `1 - p(label)`.** Do not compare scores with earlier versions; the new field `score_rule` tells them apart, and 0.25.0 and earlier refuse a Langfuse candidate that carries it. `--no-balance` orders by score alone, which helps when a question has many labels. Old sheet keys still work.
+- **`--certify` certifies more often, with the same guarantee.** The same records can give another threshold than in 0.25.0, and a model whose confidence is never high can accept slightly less. Do not run both versions and keep the better result: the guarantee does not cover that choice.
+- **`s1 compare` breaks a tie between score levels by the lowest level.** Before, `"10"` came before `"2"`, so flips, accuracies and `replaceable` can change for a question with ten or more levels.
+- **Score records with padded levels (`"01"`) need `s1 apply` again.** Their calibrated output could not be read back. Run it on the original file.
+- `/api/simulate-policy` without a filter answers `{"group": null}` instead of a 404 when no record has a label.
+- Quality report sharing (`s1 share`, `Sharing`) is now marked beta.
+
+**What is new**
+
+- When `--certify` finds no threshold, `certificate.nearest` estimates how many labeled records a new sample needs.
+- `import s1ops` works on Windows. The ledger, `DecisionStore` and `sync_records` still need macOS, Linux or WSL2, and say so.
+- `build_record` takes NumPy numbers. The SDK exports `Ledger` and seven more error types, and its exceptions keep their message and attributes when raised in a worker process.
+- The Korean Workbench no longer mixes in English labels, and an empty view says which files it reads.
+- New guides: [your own data](docs/YOUR_DATA.md) in English, [using s1ops with pip alone](docs/PYTHON.md#what-pip-installs), and [what the gate raises](docs/PYTHON.md#when-the-gate-raises).
+- The Docker image updates `opentelemetry-api` for CVE-2026-126360.
+
+The monitor's store does not change. On Docker Desktop, write to one store from the host or from a container, never both at once: that can damage the database. See the [installation and upgrade guide](docs/WORKBENCH.md#install-and-upgrade).
+
+공개 베타를 준비하는 릴리스입니다. PyPI와 공개 이미지만으로 설치부터 첫 분석까지 할 수 있고, 드리프트와 정답 검토, 기준 입증이 더 많은 것을 찾아냅니다. 업그레이드하기 전에 첫 목록을 읽어 주세요.
+
+**기존 사용자에게 달라지는 점**
+
+- **Workbench는 `127.0.0.1`이나 `localhost`로만 열립니다.** LAN 주소나 다른 호스트 이름, 헤더를 덧붙이는 프록시로 접속하면 403이 나옵니다. 이전에는 주소가 내 컴퓨터를 가리키도록 꾸민 웹 페이지가 작업 공간의 ID, 정답, 경로를 읽을 수 있었습니다. 인증 브리지에는 이미 이 규칙이 있었습니다.
+- **`s1 drift`가 `OK`이던 비교에 `WARN`을 낼 수 있습니다.** PSI의 구간 10개로는 보이지 않는 점수 변화를 콜모고로프-스미르노프 검정으로 찾습니다. 이 검정 때문에 `CRITICAL`이 되지는 않으므로 `--fail-on-critical`에는 영향이 없습니다.
+- **`s1 labelaudit`의 점수는 `1 - p(정답)`입니다.** 이전 버전 점수와 비교하지 마세요. 새 필드 `score_rule`로 구분할 수 있고, 0.25.0 이하는 이 필드가 있는 Langfuse 후보를 거부합니다. `--no-balance`는 점수순으로만 정렬하며 정답 종류가 많은 질문에 유용합니다. 이전 시트의 키는 그대로 쓸 수 있습니다.
+- **`--certify`가 같은 보장으로 더 자주 기준을 입증합니다.** 같은 기록이라도 0.25.0과 다른 기준이 나올 수 있고, 확신도가 높지 않은 모델은 자동 처리 비율이 조금 줄 수 있습니다. 두 버전을 모두 실행해 나은 결과를 고르지 마세요. 그런 선택은 보장에 포함되지 않습니다.
+- **`s1 compare`는 점수 등급이 동점이면 가장 낮은 등급을 고릅니다.** 이전에는 `"10"`이 `"2"`보다 앞섰으므로, 등급이 10개 이상인 질문은 반전, 정확도, `replaceable`이 달라질 수 있습니다.
+- **`"01"`처럼 0을 채운 등급의 기록은 `s1 apply`를 다시 실행해야 합니다.** 이전 버전이 쓴 보정 결과는 읽을 수 없었습니다. 원본 파일로 실행하세요.
+- 정답이 있는 기록이 없으면 필터 없는 `/api/simulate-policy`가 404 대신 `{"group": null}`을 답합니다.
+- 품질 보고서 공유(`s1 share`, `Sharing`)는 이제 베타로 표시합니다.
+
+**새로운 점**
+
+- `--certify`가 기준을 찾지 못하면 `certificate.nearest`가 새 표본에 정답이 있는 기록이 몇 건 필요한지 추정합니다.
+- Windows에서 `import s1ops`가 됩니다. 예산 원장, `DecisionStore`, `sync_records`는 여전히 macOS, Linux, WSL2가 필요하며 그 사실을 알려 줍니다.
+- `build_record`가 NumPy 숫자를 받습니다. SDK가 `Ledger`와 오류 타입 7개를 더 내보내고, 작업 프로세스에서 난 예외도 메시지와 속성을 유지합니다.
+- 한국어 Workbench에 섞여 있던 영어 문구를 정리했고, 빈 화면은 어떤 파일을 읽는지 알려 줍니다.
+- 새 문서: 영어판 [내 데이터 가이드](docs/YOUR_DATA.md), [pip만으로 쓰는 방법](docs/PYTHON.md#what-pip-installs), [게이트가 내는 오류](docs/PYTHON.md#when-the-gate-raises)
+- Docker 이미지의 `opentelemetry-api`를 CVE-2026-126360에 맞춰 업데이트했습니다.
+
+모니터 저장소는 바뀌지 않습니다. Docker Desktop에서는 호스트와 컨테이너가 한 저장소에 동시에 쓰지 않게 하세요. 데이터베이스가 손상될 수 있습니다. [설치 및 업그레이드](docs/WORKBENCH.md#install-and-upgrade)
+
 ## 0.25.0
 
 This release adds three ways to test whether a policy keeps its error budget: when you tune it, before you deploy it and once it is live.

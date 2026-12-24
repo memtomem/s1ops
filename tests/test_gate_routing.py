@@ -584,7 +584,7 @@ def demo(tmp_path_factory) -> dict:
         "ws": ws,
         "qid": band.question_id,
         "band": band,
-        "budget": dataclasses.replace(band, mode="error_budget", threshold=0.8),
+        "budget": dataclasses.replace(band, mode="error_budget", threshold=0.8, band_lo=None, band_hi=None),
         "fits": load_fits(ws["fits"]),
     }
 

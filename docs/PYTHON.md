@@ -116,10 +116,12 @@ application does with these; sending the item to review is the safe default.
 | `ModelServedMismatchError` | the policies for this question and primitive are for another `model_served` |
 | `KeyError` | no policy for this question. Changing the wording or the option order makes it another question |
 | `PolicyIntegrityError` | the policy is not the one named by `expected_policy_sha256`, or the policy records the fit it was tuned through (`fit_sha256`) and the fits file holds another. A policy with `fit_sha256: null` skips this comparison |
-| `ValueError` | a probability outside 0 to 1, a distribution that does not sum to 1 ± 0.02, options that differ from the fit's, a policy for another primitive, or a calibrated policy without its fits file |
+| `ValueError` | a probability outside 0 to 1, a distribution that does not sum to 1 ± 0.02, options that differ from the fit's, a policy for another primitive, or a calibrated policy without its fits file. After 0.25.0 also when the gate is made: a `PolicyEntry` built in memory that `load_policies` would refuse as a file, such as a band whose bounds are the wrong way round |
 
 `load_policies` and `load_fits`, and so `DecisionGate.from_files`, raise a `ValueError` naming the file
-for a malformed one. `PolicyFingerprintError` means a policy's routing fields no longer match the
+for a malformed one. After 0.25.0 `save_policies` refuses to write such a file (also two policies for one
+group, or metrics that are not JSON) and leaves an existing one as it was, and `check_policies`,
+`sample_accepted`, `audit_drift` and both exporters refuse such a policy as the gate does. `PolicyFingerprintError` means a policy's routing fields no longer match the
 `policy_sha256` stored with them; a policy without one, or an edit to another field, is not detected.
 
 ## Certify a threshold

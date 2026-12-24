@@ -25,7 +25,7 @@ import numpy as np
 
 from s1ops.contracts._validation import PicklableError
 from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, reparse, short_repr
-from s1ops.contracts.schemas import PolicyEntry
+from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 from s1ops.runtime.routing import RoutingInputError, route_record
 
 PSI_EPS = 1e-4
@@ -446,8 +446,10 @@ def audit_drift(
     tolerance can raise `RecordError` here.
     """
     psi_resamples = _check_resamples(psi_resamples)
+    policies = list(policies or ())
+    check_policies_usable(policies)
     ref_by_q, cur_by_q, shared_qids = _prepared(ref_records, cur_records, use_calib)
-    pol_by_key: dict[GroupKey, PolicyEntry] = {(p.question_id, p.model_served, p.primitive): p for p in policies or ()}
+    pol_by_key: dict[GroupKey, PolicyEntry] = {(p.question_id, p.model_served, p.primitive): p for p in policies}
     reports: list[DriftReport] = []
 
     for qid in shared_qids:

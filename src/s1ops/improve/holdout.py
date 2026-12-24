@@ -19,7 +19,7 @@ from pathlib import Path
 
 from s1ops.contracts._validation import PicklableError
 from s1ops.contracts.records import GroupKey, ItemKey, Record, read_records_hashed, reparse, select
-from s1ops.contracts.schemas import PolicyEntry
+from s1ops.contracts.schemas import PolicyEntry, check_policy
 from s1ops.improve.calibrate import Fit, FitError, apply_fits
 from s1ops.improve.policy import clopper_pearson_upper, tuned_rows
 from s1ops.runtime.routing import ROUTING_RULE, route_record
@@ -50,6 +50,8 @@ def _name(policy: PolicyEntry) -> str:
 def _unique_keys(policies: Sequence[PolicyEntry]) -> list[GroupKey]:
     """One policy per group, as `load_policies` and `DecisionGate` require: the tuned items and the
     fit are looked up by the group key."""
+    for policy in policies:
+        check_policy(policy)
     keys = [_key(p) for p in policies]
     repeated = sorted(k for k, n in Counter(keys).items() if n > 1)
     if repeated:

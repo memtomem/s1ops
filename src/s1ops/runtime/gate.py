@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 
 from s1ops.contracts.records import DEFAULT_SUM_TOL, GroupKey, probability_total, score_levels, short_repr
-from s1ops.contracts.schemas import PolicyEntry, load_policies
+from s1ops.contracts.schemas import PolicyEntry, check_policy, load_policies
 from s1ops.improve.calibrate import Fit, load_fits, transform
 from s1ops.runtime.routing import route
 
@@ -66,6 +66,9 @@ class DecisionGate:
         policies: list[PolicyEntry],
         fits: list[Fit] | None = None,
     ) -> None:
+        # Once, here, not per answer: a policy made in memory has been through no reader.
+        for p in policies:
+            check_policy(p)
         policy_keys = [(p.question_id, p.model_served, p.primitive) for p in policies]
         _refuse_duplicates("policy", policy_keys)
         self._policies: dict[GroupKey, PolicyEntry] = dict(zip(policy_keys, policies))

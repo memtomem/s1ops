@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from s1ops.contracts.records import Record, reparse, score_level, surrogate_problem
-from s1ops.contracts.schemas import PolicyEntry
+from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 from s1ops.improve.trainrun import TrainRun, TrainRuns, TrainRunError, runs_by_checkpoint
 from s1ops.runtime.routing import ROUTING_RULE, policy_distribution, route
 
@@ -201,6 +201,7 @@ def build_langfuse_events(
 
     policy_map: dict[tuple[str, str, str], PolicyEntry] = {}
     if policies:
+        check_policies_usable(policies)
         for pol in policies:
             policy_map[(pol.question_id, pol.model_served, pol.primitive)] = pol
             run = runs.get(pol.model_served)

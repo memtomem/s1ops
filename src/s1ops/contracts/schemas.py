@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,10 +78,23 @@ class PolicyEntry:
 
 
 def save_policies(entries: list[PolicyEntry], path: str | Path) -> None:
+    """Write `entries` as a `policy.json` that `load_policies` reads back.
+
+    Everything is checked before the file is opened, so a refusal (`ValueError`) leaves an
+    existing file as it was: an entry the reader refuses (`check_policy`), two for one group, and a
+    `metrics_on_split` that is not JSON, holds `NaN`, or text that is not UTF-8.
+    """
+    entries = list(entries)
+    check_policies_usable(entries)
     doc = {"schema": POLICY_SCHEMA, "policies": [e.to_dict() for e in entries]}
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    try:
+        data = (json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("policy.json cannot hold these policies: a string holds a lone surrogate, which is not UTF-8") from None
+    except (TypeError, ValueError, RecursionError) as e:
+        raise ValueError(f"policy.json cannot hold these policies: {e}") from None
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 class _PolicyRow(BaseModel):
@@ -149,6 +163,47 @@ def load_policies(path: str | Path) -> list[PolicyEntry]:
                 "Re-run `s1 policy tune`, or remove policy_sha256 to accept the edit"
             )
     return entries
+
+
+def policy_problem(entry: object) -> str | None:
+    """Why `load_policies` would refuse the row `entry` writes, or `None`.
+
+    The reader's own rule (`_PolicyRow`, then `_band_problem`) over the entry's fields as they are:
+    nothing is copied or converted, so `1` stays an integer and `metrics_on_split` is not walked.
+    """
+    if not isinstance(entry, PolicyEntry):
+        return f"not a PolicyEntry, got {type(entry).__name__}"
+    row = {name: getattr(entry, name) for name in entry.__dataclass_fields__}
+    try:
+        _PolicyRow.model_validate(row)
+    except ValidationError as e:
+        return "; ".join(pydantic_errors(e))
+    return _band_problem(row)
+
+
+def check_policy(entry: PolicyEntry) -> None:
+    """Refuse (`ValueError`) a policy `load_policies` would refuse.
+
+    A `PolicyEntry` checks nothing when it is made, and routing reads a band only when its mode and
+    both bounds say so: `band_lo=0.8, band_hi=0.2` would allow `p = 0.3`. Whatever takes a policy
+    made in memory calls this once, before it routes or writes.
+    """
+    problem = policy_problem(entry)
+    if problem is not None:
+        if not isinstance(entry, PolicyEntry):
+            raise ValueError(problem)
+        raise ValueError(f"policy for {entry.question_id} ({entry.model_served}): {problem}")
+
+
+def check_policies_usable(entries: Iterable[PolicyEntry]) -> None:
+    """`check_policy` for each, and one policy per `(question_id, model_served, primitive)`, as the reader requires."""
+    entries = list(entries)
+    for entry in entries:
+        check_policy(entry)
+    keys = [(e.question_id, e.model_served, e.primitive) for e in entries]
+    repeated = sorted(k for k, n in Counter(keys).items() if n > 1)
+    if repeated:
+        raise ValueError(f"more than one policy for {repeated}")
 
 
 def _band_problem(row: dict) -> str | None:

@@ -44,10 +44,18 @@ def _made(cls: type[Exception]) -> Exception:
     return cls(*(v for n, v in values.items() if n not in keyword), **keyword)
 
 
+AGAIN = [
+    *(pytest.param(lambda e, p=p: pickle.loads(pickle.dumps(e, p)), id=f"pickle-{p}") for p in range(pickle.HIGHEST_PROTOCOL + 1)),
+    pytest.param(copy.copy, id="copy"),
+    pytest.param(copy.deepcopy, id="deepcopy"),
+]
+
+
 @pytest.mark.parametrize("cls", _exceptions(), ids=lambda cls: cls.__name__)
-@pytest.mark.parametrize("again", [lambda e: pickle.loads(pickle.dumps(e)), copy.copy, copy.deepcopy], ids=["pickle", "copy", "deepcopy"])
+@pytest.mark.parametrize("again", AGAIN)
 def test_an_exception_comes_back_as_it_was(cls, again) -> None:
     error = _made(cls)
+    error.add_note("while reading the canary")
     back = again(error)
     assert type(back) is cls and back is not error
     assert (str(back), back.args, vars(back)) == (str(error), error.args, vars(error))
@@ -63,6 +71,14 @@ def test_a_refusal_made_by_the_package_comes_back_whole(tmp_path) -> None:
     for error in (read.value, built.value):
         back = pickle.loads(pickle.dumps(error))
         assert (type(back), str(back), back.line, back.reason, back.path) == (type(error), str(error), error.line, error.reason, error.path)
+
+
+@pytest.mark.parametrize("again", AGAIN)
+def test_an_attribute_that_holds_the_exception_itself_still_does(again) -> None:
+    error = RecordError(3, "bad")
+    error.held = [error]
+    back = again(error)
+    assert back.held[0] is (error if again is copy.copy else back)
 
 
 def _task(n: int) -> int:

@@ -8,10 +8,9 @@ from pathlib import Path
 from pydantic import ValidationError
 
 
-def _rebuilt(cls: type, args: tuple, state: dict) -> BaseException:
+def _rebuilt(cls: type, args: tuple) -> BaseException:
     error = cls.__new__(cls, *args)
     error.args = args
-    error.__dict__.update(state)
     return error
 
 
@@ -23,7 +22,7 @@ class PlainError(Exception):
     rebuilt from its message and attributes, without `__init__`."""
 
     def __reduce__(self) -> tuple:
-        return _rebuilt, (type(self), self.args, dict(self.__dict__))
+        return _rebuilt, (type(self), self.args), self.__dict__
 
 
 def require_posix(feature: str) -> None:

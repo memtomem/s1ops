@@ -139,7 +139,7 @@ def test_no_two_groups_write_one_file() -> None:
     made = {(q, m): tuned_policy_name(q, m) for q in names for m in names}
     assert len({name.lower() for name in made.values()}) == len(made)
     for name in made.values():
-        assert re.fullmatch(r"policy\.[A-Za-z0-9._-]+\.json", name) and len(name) <= 255
+        assert re.fullmatch(r"policy\.[A-Za-z0-9._-]+(\+[0-9a-f]{12})?\.json", name) and len(name) <= 255
     # What every id of this package's and an ordinary model name give is as it was.
     assert tuned_policy_name("q-0a75add9f6464fc5", "refund-v1") == "policy.q-0a75add9f6464fc5.refund-v1.json"
 

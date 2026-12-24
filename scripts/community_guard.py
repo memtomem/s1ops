@@ -102,6 +102,8 @@ ADDITIONS = {
     "tests/test_cla_check.py",
     # `s1 drift`'s Kolmogorov-Smirnov warning.
     "tests/test_drift_ks.py",
+    # Exceptions that survive a worker process.
+    "tests/test_error_pickling.py",
     # The benchmark against other tools: outside the package, the sdist and the image.
     "bench/README.md",
     "bench/PROTOCOL.md",

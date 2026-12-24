@@ -95,7 +95,8 @@ def load_case(source: Source) -> Case:
         fit = _one_group(records, source.fit_split, source)
         score = _one_group(records, source.score_split, source)
     except (OSError, RecordError) as error:
-        # One message a worker process can hand back: a `RecordError` does not survive pickling.
+        # One message a worker process can hand back: a `RecordError` of s1ops 0.25.0 or
+        # earlier, which `--source other` may measure, does not survive pickling.
         text = str(error)
         raise BenchInputError(text if str(source.path) in text else f"{source.path}: {text}") from None
     if fit.key != score.key or set(fit.classes) != set(score.classes):

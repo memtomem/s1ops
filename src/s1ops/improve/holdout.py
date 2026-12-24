@@ -17,6 +17,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
+from s1ops.contracts._validation import PicklableError
 from s1ops.contracts.records import GroupKey, ItemKey, Record, read_records_hashed, reparse, select
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.calibrate import Fit, FitError, apply_fits
@@ -26,7 +27,7 @@ from s1ops.runtime.routing import ROUTING_RULE, route_record
 POLICY_CHECK_SCHEMA = "s1-policy-check/1"
 
 
-class HeldOutItemError(ValueError):
+class HeldOutItemError(PicklableError, ValueError):
     """A record that is not held out from its policy: the policy was tuned on its item. Carries the
     record's 1-based line and its file (`Record.path`, `None` for a record built by
     `parse_record`); the message starts with them, as a `FitApplyError`'s does. (An item the

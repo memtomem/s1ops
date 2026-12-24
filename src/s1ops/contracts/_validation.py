@@ -8,6 +8,23 @@ from pathlib import Path
 from pydantic import ValidationError
 
 
+def _restored(cls: type[BaseException], args: tuple) -> BaseException:
+    return cls.__new__(cls, *args)
+
+
+class PicklableError:
+    """First base of an exception whose constructor takes more than its message, or adds words to it:
+    `pickle` and `copy` then give it back with its type, message and attributes, without calling the
+    constructor.
+
+    Python rebuilds an exception by calling its class with `args`, which holds the finished message
+    alone. A constructor that needs more fails there, and in a process pool that breaks every task.
+    As for any Python exception, what a subclass keeps in `__slots__` is not carried."""
+
+    def __reduce__(self):
+        return _restored, (type(self), self.args), self.__dict__
+
+
 def require_posix(feature: str) -> None:
     """Refuse a feature that rests on POSIX file locks or modes, before it creates anything."""
     if os.name != "posix":

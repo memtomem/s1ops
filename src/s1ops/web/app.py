@@ -215,8 +215,10 @@ def setup_display(workspace: str | Path) -> dict[str, str | None]:
 
 def tuned_policy_name(question_id: str, model_served: str) -> str:
     """The file `tune_command` writes a group's policy to, and the one the simulator looks for.
-    Two model names can share one (`a/b` and `a:b`), so a reader checks the policy's own key."""
-    return f"policy.{question_id}.{re.sub(r'[^A-Za-z0-9._-]+', '_', model_served)}.json"
+    Both names come from a record: every other character becomes `_`, so neither can name another
+    folder. Two model names can share a file (`a/b` and `a:b`), so a reader checks the policy's own key."""
+    qid, model = (re.sub(r"[^A-Za-z0-9._-]+", "_", name) for name in (question_id, model_served))
+    return f"policy.{qid}.{model}.json"
 
 
 def tune_command(
@@ -725,15 +727,19 @@ def create_app(
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
         entry = _entry(policies, chosen_grp.key)
         own_name = tuned_policy_name(chosen_grp.question_id, chosen_grp.model_served)
-        # A question id is any string: one that names no file here has none to read, which is no error.
-        is_a_name = "/" not in own_name and own_name.isprintable() and len(os.fsencode(own_name)) <= 255
-        if entry is None and policy_path is None and is_a_name:
+        # Whether running that command and asking again would show its policy: not beside a file given
+        # by name, not under a name too long for a file (no error: there is none to read), and not
+        # where another group's policy has the name.
+        read_next = policy_path is None and len(own_name) <= 255
+        if entry is None and read_next:
             own_file = base / own_name
             if _present(own_file):
                 own = _load_or_400(own_file, load_policies, own_file)
                 entry = _entry(own, chosen_grp.key)
                 if entry is not None:
                     pol_file, policies = own_file, own
+                else:
+                    read_next = False
 
         # The threshold counts what an `error_budget` policy routes, as `s1 policy tune` tunes it
         # (`--noul-routing threshold` for noul; a choice or score tie at the top escalates).
@@ -788,6 +794,7 @@ def create_app(
                 ),
             },
         }
+        out["display"]["tuned_policy_is_read"] = read_next and out["display"]["tune_command"] is not None
         # The same command as one line for the host's shell, when this server runs in a container
         # (null otherwise): `s1` is not installed outside the image.
         out["display"]["container_command"] = container_tune_command(out["display"]["tune_command"], base, rec_file)

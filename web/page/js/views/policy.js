@@ -389,7 +389,7 @@
       const cp = d.current_policy;
       const head = `<h3 class="section-head">${uiText("Current Policy", "현재 정책")}</h3>`;
       if (!cp || typeof cp !== "object") {
-        const next = d.display && typeof d.display.tune_command === "string" && d.display.tune_command
+        const next = d.display && d.display.tuned_policy_is_read === true
           ? uiText(" Run the command below, then press Refresh to compare with the policy it writes.", " 아래 명령을 실행한 뒤 새로고침을 누르면 저장된 정책과 비교합니다.") : "";
         return `${head}<div class="sub">${uiText("No policy file was read, so there is no current policy to compare with.", "정책 파일이 없어 비교할 수 없습니다.")}${next}</div>`;
       }

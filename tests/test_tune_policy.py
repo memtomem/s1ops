@@ -12,6 +12,7 @@ import inspect
 import json
 import pickle
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -349,12 +350,23 @@ def test_what_the_command_refuses_the_function_refuses(tmp_path: Path, capsys, a
         (dict(trainrun_id="run-1"), "trainrun_id must be the id of a training-run record"),
         (dict(trainrun_id="run-1", max_false_pass=0.25), "trainrun_id must be the id of a training-run record"),
         (dict(trainrun_id="tr-" + "A" * 16), "trainrun_id must be the id of a training-run record"),
+        (dict(source_sha256="a" + chr(0xD800)), "source_sha256 holds a lone surrogate (U+D800)"),
+        (dict(calibrated=True, fit_sha256=chr(0xDFFF)), "fit_sha256 holds a lone surrogate (U+DFFF)"),
     ],
 )
 def test_an_argument_only_the_function_takes_is_checked(options, said) -> None:
     group, _ = _group(*TEN)
     with pytest.raises(ValueError, match=re.escape(said)):
         tune_policy(group, **options)
+
+
+def test_a_group_that_is_none_or_empty_is_refused() -> None:
+    group, _ = _group(*TEN)
+    with pytest.raises(ValueError, match=re.escape("group must be a Group, as select(...) returns it, got NoneType")):
+        tune_policy(None)
+    empty = replace(group, P=group.P[:0], y=group.y[:0], items=(), splits=(), lines=())
+    with pytest.raises(ValueError, match="group holds no records to tune on"):
+        tune_policy(empty)
 
 
 @pytest.mark.parametrize("options", [dict(band=(0.2, 0.8)), dict(max_false_pass=0.1)])

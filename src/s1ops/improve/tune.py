@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 
-from s1ops.contracts.records import Group
+from s1ops.contracts.records import Group, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.eval.metrics import routed_confidence, top_label
 from s1ops.improve.policy import (
@@ -188,7 +188,8 @@ def tune_policy(
       one of which has the `calib` that `apply_fits` writes (a record without one is read with its
       raw probabilities), and `fit_sha256`, the `Fit.fit_sha256` they were all calibrated through.
       `s1ops.improve.policy.tuned_fit_sha256(group, tuned_rows(records)[group.key])` checks both
-      and returns it. The gate then routes the calibrated answer, and refuses another fit.
+      and returns it. The gate then routes the calibrated answer, and refuses another fit
+      than the one named (a `fit_sha256` of `None` names none, and the gate takes any).
     - With `certify`, the records must be ones the calibration was not fitted on.
     - `source_sha256` is the hash of the records file (`read_records_hashed`), for
       `read_tuned_on` and `check_policies`, which take every answered, labeled record of the
@@ -197,7 +198,8 @@ def tune_policy(
 
     Neither `source_sha256` nor `trainrun_id` changes what the policy routes.
 
-    A `ValueError` names the argument: a number out of its range, two of `band`, `max_false_pass`,
+    A `ValueError` names the argument: a `group` that is not a `Group` or holds no records, a hash
+    holding a lone surrogate, a number out of its range, two of `band`, `max_false_pass`,
     `noul_routing='threshold'` and `max_escalation` that replace each other, `certify` with
     `use_cp_upper`, `max_false_pass`, `band` or a noul group's F1 band, and `band` or
     `max_false_pass` for a choice or score group. Such a group takes `noul_routing` and
@@ -205,6 +207,10 @@ def tune_policy(
     A number is written as a float, as the command writes it, so `band=(0, 1)` and `--band 0 1`
     make one `policy_sha256`.
     """
+    if not isinstance(group, Group):
+        raise ValueError(f"group must be a Group, as select(...) returns it, got {type(group).__name__}")
+    if group.n == 0:
+        raise ValueError("group holds no records to tune on")
     if fit_sha256 is not None and not isinstance(fit_sha256, str):
         raise ValueError(f"fit_sha256 must be a string, got {type(fit_sha256).__name__}")
     if calibrated is False and fit_sha256 is not None:
@@ -214,6 +220,11 @@ def tune_policy(
             "certify needs the fit a calibrated group was calibrated through (fit_sha256): "
             "the gate would run a policy that names none with any fit"
         )
+    # `save_policies` writes both as they are, and no UTF-8 file holds a lone surrogate.
+    for name, value in (("fit_sha256", fit_sha256), ("source_sha256", source_sha256)):
+        problem = surrogate_problem(name, value) if isinstance(value, str) else None
+        if problem:
+            raise ValueError(problem)
     return compile_policy(
         group,
         error_budget=error_budget,

@@ -319,6 +319,9 @@ The function sees only the group, so three things are yours to say:
   A group selected from records read without `use_calib=True` holds raw probabilities, whatever
   `calibrated` says.
 
-  The gate then needs the fits file too, and refuses another fit.
-- **Independence.** A certificate, and a held-out check, are about records the policy and its
-  calibration have not seen.
+  The gate then needs the fits file too, and refuses another fit than the one the policy names.
+  Records from before `s1 apply` wrote `calib.fit_sha256` give `None`, and a policy that names
+  no fit is run with any fit of its group.
+- **Independence.** A certificate is about records the calibration was not fitted on: it chooses
+  its threshold on the group it is given. A held-out check is about records neither the
+  calibration nor the policy has seen.

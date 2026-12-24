@@ -20,6 +20,7 @@ from s1ops.contracts.records import RecordBuildError, RecordError, parse_record
 from s1ops.improve.calibrate import FitApplyError
 from s1ops.improve.holdout import HeldOutItemError
 from s1ops.improve.labelaudit import LabelPatchError, SheetInputError
+from s1ops.improve.tune import NoCutoffError
 from s1ops.monitor.drift import DriftInputError
 from s1ops.monitor.runner import BackendError
 from s1ops.registry import RegistryError
@@ -43,6 +44,7 @@ MADE = [
     HeldOutItemError(3, "r.jsonl", "m"),
     SheetInputError("m", "question", True),
     LabelPatchError("m", "key"),
+    NoCutoffError(0.25, True, 0.05, 3),
     DriftInputError(3, "m", "reference"),
     BackendError("timeout", sent=None, retryable=True, retry_after_s=1.5, usage_usd=0.25),
     RegistryError("busy", "m"),

@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from s1ops.contracts._validation import pydantic_errors
 from s1ops.contracts.questions import QuestionModel, ScoreQuestion, parse_wire_question
 from s1ops.contracts.records import ItemKey, Record, StateValue, check_classes, repeated_item, reparse, state_sha256
-from s1ops.contracts.schemas import PolicyEntry
+from s1ops.contracts.schemas import PolicyEntry, check_policy
 from s1ops.improve.calibrate import Fit, apply_fits
 from s1ops.improve.labelaudit import (
     POLICY_SAMPLE_KEY_SCHEMA,
@@ -175,6 +175,7 @@ def sample_accepted(
     `read_records` gives it, and nothing passed in may change during the call: no copy is made.
     """
     _check_alpha(alpha)
+    check_policy(policy)
     if isinstance(size, bool) or not isinstance(size, int) or not 1 <= size <= MAX_REVIEWED:
         raise ValueError(f"size must be an integer from 1 to {MAX_REVIEWED}, got {size!r}")
     if seed is None:

@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,10 +78,26 @@ class PolicyEntry:
 
 
 def save_policies(entries: list[PolicyEntry], path: str | Path) -> None:
-    doc = {"schema": POLICY_SCHEMA, "policies": [e.to_dict() for e in entries]}
+    """Write `entries` as `policy.json`.
+
+    The text is made before the file is opened, so a refusal (`ValueError`) leaves an existing
+    file as it was: an entry whose routing fields are refused (`check_policy`), two for one group,
+    a value JSON cannot hold (a `NaN`, a set), or text that is not UTF-8. Fields that route nothing
+    (`n`, `split`, `trainrun_id`, `metrics_on_split`) are written as given: `load_policies` is what
+    checks a file.
+    """
+    entries = list(entries)
+    check_policies_usable(entries)
+    try:
+        doc = {"schema": POLICY_SCHEMA, "policies": [e.to_dict() for e in entries]}
+        text = json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("policy.json cannot hold these policies: a string holds a lone surrogate, which is not UTF-8") from None
+    except (TypeError, ValueError, RecursionError) as e:
+        raise ValueError(f"policy.json cannot hold these policies: {e}") from None
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+        f.write(text)
 
 
 class _PolicyRow(BaseModel):
@@ -151,6 +168,74 @@ def load_policies(path: str | Path) -> list[PolicyEntry]:
     return entries
 
 
+def policy_problem(entry: object) -> str | None:
+    """Why `entry` cannot be routed with, or `None`.
+
+    Only the fields routing, `policy_sha256` and the reports' budget comparison read: `primitive`,
+    `mode`, `threshold`, `error_budget`, the band, `calibrated` and `fit_sha256`, by the rule `load_policies` holds a file's row to for them (`_band_problem`).
+    It is not the reader: `n`, `split`, `trainrun_id` and `metrics_on_split` are not looked at, and
+    an entry that passes may still make a file `load_policies` refuses. A `question_id` or
+    `model_served` that is no plain string, and a subclass that replaces `policy_sha256`, are the
+    caller's own, as is a subclass of `float` or `str` that compares in its own way. A number is an
+    `int` or a `float` (a `numpy.float64` is one), never a `bool`; a `Decimal` or a `numpy.float32`
+    is refused, since `policy_sha256` cannot hash one.
+    """
+    if not isinstance(entry, PolicyEntry):
+        return f"not a PolicyEntry, got {type(entry).__name__}"
+    # A string first: an array or a `UserString` equal to a name would pass for it and fail later.
+    if not isinstance(entry.primitive, str):
+        return f"primitive: must be 'noul', 'choice' or 'score', got {type(entry.primitive).__name__}"
+    if entry.primitive not in ("noul", "choice", "score"):
+        return f"primitive: must be 'noul', 'choice' or 'score', got {entry.primitive!r}"
+    if not isinstance(entry.mode, str):
+        return f"mode: must be 'error_budget' or 'escalation_band', got {type(entry.mode).__name__}"
+    if entry.mode not in ("error_budget", "escalation_band"):
+        return f"mode: must be 'error_budget' or 'escalation_band', got {entry.mode!r}"
+    for name in ("threshold", "error_budget", "band_lo", "band_hi"):
+        value = getattr(entry, name)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            return f"{name}: must be a number (an int or a float), got {type(value).__name__}"
+    for name in ("threshold", "error_budget"):
+        value = getattr(entry, name)
+        # False for a NaN. The value is not quoted: an integer may be past the digits Python prints.
+        if value is not None and not 0.0 <= value <= 1.0:
+            return f"{name}: must be in [0, 1]"
+    if not isinstance(entry.calibrated, bool):
+        return f"calibrated: must be True or False, got {type(entry.calibrated).__name__}"
+    if entry.fit_sha256 is not None and not isinstance(entry.fit_sha256, str):
+        return f"fit_sha256: must be a string or None, got {type(entry.fit_sha256).__name__}"
+    return _band_problem(
+        {"primitive": entry.primitive, "mode": entry.mode, "band_lo": entry.band_lo, "band_hi": entry.band_hi,
+         "calibrated": entry.calibrated, "fit_sha256": entry.fit_sha256}
+    )
+
+
+def check_policy(entry: PolicyEntry) -> None:
+    """Refuse (`ValueError`) a policy whose routing fields no tuned policy has (`policy_problem`).
+
+    A `PolicyEntry` checks nothing when it is made, and routing reads a band only when its mode and
+    both bounds say so: `band_lo=0.8, band_hi=0.2` would allow `p = 0.3`. Whatever takes a policy
+    made in memory calls this once, before it routes or writes. `routing.route` itself does not
+    call it: it runs per answer, on a policy its caller has checked.
+    """
+    problem = policy_problem(entry)
+    if problem is not None:
+        if not isinstance(entry, PolicyEntry):
+            raise ValueError(problem)
+        raise ValueError(f"policy for {entry.question_id} ({entry.model_served}): {problem}")
+
+
+def check_policies_usable(entries: Iterable[PolicyEntry]) -> None:
+    """`check_policy` for each, and one policy per `(question_id, model_served, primitive)`, as the reader requires."""
+    entries = list(entries)
+    for entry in entries:
+        check_policy(entry)
+    keys = [(e.question_id, e.model_served, e.primitive) for e in entries]
+    repeated = sorted(k for k, n in Counter(keys).items() if n > 1)
+    if repeated:
+        raise ValueError(f"more than one policy for {repeated}")
+
+
 def _band_problem(row: dict) -> str | None:
     """Routing reads the band only when both bounds are set (`routing._route_noul`), so a band
     missing a bound would silently route by threshold; one outside [0, 1] or reversed routes
@@ -166,6 +251,8 @@ def _band_problem(row: dict) -> str | None:
         return None
     if lo is None or hi is None:
         return "an escalation_band policy needs both band_lo and band_hi"
-    if not 0.0 <= lo <= hi <= 1.0:
+    # Each bound against the interval first: an integer past the float range beside a NumPy float
+    # would overflow in `lo <= hi`.
+    if not (0.0 <= lo <= 1.0 and 0.0 <= hi <= 1.0 and lo <= hi):
         return f"band_lo and band_hi must satisfy 0 <= band_lo <= band_hi <= 1, got [{lo!r}, {hi!r})"
     return None

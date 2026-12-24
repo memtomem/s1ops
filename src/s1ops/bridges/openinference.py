@@ -21,7 +21,7 @@ from typing import Any
 
 from s1ops.bridges.langfuse import _id_seed, _predict_info
 from s1ops.contracts.records import Record
-from s1ops.contracts.schemas import PolicyEntry
+from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 
 
 class MultipleCurrenciesError(ValueError):
@@ -77,6 +77,8 @@ def build_openinference_spans(
 
     policy_map: dict[tuple[str, str, str], PolicyEntry] = {}
     if policies:
+        policies = list(policies)  # read once: an iterator would be empty after the check
+        check_policies_usable(policies)
         for pol in policies:
             policy_map[(pol.question_id, pol.model_served, pol.primitive)] = pol
 

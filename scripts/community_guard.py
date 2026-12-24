@@ -12,6 +12,7 @@ BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 ADDITIONS = {
     "src/s1ops/improve/tune.py",
     "tests/test_tune_policy.py",
+    "tests/test_policy_validity.py",
     "CHANGELOG.md",
     ".github/workflows/container.yml",
     "scripts/monitor_soak.py",

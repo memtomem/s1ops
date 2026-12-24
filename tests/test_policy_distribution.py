@@ -42,8 +42,9 @@ def _rows(path: str) -> list[dict]:
 
 
 def _policies(band: PolicyEntry) -> list[PolicyEntry]:
-    budget = dataclasses.replace(band, mode="error_budget")
-    return [band, budget, dataclasses.replace(band, calibrated=False), dataclasses.replace(budget, calibrated=False)]
+    budget = dataclasses.replace(band, mode="error_budget", band_lo=None, band_hi=None)
+    raw = dict(calibrated=False, fit_sha256=None)  # a policy that names a fit is a calibrated one
+    return [band, budget, dataclasses.replace(band, **raw), dataclasses.replace(budget, **raw)]
 
 
 def _assert_reports_route_like_the_gate(rows: list[dict], fit, pol: PolicyEntry) -> None:
@@ -78,7 +79,7 @@ def test_reports_route_like_the_gate_under_other_fits(demo, method: str) -> None
     applied = [apply_to_record(fit, parse_record(row)) for row in raw]
     for pol in _policies(demo["band"]):
         # Bound to this fit, as `s1 policy tune` would bind a policy tuned on these records.
-        _assert_reports_route_like_the_gate(applied, fit, dataclasses.replace(pol, fit_sha256=fit.fit_sha256))
+        _assert_reports_route_like_the_gate(applied, fit, dataclasses.replace(pol, fit_sha256=fit.fit_sha256) if pol.calibrated else pol)
 
 
 def _row(primitive: str, **extra) -> dict:

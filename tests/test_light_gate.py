@@ -41,6 +41,11 @@ def _policy(fit: Fit | None = None, **kw) -> PolicyEntry:
     return PolicyEntry(**{**fields, **kw})
 
 
+def _write_by_hand(policies: list[PolicyEntry], path: Path) -> None:
+    """A `policy.json` as an editor leaves it: `save_policies` refuses what the reader would."""
+    path.write_text(json.dumps({"schema": "s1-policy/1", "policies": [p.to_dict() for p in policies]}), encoding="utf-8")
+
+
 # --- import path -----------------------------------------------------------------------------------
 
 _PROBE = """
@@ -242,9 +247,15 @@ def test_apply_writes_the_hash_of_the_fit_it_applied() -> None:
     ],
 )
 def test_a_band_that_routing_would_misread_is_refused(tmp_path: Path, change: dict, message: str) -> None:
-    save_policies([_policy(None, **change)], tmp_path / "policy.json")
+    policy = _policy(None, **change)
+    _write_by_hand([policy], tmp_path / "policy.json")
     with pytest.raises(ValueError, match=rf"policy\.json: policies\.0: .*{message}"):
         load_policies(tmp_path / "policy.json")
+    # The writer and the gate hold a policy made in memory to the same rule.
+    for use in (lambda: save_policies([policy], tmp_path / "other.json"), lambda: DecisionGate([policy], [])):
+        with pytest.raises(ValueError, match=message):
+            use()
+    assert not (tmp_path / "other.json").exists()
 
 
 @pytest.mark.parametrize(("lo", "hi"), [(0.0, 1.0), (0.3, 0.3), (0.25, 0.75)])
@@ -256,9 +267,11 @@ def test_a_band_inside_the_unit_interval_loads(tmp_path: Path, lo: float, hi: fl
 def test_two_policies_for_one_group_are_refused_in_either_order(tmp_path: Path) -> None:
     strict, loose = _policy(None, threshold=0.95), _policy(None, threshold=0.5)
     for pair in ([strict, loose], [loose, strict]):
-        save_policies(pair, tmp_path / "policy.json")
+        _write_by_hand(pair, tmp_path / "policy.json")
         with pytest.raises(ValueError, match="more than one policy"):
             load_policies(tmp_path / "policy.json")
+        with pytest.raises(ValueError, match="more than one policy"):
+            save_policies(pair, tmp_path / "other.json")
         with pytest.raises(ValueError, match="more than one policy"):
             DecisionGate(pair, [])
 

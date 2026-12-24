@@ -13,14 +13,15 @@ from types import ModuleType, SimpleNamespace
 import numpy as np
 import pytest
 
+from bench import common as bench_common
 from bench import run as bench_run
 from bench.common import BenchInputError, Source, data_file, load_case, load_sources
-from bench.parts import drift, labels
+from bench.parts import drift, labels, thresholds
 from s1ops.demo import generate_workspace
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKOUT = str(ROOT / "src" / "s1ops" / "__init__.py")
-RIVALS = ("cleanlab", "cleanlab.rank", "mapie", "evidently", "nannyml", "nannyml.exceptions")
+RIVALS = ("cleanlab", "cleanlab.rank", "mapie", "mapie.risk_control", "evidently", "nannyml", "nannyml.exceptions")
 CLASSES = ("a", "b", "c", "d")
 
 
@@ -304,6 +305,115 @@ def test_a_hit_is_a_replaced_item_not_another_dataset_s_item_of_that_id(tmp_path
     assert labels.cleanlab_hits(scores, group.items, {group.items[39]}, 1, y, group.P, "self_confidence") == 0
 
 
+# --- the threshold part -----------------------------------------------------------------------
+
+
+def test_the_threshold_part_runs_its_s1ops_columns_on_the_demo_without_a_rival(demo_data, no_rivals):
+    case = load_case(load_sources(demo_data)[0])
+    rows = thresholds.measure(case, budgets=(0.1, 0.3), sizes=(60, 150), repeats=5, rivals=False)
+    assert [(r["budget"], r["n"], r["column"]) for r in rows] == [(b, n, c) for b in (0.1, 0.3) for n in (60, 150) for c in thresholds.S1OPS]
+    top, right = thresholds.answers(case)
+    for r in rows:
+        assert r["case"] == "demo choice" and len(r["thresholds"]) == 5
+        each = [thresholds.outcome(top, right, t, r["budget"]) for t in r["thresholds"]]
+        assert r["over_budget"] == 100 * float(np.mean([over for over, _ in each]))
+        assert r["coverage"] == 100 * float(np.mean([coverage for _, coverage in each]))
+        assert r["wrote"] == 100 * float(np.mean([t is not None for t in r["thresholds"]]))
+    assert any(r["wrote"] for r in rows)
+    # Budgets and sizes draw from generators of their own, so they can run in parallel.
+    assert thresholds.measure(case, budgets=(0.3,), sizes=(150,), repeats=5, rivals=False) == rows[-3:]
+
+
+def test_measuring_the_threshold_rival_imports_it(demo_data, no_rivals):
+    with pytest.raises(ImportError):
+        thresholds.measure(load_case(load_sources(demo_data)[0]), repeats=1)
+
+
+def test_a_threshold_is_judged_on_the_whole_population_by_counts():
+    top = np.array([0.9, 0.9, 0.8, 0.8, 0.7, 0.7, 0.6, 0.6, 0.5, 0.5])
+    right = np.array([1, 1, 1, 1, 1, 1, 1, 1, 0, 0], bool)
+    assert thresholds.outcome(top, right, None, 0.1) == (False, 0.0)
+    assert thresholds.outcome(top, right, 0.95, 0.1) == (False, 0.0)  # accepts nothing, so nothing wrong
+    assert thresholds.outcome(top, right, 0.6, 0.1) == (False, 0.8)  # an equal confidence is accepted
+    assert thresholds.outcome(top, right, 0.5, 0.2) == (False, 1.0)  # 2 of 10 is the budget, not over it
+    assert thresholds.outcome(top, right, 0.5, 0.19) == (True, 1.0)
+    # 3 of 10 against 0.3: as doubles, 1 - 0.7 is over it.
+    assert thresholds.outcome(np.ones(10), np.arange(10) >= 3, 0.5, 0.3) == (False, 1.0)
+
+
+def test_each_rule_is_given_the_same_samples_and_its_own_settings(tmp_path, monkeypatch):
+    case = _two_level_case(tmp_path)
+    top, right = case.score.P.max(1), case.score.P.argmax(1) == case.score.y
+    seen = []
+    monkeypatch.setattr(thresholds.s1, "select_threshold", lambda x, y, budget, **kw: seen.append((x, y, budget, kw)) or 0.9)
+    monkeypatch.setattr(thresholds.s1, "certify_threshold", lambda x, y, budget, **kw: seen.append((x, y, budget, kw)) or SimpleNamespace(threshold=None))
+    monkeypatch.setattr(thresholds, "_mapie", lambda: {"rival": lambda x, y, budget, k: seen.append((x, y, budget, k)) or 0.5})
+    rows = thresholds.measure(case, budgets=(0.1,), sizes=(30,), repeats=2)
+    assert [(r["column"], r["thresholds"]) for r in rows] == [
+        ("s1ops", [0.9] * 2), ("s1ops cp-upper", [0.9] * 2), ("s1ops certify", [None] * 2), ("rival", [0.5] * 2)
+    ]
+    assert [settings for *_, settings in seen] == [{}, {"use_cp_upper": True}, {"confidence_level": 0.95, "n_classes": 4}, 4] * 2
+    rng = np.random.default_rng([30, 10])
+    draws = [rng.integers(0, 100, 30) for _ in range(2)]
+    for i, (x, y, budget, _) in enumerate(seen):
+        drawn = draws[i // 4]
+        assert x.tolist() == top[drawn].tolist() and y.tolist() == right[drawn].tolist() and budget == 0.1
+    # Every fifth answer is wrong at both levels, so 0.9 accepts half and is over a budget of 0.1.
+    assert [(r["over_budget"], r["wrote"], r["coverage"]) for r in rows] == [(100, 100, 50), (100, 100, 50), (0, 0, 0), (100, 100, 100)]
+
+
+def test_mapie_controls_the_precision_of_the_answers_at_or_over_a_threshold(monkeypatch):
+    made, best = [], [0.42]
+
+    class Controller:
+        def __init__(self, predict, risk, target_level, **options):
+            made.append((predict("X"), risk, target_level, options))
+
+        def calibrate(self, X, y):
+            made.append((X.tolist(), y.tolist()))
+            return SimpleNamespace(best_predict_param=best[0])
+
+    _module(monkeypatch, "mapie")
+    _module(monkeypatch, "mapie.risk_control", BinaryClassificationController=Controller)
+    rules = thresholds._mapie()
+    assert tuple(rules) == thresholds.MAPIE
+    x, y = np.array([0.25, 0.75]), np.array([False, True])
+    for column, method, first, last in (("mapie", "bonferroni_holm", 0.0, 0.99), ("mapie fixed", "fixed_sequence", 0.99, 0.0)):
+        made.clear()
+        best[0] = np.float64(0.42)
+        picked = rules[column](x, y, 0.1, 7)
+        assert picked == 0.42 and type(picked) is float
+        (predicted, risk, target, options), calibrated = made
+        grid = options.pop("list_predict_params")
+        assert (predicted, risk, target) == ("X", "precision", 0.9)
+        assert options == {"confidence_level": 0.95, "fwer_method": method}
+        assert np.allclose(grid, np.linspace(first, last, 100), rtol=0, atol=1e-12)
+        assert calibrated == ([[0.75, 0.25], [0.25, 0.75]], [0, 1])  # the top probability is the "correct" column
+        best[0] = 0.0  # a threshold that accepts everything, not a missing one
+        assert rules[column](x, y, 0.1, 7) == 0.0
+        best[0] = None
+        assert rules[column](x, y, 0.1, 7) is None
+
+
+@pytest.mark.parametrize("primitive", ["noul", "choice"])
+def test_a_tied_answer_is_the_one_s1ops_gives(primitive):
+    P, y = np.array([[0.5, 0.5], [0.5, 0.5], [0.9, 0.1], [0.2, 0.8]]), np.array([1, 0, 0, 1])
+    top, right = thresholds.answers(SimpleNamespace(score=SimpleNamespace(P=P, y=y, primitive=primitive)))
+    assert top.tolist() == [0.5, 0.5, 0.9, 0.8]
+    assert right.tolist() == ([True, False, True, True] if primitive == "noul" else [False, True, True, True])
+
+
+def test_a_threshold_run_that_cannot_be_measured_is_refused(tmp_path, monkeypatch):
+    case = _two_level_case(tmp_path)
+    for budget in (0.051, 0.005, 0.0, 1.0, float("nan")):  # 0.051 would draw the samples of 0.05
+        with pytest.raises(BenchInputError, match="a whole percent"):
+            thresholds.measure(case, budgets=(0.1, budget), repeats=1, rivals=False)
+    assert all(round(k / 100 * 100) / 100 == k / 100 for k in range(1, 100))
+    monkeypatch.setattr(thresholds, "s1", SimpleNamespace(__version__="0.24.0", __file__="/old/s1ops/__init__.py"))
+    with pytest.raises(BenchInputError, match="has no certify_threshold"):
+        thresholds.measure(case, repeats=1, rivals=False)
+
+
 # --- the drift part ---------------------------------------------------------------------------
 
 
@@ -511,6 +621,19 @@ def test_the_rivals_are_given_the_number_s1ops_compares(tmp_path, primitive):
 
 
 # --- the loader -------------------------------------------------------------------------------
+
+
+def test_an_s1ops_too_old_for_the_harness_is_refused(tmp_path, monkeypatch):
+    path = _write(tmp_path / "r.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80))
+    real = bench_common._one_group
+
+    def without_lines(*args):
+        group = real(*args)
+        return SimpleNamespace(**{k: getattr(group, k) for k in ("key", "classes", "items", "y", "P")})
+
+    monkeypatch.setattr(bench_common, "_one_group", without_lines)
+    with pytest.raises(BenchInputError, match="needs 0.25.0 or later"):
+        load_case(_source(path))
 
 
 def test_the_scored_rows_keep_their_own_class_order(tmp_path):
@@ -760,6 +883,59 @@ def test_a_worker_s_refusal_is_the_command_s_one_line(tmp_path, command_env, cap
     good = _data_file(tmp_path, _write(tmp_path / "choice.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80)))
     assert bench_run.main(["labels", "--data", str(good), "--source", "checkout", "--no-rivals", "--repeats", "1", "--out", str(unwritable)]) == 1
     assert "no-such-folder" in capsys.readouterr().err
+
+
+def test_the_threshold_command_measures_the_checkout(demo_data, tmp_path, command_env, capsys):
+    out = tmp_path / "thresholds.json"
+    args = ["thresholds", "--data", str(demo_data), "--source", "checkout", "--no-rivals", "--repeats", "2"]
+    assert bench_run.main([*args, "--budgets", "0.1", "0.3", "--sizes", "60", "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert doc["part"] == "thresholds" and doc["measured"]["workers"] == [{"s1ops_file": CHECKOUT, "s1ops_version": doc["measured"]["s1ops_version"]}]
+    assert doc["rows"] == thresholds.measure(load_case(load_sources(demo_data)[0]), budgets=(0.1, 0.3), sizes=(60,), repeats=2, rivals=False)
+    for title in ("truly over the budget", "a threshold was written", "mean coverage"):
+        assert f"{title}, % of 2 repeats" in printed
+    assert "worst over %" in printed
+    for extra, said in ((["--budgets", "0.1", "0.1"], "--budgets names a budget twice"), (["--budgets", "1"], "a whole percent"), (["--budgets", "nan"], "a whole percent"), (["--sizes", "0"], "--sizes needs")):
+        assert bench_run.main([*args, *extra]) == 1
+        captured = capsys.readouterr()
+        assert said in captured.err and not captured.out
+
+
+def test_a_threshold_worker_reads_nothing_before_its_own_checks(tmp_path, command_env):
+    job = (_source(tmp_path / "never-read.jsonl"), 0.1, 100, 1, False)
+    with pytest.raises(BenchInputError, match="a worker: --source other") as refused:
+        bench_run._thresholds_job((*job, "other"))
+    assert "never-read" not in str(refused.value)
+    with pytest.raises(BenchInputError, match="usage reporting"):
+        bench_run._thresholds_job((*job, "checkout"))
+
+
+def _threshold_row(case: str, column: str, over: float, wrote: float, coverage: float, n: int = 200) -> dict:
+    return {"case": case, "budget": 0.05, "n": n, "column": column, "thresholds": [None] * 1000, "over_budget": over, "wrote": wrote, "coverage": coverage}
+
+
+def test_the_threshold_tables_hold_each_setting_and_then_each_rule():
+    rows = [
+        _threshold_row("a", "s1ops", 68.2, 90.0, 40.0), _threshold_row("a", "s1ops certify", 5.0, 20.0, 10.0), _threshold_row("a", "mapie", 5.1, 20.0, 10.0),
+        _threshold_row("long name", "s1ops", 1.0, 100.0, 50.0, 1600), _threshold_row("long name", "s1ops certify", 100 * 0.05, 30.0, 15.5, 1600),
+        _threshold_row("long name", "mapie", 0.0, 0.0, 0.0, 1600),
+    ]
+    lines = bench_run.thresholds_table(rows, "coverage").splitlines()
+    assert lines[0] == "mean coverage, % of 1000 repeats"
+    assert [line.split() for line in lines[1:]] == [
+        ["budget", "n", "s1ops", "s1ops", "certify", "mapie"],
+        ["a", "0.05", "200", "40.0", "10.0", "10.0"],
+        ["long", "name", "0.05", "1600", "50.0", "15.5", "0.0"],
+    ]
+    assert len({len(line) for line in lines[1:]}) == 1
+    # Five percent of the repeats is the promise kept; one repeat more is not.
+    assert [line.split() for line in bench_run.thresholds_summary(rows).splitlines()] == [
+        ["worst", "over", "%", "over", "5%", "in", "wrote", "%", "coverage", "%", "promise"],
+        ["s1ops", "68.2", "1", "of", "2", "95.0", "45.00", "none"],
+        ["s1ops", "certify", "5.0", "0", "of", "2", "25.0", "12.75", "kept"],
+        ["mapie", "5.1", "1", "of", "2", "10.0", "5.00", "broken"],
+    ]
 
 
 def test_the_drift_command_measures_the_checkout_at_each_size(demo_data, tmp_path, command_env, capsys):

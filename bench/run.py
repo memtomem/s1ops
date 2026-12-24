@@ -22,13 +22,14 @@ import subprocess
 import sys
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
+from fractions import Fraction
 from importlib import metadata
 from pathlib import Path
 
 import numpy as np
 
 from bench.common import BenchInputError, Source, data_file, load_case, load_sources
-from bench.parts import drift, labels
+from bench.parts import drift, labels, thresholds
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("checkout", "other")
@@ -132,6 +133,14 @@ def _drift_job(job: tuple[Source, int, int, str | None, str]) -> dict:
     return about
 
 
+def _thresholds_job(job: tuple[Source, float, int, int, bool, str]) -> dict:
+    """One case, budget and size, in a worker."""
+    source, budget, n, repeats, rivals, expected = job
+    about = _checked_worker(expected)
+    about["rows"] = thresholds.measure(load_case(source), budgets=(budget,), sizes=(n,), repeats=repeats, rivals=rivals)
+    return about
+
+
 def _run(job: Callable[[tuple], dict], work: list[tuple], jobs: int, source: str) -> tuple[list[dict], list[dict]]:
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
         return worker_rows(list(pool.map(job, work)), source, imported_s1ops()["s1ops_file"])
@@ -163,6 +172,13 @@ def worker_rows(done: list[dict], source: str, parent: str) -> tuple[list[dict],
             workers.append(seen)
         rows.extend(result["rows"])
     return rows, workers
+
+
+def run_thresholds(
+    sources: list[Source], *, budgets: list[float], sizes: list[int], repeats: int, rivals: bool, jobs: int, source: str
+) -> tuple[list[dict], list[dict]]:
+    work = [(s, budget, n, repeats, rivals, source) for budget in budgets for n in sizes for s in sources]
+    return _run(_thresholds_job, work, jobs, source)
 
 
 def labels_table(rows: list[dict], kind: str) -> str:
@@ -204,6 +220,35 @@ def drift_table(rows: list[dict], shift: str) -> str:
     return "\n".join(out)
 
 
+def thresholds_table(rows: list[dict], measure: str) -> str:
+    """One measure as text: one line per case, budget and size, then what the column comes to."""
+    columns = list(dict.fromkeys(r["column"] for r in rows))
+    lines: dict[tuple[str, float, int], dict[str, float]] = {}
+    for r in rows:
+        lines.setdefault((r["case"], r["budget"], r["n"]), {})[r["column"]] = r[measure]
+    width = max([len("mean"), *(len(case) for case, _, _ in lines)])
+    title = {"over_budget": "truly over the budget", "wrote": "a threshold was written", "coverage": "mean coverage"}[measure]
+    repeats = len(rows[0]["thresholds"]) if rows else 0
+    out = [f"{title}, % of {repeats} repeats", f"{'':{width}} {'budget':>6} {'n':>5} " + " ".join(f"{c:>14}" for c in columns)]
+    for (case, budget, n), values in lines.items():
+        out.append(f"{case:{width}} {budget:6} {n:5} " + " ".join(f"{values[c]:14.1f}" for c in columns))
+    return "\n".join(out)
+
+
+def thresholds_summary(rows: list[dict]) -> str:
+    """One line per rule over every case, budget and size: the promise first, then the coverage."""
+    allowed = 100 * (1 - Fraction(str(thresholds.LEVEL)))
+    out = [f"{'':14} {'worst over %':>13} {f'over {float(allowed):g}% in':>13} {'wrote %':>9} {'coverage %':>11}  promise"]
+    for column in dict.fromkeys(r["column"] for r in rows):
+        mine = [r for r in rows if r["column"] == column]
+        # Counted, not compared as percents: 50 of 1,000 is the promise kept, whatever 100 * 0.05 is.
+        broken = sum(Fraction(round(r["over_budget"] * len(r["thresholds"]) / 100), len(r["thresholds"])) * 100 > allowed for r in mine)
+        promise = "none" if column not in thresholds.PROMISES else "broken" if broken else "kept"
+        wrote, coverage = (np.mean([r[m] for r in mine]) for m in ("wrote", "coverage"))
+        out.append(f"{column:14} {max(r['over_budget'] for r in mine):13.1f} {f'{broken} of {len(mine)}':>13} {wrote:9.1f} {coverage:11.2f}  {promise}")
+    return "\n".join(out)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m bench.run", description="Run one part of the benchmark (bench/README.md).")
     parts = parser.add_subparsers(dest="part", required=True)
@@ -212,6 +257,11 @@ def build_parser() -> argparse.ArgumentParser:
     every.add_argument("--source", required=True, choices=SOURCES, help="the s1ops this run must import: this checkout's, or any other copy")
     every.add_argument("--jobs", type=int, default=1, help="worker processes")
     every.add_argument("--out", help="also write the unrounded rows and what was measured to this new JSON file")
+    part = parts.add_parser("thresholds", parents=[every], help="part A: a threshold under an error budget, against MAPIE")
+    part.add_argument("--no-rivals", action="store_true", help="measure the s1ops columns only; MAPIE is not imported")
+    part.add_argument("--budgets", nargs="+", type=float, default=list(thresholds.BUDGETS), help="error budgets (the protocol's are the default)")
+    part.add_argument("--sizes", nargs="+", type=int, default=list(thresholds.SIZES), help="records per sample (the protocol's are the default)")
+    part.add_argument("--repeats", type=int, default=thresholds.REPEATS, help="repeats per budget and size (the protocol's is the default)")
     part = parts.add_parser("labels", parents=[every], help="part C: label errors, against cleanlab")
     part.add_argument("--no-rivals", action="store_true", help="measure the s1ops columns only; cleanlab is not imported")
     part.add_argument("--flips", nargs="+", choices=labels.FLIPS, default=list(labels.FLIPS), help="how a wrong label is chosen")
@@ -236,8 +286,10 @@ def main(argv: list[str] | None = None) -> int:
             raise BenchInputError("--repeats and --jobs must be at least 1")
         if args.part == "labels" and len(set(args.flips)) != len(args.flips):
             raise BenchInputError("--flips names a kind twice")
-        if args.part == "drift" and (min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes)):
+        if args.part != "labels" and (min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes)):
             raise BenchInputError("--sizes needs different numbers, each at least 1")
+        if args.part == "thresholds" and len(set(args.budgets)) != len(args.budgets):
+            raise BenchInputError("--budgets names a budget twice")
         if args.out == "":
             raise BenchInputError("--out needs a path")
         data = data_file(args.data)
@@ -248,6 +300,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.part == "labels":
             rows, workers = run_labels(sources, flips=args.flips, repeats=args.repeats, rivals=not args.no_rivals, jobs=args.jobs, source=args.source)
             tables = [labels_table(rows, kind) for kind in args.flips]
+        elif args.part == "thresholds":
+            rows, workers = run_thresholds(
+                sources, budgets=args.budgets, sizes=args.sizes, repeats=args.repeats, rivals=not args.no_rivals, jobs=args.jobs, source=args.source
+            )
+            tables = [*(thresholds_table(rows, m) for m in thresholds.MEASURES), thresholds_summary(rows)]
         else:
             rival = None if args.no_rivals else args.rival
             rows, workers = run_drift(sources, sizes=args.sizes, repeats=args.repeats, rival=rival, jobs=args.jobs, source=args.source)

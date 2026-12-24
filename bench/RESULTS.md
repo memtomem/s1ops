@@ -7,9 +7,9 @@ columns are not in the repository.
 
 | Part | s1ops | Rival | Verdict | Rerun with |
 |---|---|---|---|---|
-| A. threshold, the default rule (80 settings, 1,000 repeats) | `select_threshold`, the rule under `s1 policy tune`, which promises nothing (on every record's top probability; the command also leaves out a tied top answer): over budget in up to 68.2% of repeats, in more than 5% of them in 79 of 80 settings, coverage 42.78% | — | reported, not ranked: it makes no promise | not in this harness yet |
-| A. threshold, promise <= 5% over budget | `certify_threshold` at 0.95, the rule under `--certify`: worst 1.0%, coverage 12.65% | MAPIE default (Holm): worst 0.1%, coverage 11.31% | both keep the promise, so coverage decides: s1ops covers 1.3 points more; MAPIE's worst rate is the lower one | not in this harness yet |
-| A. tuned MAPIE | the same | MAPIE `fixed_sequence`, grid high to low: worst 3.7%, coverage 19.71% | both keep the promise; MAPIE covers 7.1 points more: loss | not in this harness yet |
+| A. threshold, the default rule (80 settings, 1,000 repeats) | `select_threshold`, the rule under `s1 policy tune`, which promises nothing (on every record's top probability; the command also leaves out a tied top answer): over budget in up to 68.2% of repeats, in more than 5% of them in 79 of 80 settings, coverage 42.78% | — | reported, not ranked: it makes no promise | `bench.run thresholds`, as in [the README](README.md#run) |
+| A. threshold, promise <= 5% over budget | `certify_threshold` at 0.95, the rule under `--certify`: worst 1.0%, coverage 12.65% | MAPIE default (Holm): worst 0.1%, coverage 11.31% | both keep the promise, so coverage decides: s1ops covers 1.3 points more; MAPIE's worst rate is the lower one | `bench.run thresholds`, as in [the README](README.md#run) |
+| A. tuned MAPIE | the same | MAPIE `fixed_sequence`, grid high to low: worst 3.7%, coverage 19.71% | both keep the promise; MAPIE covers 7.1 points more: loss | `bench.run thresholds`, as in [the README](README.md#run) |
 | B. calibration, log loss | temperature | scikit-learn temperature: the same log loss to four decimals on all 10 files | tie (sigmoid: better on 2, worse on 3 of 10) | not in this harness yet |
 | C. random label flips, precision in top k | 48.7% (`balance=False` 50.3%) | cleanlab self_confidence 71.2% | loss | `bench.run labels`, as in [the README](README.md#run) |
 | C. confusable flips (post hoc) | 41.5% (`balance=False` 48.5%) | cleanlab self_confidence 53.9% | loss | `bench.run labels`, as in [the README](README.md#run) |
@@ -27,7 +27,7 @@ Notes
 - A: `--use-cp-upper` (promises nothing): worst 5.3%, over 5% in 3 of 80 settings, coverage 27.0%.
 - A: `fixed_sequence` is not better everywhere: with few records above 0.99 it stops at once (one KLUE model at
   budget 0.10, n = 200: coverage 0.2% against 0.9%).
-- D: at n = 1000 s1ops raised an alert on the errors shift in 0.4% of runs because PSI stayed under its 0.10
+- D: at n = 1000 s1ops raised an alert on the errors shift in only 0.4% of runs, because PSI stayed under its 0.10
   floor: it reached the floor in 0.4% of the 5,000 runs (median 0.035), while its permutation test was under
   0.05 in 61.8%. Checked when the part was moved here; the first run had only supposed it.
 - E: mean temperature-scaled confidence (not an s1ops feature) estimates accuracy better than CBPE: 2.4 / 3.0 / 10.2
@@ -67,10 +67,26 @@ The KS test adds alerts and takes none away: no repeat that alerted on 0.25.0 is
 alerts on the same test at p of 0.05 or less, with no floor on D; at n = 1000 it finds more of the errors shift
 and raises more false alarms.
 
+Part A again on the main branch of 2026-12-24 (cc64fd2), where `certify_threshold` no longer splits its error level
+equally between the thresholds it tests. The same record files, samples and rival; every other rule wrote the
+same threshold in every repeat.
+
+| Part A, 80 settings, promise <= 5% over budget | worst over budget | a threshold written | coverage | Verdict |
+|---|---|---|---|---|
+| `certify_threshold` at 0.95, 0.25.0 | 1.0% | 24.2% | 12.65% | |
+| `certify_threshold` at 0.95, main | 2.7% | 33.1% | 17.30% | keeps the promise and covers 4.7 points more than 0.25.0 |
+| MAPIE default (Holm) | 0.1% | 22.8% | 11.31% | s1ops covers 6.0 points more |
+| MAPIE `fixed_sequence`, high to low | 3.7% | 38.6% | 19.71% | loss, 2.4 points (7.1 on 0.25.0) |
+
+Of the 80 settings, main covers more than 0.25.0 in 60 and as much in 20; it covers more than MAPIE's
+`fixed_sequence` in 8, as much in 13 and less in 59. The new split was settled on a set of files that includes
+these ten, so the gain is not independent evidence of its size. The promise does not rest on it.
+
 ## What this harness reproduces
 
-Parts C and D, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on
+Parts A, C and D, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on
 s1ops 0.25.0: all 320 means and all 16,000 repeats are equal, unrounded, and the 336 printed values are the ones
 of the first run's tables. The rewrite of part D was held to them the same way: every verdict of every repeat is
-equal, 45,000 for s1ops, 45,000 for Evidently and 90,000 for NannyML's two lines. Parts A, B and E are the
-first run's numbers until they are moved here.
+equal, 45,000 for s1ops, 45,000 for Evidently and 90,000 for NannyML's two lines. The rewrite of part
+A gives the first run's outcome in all 400,000 repeats, 80,000 for each of the five rules. Parts B and E are
+the first run's numbers until they are moved here.

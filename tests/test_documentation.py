@@ -217,17 +217,28 @@ def test_the_data_guides_run_as_written(tmp_path, monkeypatch, guide, answers):
         # The guide's four records: 0.91, 0.08 and 0.08 are decided, 0.64 is not. Here only 0.5 is not.
         assert shown.startswith("OK ") and shown.rstrip().endswith("0.25 -> 0.2")
     counted, bound = _run(["-c", check], tmp_path).splitlines()
-    assert sorted(int(word) for word in counted.split() if word.isdigit()) == [1, 4, 5]
+    # Accepted, of all, wrong; the Korean sentence starts with all.
+    assert [int(word) for word in counted.split() if word.isdigit()] == ([4, 5, 1] if guide == "YOUR_DATA.md" else [5, 4, 1])
     assert float(bound.split()[-1]) == pytest.approx(0.751395, abs=1e-6)  # Clopper-Pearson, 1 wrong of 4
 
 
 def test_the_python_guide_shows_choice_and_score_questions(tmp_path):
+    import json
+
+    from s1ops.contracts.questions import ChoiceQuestion, ScoreQuestion, question_id
     from s1ops.contracts.records import read_records, select
 
     (example,) = [b for b in _blocks("PYTHON.md", "python") if "ChoiceQuestion(" in b]
     assert "inserted=2" in _run(["-c", example], tmp_path)
     groups = select(read_records(tmp_path / "s1-data/triage/records.jsonl")).groups
     assert {g.primitive: (g.classes, g.y.tolist()) for g in groups} == {"choice": (("billing", "technical", "other"), [0]), "score": ((0, 1, 2), [1])}
+    rows = {row["primitive"]: row for row in map(json.loads, (tmp_path / "s1-data/triage/records.jsonl").read_text(encoding="utf-8").splitlines())}
+    teams = {"billing": "Payments and refunds", "technical": "Errors and outages", "other": "Anything else"}
+    topic = ChoiceQuestion(instructions="Which team should handle this ticket?", criteria=teams)
+    urgency = ScoreQuestion(instructions="How urgent is this ticket?", criteria=["can wait", "this week", "today"])
+    assert (rows["choice"]["question_id"], rows["score"]["question_id"]) == (question_id(topic), question_id(urgency))
+    assert (rows["choice"]["choice"], rows["choice"]["confidence"], rows["choice"]["probabilities"]) == ("billing", 0.82, {"billing": 0.82, "technical": 0.13, "other": 0.05})
+    assert (rows["score"]["score"], rows["score"]["confidence"], rows["score"]["probabilities"]) == (1.6, 0.7, {"0": 0.1, "1": 0.2, "2": 0.7})
 
 
 def test_the_python_guide_checks_drift(tmp_path):
@@ -239,10 +250,16 @@ def test_the_python_guide_checks_drift(tmp_path):
     rows = [json.loads(line) for line in (tmp_path / "my_records.jsonl").read_text(encoding="utf-8").splitlines()]
     for name, moved in (("before", 0.0), ("after", 0.4)):
         (tmp_path / "s1-data" / name).mkdir(parents=True)
-        lines = [json.dumps({**row, "p": min(0.99, row["p"] + moved)}) + "\n" for row in rows]
+        # No label on either side, and more of the later calls to another model name: only the later
+        # file's mismatches are counted, so swapped paths would say another number.
+        lines = [
+            json.dumps({**{k: v for k, v in row.items() if k != "label"}, "p": min(0.99, row["p"] + moved), "model_requested": "jev-latest" if moved and i < 7 else "jev-1.13.0"}) + "\n"
+            for i, row in enumerate(rows)
+        ]
         (tmp_path / "s1-data" / name / "records.jsonl").write_text("".join(lines), encoding="utf-8")
     shown = _run(["-c", example], tmp_path)
-    assert " CRITICAL [" in shown and "severe probability distribution shift: PSI=" in shown
+    assert " CRITICAL ['7/200 current records have model_requested != model_served'" in shown
+    assert "severe probability distribution shift: PSI=" in shown
 
 
 def test_the_python_guide_calibrates_with_pip_alone(tmp_path):

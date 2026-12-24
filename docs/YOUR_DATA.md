@@ -211,11 +211,14 @@ for question in report["questions"]:
     print(question["status"], "sent to review:", question["escalation_rate_ref"], "->", question["escalation_rate_cur"])
 ```
 
-`OK` means the predictions look like the ones you chose the cutoff on. `WARN` or `CRITICAL` means they
-changed; `question["alerts"]` says how. If nothing is printed, the two folders hold no common question:
-compare the wordings.
+`WARN` or `CRITICAL` means something changed; `question["alerts"]` says what. `OK` means no alert was
+raised. With few predictions that says little: a shift too uncertain to alert on is in
+`question["notes"]`. The share sent to review never raises an alert, so compare the two numbers yourself.
+If nothing is printed, the two folders hold no common question: compare the wordings.
 
-Once you know some of the new answers, fill them in and count the mistakes:
+To count mistakes you need some of the new answers. **Pick the predictions to label at random** from all
+the new ones, not the ones that look wrong or went to review: the count covers labeled predictions only.
+Fill in their answers, then run:
 
 ```python
 import s1ops as s1
@@ -224,12 +227,14 @@ policies = s1.load_policies("s1-data/mine/policy.json")
 tuned, _ = s1.read_tuned_on("s1-data/mine/records.jsonl", policies)
 row = s1.check_policies(s1.read_records("s1-data/next/records.jsonl"), policies, tuned)["policies"][0]
 print(row["accepted"], "of", row["n"], "decided without review,", row["errors"], "of them wrong")
-print("true error rate at most", row["accepted_error_upper"])
+print("upper bound on the error rate:", row["accepted_error_upper"])
 ```
 
-- The last number is an upper bound at 95% confidence, `None` when no record was decided without review.
-  With few records it is far above the rate you see.
+- The last number is an upper bound at 95% confidence on how often such decisions are wrong, for randomly
+  picked predictions only ([what the bound assumes](REFERENCE.md#held-out-policy-check-s1-policy-check)).
+  With few of them it is far above the rate you see. It is `None` when none was decided without review.
 - `row["meets_budget"]` compares that bound with the policy's `error_budget`, which is 0.10 unless you
   set it, also for a band you chose yourself.
 - `s1-data/mine/records.jsonl` must be as it was when you made the policy. If you filled in answers there
-  since, make the policy again. An identifier in both folders is refused.
+  since, make the policy again. Use new
+  identifiers: one that already had an answer when you made the policy is refused.

@@ -61,8 +61,9 @@ class ScoreQuestion(BaseModel):
 
     `criteria` lists what each level means, and a level is its position from 0:
     `ScoreQuestion(instructions="How urgent?", criteria=["can wait", "today", "now"])` has the levels
-    0, 1 and 2. A record's `score` and `label` are that integer, its probability keys the integer
-    as a string (`"0"`).
+    0, 1 and 2. A record's `label` is that integer and its probability keys the integer as a string
+    (`"0"`). Its `score` is a number, usually the expected level (such as 1.6), which nothing
+    routes on: the gate picks the most probable level.
     """
 
     model_config = ConfigDict(extra="forbid")

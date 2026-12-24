@@ -92,7 +92,8 @@ print(s1.sync_records("s1-data/mine/records.jsonl", rows))
 
 운영 중인 프로그램에서 예측이 나올 때마다 한 건씩 쌓고 정답을 나중에 붙이는 방법은
 [Sync a batch and add labels later](PYTHON.md#sync-a-batch-and-add-labels-later)에 있습니다.
-건수가 많거나 계속 들어온다면 [실시간 모니터](MONITOR.md#한국어-빠른-시작)를 쓰세요.
+건수가 많거나 계속 들어온다면 [실시간 모니터](MONITOR.md#한국어-빠른-시작)를 쓰세요. 여러 선택지 중
+하나나 단계를 고르는 모델이라면 [Choice and score questions](PYTHON.md#choice-and-score-questions)를 보세요.
 
 ## Workbench로 열기
 
@@ -217,11 +218,14 @@ for question in report["questions"]:
     print(question["status"], "검토로 보낸 비율:", question["escalation_rate_ref"], "->", question["escalation_rate_cur"])
 ```
 
-`OK`는 새 예측이 기준을 정할 때의 예측과 비슷하다는 뜻입니다. `WARN`이나 `CRITICAL`은 달라졌다는 뜻이고,
-무엇이 달라졌는지는 `question["alerts"]`에 있습니다. 아무것도 출력되지 않으면 두 폴더에 같은 질문이 없는
-것이니 질문 문장을 비교하세요.
+`WARN`이나 `CRITICAL`은 무언가 달라졌다는 뜻이고, 무엇이 달라졌는지는 `question["alerts"]`에 있습니다.
+`OK`는 경고가 없었다는 뜻입니다. 예측이 적을 때는 큰 의미가 없습니다. 경고하기에는 불확실한 변화는
+`question["notes"]`에 적힙니다. 검토로 보낸 비율은 경고를 만들지 않으니 두 숫자를 직접 비교하세요.
+아무것도 출력되지 않으면 두 폴더에 같은 질문이 없는 것이니 질문 문장을 비교하세요.
 
-새 예측의 정답을 일부라도 알게 되면 채워 넣고 틀린 건수를 셉니다.
+틀린 건수를 세려면 새 예측 중 일부의 정답이 필요합니다. **정답을 확인할 건은 새 예측 전체에서 무작위로
+고르세요.** 틀려 보이는 건이나 검토로 보낸 건만 고르면 안 됩니다. 정답이 있는 예측만 세기 때문입니다.
+정답을 채운 뒤 실행합니다.
 
 ```python
 import s1ops as s1
@@ -230,15 +234,17 @@ policies = s1.load_policies("s1-data/mine/policy.json")
 tuned, _ = s1.read_tuned_on("s1-data/mine/records.jsonl", policies)
 row = s1.check_policies(s1.read_records("s1-data/next/records.jsonl"), policies, tuned)["policies"][0]
 print(row["n"], "건 중", row["accepted"], "건을 검토 없이 처리, 그중", row["errors"], "건이 틀림")
-print("실제 오류율의 상한:", row["accepted_error_upper"])
+print("오류율의 상한:", row["accepted_error_upper"])
 ```
 
-- 마지막 숫자는 95% 신뢰수준의 상한이고, 검토 없이 처리한 기록이 없으면 `None`입니다. 기록이 적으면 눈에
-  보이는 오류율보다 훨씬 높게 나옵니다.
+- 마지막 숫자는 검토 없이 처리한 결정이 틀리는 비율의 95% 신뢰수준 상한입니다. 무작위로 고른 예측일 때만
+  성립합니다([영어 문서: 이 상한의 전제](REFERENCE.md#held-out-policy-check-s1-policy-check)). 건수가 적으면
+  눈에 보이는 오류율보다 훨씬 높게 나옵니다. 검토 없이 처리한 건이 없으면 `None`입니다.
 - `row["meets_budget"]`은 이 상한을 정책의 `error_budget`과 비교합니다. 따로 정하지 않았다면 직접 고른
   밴드에도 0.10이 쓰입니다.
 - `s1-data/mine/records.jsonl`은 정책을 만들 때 그대로여야 합니다. 그 뒤에 정답을 채웠다면 정책을 다시
-  만드세요. 두 폴더에 같은 식별자가 있으면 거부합니다.
+  만드세요. 식별자는 새것을 쓰세요. 정책을 만들 때 이미 정답이 있던 식별자는
+  거부합니다.
 
 더 자세한 내용은 영어 문서 [Evaluate a policy](PYTHON.md#evaluate-a-policy)와
 [Handle an escalation](PYTHON.md#handle-an-escalation)에 있습니다.

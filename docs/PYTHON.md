@@ -289,7 +289,8 @@ urgency = s1.ScoreQuestion(
 # What your model returned: one probability per option, or per level.
 teams = {"billing": 0.82, "technical": 0.13, "other": 0.05}
 levels = {"0": 0.1, "1": 0.2, "2": 0.7}
-best_team, best_level = max(teams, key=teams.get), max(levels, key=levels.get)
+best_team = max(teams, key=teams.get)
+expected_level = round(sum(int(level) * p for level, p in levels.items()), 6)   # 1.6
 
 common = dict(dataset="tickets", item_id="t-01", model_requested="triage-v1", model_served="triage-v1")
 rows = [
@@ -299,14 +300,15 @@ rows = [
     ),
     s1.build_record(
         **common, question_id=s1.question_id(urgency), primitive="score", label=1,
-        answer={"score": int(best_level), "probabilities": levels, "confidence": levels[best_level]},
+        answer={"score": expected_level, "probabilities": levels, "confidence": max(levels.values())},
     ),
 ]
 print(s1.sync_records("s1-data/triage/records.jsonl", rows))  # -> inserted=2
 ```
 
 Give every option its probability in every record: a group has one set of options. The probabilities
-sum to 1, within 0.02. Another option, order or description is another question, with records, fits and
+sum to 1, within 0.02. A score answer's `score` is a number, here the expected level; its `label` is a
+whole level, and the gate picks the most probable one. Another option, order or description is another question, with records, fits and
 policies of its own. `tune_policy`, `check_policies` and the rest take these records as they take yes/no
 ones, and the gate answers with `evaluate_choice` and `evaluate_score`.
 
@@ -322,11 +324,18 @@ for question in report["questions"]:
     print(question["question_id"], question["status"], question["alerts"])
 ```
 
-`status` is `OK`, `WARN` or `CRITICAL`. Pass `policies=s1.load_policies(...)` to compare the escalation
-rate as well (`escalation_rate_ref`, `escalation_rate_cur`). Only questions both files hold are compared,
-so an empty `questions` means the wording changed, not that nothing did. Drift says that the answers
-changed, not that they got worse: for that, [check the policy](#check-a-policy-on-held-out-records) on
-later records whose answers you know.
+`status` is the worst alert raised: `WARN`, `CRITICAL`, or `OK` for none. A shift too uncertain to alert
+on, as in a small sample, is in `question["notes"]`, so `OK` on few records says little. Alerts also cover
+a changed `model_served` and a jump in failed calls.
+
+Pass `policies=s1.load_policies(...)` to report the escalation rates too (`escalation_rate_ref`,
+`escalation_rate_cur`). They never change the status, so read them yourself. A question no policy covers
+has `None`, and a policy tuned on calibrated probabilities needs records that carry them.
+
+Only questions with the same `question_id` in both files are compared. An empty `questions` means there
+is none, for example because the wording, an option or their order changed, not that nothing drifted.
+Drift says that the answers changed, not that they got worse: for that,
+[check the policy](#check-a-policy-on-held-out-records) on later records whose answers you know.
 
 ## Tune a policy
 

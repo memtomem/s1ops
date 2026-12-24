@@ -9,6 +9,7 @@ import io
 import json
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,102 @@ def test_a_relative_workspace_and_records_path_are_made_absolute(tmp_path, monke
     where, argv = _split(tune_command("ws", "ws/sub/r.jsonl", ("q-1", "m", "noul"), band=None, use_calib=False,
                                       error_budget=0.1, cost_s1=0.1, cost_sys2=0.2))
     assert where == str(tmp_path / "ws") and argv[2] == "sub/r.jsonl"
+
+
+def _symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symbolic links here")
+
+
+def _shell_folder(where: str) -> str:
+    """Where a shell's own `cd`, which drops `..` as text, ends up."""
+    return subprocess.run(["sh", "-c", f"cd {shlex.quote(where)} && pwd -P"], check=True, capture_output=True, text=True).stdout.rstrip("\n")
+
+
+@pytest.mark.parametrize("decoy", [True, False])
+def test_the_command_runs_in_the_folder_the_workbench_read(ws, tmp_path, monkeypatch, decoy) -> None:
+    """`a/link/..` is `b`, not `a`, when `a/link` points to `b/inner` (#348)."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    (b / "inner").mkdir(parents=True)
+    shutil.copy(ws["records"], b / "records.jsonl")
+    if decoy:
+        shutil.copy(ws["records"], a / "records.jsonl")
+    _symlink(a / "link", b / "inner")
+    d = _get(TestClient(create_app(a / "link" / "..")), tau_low=0.35, tau_high=0.65)
+    command = d["display"]["tune_command"]
+    where, argv = _split(command)
+    assert _shell_folder(where) == str(b.resolve()) and argv[2] == "records.jsonl"
+    _run(command, monkeypatch)
+    assert _output(where, argv).resolve().parent == b.resolve() and not list(a.glob("policy.*"))
+
+
+def test_a_path_is_kept_as_given_where_folding_it_is_right(tmp_path) -> None:
+    (tmp_path / "real" / "sub").mkdir(parents=True)
+    _symlink(tmp_path / "link", tmp_path / "real")
+    kw = dict(band=None, use_calib=False, error_budget=0.1, cost_s1=0.1, cost_sys2=0.2)
+    for given in (tmp_path / "link", tmp_path / "link" / "sub" / ".."):
+        where, argv = _split(tune_command(given, given / "r.jsonl", ("q-1", "m", "noul"), **kw))
+        assert where == str(tmp_path / "link") and _shell_folder(where) == str((tmp_path / "real").resolve())
+    # A records file named through such a path is the one that was read.
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "ws" / "link").symlink_to(tmp_path / "real" / "sub", target_is_directory=True)
+    argv = _split(tune_command(tmp_path / "ws", tmp_path / "ws" / "link" / ".." / "r.jsonl", ("q-1", "m", "noul"), **kw))[1]
+    assert argv[2] == str((tmp_path / "real").resolve() / "r.jsonl")
+
+
+# ---- a question id and model that groups of two primitives share (#349) ----
+
+
+@pytest.fixture
+def shared(tmp_path) -> Path:
+    root = tmp_path / "shared"
+    root.mkdir()
+    rows = []
+    for n in range(40):
+        base = {"schema": "s1-record/1", "dataset": "d", "question_id": "refund", "model_requested": "m", "model_served": "m"}
+        p = (n + 0.5) / 40
+        rows.append({**base, "item_id": f"n{n}", "primitive": "noul", "p": p, "label": n % 5 != 0 and p > 0.4})
+        rows.append({**base, "item_id": f"c{n}", "primitive": "choice", "choice": "A", "probabilities": {"A": 0.5 + n / 100, "B": 0.5 - n / 100},
+                     "confidence": 0.5 + n / 100, "label": "A" if n > 10 else "B"})
+    (root / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    return root
+
+
+def test_each_group_s_command_writes_its_own_policy(shared, monkeypatch) -> None:
+    client = TestClient(create_app(shared))
+    files = {}
+    for primitive in ("noul", "choice"):
+        d = _get(client, primitive=primitive, tau_low=0.35, tau_high=0.65)
+        argv = _run(d["display"]["tune_command"], monkeypatch)
+        assert f"--primitive={primitive}" in argv
+        files[primitive] = _output(str(shared), argv)
+        assert [p.primitive for p in load_policies(files[primitive])] == [primitive]
+    assert files["noul"] != files["choice"]
+    # After Refresh the simulator reads each group's own file.
+    for primitive, path in files.items():
+        current = _get(client, primitive=primitive)["current_policy"]
+        assert (current["file"], current["policy"]["primitive"]) == (path.name, primitive)
+
+
+def test_a_group_that_shares_nothing_names_no_primitive(ws) -> None:
+    argv = _split(_get(TestClient(create_app(Path(ws["records"]).parent)))["display"]["tune_command"])[1]
+    assert not any(a.startswith("--primitive") for a in argv)
+
+
+def test_the_command_line_selects_by_primitive(shared, tmp_path, capsys) -> None:
+    rec, out = str(shared / "records.jsonl"), tmp_path / "p.json"
+    band = ["policy", "tune", rec, "-o", str(out), "--question", "refund", "--model", "m", "--band", "0.2", "0.8"]
+    assert cli_main(band) == 1 and not out.exists()
+    assert capsys.readouterr().err == f"s1: --band applies to one group, and refund (m) names 2 in {rec}; add --primitive noul\n"
+    assert cli_main([*band, "--primitive", "choice"]) == 1
+    assert capsys.readouterr().err == "s1: --band applies to a noul group, and refund (m) is choice\n"
+    assert cli_main(["policy", "tune", rec, "-o", str(out), "--primitive", "score"]) == 1
+    assert capsys.readouterr().err.startswith(f"s1: no labeled groups matching --primitive score in {rec} ")
+    assert cli_main([*band, "--primitive", "noul"]) == 0
+    assert [(p.primitive, p.band_lo, p.band_hi) for p in load_policies(out)] == [("noul", 0.2, 0.8)]
 
 
 # ---- running it ----
@@ -301,3 +398,19 @@ def test_no_command_is_served_when_it_would_hold_a_control_character(ch) -> None
     assert app.tune_command(f"/w{ch}", f"/w{ch}/r.jsonl", ("q-1", "m", "noul"), **kw) is None
     assert app.tune_command("/w", "/w/r.jsonl", ("q-1", "모델 v1", "noul"), **kw) is not None
 
+
+def test_a_container_command_follows_the_folder_read_too(tmp_path, monkeypatch) -> None:
+    from s1ops.web import app
+
+    data, other = tmp_path / "data", tmp_path / "other"
+    (data / "b" / "inner").mkdir(parents=True)
+    (data / "a").mkdir()
+    (other / "inner").mkdir(parents=True)
+    _symlink(data / "a" / "link", data / "b" / "inner")
+    _symlink(data / "a" / "out", other / "inner")
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    monkeypatch.setattr(app, "CONTAINER_MOUNT", str(data.resolve()))
+    words = shlex.split(app.container_shell_command(data / "a" / "link" / ".."))
+    assert words[words.index("-w") + 1] == str((data / "b").resolve())
+    assert app.container_shell_command(data / "a" / "out" / "..") is None  # `other`, which is not mounted
+    assert app.container_tune_command("cd x && s1", data / "a" / "out" / "..") is None

@@ -25,7 +25,7 @@ from s1ops import __version__
 from s1ops.bridges.langfuse import export_langfuse_file
 from s1ops.bridges.openinference import export_openinference_jsonl
 from s1ops.contracts._validation import UNDECODABLE
-from s1ops.contracts.records import MODEL_NAME, Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
+from s1ops.contracts.records import MODEL_NAME, PRIMITIVES, Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, load_policies, save_policies
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import compare_records
@@ -245,11 +245,13 @@ def _check_inputs(args: argparse.Namespace) -> None:
 
 
 def _selected(args: argparse.Namespace, sel: Selection) -> list[Group]:
-    """The groups `--question` and `--model` leave."""
+    """The groups `--question`, `--model` and, where the command takes it, `--primitive` leave."""
+    primitive = getattr(args, "primitive", None)
     return [
         grp
         for grp in sel.groups
         if not (args.question and grp.question_id != args.question) and not (args.model and grp.model_served != args.model)
+        and not (primitive and grp.primitive != primitive)
     ]
 
 
@@ -297,6 +299,7 @@ def _no_groups(args: argparse.Namespace, sel: Selection, records_path: str) -> C
         for name, value in (
             ("question", getattr(args, "question", None)),
             ("model", getattr(args, "model", None)),
+            ("primitive", getattr(args, "primitive", None)),
             ("split", getattr(args, "split", None)),
         )
         if value
@@ -617,7 +620,7 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         if not selected:
             raise _no_groups(args, sel, args.records)
         if len(selected) > 1:
-            raise CliError(f"--band applies to one group, and {args.question} ({args.model}) names {len(selected)} in {args.records}")
+            raise CliError(f"--band applies to one group, and {args.question} ({args.model}) names {len(selected)} in {args.records}; add --primitive noul")
         if selected[0].primitive != "noul":
             raise CliError(f"--band applies to a noul group, and {args.question} ({args.model}) is {selected[0].primitive}")
     policies: list[PolicyEntry] = []
@@ -2191,6 +2194,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pt.add_argument("-o", "--output", required=True, help="policy.json to write")
     p_pt.add_argument("--question", default=None, help=_H_QUESTION)
     p_pt.add_argument("--model", default=None, help=_H_MODEL)
+    p_pt.add_argument("--primitive", choices=PRIMITIVES, default=None, help="only groups of this primitive, for a question id and model that groups of more than one share")
     _add_tune_options(p_pt)
     # Not a tune option: `s1 promote` tunes every group, and a band is one group's.
     p_pt.add_argument(

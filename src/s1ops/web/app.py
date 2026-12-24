@@ -156,8 +156,22 @@ def _in_container() -> bool:
     return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
 
 
+def _absolute(path: str | Path) -> str:
+    """`path` as an absolute path a shell opens as the server does. `os.path.abspath` and `cd` both
+    drop a `..` as text; after a symbolic link that is another folder, so there the links are followed."""
+    folded = os.path.abspath(path)
+    if ".." not in Path(path).parts:
+        return folded
+    try:
+        if os.path.samefile(folded, path):
+            return folded
+    except OSError:
+        pass
+    return os.path.realpath(path)
+
+
 def _under_mount(path: str | Path) -> bool:
-    return os.path.commonpath([os.path.abspath(path), CONTAINER_MOUNT]) == CONTAINER_MOUNT
+    return os.path.commonpath([_absolute(path), CONTAINER_MOUNT]) == CONTAINER_MOUNT
 
 
 def container_tune_command(command: str | None, workspace: str | Path, records: str | Path | None = None) -> str | None:
@@ -188,7 +202,7 @@ def container_shell_command(workspace: str | Path) -> str | None:
     """One line for the host's shell that opens a shell of this version's image in `workspace`, for a
     server that runs in a container with it at or under `/data`; `None` anywhere else, or when the
     path holds a control character (see `container_tune_command`). Run from the folder mounted there."""
-    where = os.path.abspath(workspace)
+    where = _absolute(workspace)
     if not _in_container() or not _under_mount(where) or not where.isprintable():
         return None
     return (
@@ -214,13 +228,14 @@ def setup_display(workspace: str | Path) -> dict[str, str | None]:
     }
 
 
-def tuned_policy_name(question_id: str, model_served: str) -> str:
+def tuned_policy_name(question_id: str, model_served: str, primitive: str | None = None) -> str:
     """The file `tune_command` writes a group's policy to, and the one the simulator looks for.
     Both names come from a record and may be any string. One that has to be changed to be a file's
     name, or shortened, gets a hash of the two as they are, so no two groups write one file
-    (`a/b` and `a:b`) and neither name can reach another folder."""
-    names = (question_id, model_served)
-    qid, model = (re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:100] for name in names)
+    (`a/b` and `a:b`) and neither name can reach another folder. `primitive` is given for a group
+    that shares both names with one of another primitive, and is hashed with them."""
+    names = (question_id, model_served) if primitive is None else (question_id, model_served, primitive)
+    qid, model = (re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:100] for name in names[:2])
     if (qid, model) == names and ".." not in qid + model:
         return f"policy.{qid}.{model}.json"
     digest = hashlib.sha256(json.dumps(names).encode("ascii")).hexdigest()[:12]
@@ -237,23 +252,28 @@ def tune_command(
     error_budget: float | None,
     cost_s1: float,
     cost_sys2: float,
+    name_primitive: bool = False,
 ) -> str | None:
     """The `s1 policy tune` command, for a POSIX shell, that writes the policy the simulator shows for
     `group`: its band (noul) or its error-budget threshold (choice, score), on the same distribution
     and costs; an `error_budget` of `None` names none. It runs in the workspace, names the records file relative to it when the file is
     inside, and writes `policy.<question_id>.<model>.json` there, never the workbench's `policy.json`.
+    `name_primitive` is for a group whose question id and model another primitive's group has too:
+    the command then selects by `--primitive` as well, and the file is the group's own.
     Every value is quoted, so a name the shell would read as syntax stays one argument, and none
     can be taken for an option. `None` when the command would hold a character that is not printable
     (a model name, a question id or a path may hold a newline or an escape): quoting keeps one from
     the shell that parses the line, not from the terminal the line is pasted into."""
-    qid, model, _ = group
-    ws = os.path.abspath(workspace)
-    rec = os.path.abspath(records)
+    qid, model, primitive = group
+    ws = _absolute(workspace)
+    rec = _absolute(records)
     inside = os.path.commonpath([ws, rec]) == ws
-    out = tuned_policy_name(qid, model)
+    out = tuned_policy_name(qid, model, primitive if name_primitive else None)
     rel = os.path.relpath(rec, ws) if inside else rec
     # A name the parser would read as an option is not one: `./` before a file, `=` after a flag.
     argv = ["s1", "policy", "tune", "./" + rel if rel.startswith("-") else rel, f"--question={qid}", f"--model={model}"]
+    if name_primitive:
+        argv.append(f"--primitive={primitive}")
     if band is not None:
         argv += ["--band", repr(band[0]), repr(band[1])]
     if use_calib:
@@ -716,6 +736,8 @@ def create_app(
             raise HTTPException(status_code=404, detail="No matching labeled group found")
         # With no filter, open on a noul group, the only kind the band simulation applies to.
         chosen_grp = matching[0] if filtered else next((g for g in matching if g.primitive == "noul"), matching[0])
+        # The command below selects by question id and model, which another primitive's group may share.
+        name_primitive = any(g.key[:2] == chosen_grp.key[:2] and g.key != chosen_grp.key for g in sel.groups)
         if use_calib is None:
             tuned = tuned_rows(records)[chosen_grp.key]
             use_calib = any(has_calib(r.raw, chosen_grp.primitive) for r in tuned)
@@ -737,7 +759,7 @@ def create_app(
         # Whether running that command and asking again would show its policy.
         read_next = entry is None and policy_path is None
         if read_next:
-            own_file = base / tuned_policy_name(chosen_grp.question_id, chosen_grp.model_served)
+            own_file = base / tuned_policy_name(*chosen_grp.key[:2], chosen_grp.primitive if name_primitive else None)
             if _present(own_file):
                 own = _load_or_400(own_file, load_policies, own_file)
                 entry = _entry(own, chosen_grp.key)
@@ -796,6 +818,7 @@ def create_app(
                     error_budget=policy_budget,
                     cost_s1=cost_s1,
                     cost_sys2=cost_sys2,
+                    name_primitive=name_primitive,
                 ),
                 # The budget the policy that command writes records, null for none.
                 "policy_budget": policy_budget,

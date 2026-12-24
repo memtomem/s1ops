@@ -89,26 +89,35 @@ def score_record(score):
     return record("a", primitive="score", answer=answer, latency_ms=None)
 
 
-def test_csv_score_may_be_an_expected_level(tmp_path):
+@pytest.mark.parametrize("text,stored", [("1.6", 1.6), ("2", 2), (str(2**53 + 1), 2**53 + 1)])
+def test_csv_score_is_stored_as_written(tmp_path, text, stored):
     store = s1.DecisionStore(tmp_path)
-    assert store.import_stream(score_csv("1.6", "2"), "csv").inserted == 1
+    assert store.import_stream(score_csv(text, "2"), "csv").inserted == 1
     out = io.StringIO()
     store.export_records(out)
     row = json.loads(out.getvalue())
-    assert (row["score"], row["label"]) == (1.6, 2)
+    assert (row["score"], type(row["score"]), row["label"]) == (stored, type(stored), 2)
 
 
-@pytest.mark.parametrize("stored,text", [(2, "2"), (2, "2.0"), (2.0, "2"), (1.6, "1.6")])
+@pytest.mark.parametrize("stored,text", [(2, "2"), (2, "2.0"), (2.0, "2"), (1.6, "1.6"),
+                                         (2**53 + 1, str(2**53 + 1))])
 def test_csv_score_matches_the_same_decision_stored_before(tmp_path, stored, text):
     store = s1.DecisionStore(tmp_path)
     store.sync([score_record(stored)])
     assert store.import_stream(score_csv(text), "csv").unchanged == 1
 
 
-@pytest.mark.parametrize("score,label", [("nan", ""), ("inf", ""), ("1e400", ""), ("high", ""), ("1.6", "1.6")])
+def test_csv_score_tells_adjacent_large_integers_apart(tmp_path):
+    store = s1.DecisionStore(tmp_path)
+    store.sync([score_record(2**53)])
+    with pytest.raises(ValueError, match="conflicting decision"):
+        store.import_stream(score_csv(str(2**53 + 1)), "csv")
+
+
+@pytest.mark.parametrize("score,label", [("nan", ""), ("inf", ""), ("1e400", ""), ("high", ""), ("2", "1.6")])
 def test_csv_score_refuses_what_is_not_a_finite_number_or_a_whole_label(tmp_path, score, label):
     store = s1.DecisionStore(tmp_path)
-    with pytest.raises(s1.RecordError, match="line 2"):
+    with pytest.raises(s1.RecordError, match="^line 2: Check UTF-8, column names, field count and data types$"):
         store.import_stream(score_csv(score, label), "csv")
     assert store.report()["revision"] == 0
 

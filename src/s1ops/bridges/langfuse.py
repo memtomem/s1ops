@@ -209,11 +209,13 @@ def build_langfuse_events(
             policy_map[(pol.question_id, pol.model_served, pol.primitive)] = pol
             run = runs.get(pol.model_served)
             if run is not None and pol.trainrun_id not in (None, run.trainrun_id):
-                # One name, two sets of weights: the policy's thresholds belong to the other one.
+                # One name, two runs. A row holds only the name, so which of them answered is not known here,
+                # and following the policy could put the wrong run on every observation.
                 source = run.path if run.path is not None else "the training-run record"
                 raise TrainRunError(
                     f"{source}: is run {run.trainrun_id} of {pol.model_served!r}, and the policy for question "
-                    f"{pol.question_id} was tuned on run {pol.trainrun_id} of that name; pass the record the policy names"
+                    f"{pol.question_id} was tuned on run {pol.trainrun_id} of that name; "
+                    "pass the record of the run that answered these records, and a policy tuned on that run's answers"
                 )
 
     dataset_run_items: list[dict[str, Any]] = []

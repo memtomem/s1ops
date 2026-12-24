@@ -182,7 +182,8 @@ def test_a_malformed_run_id_in_a_policy_file_names_its_field(tmp_path: Path, run
 
 
 def test_the_export_refuses_a_record_of_another_run_than_the_policy_names(tmp_path: Path, run: Path, capsys) -> None:
-    """Two sets of weights under one name: the policy was tuned on one, and the record is the other's."""
+    """Two runs under one name: the policy was tuned on one, and the record is the other's. The advice must
+    not lead to a record of the run that did not answer."""
     retrained = _recorded(tmp_path, R1, weights=b"\x02other", name="retrained")
     records = _write(tmp_path / "e.jsonl", _spread("h", 12, None, R1))
     policy, out = tmp_path / "p.json", tmp_path / "lf.json"
@@ -191,8 +192,16 @@ def test_the_export_refuses_a_record_of_another_run_than_the_policy_names(tmp_pa
     export = ["export", "langfuse", records, "--policy", str(policy), "-o", str(out)]
     assert cli_main([*export, "--training-run", str(retrained)]) == 1
     err = capsys.readouterr().err
-    assert err.startswith(f"s1: {retrained}: is run {_id(retrained)} of '{R1}', and the policy for question {QID} was tuned on run {_id(run)}")
+    assert err == (
+        f"s1: {retrained}: is run {_id(retrained)} of '{R1}', and the policy for question {QID} was tuned on run {_id(run)} of that name; "
+        "pass the record of the run that answered these records, and a policy tuned on that run's answers\n"
+    )
     assert not out.exists()
+    # As advised, where the retrained model answered.
+    again = tmp_path / "again.json"
+    assert cli_main(["policy", "tune", records, "-o", str(again), "--training-run", str(retrained)]) == 0
+    assert cli_main(["export", "langfuse", records, "--policy", str(again), "-o", str(out), "--training-run", str(retrained)]) == 0
+    assert {o["metadata"]["trainrun_id"] for o in json.loads(out.read_text())["observations"]} == {_id(retrained)}
     assert cli_main([*export, "--training-run", str(run)]) == 0
     assert cli_main(export) == 0  # no record given: nothing to compare the policy's run with
 

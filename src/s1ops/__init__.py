@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         build_record,
         parse_record,
         read_records,
+        read_records_hashed,
         select,
         state_sha256,
     )
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
     from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
     from s1ops.improve.livecheck import AcceptedSample, SampleKeyError, estimate_accepted, sample_accepted
     from s1ops.improve.policy import CertifiedThreshold, NearestThreshold, certify_threshold, select_threshold
+    from s1ops.improve.tune import NoCutoffError, tune_policy
     from s1ops.improve.trainrun import (
         TrainingDataError,
         TrainRun,
@@ -116,6 +118,7 @@ _LAZY = {
     "build_record": "s1ops.contracts.records",
     "parse_record": "s1ops.contracts.records",
     "read_records": "s1ops.contracts.records",
+    "read_records_hashed": "s1ops.contracts.records",
     "select": "s1ops.contracts.records",
     "state_sha256": "s1ops.contracts.records",
     "PolicyEntry": "s1ops.contracts.schemas",
@@ -138,6 +141,8 @@ _LAZY = {
     "NearestThreshold": "s1ops.improve.policy",
     "certify_threshold": "s1ops.improve.policy",
     "select_threshold": "s1ops.improve.policy",
+    "NoCutoffError": "s1ops.improve.tune",
+    "tune_policy": "s1ops.improve.tune",
     "HeldOutItemError": "s1ops.improve.holdout",
     "check_policies": "s1ops.improve.holdout",
     "read_tuned_on": "s1ops.improve.holdout",
@@ -203,6 +208,7 @@ __all__ = [
     "build_record",
     "parse_record",
     "read_records",
+    "read_records_hashed",
     "select",
     "state_sha256",
     "PolicyEntry",
@@ -225,6 +231,8 @@ __all__ = [
     "NearestThreshold",
     "certify_threshold",
     "select_threshold",
+    "NoCutoffError",
+    "tune_policy",
     "HeldOutItemError",
     "check_policies",
     "read_tuned_on",

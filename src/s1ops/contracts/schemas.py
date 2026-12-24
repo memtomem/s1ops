@@ -18,6 +18,16 @@ RECEIPT_SCHEMA = "s1-receipt/1"
 
 @dataclass(frozen=True)
 class PolicyEntry:
+    """One group's routing policy: a row of `policy.json`, which `DecisionGate` routes with.
+
+    Make one with `s1ops.tune_policy`, from the labeled records of the group, rather than by hand:
+    it chooses the threshold or band and fills in every field. `question_id`, `model_served` and
+    `primitive` name the group; `mode`, `threshold`, `band_lo` / `band_hi`, `calibrated` and
+    `fit_sha256` decide the routing and make up `policy_sha256`; `split` (always `'eval'`), `n`,
+    `error_budget`, `source_sha256`, `created_at`, `metrics_on_split` and `trainrun_id` say where
+    it came from.
+    """
+
     question_id: str
     model_served: str
     primitive: str

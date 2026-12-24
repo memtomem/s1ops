@@ -169,7 +169,7 @@ def test_the_data_guides_run_as_written(tmp_path, monkeypatch, guide, answers):
     (tmp_path / "predictions.csv").write_text(_blocks(guide, "csv")[0].replace("0.64,,", "0.64,yes,"), encoding="utf-8")
     assert "labels_filled=1" in _run(importer, tmp_path)
 
-    log, gate = _blocks(guide, "python")
+    log, tune, gate = _blocks(guide, "python")
     (tmp_path / "calls.jsonl").write_text('{"request_id": "r-17", "answer": "no", "confidence": 0.92}\n', encoding="utf-8")
     assert "inserted=1" in _run(["-c", log], tmp_path)
     rows = [json.loads(line) for line in (tmp_path / "s1-data/mine/records.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -192,16 +192,33 @@ def test_the_data_guides_run_as_written(tmp_path, monkeypatch, guide, answers):
     words = shlex.split(shown)
     monkeypatch.chdir(words[1])
     assert words[:1] + words[2:4] == ["cd", "&&", "s1"] and main(words[4:]) == 0
+    by_command = Path(words[1]) / words[words.index("-o") + 1]
+    assert _run(["-c", gate.replace("policy.json", by_command.name)], tmp_path).strip() == answers
+
+    # With pip alone: the guide's own lines write the policy the command wrote, and the gate reads it.
+    from s1ops.contracts.schemas import load_policies
+
+    said = _run(["-c", tune], tmp_path).split()
+    (made,), (commanded,) = load_policies(tmp_path / "s1-data/mine/policy.json"), load_policies(by_command)
+    assert made.policy_sha256 == commanded.policy_sha256 and (made.band_lo, made.band_hi) == (0.2, 0.8)
+    assert made.metrics_on_split == commanded.metrics_on_split and made.source_sha256 == commanded.source_sha256
+    assert [int(word) for word in said if word.isdigit()] in ([made.metrics_on_split["accepted"], made.n, made.metrics_on_split["errors"]], [made.n, made.metrics_on_split["accepted"], made.metrics_on_split["errors"]])
     assert _run(["-c", gate], tmp_path).strip() == answers
 
 
 def test_the_python_guide_calibrates_with_pip_alone(tmp_path):
-    write, fit = [b for b in _blocks("PYTHON.md", "python") if "my_records.jsonl" in b]
+    write, fit, tune = [b for b in _blocks("PYTHON.md", "python") if "my_records.jsonl" in b]
     _run(["-c", write], tmp_path)
     shown = _run(["-c", fit], tmp_path).splitlines()
     assert shown == ["0.188 -> 0.06", "0.143"]
     assert "# -> " + shown[0] in fit and f"could produce: {shown[1]}" in fit
     assert (tmp_path / "fits.json").is_file()
+
+    # ... and tunes a policy and routes with it.
+    shown = _run(["-c", tune], tmp_path).splitlines()
+    assert shown == ["0.562 89 of 100 4", "0.97 ALLOW", "0.55 ESCALATE", "0.02 BLOCK"]
+    assert "# -> " + shown[0] in tune and "# -> 0.97 ALLOW, then 0.55 ESCALATE, then 0.02 BLOCK" in tune
+    assert (tmp_path / "policy.json").is_file()
 
 
 def test_the_reference_lists_every_exported_exception():

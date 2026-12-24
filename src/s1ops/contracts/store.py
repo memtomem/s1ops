@@ -85,11 +85,9 @@ def _csv_row(header: list[str], values: list[str]) -> dict:
     primitive = data.setdefault("primitive", "noul")
     served = data.setdefault("model_served", None)
     data.setdefault("model_requested", served)
-    for key in ("p", "confidence", "latency_ms"):
+    for key in ("p", "score", "confidence", "latency_ms"):
         if key in data:
             data[key] = float(data[key])
-    if "score" in data:
-        data["score"] = int(data["score"])
     if "probabilities" in data:
         data["probabilities"] = json.loads(data["probabilities"], object_pairs_hook=_unique_fields)
     if "label" in data:

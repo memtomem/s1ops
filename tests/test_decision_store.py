@@ -75,6 +75,44 @@ def test_distribution_formats(tmp_path):
     assert [g["accuracy"] for g in store.report()["groups"]] == [1, 0]
 
 
+def score_csv(score, label=""):
+    data = io.StringIO()
+    writer = csv.writer(data)
+    writer.writerow(["item_id", "model_served", "question_id", "primitive", "probabilities",
+                     "confidence", "score", "label"])
+    writer.writerow(["a", "m", "q", "score", '{"0":0.1,"1":0.2,"2":0.7}', .7, score, label])
+    return io.BytesIO(data.getvalue().encode())
+
+
+def score_record(score):
+    answer = {"score": score, "probabilities": {"0": .1, "1": .2, "2": .7}, "confidence": .7}
+    return record("a", primitive="score", answer=answer, latency_ms=None)
+
+
+def test_csv_score_may_be_an_expected_level(tmp_path):
+    store = s1.DecisionStore(tmp_path)
+    assert store.import_stream(score_csv("1.6", "2"), "csv").inserted == 1
+    out = io.StringIO()
+    store.export_records(out)
+    row = json.loads(out.getvalue())
+    assert (row["score"], row["label"]) == (1.6, 2)
+
+
+@pytest.mark.parametrize("stored,text", [(2, "2"), (2, "2.0"), (2.0, "2"), (1.6, "1.6")])
+def test_csv_score_matches_the_same_decision_stored_before(tmp_path, stored, text):
+    store = s1.DecisionStore(tmp_path)
+    store.sync([score_record(stored)])
+    assert store.import_stream(score_csv(text), "csv").unchanged == 1
+
+
+@pytest.mark.parametrize("score,label", [("nan", ""), ("inf", ""), ("1e400", ""), ("high", ""), ("1.6", "1.6")])
+def test_csv_score_refuses_what_is_not_a_finite_number_or_a_whole_label(tmp_path, score, label):
+    store = s1.DecisionStore(tmp_path)
+    with pytest.raises(s1.RecordError, match="line 2"):
+        store.import_stream(score_csv(score, label), "csv")
+    assert store.report()["revision"] == 0
+
+
 @pytest.mark.parametrize("fmt,content", [
     ("csv", b"item_id,model_served,question_id,p\na,m,q,.8\nb,m,q,hidden\n"),
     ("csv", b"item_id,model_served,question_id,p,p\nb,m,q,.3,.1\n"),

@@ -134,7 +134,8 @@ Once you have chosen a band in the Workbench, your program can follow it. This s
 with known answers. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then
 write the policy either way below. After 0.25.0 both write the same policy while the simulator's error
 budget is at its 0.10; if you moved it, pass `error_budget=` too. The command the 0.25.0 image shows
-always names the budget, so pass `error_budget=0.10` to write the policy it writes.
+always names the budget, so to write the policy it writes, pass the budget the simulator shows
+(`error_budget=0.10` if you did not move it).
 
 **With Python** (after 0.25.0), in the folder of the import. Put your two bounds in `band`:
 

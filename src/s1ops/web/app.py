@@ -171,7 +171,11 @@ def _absolute(path: str | Path) -> str:
 
 
 def _under_mount(path: str | Path) -> bool:
-    return os.path.commonpath([_absolute(path), CONTAINER_MOUNT]) == CONTAINER_MOUNT
+    """Whether `path` is under `/data` as it is written, which is how the new container opens it, and
+    with its links followed, since one that leaves the mount leads nowhere there."""
+    written = os.path.commonpath([_absolute(path), CONTAINER_MOUNT]) == CONTAINER_MOUNT
+    real = os.path.realpath(CONTAINER_MOUNT)
+    return written and os.path.commonpath([os.path.realpath(path), real]) == real
 
 
 def container_tune_command(command: str | None, workspace: str | Path, records: str | Path | None = None) -> str | None:
@@ -232,14 +236,16 @@ def tuned_policy_name(question_id: str, model_served: str, primitive: str | None
     """The file `tune_command` writes a group's policy to, and the one the simulator looks for.
     Both names come from a record and may be any string. One that has to be changed to be a file's
     name, or shortened, gets a hash of the two as they are, so no two groups write one file
-    (`a/b` and `a:b`) and neither name can reach another folder. `primitive` is given for a group
+    (`a/b` and `a:b`) and neither name can reach another folder. So does a question id with a dot,
+    which would not say where it ends (`a.b` with `c`, `a` with `b.c`). The hash follows a `+`,
+    which no name without one holds. `primitive` is given for a group
     that shares both names with one of another primitive, and is hashed with them."""
     names = (question_id, model_served) if primitive is None else (question_id, model_served, primitive)
     qid, model = (re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:100] for name in names[:2])
-    if (qid, model) == names and ".." not in qid + model:
+    if (qid, model) == names and "." not in qid and ".." not in model:
         return f"policy.{qid}.{model}.json"
     digest = hashlib.sha256(json.dumps(names).encode("ascii")).hexdigest()[:12]
-    return f"policy.{qid}.{model}.{digest}.json"
+    return f"policy.{qid}.{model}+{digest}.json"
 
 
 def tune_command(

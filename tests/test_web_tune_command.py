@@ -173,11 +173,19 @@ def test_a_path_is_kept_as_given_where_folding_it_is_right(tmp_path) -> None:
     for given in (tmp_path / "link", tmp_path / "link" / "sub" / ".."):
         where, argv = _split(tune_command(given, given / "r.jsonl", ("q-1", "m", "noul"), **kw))
         assert where == str(tmp_path / "link") and _shell_folder(where) == str((tmp_path / "real").resolve())
-    # A records file named through such a path is the one that was read.
+
+
+def test_a_records_file_named_through_a_link_s_parent_is_the_one_read(tmp_path) -> None:
+    (tmp_path / "real" / "sub").mkdir(parents=True)
     (tmp_path / "ws").mkdir()
-    (tmp_path / "ws" / "link").symlink_to(tmp_path / "real" / "sub", target_is_directory=True)
-    argv = _split(tune_command(tmp_path / "ws", tmp_path / "ws" / "link" / ".." / "r.jsonl", ("q-1", "m", "noul"), **kw))[1]
-    assert argv[2] == str((tmp_path / "real").resolve() / "r.jsonl")
+    _symlink(tmp_path / "ws" / "link", tmp_path / "real" / "sub")
+    (tmp_path / "real" / "r.jsonl").write_text("read", encoding="utf-8")
+    (tmp_path / "ws" / "r.jsonl").write_text("another", encoding="utf-8")
+    given = tmp_path / "ws" / "link" / ".." / "r.jsonl"
+    assert given.read_text(encoding="utf-8") == "read"
+    where, argv = _split(tune_command(tmp_path / "ws", given, ("q-1", "m", "noul"), band=None, use_calib=False,
+                                      error_budget=0.1, cost_s1=0.1, cost_sys2=0.2))
+    assert (Path(where) / argv[2]).read_text(encoding="utf-8") == "read"
 
 
 # ---- a question id and model that groups of two primitives share (#349) ----
@@ -214,6 +222,18 @@ def test_each_group_s_command_writes_its_own_policy(shared, monkeypatch) -> None
         assert (current["file"], current["policy"]["primitive"]) == (path.name, primitive)
 
 
+def test_no_two_groups_write_one_file() -> None:
+    from s1ops.web.app import tuned_policy_name
+
+    assert tuned_policy_name("q-30076be2728be682", "jev-1.13.0") == "policy.q-30076be2728be682.jev-1.13.0.json"
+    hashed = tuned_policy_name("refund", "m", "noul")
+    # A model named as the hashed file ends, by either separator.
+    tail = hashed.removeprefix("policy.refund.").removesuffix(".json")
+    keys = [("refund", "m"), ("refund", "m", "noul"), ("refund", "m", "choice"), ("refund", tail), ("refund", tail.replace("+", ".")),
+            ("a.b", "c"), ("a", "b.c"), ("a/b", "c"), ("a:b", "c"), ("a_b", "c")]
+    assert len({tuned_policy_name(*key) for key in keys}) == len(keys)
+
+
 def test_a_group_that_shares_nothing_names_no_primitive(ws) -> None:
     argv = _split(_get(TestClient(create_app(Path(ws["records"]).parent)))["display"]["tune_command"])[1]
     assert not any(a.startswith("--primitive") for a in argv)
@@ -223,7 +243,13 @@ def test_the_command_line_selects_by_primitive(shared, tmp_path, capsys) -> None
     rec, out = str(shared / "records.jsonl"), tmp_path / "p.json"
     band = ["policy", "tune", rec, "-o", str(out), "--question", "refund", "--model", "m", "--band", "0.2", "0.8"]
     assert cli_main(band) == 1 and not out.exists()
-    assert capsys.readouterr().err == f"s1: --band applies to one group, and refund (m) names 2 in {rec}; add --primitive noul\n"
+    assert capsys.readouterr().err == f"s1: --band applies to one noul group, and refund (m) names 2 groups in {rec}; add --primitive noul\n"
+    others = tmp_path / "others.jsonl"  # a choice and a score group, so there is no noul one to name
+    rows = [json.loads(line) for line in Path(rec).read_text(encoding="utf-8").splitlines()]
+    others.write_text("".join(json.dumps(r if r["primitive"] == "choice" else {**{k: v for k, v in r.items() if k != "p"}, "primitive": "score", "score": 1,
+                                         "probabilities": {"0": 0.3, "1": 0.7}, "confidence": 0.7, "label": 1}) + "\n" for r in rows), encoding="utf-8")
+    assert cli_main(["policy", "tune", str(others), *band[3:]]) == 1
+    assert capsys.readouterr().err == f"s1: --band applies to one noul group, and refund (m) names 2 groups in {others}, none of them noul\n"
     assert cli_main([*band, "--primitive", "choice"]) == 1
     assert capsys.readouterr().err == "s1: --band applies to a noul group, and refund (m) is choice\n"
     assert cli_main(["policy", "tune", rec, "-o", str(out), "--primitive", "score"]) == 1
@@ -414,3 +440,23 @@ def test_a_container_command_follows_the_folder_read_too(tmp_path, monkeypatch) 
     assert words[words.index("-w") + 1] == str((data / "b").resolve())
     assert app.container_shell_command(data / "a" / "out" / "..") is None  # `other`, which is not mounted
     assert app.container_tune_command("cd x && s1", data / "a" / "out" / "..") is None
+
+
+def test_a_link_out_of_the_mount_gets_no_container_command(tmp_path, monkeypatch) -> None:
+    from s1ops.web import app
+
+    data, inputs = tmp_path / "data", tmp_path / "inputs"
+    (data / "work").mkdir(parents=True)
+    (inputs / "work").mkdir(parents=True)
+    (inputs / "records.jsonl").write_text("", encoding="utf-8")
+    _symlink(data / "linked", inputs / "work")
+    _symlink(data / "inside", data / "work")
+    (data / "work" / "records.jsonl").symlink_to(inputs / "records.jsonl")
+    monkeypatch.setattr(app, "_in_container", lambda: True)
+    monkeypatch.setattr(app, "CONTAINER_MOUNT", str(data))
+    assert app.container_shell_command(data / "linked") is None
+    assert app.container_tune_command("cd x && s1", data / "linked") is None
+    assert app.container_tune_command("cd x && s1", data / "work", data / "work" / "records.jsonl") is None
+    # A link that stays in the mount opens in the new container too.
+    assert app.container_shell_command(data / "inside") is not None
+    assert app.container_tune_command("cd x && s1", data / "inside", data / "inside" / "other.jsonl") is not None

@@ -620,7 +620,8 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         if not selected:
             raise _no_groups(args, sel, args.records)
         if len(selected) > 1:
-            raise CliError(f"--band applies to one group, and {args.question} ({args.model}) names {len(selected)} in {args.records}; add --primitive noul")
+            hint = "; add --primitive noul" if any(grp.primitive == "noul" for grp in selected) else ", none of them noul"
+            raise CliError(f"--band applies to one noul group, and {args.question} ({args.model}) names {len(selected)} groups in {args.records}{hint}")
         if selected[0].primitive != "noul":
             raise CliError(f"--band applies to a noul group, and {args.question} ({args.model}) is {selected[0].primitive}")
     policies: list[PolicyEntry] = []

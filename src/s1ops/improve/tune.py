@@ -1,8 +1,8 @@
 """Compile one group's routing policy: what `s1 policy tune` writes for it, as a function.
 
 `tune_policy` takes the `Group` to tune on and returns the `PolicyEntry`; `save_policies` writes
-entries as `policy.json`, and `DecisionGate` routes with them. `s1 policy tune` calls it for every
-group it selects, so the command and the function cannot differ.
+entries as `policy.json`, and `DecisionGate` routes with them. `s1 policy tune` runs the same
+code (`compile_policy`) for every group it selects, so the command and the function cannot differ.
 
 Not imported by the gate: a process that only routes loads none of this.
 """
@@ -10,6 +10,8 @@ Not imported by the gate: a process that only routes loads none of this.
 from __future__ import annotations
 
 import math
+import re
+from collections.abc import Callable
 from dataclasses import replace
 
 from s1ops.contracts.records import Group
@@ -35,6 +37,8 @@ COST_S1 = 0.00004
 COST_SYS2 = 0.004
 MAX_ESCALATION = 0.35
 """The F1 band's largest escalated share when `max_escalation` is not given."""
+
+_TRAINRUN_ID = re.compile(r"tr-[0-9a-f]{16}")
 
 
 class NoCutoffError(ValueError):
@@ -69,11 +73,21 @@ def _check_options(
     band: tuple[float, float] | None,
     certify: float | None,
     calibrated: bool,
-    fit_sha256: str | None,
+    source_sha256: str,
+    trainrun_id: str | None,
 ) -> None:
     def number(value: object) -> bool:
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
+    # `"false"` is true: a flag is a bool, or the policy says what was not asked for.
+    for name, value in (("use_cp_upper", use_cp_upper), ("calibrated", calibrated)):
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} must be True or False, got {value!r}")
+    if not isinstance(source_sha256, str):
+        raise ValueError(f"source_sha256 must be a string, got {type(source_sha256).__name__}")
+    # The reader's rule for the field: `load_policies` refuses a file with any other.
+    if trainrun_id is not None and not (isinstance(trainrun_id, str) and _TRAINRUN_ID.fullmatch(trainrun_id)):
+        raise ValueError(f"trainrun_id must be the id of a training-run record (tr- and 16 hexadecimal digits), got {trainrun_id!r}")
     for name, value in (("cost_s1", cost_s1), ("cost_sys2", cost_sys2)):
         if not (number(value) and value >= 0.0):
             raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
@@ -87,8 +101,6 @@ def _check_options(
         raise ValueError(f"error_budget must be a number in [0, 1], got {error_budget!r}")
     if max_false_pass is not None and not (number(max_false_pass) and 0.0 <= max_false_pass < 1.0):
         raise ValueError(f"max_false_pass must be a number in [0, 1), got {max_false_pass!r}")
-    if not calibrated and fit_sha256 is not None:
-        raise ValueError("fit_sha256 names the fit of a calibrated distribution; pass calibrated=True with it")
     by_threshold = noul_routing == "threshold"
     noul = group.primitive == "noul"
     if certify is not None:
@@ -101,11 +113,6 @@ def _check_options(
                 raise ValueError(f"certify chooses the error_budget threshold itself and does not cover {name}; pass one of them")
         if noul and not by_threshold:
             raise ValueError("certify covers a threshold, and a noul group is routed by the F1 band; pass noul_routing='threshold'")
-        if calibrated and fit_sha256 is None:
-            raise ValueError(
-                "certify needs the fit a calibrated group was calibrated through (fit_sha256): "
-                "the gate would run a policy that names none with any fit"
-            )
     if band is not None:
         try:
             lo, hi = band
@@ -183,9 +190,65 @@ def tune_policy(
       group in that file as tuned on: pass it only when `group` holds all of them.
     - `trainrun_id` names the `s1-trainrun/1` record of the run that produced the model.
 
-    Neither `source_sha256` nor `trainrun_id` changes what the policy routes. An option that does not
-    apply, or two that exclude each other, is a `ValueError` naming the argument.
+    Neither `source_sha256` nor `trainrun_id` changes what the policy routes.
+
+    A `ValueError` names the argument: a number out of its range, two of `band`, `max_false_pass`,
+    `noul_routing='threshold'` and `max_escalation` that replace each other, `certify` with
+    `use_cp_upper`, `max_false_pass`, `band` or a noul group's F1 band, and `band` or
+    `max_false_pass` for a choice or score group. Such a group takes `noul_routing` and
+    `max_escalation` and ignores them, as the command does for a file of several primitives.
+    A number is written as a float, as the command writes it, so `band=(0, 1)` and `--band 0 1`
+    make one `policy_sha256`.
     """
+    if fit_sha256 is not None and not isinstance(fit_sha256, str):
+        raise ValueError(f"fit_sha256 must be a string, got {type(fit_sha256).__name__}")
+    if calibrated is False and fit_sha256 is not None:
+        raise ValueError("fit_sha256 names the fit of a calibrated distribution; pass calibrated=True with it")
+    if certify is not None and calibrated is True and fit_sha256 is None:
+        raise ValueError(
+            "certify needs the fit a calibrated group was calibrated through (fit_sha256): "
+            "the gate would run a policy that names none with any fit"
+        )
+    return compile_policy(
+        group,
+        error_budget=error_budget,
+        use_cp_upper=use_cp_upper,
+        cp_alpha=cp_alpha,
+        cost_s1=cost_s1,
+        cost_sys2=cost_sys2,
+        max_escalation=max_escalation,
+        max_false_pass=max_false_pass,
+        noul_routing=noul_routing,
+        band=band,
+        certify=certify,
+        calibrated=calibrated,
+        fit_of=lambda: fit_sha256,
+        source_sha256=source_sha256,
+        trainrun_id=trainrun_id,
+    )
+
+
+def compile_policy(
+    group: Group,
+    *,
+    error_budget: float,
+    use_cp_upper: bool,
+    cp_alpha: float,
+    cost_s1: float,
+    cost_sys2: float,
+    max_escalation: float | None,
+    max_false_pass: float | None,
+    noul_routing: str,
+    band: tuple[float, float] | None,
+    certify: float | None,
+    calibrated: bool,
+    fit_of: Callable[[], str | None],
+    source_sha256: str,
+    trainrun_id: str | None,
+) -> PolicyEntry:
+    """`tune_policy`, with the fit looked up (`fit_of()`) where `s1 policy tune` has always read
+    it: after the threshold, band or cutoff is found and before the policy's metrics are counted.
+    A refusal's order is part of what the command prints, so the command passes its own lookup."""
     _check_options(
         group,
         error_budget=error_budget,
@@ -199,16 +262,19 @@ def tune_policy(
         band=band,
         certify=certify,
         calibrated=calibrated,
-        fit_sha256=fit_sha256,
+        source_sha256=source_sha256,
+        trainrun_id=trainrun_id,
     )
+    # As argparse hands them over: `0` and `0.0` are two fingerprints.
+    error_budget, cp_alpha, cost_s1, cost_sys2 = float(error_budget), float(cp_alpha), float(cost_s1), float(cost_sys2)
     if max_false_pass is not None:
         return _false_pass_policy(
             group,
-            max_false_pass=max_false_pass,
+            max_false_pass=float(max_false_pass),
             use_cp_upper=use_cp_upper,
             cp_alpha=cp_alpha,
             calibrated=calibrated,
-            fit_sha256=fit_sha256,
+            fit_of=fit_of,
             source_sha256=source_sha256,
             trainrun_id=trainrun_id,
         )
@@ -223,7 +289,7 @@ def tune_policy(
         conf, correct, _ = routed_confidence(group.primitive, group.P, group.y)
     certified = None
     if certify is not None:
-        certified = certify_threshold(conf, correct, error_budget, confidence_level=certify, n_classes=len(group.classes))
+        certified = certify_threshold(conf, correct, error_budget, confidence_level=float(certify), n_classes=len(group.classes))
         tau = certified.threshold
     else:
         tau = select_threshold(conf, correct, budget=error_budget, use_cp_upper=use_cp_upper, alpha=cp_alpha)
@@ -232,7 +298,7 @@ def tune_policy(
     band_hi = None
     if band is not None:
         # The band given, in place of the F1 sweep; every other field as that path writes it.
-        band_lo, band_hi = band
+        band_lo, band_hi = float(band[0]), float(band[1])
     elif noul and not by_threshold:
         dev_recs = [
             DevRecord(
@@ -246,7 +312,7 @@ def tune_policy(
             for i, (_, item_id) in enumerate(group.items)
         ]
         swept = sweep(dev_recs, band_grid(0.10), Prices(jev_usd=cost_s1, llm_usd=cost_sys2))
-        best = choose(swept, metric="f1", max_escalation_rate=MAX_ESCALATION if max_escalation is None else max_escalation)
+        best = choose(swept, metric="f1", max_escalation_rate=MAX_ESCALATION if max_escalation is None else float(max_escalation))
         if best is not None:
             band_lo = best.band.lo
             band_hi = best.band.hi
@@ -263,7 +329,7 @@ def tune_policy(
         band_lo=band_lo,
         band_hi=band_hi,
         calibrated=calibrated,
-        fit_sha256=fit_sha256,
+        fit_sha256=fit_of(),
         source_sha256=source_sha256,
         trainrun_id=trainrun_id,
     )
@@ -303,7 +369,7 @@ def _false_pass_policy(
     use_cp_upper: bool,
     cp_alpha: float,
     calibrated: bool,
-    fit_sha256: str | None,
+    fit_of: Callable[[], str | None],
     source_sha256: str,
     trainrun_id: str | None,
 ) -> PolicyEntry:
@@ -327,7 +393,7 @@ def _false_pass_policy(
         band_lo=cut.cutoff,
         band_hi=cut.cutoff,
         calibrated=calibrated,
-        fit_sha256=fit_sha256,
+        fit_sha256=fit_of(),
         source_sha256=source_sha256,
         metrics_on_split={
             "selection": "max_false_pass",

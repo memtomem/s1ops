@@ -258,6 +258,12 @@ One record holds one answer. What the answer looks like depends on the primitive
 
 The builder writes no `calib`: `s1 apply` adds it, from a `fits.json`.
 
+Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordBuildError`, a `ValueError`). A refusal never shows `state` (it is only hashed), an `error_code`, or what a malformed field holds; otherwise it is the reader's own sentence, which may quote a choice, a label or a probability key you passed.
+
+`model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model.
+
+To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.
+
 ## Tune a policy
 
 After 0.25.0, `tune_policy` makes the policy `s1 policy tune` writes for a group, with the command's
@@ -284,8 +290,10 @@ for p in (0.97, 0.55, 0.02):
 Without `noul_routing="threshold"` a noul group gets the F1 escalation band, which `error_budget` does
 not bound; `band=(lo, hi)` writes a band you chose, such as one from the Workbench's simulator, and
 `certify=0.95` [certifies the threshold](REFERENCE.md#certify-a-threshold-before-automating). A choice
-or score group always gets a threshold. An option that does not apply to the group, or two that exclude
-each other, is a `ValueError` naming the argument.
+or score group always gets a threshold. A `ValueError` names the argument: a number out of its range,
+options that replace each other (`band`, `max_false_pass`, `noul_routing="threshold"`,
+`max_escalation`), `certify` with one it does not cover, and `band` or `max_false_pass` for a choice or
+score group, which takes `noul_routing` and `max_escalation` and ignores them.
 
 The function sees only the group, so three things are yours to say:
 
@@ -308,9 +316,3 @@ The function sees only the group, so three things are yours to say:
   The gate then needs the fits file too, and refuses another fit.
 - **Independence.** A certificate, and a held-out check, are about records the policy and its
   calibration have not seen.
-
-Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordBuildError`, a `ValueError`). A refusal never shows `state` (it is only hashed), an `error_code`, or what a malformed field holds; otherwise it is the reader's own sentence, which may quote a choice, a label or a probability key you passed.
-
-`model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model.
-
-To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.

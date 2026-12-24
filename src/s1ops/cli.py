@@ -18,7 +18,6 @@ import sys
 import warnings
 from collections import Counter
 from contextvars import ContextVar
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +66,7 @@ from s1ops.improve.policy import (
 )
 from s1ops.improve.promotion import PROMOTION_SCHEMA
 from s1ops.improve.slices import FeatureKey, mine_error_slices, parse_feature_rows, slice_inputs_by_group, slice_report
-from s1ops.improve.tune import NoCutoffError, tune_policy
+from s1ops.improve.tune import NoCutoffError, compile_policy
 from s1ops.improve.trainrun import (
     TrainRuns,
     build_trainrun,
@@ -606,7 +605,6 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError("--max-escalation sizes the F1 band, which --noul-routing threshold replaces; pass one of them")
     if by_threshold and false_pass is not None:
         raise CliError("--noul-routing threshold and --max-false-pass each replace the F1 band; pass one of them")
-    max_escalation = 0.35 if args.max_escalation is None else args.max_escalation
     if false_pass is not None and selected and not any(grp.primitive == "noul" for grp in selected):
         raise CliError("--max-false-pass applies to noul groups, and none is selected")
     if by_threshold and selected and not any(grp.primitive == "noul" for grp in selected):
@@ -627,7 +625,7 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         noul = grp.primitive == "noul"
         name = f"{args.records}: {grp.question_id} ({grp.model_served})"
         try:
-            policy = tune_policy(
+            policy = compile_policy(
                 grp,
                 error_budget=args.error_budget,
                 use_cp_upper=args.use_cp_upper,
@@ -641,9 +639,8 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
                 band=None if args.band is None else tuple(args.band),
                 certify=args.certify,
                 calibrated=args.use_calib,
-                # A certificate needs the fit named, and `_check_certifiable_calib` has read it by now.
-                # Otherwise the fit is read after the policy is found, as a refusal's order has been.
-                fit_sha256=_tuned_fit_sha256(args.records, grp, tuned[grp.key]) if args.use_calib and args.certify is not None else None,
+                # Read where it always was: after the threshold, band or cutoff, before the metrics.
+                fit_of=(lambda grp=grp: _tuned_fit_sha256(args.records, grp, tuned[grp.key])) if args.use_calib else (lambda: None),
                 source_sha256=src_sha,
                 trainrun_id=_trainrun_id(runs, grp.model_served),
             )
@@ -657,8 +654,6 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
             if false_pass is None or not noul:
                 raise
             raise CliError(f"{name}: {e}") from None
-        if args.use_calib and args.certify is None:
-            policy = replace(policy, fit_sha256=_tuned_fit_sha256(args.records, grp, tuned[grp.key]))
         policies.append(policy)
 
     if not policies:

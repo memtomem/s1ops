@@ -207,50 +207,124 @@ def test_the_defaults_are_the_command_s() -> None:
 
 
 def test_the_f1_band_escalates_at_most_35_percent_unless_told() -> None:
-    # Eight of twenty sit at 0.5, half of them true: escalating them is the best F1, and 40% of the group.
-    group, _ = _group((6, 0.95, True), (6, 0.05, False), (4, 0.5, True), (4, 0.5, False))
+    # Seven of twenty sit at 0.5, four of them true: escalating them is the best F1, and 35% of the group.
+    group, _ = _group((7, 0.95, True), (6, 0.05, False), (4, 0.5, True), (3, 0.5, False))
     escalated = lambda policy: round(1 - policy.metrics_on_split["coverage"], 6)  # noqa: E731
-    assert escalated(tune_policy(group)) == escalated(tune_policy(group, max_escalation=0.35)) == 0.0
-    assert escalated(tune_policy(group, max_escalation=0.4)) == 0.4
+    assert escalated(tune_policy(group)) == escalated(tune_policy(group, max_escalation=0.35)) == 0.35
+    assert escalated(tune_policy(group, max_escalation=0.34)) == 0.0
+
+
+def _choice_group(*groups: tuple[int, float, str]):
+    """`(count, confidence in A, label)` choice rows over A and B as the one group they select."""
+    flat = [(c, label) for count, c, label in groups for _ in range(count)]
+    rows = [
+        {"schema": "s1-record/1", "dataset": "d", "item_id": f"i{n}", "question_id": QID, "primitive": "choice", "model_requested": "m",
+         "model_served": "m", "choice": "A" if c >= 0.5 else "B", "probabilities": {"A": c, "B": round(1 - c, 2)}, "confidence": max(c, round(1 - c, 2)), "label": label}
+        for n, (c, label) in enumerate(flat)
+    ]
+    (group,) = select([parse_record(row, n + 1) for n, row in enumerate(rows)]).groups
+    return group
+
+
+def test_a_choice_threshold_is_the_lowest_within_the_budget_and_a_tie_is_escalated() -> None:
+    # Top probability 0.9 right x6, 0.8 wrong x1, 0.7 right x2, 0.6 wrong x3; two ties at 0.5.
+    group = _choice_group((6, 0.9, "A"), (1, 0.8, "B"), (2, 0.3, "B"), (3, 0.6, "B"), (2, 0.5, "A"))
+    policy = tune_policy(group, error_budget=0.15)
+    # 1 wrong of 7 at 0.8 and 1 of 9 at 0.7 are within 0.15; 4 of 12 at 0.6 is not.
+    assert (policy.primitive, policy.mode, policy.threshold, policy.band_lo, policy.band_hi, policy.n) == ("choice", "error_budget", 0.7, None, None, 14)
+    m = policy.metrics_on_split
+    assert (m["accepted"], m["errors"]) == (9, 1)
+    assert tune_policy(group, error_budget=0.0).threshold == 0.9
+    # Options for a noul group are taken and ignored, as the command takes them for a mixed file.
+    for ignored in (dict(noul_routing="threshold"), dict(max_escalation=0.2)):
+        assert tune_policy(group, error_budget=0.15, **ignored).policy_sha256 == policy.policy_sha256
+
+
+def test_a_whole_number_is_written_as_the_command_writes_it(tmp_path: Path) -> None:
+    """`0` and `0.0` are two fingerprints, and argparse hands the command floats."""
+    group, records = _group(*TEN)
+    path = tmp_path / "records.jsonl"
+    path.write_text("".join(json.dumps(r.raw) + "\n" for r in records), encoding="utf-8")
+    for argv, options in (
+        (["--band", "0", "1", *["--question", QID, "--model", "m"]], dict(band=(0, 1))),
+        (["--noul-routing", "threshold", "--error-budget", "0"], dict(noul_routing="threshold", error_budget=0)),
+        (["--noul-routing", "threshold", "--error-budget", "1"], dict(noul_routing="threshold", error_budget=1)),
+        (["--max-false-pass", "0"], dict(max_false_pass=0)),
+        (["--max-escalation", "1", "--cost-s1", "0", "--cost-sys2", "1"], dict(max_escalation=1, cost_s1=0, cost_sys2=1)),
+    ):
+        out = tmp_path / "policy.json"
+        assert cli_main(["policy", "tune", str(path), "-o", str(out), *argv]) == 0
+        (written,) = load_policies(out)
+        made = tune_policy(group, **options)
+        assert made.policy_sha256 == written.policy_sha256, argv
+        assert json.dumps(made.metrics_on_split, sort_keys=True) == json.dumps(written.metrics_on_split, sort_keys=True), argv
+        assert json.dumps([made.threshold, made.error_budget, made.band_lo, made.band_hi]) == json.dumps([written.threshold, written.error_budget, written.band_lo, written.band_hi])
+
+
+@pytest.mark.parametrize("primitive, probabilities, label", [("choice", {"A": 1}, "A"), ("score", {"0": 1}, 0)])
+def test_a_missing_calibration_is_said_before_the_metrics_are_counted(tmp_path: Path, capsys, primitive, probabilities, label) -> None:
+    """The fit is looked up after the threshold is found and before the policy is routed: a group
+    that routing refuses (one class) and that lacks `calib` has always been told about the `calib`."""
+    answer = "choice" if primitive == "choice" else "score"
+    rows = [{"schema": "s1-record/1", "dataset": "d", "item_id": f"i{n}", "question_id": QID, "primitive": primitive, "model_requested": "m",
+             "model_served": "m", answer: label, "probabilities": probabilities, "confidence": 1, "label": label} for n in range(3)]
+    path = tmp_path / "records.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert cli_main(["policy", "tune", str(path), "-o", str(tmp_path / "p.json"), "--use-calib"]) == 1
+    assert capsys.readouterr().err == (
+        f"s1: {path}: {QID} (m): line 1 has no calibrated probabilities (the `calib` that `s1 apply` writes); apply the fit to every record first\n"
+    )
 
 
 SELECT = ["--question", QID, "--model", "m"]
 REFUSED = [
-    (["--error-budget", "1.5"], dict(error_budget=1.5), "error_budget must be a number in [0, 1]"),
-    (["--error-budget", "nan"], dict(error_budget=float("nan")), "error_budget must be a number in [0, 1]"),
-    (["--cost-s1", "-1"], dict(cost_s1=-1.0), "cost_s1 must be a finite non-negative number"),
-    (["--cost-sys2", "inf"], dict(cost_sys2=float("inf")), "cost_sys2 must be a finite non-negative number"),
-    (["--max-escalation", "2"], dict(max_escalation=2.0), "max_escalation must be a number in [0, 1]"),
-    (["--use-cp-upper", "--cp-alpha", "1"], dict(use_cp_upper=True, cp_alpha=1.0), "cp_alpha must be in (0, 1)"),
-    (["--max-false-pass", "1"], dict(max_false_pass=1.0), "max_false_pass must be a number in [0, 1)"),
-    (["--max-false-pass", "0.1", "--max-escalation", "0.2"], dict(max_false_pass=0.1, max_escalation=0.2), "which max_false_pass replaces"),
-    (["--max-false-pass", "0.1", "--noul-routing", "threshold"], dict(max_false_pass=0.1, noul_routing="threshold"), "each replace the F1 band"),
-    (["--noul-routing", "threshold", "--max-escalation", "0.2"], dict(noul_routing="threshold", max_escalation=0.2), "which noul_routing='threshold' replaces"),
-    (["--certify", "95", "--noul-routing", "threshold"], dict(certify=95, noul_routing="threshold"), "certify must be a confidence level"),
-    (["--certify", "0.95"], dict(certify=0.95), "pass noul_routing='threshold'"),
-    (["--certify", "0.95", "--noul-routing", "threshold", "--error-budget", "0"], dict(certify=0.95, noul_routing="threshold", error_budget=0.0), "certify needs an error_budget"),
-    (["--certify", "0.95", "--noul-routing", "threshold", "--use-cp-upper"], dict(certify=0.95, noul_routing="threshold", use_cp_upper=True), "does not cover use_cp_upper"),
-    (["--certify", "0.95", "--max-false-pass", "0.1"], dict(certify=0.95, max_false_pass=0.1), "does not cover max_false_pass"),
-    (["--certify", "0.95", "--band", "0.2", "0.8", *SELECT], dict(certify=0.95, band=(0.2, 0.8)), "does not cover band"),
-    (["--band", "0.8", "0.2", *SELECT], dict(band=(0.8, 0.2)), "band needs 0 <= lo <= hi <= 1"),
-    (["--band", "0.2", "1.2", *SELECT], dict(band=(0.2, 1.2)), "band needs 0 <= lo <= hi <= 1"),
-    (["--band", "0.2", "0.8", "--max-escalation", "0.2", *SELECT], dict(band=(0.2, 0.8), max_escalation=0.2), "which band replaces"),
-    (["--band", "0.2", "0.8", "--max-false-pass", "0.1", *SELECT], dict(band=(0.2, 0.8), max_false_pass=0.1), "max_false_pass and band each replace"),
-    (["--band", "0.2", "0.8", "--noul-routing", "threshold", *SELECT], dict(band=(0.2, 0.8), noul_routing="threshold"), "noul_routing='threshold' and band each replace"),
+    (["--error-budget", "1.5"], dict(error_budget=1.5), "error_budget must be a number in [0, 1], got 1.5", "--error-budget must be a number in [0, 1], got 1.5"),
+    (["--error-budget", "nan"], dict(error_budget=float("nan")), "error_budget must be a number in [0, 1], got nan", "--error-budget must be a number in [0, 1], got nan"),
+    (["--cost-s1", "-1"], dict(cost_s1=-1.0), "cost_s1 must be a finite non-negative number, got -1.0", "--cost-s1 must be a finite non-negative number, got -1.0"),
+    (["--cost-sys2", "inf"], dict(cost_sys2=float("inf")), "cost_sys2 must be a finite non-negative number, got inf", "--cost-sys2 must be a finite non-negative number, got inf"),
+    (["--max-escalation", "2"], dict(max_escalation=2.0), "max_escalation must be a number in [0, 1], got 2.0", "--max-escalation must be a number in [0, 1], got 2.0"),
+    (["--use-cp-upper", "--cp-alpha", "1"], dict(use_cp_upper=True, cp_alpha=1.0), "cp_alpha must be in (0, 1), got 1.0", "--cp-alpha must be in (0, 1), got 1.0"),
+    (["--max-false-pass", "1"], dict(max_false_pass=1.0), "max_false_pass must be a number in [0, 1), got 1.0", "--max-false-pass must be a number in [0, 1), got 1.0"),
+    (["--max-false-pass", "0.1", "--max-escalation", "0.2"], dict(max_false_pass=0.1, max_escalation=0.2),
+     "max_escalation sizes the F1 band, which max_false_pass replaces; pass one of them", "--max-escalation sizes the F1 band, which --max-false-pass replaces; pass one of them"),
+    (["--max-false-pass", "0.1", "--noul-routing", "threshold"], dict(max_false_pass=0.1, noul_routing="threshold"),
+     "noul_routing='threshold' and max_false_pass each replace the F1 band; pass one of them", "--noul-routing threshold and --max-false-pass each replace the F1 band; pass one of them"),
+    (["--noul-routing", "threshold", "--max-escalation", "0.2"], dict(noul_routing="threshold", max_escalation=0.2),
+     "max_escalation sizes the F1 band, which noul_routing='threshold' replaces; pass one of them", "--max-escalation sizes the F1 band, which --noul-routing threshold replaces; pass one of them"),
+    (["--certify", "95", "--noul-routing", "threshold"], dict(certify=95.0, noul_routing="threshold"),
+     "certify must be a confidence level in [0.5, 1), such as 0.95, got 95.0", "--certify must be a confidence level in [0.5, 1), such as 0.95, got 95.0"),
+    (["--certify", "0.95"], dict(certify=0.95),
+     "certify covers a threshold, and a noul group is routed by the F1 band; pass noul_routing='threshold'", "--certify covers a threshold, and a noul group is routed by the F1 band; add --noul-routing threshold"),
+    (["--certify", "0.95", "--noul-routing", "threshold", "--error-budget", "0"], dict(certify=0.95, noul_routing="threshold", error_budget=0.0),
+     "certify needs an error_budget in [1e-06, 1), got 0.0", "--certify needs an --error-budget in [1e-06, 1), got 0.0"),
+    (["--certify", "0.95", "--noul-routing", "threshold", "--use-cp-upper"], dict(certify=0.95, noul_routing="threshold", use_cp_upper=True),
+     "certify chooses the error_budget threshold itself and does not cover use_cp_upper; pass one of them", "--certify chooses the --error-budget threshold itself and does not cover --use-cp-upper; pass one of them"),
+    (["--certify", "0.95", "--max-false-pass", "0.1"], dict(certify=0.95, max_false_pass=0.1),
+     "certify chooses the error_budget threshold itself and does not cover max_false_pass; pass one of them", "--certify chooses the --error-budget threshold itself and does not cover --max-false-pass; pass one of them"),
+    (["--certify", "0.95", "--band", "0.2", "0.8", *SELECT], dict(certify=0.95, band=(0.2, 0.8)),
+     "certify chooses the error_budget threshold itself and does not cover band; pass one of them", "--certify chooses the --error-budget threshold itself and does not cover --band; pass one of them"),
+    (["--band", "0.8", "0.2", *SELECT], dict(band=(0.8, 0.2)), "band needs 0 <= lo <= hi <= 1, got 0.8 0.2", "--band needs 0 <= LO <= HI <= 1, got 0.8 0.2"),
+    (["--band", "0.2", "1.2", *SELECT], dict(band=(0.2, 1.2)), "band needs 0 <= lo <= hi <= 1, got 0.2 1.2", "--band needs 0 <= LO <= HI <= 1, got 0.2 1.2"),
+    (["--band", "0.2", "0.8", "--max-escalation", "0.2", *SELECT], dict(band=(0.2, 0.8), max_escalation=0.2),
+     "max_escalation sizes the F1 band, which band replaces; pass one of them", "--max-escalation sizes the F1 band, which --band replaces; pass one of them"),
+    (["--band", "0.2", "0.8", "--max-false-pass", "0.1", *SELECT], dict(band=(0.2, 0.8), max_false_pass=0.1),
+     "max_false_pass and band each replace the F1 band; pass one of them", "--max-false-pass and --band each replace the F1 band; pass one of them"),
+    (["--band", "0.2", "0.8", "--noul-routing", "threshold", *SELECT], dict(band=(0.2, 0.8), noul_routing="threshold"),
+     "noul_routing='threshold' and band each replace the F1 band; pass one of them", "--noul-routing threshold and --band each replace the F1 band; pass one of them"),
 ]
 
 
-@pytest.mark.parametrize("argv, options, said", REFUSED)
-def test_what_the_command_refuses_the_function_refuses(tmp_path: Path, capsys, argv, options, said) -> None:
+@pytest.mark.parametrize("argv, options, said, command_said", REFUSED)
+def test_what_the_command_refuses_the_function_refuses(tmp_path: Path, capsys, argv, options, said, command_said) -> None:
     group, records = _group(*TEN)
     path = tmp_path / "records.jsonl"
     path.write_text("".join(json.dumps(r.raw) + "\n" for r in records), encoding="utf-8")
     assert cli_main(["policy", "tune", str(path), "-o", str(tmp_path / "policy.json"), *argv]) == 1
-    assert capsys.readouterr().err.startswith("s1: --")
+    assert capsys.readouterr().err == f"s1: {command_said}\n"
     assert not (tmp_path / "policy.json").exists()
     with pytest.raises(ValueError) as refused:
         tune_policy(group, **options)
-    assert said in str(refused.value) and "--" not in str(refused.value)
+    assert str(refused.value) == said
 
 
 @pytest.mark.parametrize(
@@ -261,6 +335,14 @@ def test_what_the_command_refuses_the_function_refuses(tmp_path: Path, capsys, a
         (dict(band=0.5), "band must be a (lo, hi) pair"),
         (dict(error_budget=True), "error_budget must be a number"),
         (dict(certify=0.95, noul_routing="threshold", calibrated=True), "certify needs the fit"),
+        (dict(fit_sha256=64, calibrated=True), "fit_sha256 must be a string, got int"),
+        (dict(use_cp_upper="false"), "use_cp_upper must be True or False, got 'false'"),
+        (dict(calibrated="false"), "calibrated must be True or False, got 'false'"),
+        (dict(calibrated=1), "calibrated must be True or False, got 1"),
+        (dict(source_sha256=None), "source_sha256 must be a string, got NoneType"),
+        (dict(trainrun_id="run-1"), "trainrun_id must be the id of a training-run record"),
+        (dict(trainrun_id="run-1", max_false_pass=0.25), "trainrun_id must be the id of a training-run record"),
+        (dict(trainrun_id="tr-" + "A" * 16), "trainrun_id must be the id of a training-run record"),
     ],
 )
 def test_an_argument_only_the_function_takes_is_checked(options, said) -> None:
@@ -305,6 +387,14 @@ def test_a_false_pass_refusal_comes_before_a_missing_calibration(tmp_path: Path,
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert cli_main(["policy", "tune", str(path), "-o", str(tmp_path / "p.json"), "--max-false-pass", "0.1", "--use-calib"]) == 1
     assert capsys.readouterr().err == f"s1: {path}: {QID} (m): no label-false items: nothing bounds the false-pass rate\n"
+
+
+@pytest.mark.parametrize("options", [dict(noul_routing="threshold"), dict(max_false_pass=0.25), dict(band=(0.3, 0.7))])
+def test_a_training_run_named_is_written_and_read_back(tmp_path: Path, options) -> None:
+    group, _ = _group(*TEN)
+    policy = tune_policy(group, trainrun_id="tr-0123456789abcdef", **options)
+    save_policies([policy], tmp_path / "policy.json")
+    assert load_policies(tmp_path / "policy.json")[0].trainrun_id == "tr-0123456789abcdef"
 
 
 def test_the_function_and_the_hashing_reader_are_exported() -> None:

@@ -141,8 +141,11 @@ Workbench에서 기준을 정했다면 프로그램이 그 기준대로 움직�
 ```python
 import s1ops as s1
 
+question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+wanted = (s1.question_id(question), "refund-v1", "noul")   # 시뮬레이터에 보이는 질문과 모델
+
 records, source = s1.read_records_hashed("s1-data/mine/records.jsonl")
-group = s1.select(records).groups[0]   # 정답이 있는 기록 중 한 질문·한 모델의 묶음
+group = next(g for g in s1.select(records).groups if g.key == wanted)   # 그 질문·모델의 정답 있는 기록
 policy = s1.tune_policy(group, band=(0.20, 0.80), source_sha256=source)
 s1.save_policies([policy], "s1-data/mine/policy.json")
 counts = policy.metrics_on_split

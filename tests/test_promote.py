@@ -192,7 +192,11 @@ def test_a_calibration_item_the_candidate_trained_on_stops_at_fit(ws: dict, tmp_
 def test_calibrating_on_the_evaluation_fold_stops_at_apply(ws: dict, tmp_path: Path, capsys) -> None:
     out = tmp_path / "promotion"
     assert _promote(ws, out, cal=ws["eval"]) == 2
-    assert capsys.readouterr().err.startswith("s1: promote: apply: ")
+    item = tuple(_rows(ws["eval"])[0][key] for key in ("dataset", "item_id"))
+    assert capsys.readouterr().err == (
+        f"s1: promote: apply: {ws['eval']}: line 1: {item} was used to fit this question's calibration; "
+        "evaluate on items that --cal does not hold for it\n"
+    )
     # The step before it had finished: its file stays, as it would after the commands by hand.
     assert [p.name for p in out.iterdir()] == ["fits.json"]
 
@@ -260,8 +264,75 @@ def test_a_question_the_model_in_place_never_answered_is_refused(ws: dict, tmp_p
     out = tmp_path / "promotion"
     assert _promote(ws, out, **with_new) == 1
     err = capsys.readouterr().err
-    assert err.startswith(f"s1: promote: compare: 1 question(s) of {with_new['eval']} share no item with {ws['current']}, first {new_qid}")
+    assert err.startswith(f"s1: promote: compare: 1 question(s) were not compared, first {new_qid} ({ws['current']}: no answer to it)")
     assert not out.exists()
+
+
+SECOND = "q-" + "1" * 16
+
+
+def _two_questions(ws: dict, tmp_path: Path) -> dict[str, list[dict]]:
+    return {key: [*_rows(ws[key]), *({**r, "question_id": SECOND} for r in _rows(ws[key]))] for key in ("current", "cal", "eval")}
+
+
+def _failed(row: dict) -> dict:
+    kept = {k: row[k] for k in ("schema", "dataset", "item_id", "question_id", "primitive", "model_requested")}
+    return {**kept, "model_served": None, "error_code": "timeout"}
+
+
+@pytest.mark.parametrize("side", ["current", "eval"])
+@pytest.mark.parametrize("how", ["missing", "failed", "other items"])
+def test_a_question_one_side_did_not_answer_is_refused(ws: dict, tmp_path: Path, capsys, side: str, how: str) -> None:
+    rows = _two_questions(ws, tmp_path)
+    second = [r for r in rows[side] if r["question_id"] == SECOND]
+    changed = {"missing": [], "failed": [_failed(r) for r in second], "other items": [{**r, "item_id": f"x{r['item_id']}"} for r in second]}[how]
+    rows[side] = [r for r in rows[side] if r["question_id"] != SECOND] + changed
+    files = {key: _write(tmp_path / f"{key}_two.jsonl", value) for key, value in rows.items()}
+    out = tmp_path / "promotion"
+    assert _promote(ws, out, **files) == 1
+    why = f"no item of it is answered in both {files['current']} and {files['eval']}" if how == "other items" else f"{files[side]}: no answer to it"
+    assert capsys.readouterr().err == (
+        f"s1: promote: compare: 1 question(s) were not compared, first {SECOND} ({why}); a promotion covers every question of both files\n"
+    )
+    assert not out.exists()
+
+
+def test_a_question_without_labels_is_refused_and_one_label_that_is_false_is_a_label(ws: dict, tmp_path: Path, capsys) -> None:
+    rows = _two_questions(ws, tmp_path)
+    for r in rows["eval"]:
+        if r["question_id"] == SECOND:
+            del r["label"]
+    files = {key: _write(tmp_path / f"{key}_two.jsonl", value) for key, value in rows.items()}
+    out = tmp_path / "promotion"
+    assert _promote(ws, out, **files) == 1
+    assert capsys.readouterr().err == (
+        f"s1: promote: policy tune: 1 question(s) of {files['eval']} have no labeled answer, first {SECOND}; no policy can be tuned for it\n"
+    )
+    assert not out.exists()
+    next(r for r in rows["eval"] if r["question_id"] == SECOND)["label"] = False
+    assert _promote(ws, out, **{**files, "eval": _write(tmp_path / "eval_one.jsonl", rows["eval"])}) == 0
+    assert _json_out(capsys)["policy"]["n_policies"] == 2
+
+
+@pytest.mark.parametrize("side", ["cal", "eval"])
+def test_a_file_whose_every_call_failed_is_refused(ws: dict, tmp_path: Path, capsys, side: str) -> None:
+    failed = _write(tmp_path / "failed.jsonl", [_failed(r) for r in _rows(ws[side])])
+    assert _promote(ws, tmp_path / "promotion", **{side: failed}) == 1
+    assert capsys.readouterr().err == f"s1: {failed}: no record holds an answer of the candidate\n"
+
+
+def test_a_method_the_question_cannot_use_is_refused_before_any_step(ws: dict, tmp_path: Path, capsys) -> None:
+    def choice(r: dict) -> dict:
+        kept = {k: r[k] for k in ("schema", "dataset", "item_id", "model_requested", "model_served")}
+        label = "a" if r["label"] else "b"
+        return {**kept, "question_id": SECOND, "primitive": "choice", "probabilities": {"a": 0.7, "b": 0.3}, "choice": "a", "confidence": 0.7, "label": label}
+
+    files = {key: _write(tmp_path / f"{key}_choice.jsonl", [choice(r) for r in _rows(ws[key])]) for key in ("current", "cal", "eval")}
+    out = tmp_path / "promotion"
+    assert _promote(ws, out, "--method", "platt", **files) == 1
+    assert capsys.readouterr().err == f"s1: {files['cal']}: --method platt is not defined for choice (question {SECOND}); use one of ['temperature']\n"
+    assert not out.exists()
+    assert _promote(ws, out, **files) == 0
 
 
 # ---- inputs and outputs ----
@@ -281,14 +352,32 @@ def test_an_input_that_can_be_read_once_is_refused(ws: dict, tmp_path: Path, cap
     assert capsys.readouterr().err == f"s1: {fifo}: more than one step reads each input, so it must be a regular file\n"
 
 
-def test_the_output_directory_cannot_hold_an_input_under_an_output_name(ws: dict, tmp_path: Path, capsys) -> None:
+@pytest.mark.parametrize("name", ["fits.json", "candidate_eval_calibrated.jsonl", "policy.json", "promotion.json"])
+def test_no_file_of_a_promotion_replaces_one_that_exists(ws: dict, tmp_path: Path, capsys, name: str) -> None:
     out = tmp_path / "promotion"
     out.mkdir()
-    clash = out / "candidate_eval_calibrated.jsonl"
-    clash.write_text(Path(ws["eval"]).read_text())
-    assert _promote(ws, out, eval=str(clash)) == 1
-    assert capsys.readouterr().err == f"s1: --output {out} would write {clash}, which is the input {clash}\n"
-    assert clash.read_text() == Path(ws["eval"]).read_text()
+    taken = out / name
+    message = f"already holds {name}; a promotion is written as new files, so give it a new directory\n"
+    # An input, a file of another run, and a link, dangling too, that a write would follow.
+    taken.write_text(Path(ws["eval"]).read_text())
+    assert _promote(ws, out, eval=str(taken)) == 1
+    assert capsys.readouterr().err == f"s1: --output {out} {message}"
+    assert taken.read_text() == Path(ws["eval"]).read_text()
+    taken.unlink()
+    taken.symlink_to(tmp_path / "elsewhere")
+    assert _promote(ws, out) == 1
+    assert capsys.readouterr().err == f"s1: --output {out} {message}"
+    assert [p.name for p in out.iterdir()] == [name] and not (tmp_path / "elsewhere").exists()
+
+
+def test_a_directory_reached_only_once_it_is_made_is_checked_too(ws: dict, tmp_path: Path, capsys) -> None:
+    out = tmp_path / "promotion"
+    assert _promote(ws, out) == 0
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    capsys.readouterr()
+    assert _promote(ws, out / "missing" / "..") == 1
+    assert "already holds fits.json" in capsys.readouterr().err
+    assert {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()} == before
 
 
 def test_an_output_that_is_a_file_is_refused_before_any_step(ws: dict, tmp_path: Path, capsys) -> None:
@@ -299,14 +388,16 @@ def test_an_output_that_is_a_file_is_refused_before_any_step(ws: dict, tmp_path:
     assert out.read_text() == "not a directory"
 
 
-def test_a_second_run_into_the_directory_replaces_the_first(ws: dict, tmp_path: Path, capsys) -> None:
+def test_a_second_run_leaves_the_first_as_it_was(ws: dict, tmp_path: Path, capsys) -> None:
     out = tmp_path / "promotion"
     assert _promote(ws, out) == 0
-    first = _json_out(capsys)
-    assert _promote(ws, out, "--error-budget", "0.02", "--noul-routing", "threshold") == 0
-    second = _json_out(capsys)
-    assert first["compare"] == second["compare"] and first["policy"] != second["policy"]
-    assert json.loads((out / "promotion.json").read_text()) == second
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    capsys.readouterr()
+    # One that would have passed, and one that `apply` would have refused after `fit` had written.
+    for replace in ({}, {"cal": ws["eval"]}):
+        assert _promote(ws, out, **replace) == 1
+        assert capsys.readouterr().err == f"s1: --output {out} already holds fits.json; a promotion is written as new files, so give it a new directory\n"
+        assert {p.name: p.read_bytes() for p in out.iterdir()} == before
 
 
 @pytest.mark.parametrize("n", [1, 2])

@@ -26,13 +26,13 @@ class FitError(ValueError):
 
 
 class FitApplyError(PicklableError, FitError):
-    """`apply_fits` refused a record. Carries its 1-based line, its file (`Record.path`, `None` for a
+    """`apply_fits` refused a record. Carries its item, its 1-based line, its file (`Record.path`, `None` for a
     record built by `parse_record`) and why: `kind` is `"in_sample"`, `"model_mismatch"` (a fit exists
     for this question and primitive, under another model) or `"other"`. The message starts with the
     file when there is one, as `RecordError` does."""
 
     def __init__(self, record: Record, kind: str, message: str) -> None:
-        self.line, self.path, self.kind = record.line, record.path, kind
+        self.item, self.line, self.path, self.kind = record.item, record.line, record.path, kind
         where = f"line {record.line}" if record.path is None else f"{record.path}: line {record.line}"
         super().__init__(f"{where}: {message}")
 

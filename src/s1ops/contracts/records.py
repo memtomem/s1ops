@@ -16,7 +16,7 @@ import math
 import os
 import re
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -450,6 +450,17 @@ def parse_record(
     probabilities (`calib.p` or `calib.probabilities`) are used as `probs`.
     """
     return _parse_record(row, line, sum_tol=sum_tol, require_answer=require_answer, use_calib=use_calib, path=None)
+
+
+def as_records(records: Iterable[Record | dict[str, Any]]) -> Iterator[Record]:
+    """`records` as `Record`s, one at a time: a `Record` as it is, and a row such as `build_record`
+    returns parsed as `parse_record` parses it, its position (from 1) as its line.
+
+    The SDK functions that take records call this, so rows need no file on the way. As from a file, a row that is
+    no record is a `RecordError`; its `calib` is read where a function asks for it, not here.
+    """
+    for line, record in enumerate(records, start=1):
+        yield record if isinstance(record, Record) else parse_record(record, line)
 
 
 def reparse(record: Record, *, use_calib: bool = False) -> Record:
@@ -937,14 +948,14 @@ def repeated_item(first: Record, record: Record) -> RecordError:
 
 
 def select(
-    records: Iterable[Record],
+    records: Iterable[Record | dict[str, Any]],
     *,
     split: str | None = None,
     allow_model_mismatch: bool = False,
 ) -> Selection:
     sel = Selection(groups=[])
     buckets: dict[GroupKey, list[Record]] = defaultdict(list)
-    for r in records:
+    for r in as_records(records):
         if r.model_served is None:
             sel.no_response += 1
         elif split is not None and r.split != split:

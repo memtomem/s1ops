@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from s1ops.contracts._validation import pydantic_errors, read_json_bytes, read_json_file
-from s1ops.contracts.records import MODEL_NAME, GroupKey, ItemKey, Record, RecordError, _row_surrogate_problem
+from s1ops.contracts.records import MODEL_NAME, GroupKey, ItemKey, Record, RecordError, as_records, _row_surrogate_problem
 
 MANIFEST_SCHEMA = "s1-training-manifest/1"
 
@@ -80,7 +80,7 @@ def _item_order(item: ItemKey) -> tuple:
 
 
 def build_manifest(
-    records: Iterable[Record],
+    records: Iterable[Record | dict],
     *,
     split: str,
     checkpoint: str,
@@ -100,7 +100,7 @@ def build_manifest(
     if parent is not None and parent.checkpoint == checkpoint:
         where = parent.path or "the parent manifest"
         raise ManifestError(f"{where}: is for the same checkpoint {checkpoint!r}; name the new one differently")
-    records = list(records)
+    records = list(as_records(records))
     no_response = unlabeled = other_split = 0
     chosen: dict[tuple[ItemKey, str], Record] = {}
     for r in records:

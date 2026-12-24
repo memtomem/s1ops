@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from s1ops.contracts._validation import PicklableError
-from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, reparse, short_repr
+from s1ops.contracts.records import GroupKey, Record, as_records, has_calib, read_records, reparse, short_repr
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 from s1ops.runtime.routing import RoutingInputError, route_record
 
@@ -388,8 +388,8 @@ def psi_test_info(resamples: int = PSI_RESAMPLES) -> dict[str, Any]:
 
 
 def _prepared(
-    ref_records: str | Path | Iterable[Record],
-    cur_records: str | Path | Iterable[Record],
+    ref_records: str | Path | Iterable[Record | dict[str, Any]],
+    cur_records: str | Path | Iterable[Record | dict[str, Any]],
     use_calib: bool,
 ) -> tuple[dict[str, list[Record]], dict[str, list[Record]], list[str]]:
     """Both sides read, re-parsed and checked as every drift statistic needs them, by question,
@@ -401,8 +401,8 @@ def _prepared(
         ref_records = read_records(ref_records, require_answer=True, use_calib=True)
     if isinstance(cur_records, (str, Path)):
         cur_records = read_records(cur_records, require_answer=True, use_calib=True)
-    refs = _compared(list(ref_records), use_calib, "reference")
-    curs = _compared(list(cur_records), use_calib, "current")
+    refs = _compared(list(as_records(ref_records)), use_calib, "reference")
+    curs = _compared(list(as_records(cur_records)), use_calib, "current")
     if use_calib:
         _one_fit(refs, curs)
     _one_primitive_per_question(refs, curs)
@@ -417,8 +417,8 @@ def _prepared(
 
 
 def audit_drift(
-    ref_records: str | Path | Iterable[Record],
-    cur_records: str | Path | Iterable[Record],
+    ref_records: str | Path | Iterable[Record | dict[str, Any]],
+    cur_records: str | Path | Iterable[Record | dict[str, Any]],
     *,
     policies: Sequence[PolicyEntry] | None = None,
     bins: int = 10,
@@ -608,8 +608,8 @@ def _by_model_histograms(recs: Sequence[Record], bins: int) -> list[dict[str, An
 
 
 def score_histograms(
-    ref_records: str | Path | Iterable[Record],
-    cur_records: str | Path | Iterable[Record],
+    ref_records: str | Path | Iterable[Record | dict[str, Any]],
+    cur_records: str | Path | Iterable[Record | dict[str, Any]],
     *,
     bins: int = 10,
     use_calib: bool = False,

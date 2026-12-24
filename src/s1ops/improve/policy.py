@@ -22,10 +22,11 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from enum import Enum
+from typing import Any
 
 import numpy as np
 
-from s1ops.contracts.records import Group, GroupKey, Record, has_calib, short_repr
+from s1ops.contracts.records import Group, GroupKey, Record, as_records, has_calib, short_repr
 
 
 def _check_cost(name: str, value: float) -> None:
@@ -628,32 +629,33 @@ class CalibInputError(ValueError):
     record without the calibrated distribution, or a group calibrated through more than one fit."""
 
 
-def tuned_rows(records: Iterable[Record]) -> dict[GroupKey, list[Record]]:
+def tuned_rows(records: Iterable[Record | dict]) -> dict[GroupKey, list[Record]]:
     """The records `select(records, allow_model_mismatch=True)` tunes on, by group: answered and
     labeled (`select` refuses a repeated item within a group)."""
     rows: dict[GroupKey, list[Record]] = defaultdict(list)
-    for r in records:
+    for r in as_records(records):
         if r.model_served is not None and r.label is not None:
             rows[r.key].append(r)
     return rows
 
 
-def tuned_fit_sha256(grp: Group, rows: Sequence[Record]) -> str | None:
+def tuned_fit_sha256(grp: Group, rows: Iterable[Record | dict]) -> str | None:
     """The `fit_sha256` that every record tuned into `grp` was calibrated through, or `None` for
     records from before `s1 apply` wrote it. A record without the calibrated distribution would be
     tuned on its raw one (`parse_record` falls back), so it is refused rather than counted."""
     name = f"{grp.question_id} ({grp.model_served})"
-    for r in rows:
+    calibs: list[tuple[int, Any]] = []
+    for r in as_records(rows):
         if not has_calib(r.raw, grp.primitive):
             raise CalibInputError(
                 f"{name}: line {r.line} has no calibrated probabilities (the `calib` that `s1 apply` "
                 "writes); apply the fit to every record first"
             )
-    for r in rows:
-        h = r.raw["calib"].get("fit_sha256")
+        calibs.append((r.line, r.raw["calib"].get("fit_sha256")))
+    for line, h in calibs:
         if h is not None and not isinstance(h, str):
-            raise CalibInputError(f"{name}: line {r.line}: calib.fit_sha256 must be a string, got {short_repr(h)}")
-    hashes = {r.raw["calib"].get("fit_sha256") for r in rows}
+            raise CalibInputError(f"{name}: line {line}: calib.fit_sha256 must be a string, got {short_repr(h)}")
+    hashes = {h for _, h in calibs}
     if len(hashes) > 1:
         shown = ", ".join(sorted(repr(h) for h in hashes))
         raise CalibInputError(f"{name}: records were calibrated through different fits ({shown}); apply one fit file")

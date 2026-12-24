@@ -17,10 +17,11 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any
 
 from s1ops.bridges.langfuse import _id_seed, _predict_info
-from s1ops.contracts.records import Record
+from s1ops.contracts.records import Record, as_records
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 
 
@@ -52,7 +53,7 @@ def normalize_status(status: str | None) -> str:
 
 
 def build_openinference_spans(
-    records: list[Record],
+    records: Iterable[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,
@@ -83,7 +84,7 @@ def build_openinference_spans(
             policy_map[(pol.question_id, pol.model_served, pol.primitive)] = pol
 
     spans: list[dict[str, Any]] = []
-    for r in records:
+    for r in as_records(records):
         if r.model_served is None:
             continue
         pol = policy_map.get((r.question_id, r.model_served, r.primitive))
@@ -145,7 +146,7 @@ def build_openinference_spans(
 
 def export_openinference_jsonl(
     path: str | Path,
-    records: list[Record],
+    records: Iterable[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,

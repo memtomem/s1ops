@@ -18,7 +18,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 from s1ops.contracts._validation import PicklableError
-from s1ops.contracts.records import GroupKey, ItemKey, Record, read_records_hashed, reparse, select
+from s1ops.contracts.records import GroupKey, ItemKey, Record, as_records, read_records_hashed, reparse, select
 from s1ops.contracts.schemas import PolicyEntry, check_policy
 from s1ops.improve.calibrate import Fit, FitError, apply_fits
 from s1ops.improve.policy import clopper_pearson_upper, tuned_rows
@@ -90,7 +90,7 @@ def read_tuned_on(path: str | Path, policies: Iterable[PolicyEntry]) -> tuple[di
 
 
 def check_policies(
-    records: Iterable[Record],
+    records: Iterable[Record | dict],
     policies: Iterable[PolicyEntry],
     tuned: Mapping[GroupKey, Collection[ItemKey]],
     *,
@@ -155,7 +155,7 @@ def check_policies(
 
     # A record may have been read by other rules than the ones here (`require_answer=False` leaves
     # its label out, which would drop it from the counts and the refusals below).
-    records = [reparse(record) for record in records]
+    records = [reparse(record) for record in as_records(records)]
     select(records, allow_model_mismatch=True)  # a repeated item, or classes that differ within a group
     rows = tuned_rows(records)
     checked: list[dict] = []

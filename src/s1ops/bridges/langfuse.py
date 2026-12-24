@@ -8,11 +8,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from s1ops.contracts.records import Record, reparse, score_level, surrogate_problem
+from s1ops.contracts.records import Record, as_records, reparse, score_level, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 from s1ops.improve.trainrun import TrainRun, TrainRuns, TrainRunError, runs_by_checkpoint
 from s1ops.runtime.routing import ROUTING_RULE, policy_distribution, route
@@ -171,7 +171,7 @@ def annotation_candidate(n: int, item: object) -> dict[str, Any]:
 
 
 def build_langfuse_events(
-    records: list[Record],
+    records: Iterable[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,
@@ -196,7 +196,9 @@ def build_langfuse_events(
         )
     candidates = [annotation_candidate(n, item) for n, item in enumerate(annotation_candidates or (), start=1)]
     runs: TrainRuns = {}
+    records = as_records(records)  # read once, a record at a time unless the runs need them all first
     if training_runs:
+        records = list(records)
         runs = runs_by_checkpoint(training_runs, [r.model_served for r in records], "the exported records")
 
     policy_map: dict[tuple[str, str, str], PolicyEntry] = {}
@@ -218,7 +220,9 @@ def build_langfuse_events(
     observations: list[dict[str, Any]] = []
     scores: list[dict[str, Any]] = []
 
+    n_records = 0
     for r in records:
+        n_records += 1
         if r.model_served is None:
             continue
         tid = _trace_id(r, run_name=run_name)
@@ -325,7 +329,7 @@ def build_langfuse_events(
         "redaction": "safe-v1",
         "run_name": run_name,
         "summary": {
-            "n_records": len(records),
+            "n_records": n_records,
             "n_observations": len(observations),
             "n_scores": len(scores),
             "n_annotation_queue_items": len(queue_items),
@@ -343,7 +347,7 @@ def build_langfuse_events(
 
 def export_langfuse_file(
     path: str | Path,
-    records: list[Record],
+    records: Iterable[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,

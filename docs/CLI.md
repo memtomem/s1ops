@@ -132,6 +132,8 @@ s1 slice answerable s1-demo/records.jsonl --features s1-demo/features.jsonl --us
 
 Keep `blind_key.json` private. Give reviewers only the sheet, which can contain raw input text.
 
+Give `s1 labelaudit sheet` new `-o` and `-k` file names each time, also when you run this example again. Up to 0.25.0 it replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
+
 ```bash
 s1 labelaudit rank s1-demo/records.jsonl --fit s1-demo/fits.json --top 10
 #    (a sheet asks one question: pass --question when the records hold several; its options are the
@@ -144,8 +146,6 @@ s1 labelaudit sheet s1-demo/records.jsonl \
   -k s1-demo/blind_key.json \
   --top 6 --controls 6
 ```
-
-Give `-o` and `-k` new file names each time. Up to 0.25.0 the command replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
 
 Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). By default the given labels take turns. When a question has many labels, pass `--no-balance`: with turns, `--top 20` over 77 labels shows one record for each of the first 20 labels and none for the rest. When a file holds questions with different numbers of options, pass `--question`: a label's probability is usually lower among more options, so that question can fill the top.
 

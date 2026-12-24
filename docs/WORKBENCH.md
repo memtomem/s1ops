@@ -196,14 +196,14 @@ The default server, registry and temporary demo have no sharing endpoint.
 
 Use an existing blind sheet, or make one from the sample in [Keep a workspace](../README.md#keep-a-workspace):
 
+Give `s1 labelaudit sheet` new `-o` and `-k` file names each time, also when you run this example again. Up to 0.25.0 it replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
+
 ```bash
 docker run --rm --network none --user "$owner" -v "$PWD/s1-data:/data" "$image" \
   s1 labelaudit sheet s1-demo/records.jsonl --states s1-demo/states_local.jsonl \
   --questions s1-demo/questions.json --fit s1-demo/fits.json \
   -o s1-demo/blind_sheet.md -k s1-demo/blind_key.json --top 6 --controls 6
 ```
-
-Give `-o` and `-k` new file names each time. Up to 0.25.0 the command replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
 
 The path below assumes `s1-data/s1-demo/blind_sheet.md`. Mount a directory containing
 only data approved for review. Keep original state files and the separate answer key

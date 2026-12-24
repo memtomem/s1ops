@@ -231,7 +231,8 @@ def _check_inputs(args: argparse.Namespace) -> None:
     for dest, (what, producer) in inputs.items():
         hint = f"run `{producer}` first" if producer else None
         if dest == "key":
-            # Never the command that writes one: a finished sheet is read only with its own key.
+            # Never the command that writes one: another key does not fit a finished sheet, and not every
+            # wrong pair can be told.
             use = "patching" if getattr(args, "la_cmd", None) == "patch" else "scoring"
             hint = f"{use} needs the key written with this sheet"
         value = getattr(args, dest, None)

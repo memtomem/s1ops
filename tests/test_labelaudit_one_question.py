@@ -199,7 +199,7 @@ def test_a_finished_sheet_and_its_key_are_never_replaced(tmp_path: Path, capsys)
 
 
 @pytest.mark.parametrize("flag, name", [("-o", "states.jsonl"), ("-k", "records.jsonl"), ("-o", "dangling"), ("-k", "sheet.md"),
-                                        ("-k", "../{}/sheet.md"), ("-o", "missing/sheet.md")])
+                                        ("-k", "../{}/sheet.md"), ("-o", "missing/sheet.md"), ("-k", "missing/key.json")])
 def test_a_sheet_that_cannot_be_written_whole_leaves_nothing(tmp_path: Path, capsys, flag, name) -> None:
     rec, states = _mixed(tmp_path)
     (tmp_path / "dangling").symlink_to(tmp_path / "nothing")

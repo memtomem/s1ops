@@ -132,6 +132,8 @@ s1 slice answerable s1-demo/records.jsonl --features s1-demo/features.jsonl --us
 
 Keep `blind_key.json` private. Give reviewers only the sheet, which can contain raw input text.
 
+Give `s1 labelaudit sheet` new `-o` and `-k` file names each time, also when you run this example again. Up to 0.25.0 it replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
+
 ```bash
 s1 labelaudit rank s1-demo/records.jsonl --fit s1-demo/fits.json --top 10
 #    (a sheet asks one question: pass --question when the records hold several; its options are the

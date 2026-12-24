@@ -493,6 +493,13 @@ def test_when_the_second_file_cannot_be_made_the_first_is_not_left(files, capsys
     assert not (files / "sheet.md").exists()
 
 
+def test_a_missing_key_asks_for_the_one_written_with_the_sheet(files, capsys):
+    assert main(sample_args(files, "--size", "5")) == 0
+    capsys.readouterr()
+    assert main(["policy", "estimate", str(files / "sheet.md"), "--key", str(files / "kye.json")]) == 1
+    assert capsys.readouterr().err == f"s1: secret key not found: {files / 'kye.json'} (scoring needs the key written with this sheet)\n"
+
+
 def test_both_files_are_for_their_owner_only(files):
     assert main(sample_args(files, "--size", "5")) == 0
     assert [(files / n).stat().st_mode & 0o777 for n in ("sheet.md", "key.json")] == [0o600, 0o600]

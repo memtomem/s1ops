@@ -148,19 +148,45 @@ class CertifiedThreshold:
         return asdict(self)
 
 
+def _certify_shares(m: int) -> np.ndarray:
+    """What part of the error level each of `certify_threshold`'s `m` tests owns, from the highest
+    threshold down. They sum to 1 and depend on the grid alone, never on the records.
+
+    Half is split equally. Half goes to 0.99 and below, each step 0.7 times the one above: answers above a
+    high threshold are usually wrong less often, which takes fewer of them to show, and the level that
+    certifies one threshold is handed down. The equal half
+    is for a model whose confidence never gets that high."""
+    steps = 0.7 ** np.arange(m - 1)
+    shares = np.full(m, 0.5 / m)
+    shares[1:] += 0.5 * steps / steps.sum()
+    return shares
+
+
+def _fewest_right(levels, budget: float) -> np.ndarray:
+    """For each level, the fewest answers, all right, that pass the exact test at it."""
+    from scipy.stats import binom
+
+    levels = np.asarray(levels, dtype=float)
+    # The logarithms can land one off at an exact boundary, so the test itself decides.
+    n = np.ceil(np.log(levels) / math.log1p(-budget))
+    n = np.where(binom.cdf(0, n - 1, budget) <= levels, n - 1, n)
+    return np.where(binom.cdf(0, n, budget) > levels, n + 1, n).astype(np.int64)
+
+
 def _nearest_threshold(
-    grid: np.ndarray, accepted: np.ndarray, errors: np.ndarray, budget: float, share: float, min_accepted: int
+    grid: np.ndarray, accepted: np.ndarray, errors: np.ndarray, budget: float, levels: np.ndarray
 ) -> NearestThreshold | None:
     """The candidate that needs the fewest records, by the textbook sample size of a one-sided test of
     a proportion (normal approximation), which is a little high at ordinary budgets. One error and one right answer
-    more than were seen keep a threshold that accepted a handful, all right, from looking perfect."""
+    more than were seen keep a threshold that accepted a handful, all right, from looking perfect. Each
+    candidate is tested at its own level, and planned at least the answers that level takes."""
     from scipy.stats import norm
 
     rates = (errors + 1) / (accepted + 2)
     near = np.flatnonzero((accepted > 0) & (rates < budget))
-    rates, accepted, errors = rates[near], accepted[near], errors[near]
-    spread = norm.isf(share) * math.sqrt(budget * (1 - budget)) + norm.isf(1 - _PLAN_POWER) * np.sqrt(rates * (1 - rates))
-    needed = np.maximum(np.ceil((spread / (budget - rates)) ** 2), min_accepted)
+    rates, accepted, errors, levels = rates[near], accepted[near], errors[near], levels[near]
+    spread = norm.isf(levels) * math.sqrt(budget * (1 - budget)) + norm.isf(1 - _PLAN_POWER) * np.sqrt(rates * (1 - rates))
+    needed = np.maximum(np.ceil((spread / (budget - rates)) ** 2), _fewest_right(levels, budget))
     within = needed <= _PLAN_MAX_ACCEPTED
     if not within.any():
         return None
@@ -182,14 +208,21 @@ def certify_threshold(
     on, so the true error is often over the budget. Here, over repeated samples, the chance of
     returning a threshold whose true error exceeds `budget` is at most `1 - confidence_level`. That
     holds for independent, correctly labeled records drawn from what the policy will route, and for
-    one call: trying several budgets or levels and keeping the best is a choice it does not count.
+    one call: trying several budgets, levels or versions of s1ops and keeping the best is a choice it
+    does not count.
 
     The candidates are fixed before the data is seen: every 0.01 from `1 / n_classes` (rounded
     down), the least a top answer can have, to 1. Each is tested against "its error exceeds
     `budget`" with an exact binomial test, from the highest down (the fallback procedure of Wiens
-    and Dmitrienko, 2005). Each of the M tests owns `(1 - confidence_level) / M`, and one that passes
-    hands its level to the next. The first wrong pass then has at most the shares since the last
-    failed test, and those shares sum to `1 - confidence_level` whatever the tests' dependence.
+    and Dmitrienko, 2005). Each test owns a share of `1 - confidence_level` fixed in advance
+    (`_certify_shares`), and one that passes hands the whole level it was
+    tested at to the next.
+
+    Why that is enough: call a threshold bad when its true error is over `budget`. The first bad one to
+    pass was tested at no more than the shares from just below the bad one before it down to itself,
+    since that one failed and handed nothing on. Which thresholds are bad is a fact about the model, not
+    the sample, so these runs of shares are fixed, do not overlap, and sum to at most
+    `1 - confidence_level` (up to rounding, about 1e-15), whatever the tests' dependence.
 
     A level under 0.5 is refused: it would be no assurance, and it could pass a threshold whose
     error on these very records is over the budget, which no level from 0.5 up does.
@@ -216,27 +249,22 @@ def certify_threshold(
     # With nothing accepted this is P(Bin(0, budget) <= 0) = 1, which never passes.
     p_values = binom.cdf(errors, accepted, budget)
 
-    share = (1.0 - confidence_level) / len(grid)
-    # The logarithms can land one off at an exact boundary, so the test itself decides.
-    min_accepted = math.ceil(math.log(share) / math.log1p(-budget))
-    if min_accepted > 1 and binom.cdf(0, min_accepted - 1, budget) <= share:
-        min_accepted -= 1
-    elif binom.cdf(0, min_accepted, budget) > share:
-        min_accepted += 1
-    chosen, run = None, 0
+    levels = (1.0 - confidence_level) * _certify_shares(len(grid))
+    chosen, handed = None, 0.0
     for i, p_value in enumerate(p_values):
-        if p_value <= share * (run + 1):
-            chosen, run = i, run + 1
+        level = levels[i] + handed
+        if p_value <= level:
+            chosen, handed = i, level
         else:
-            run = 0
+            handed = 0.0
     return CertifiedThreshold(
         threshold=None if chosen is None else float(grid[chosen]),
         confidence_level=float(confidence_level),
         thresholds_tested=len(grid),
         accepted=0 if chosen is None else int(accepted[chosen]),
         errors=0 if chosen is None else int(errors[chosen]),
-        min_accepted=min_accepted,
-        nearest=_nearest_threshold(grid, accepted, errors, budget, share, min_accepted) if chosen is None else None,
+        min_accepted=int(_fewest_right(levels.max(), budget)),
+        nearest=_nearest_threshold(grid, accepted, errors, budget, levels) if chosen is None else None,
     )
 
 

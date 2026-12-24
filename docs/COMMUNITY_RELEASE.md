@@ -49,11 +49,19 @@ pulled. `tests/test_documentation.py` holds them to one version, at or below the
    notes on earlier versions keep theirs. The README's link to the tagged guide ends in
    `#install-and-upgrade` from the version after 0.25.0 on.
 
-   Read each sentence that names a version instead of replacing the number: the tests check only
-   commands, image tags and links. `git grep -nE 'After [0-9]|[0-9] image' -- README.md docs` finds
-   the ones that go stale. For the version after 0.25.0:
-   - `PYTHON.md` and `REFERENCE.md`: "After 0.25.0" on `nearest` becomes "Since X.Y.Z".
-   - `WORKBENCH.md` and `MONITOR.md`: remove the notes on what the Overview of the 0.25.0 image lists.
+   The tests hold install commands, image tags, links and the `s1 X.Y.Z` output line to one version, and
+   nothing else. So read every line `git grep -nF 0.25.0 -- README.md docs` finds (the version the
+   guides leave) with the sentence around it, in both languages, instead of replacing the number:
+   - A label of the current release takes the new number: the README's release link and
+     "What's new", the archive file names of its offline commands, and the version
+     `GETTING_STARTED_KO.md` says it is written for.
+   - `WORKBENCH.md`, "Upgrading from" and its Korean paragraph: add the version the guides leave to
+     the versions upgraded from, and say whether the new one changes the monitor's store.
+   - "After 0.25.0" and "only after 0.25.0" name the new version instead ("Since X.Y.Z"): `nearest`
+     in `PYTHON.md` and `REFERENCE.md`, the hosts the Workbench answers in `WORKBENCH.md`, the
+     exceptions marked * in `REFERENCE.md`, whose "up to it" becomes "up to 0.25.0".
+   - The notes on what the Overview of the 0.25.0 image lists (`WORKBENCH.md`, `MONITOR.md`) go.
+   - "Up to 0.25.0" and "0.25.0 and earlier" (or "or earlier") say what an earlier version did, and stay.
 
 PyPI shows the README of the tagged commit. Its install command names no version, and its Docker
 commands name the previous image, which stays available.

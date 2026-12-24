@@ -103,6 +103,8 @@ def load_case(source: Source) -> Case:
         raise BenchInputError(f"{source.path}: the two splits hold different groups: {fit.key} with {len(fit.classes)} classes, {score.key} with {len(score.classes)}")
     if set(fit.items) & set(score.items):
         raise BenchInputError(f"{source.path}: an item is in both splits, so the fitted fold is not held out")
+    if not hasattr(score, "lines"):
+        raise BenchInputError(f"s1ops {s1.__version__} at {s1.__file__} does not say which rows it selected: the benchmark needs 0.25.0 or later")
     # By line, never by item: a row the selection left out (no answer, another model than the one
     # requested) can carry a selected item's identity.
     by_line = {r.line: r.raw for r in records}

@@ -5,10 +5,11 @@ A measurement of what s1ops claims to do, beside the tools a reader could use in
 was seen and marked so; [the results](RESULTS.md) summarize the first run of all five parts, losses
 included.
 
-What can be rerun from here is part C (label errors, against cleanlab) and part D (drift, against
-Evidently and NannyML), on records of your own: the records of the first run are not in the
-repository. A change to the label ranking is judged by the rows of part C it moves, a change to
-the drift alerts by those of part D.
+What can be rerun from here is part A (thresholds, against MAPIE), part C (label errors, against
+cleanlab) and part D (drift, against Evidently and NannyML), on records of your own: the records of
+the first run are not in the repository. A change to how a threshold is chosen is judged by the rows
+of part A it moves, a change to the label ranking by those of part C, a change to the drift alerts by
+those of part D.
 
 The harness is not part of the package or the Docker image, and the suite does not need a rival:
 each is installed in an environment of its own, and `tests/test_bench_smoke.py` runs the s1ops side
@@ -18,12 +19,34 @@ on the demo's records without them.
 
 | Part | Question | Rival | Command |
 |---|---|---|---|
+| A | Which confidence is high enough to accept? | MAPIE | `python -m bench.run thresholds ...` |
 | C | Which labels are wrong? | cleanlab | `python -m bench.run labels ...`, as under [Run](#run) |
 | D | Did the answers change? | Evidently | `python -m bench.run drift ...` |
 | D | The same | NannyML | `python -m bench.run drift --rival nannyml ...` |
 
-Parts A (thresholds), B (calibration) and E (live accuracy) were run once by scripts that are not
-here yet; their rows in the results are from that run.
+Parts B (calibration) and E (live accuracy) were run once by scripts that are not here yet; their rows in the results are from that run.
+
+## How part A counts
+
+- Each records file is one case, and its scored split is the population. A sample is `n` records drawn
+  from it with replacement, for `n` = 200, 400, 800 and 1600 and error budgets of 0.05 and 0.10, 1,000
+  times each. Every rule picks a threshold on the same samples.
+- What a threshold accepts of the whole population is known, so its error and its coverage are exact:
+  the share of repeats whose threshold is truly over the budget, and the mean share of records accepted.
+  A repeat without a threshold accepts nothing: within the budget, coverage 0.
+- `s1ops` is `select_threshold`, the rule under `s1 policy tune`, and `cp-upper` the same with
+  `--use-cp-upper`; neither makes a promise. `certify` is `certify_threshold` at 0.95, the rule under
+  `--certify 0.95` (for noul, both with `--noul-routing threshold`). `mapie` is `BinaryClassificationController` for precision at the same level with its
+  defaults, and `mapie fixed` the same with `fixed_sequence`, its candidates from high to low. MAPIE
+  1.6.0 checks how the error moves along them on the sample and can turn the order around, such as
+  when nothing reaches 0.99; it did so in none of the 80,000 samples of the results.
+- The functions are given every record's top probability and whether its answer is right: for noul
+  `true` from p = 0.5 up, otherwise the top class, the first on a tie. For choice and score,
+  `s1 policy tune` leaves out a record whose top answer is tied, since routing never accepts it.
+- A promise is `kept` when no setting (case, budget and size) is over the budget in more than 5% of its
+  repeats, as the protocol counts it. Coverage is worth comparing only between rules that keep theirs.
+  With few repeats a rule at 5% can read as `broken` by chance.
+- The last table has one line per rule, over all settings with equal weight.
 
 ## How part C counts
 
@@ -31,7 +54,7 @@ here yet; their rows in the results are from that run.
   another class, for the rates 0.05 and 0.10, 50 times each.
 - `random`: the new label is any other class, with equal chance. `confusable`: a class drawn in
   proportion to the mean probability the model gives it on records of the old label, plus 1e-6, so
-  a class the model never predicts can still be drawn, rarely.
+  a class the model never predicts can still be drawn.
 - Each tool orders the records and its first `k` are its answer. A hit is a record whose label was
   replaced; a label that was wrong before is unknown to the benchmark, so finding it is charged a
   miss, to every tool.
@@ -101,7 +124,7 @@ file lists it.
 
 | Part | Environment |
 |---|---|
-| C | `bench/requirements-main.txt` |
+| A and C | `bench/requirements-main.txt` |
 | D, Evidently | `bench/requirements-evidently.txt` |
 | D, NannyML | `bench/requirements-nannyml.txt` |
 
@@ -113,6 +136,12 @@ uv pip install --python /tmp/bench-main/bin/python -r bench/requirements-main.tx
 PYTHONPATH="$PWD/src" /tmp/bench-main/bin/python -m bench.run labels --data ~/bench/data.json --source checkout --jobs 8 --out ~/bench/labels-head.json
 # another copy of s1ops: here the release that environment installed
 /tmp/bench-main/bin/python -m bench.run labels --data ~/bench/data.json --source other --jobs 8 --out ~/bench/labels-release.json
+```
+
+Part A runs in the same environment as part C, and takes `--budgets` and `--sizes` in place of `--flips`:
+
+```bash
+PYTHONPATH="$PWD/src" OMP_NUM_THREADS=1 /tmp/bench-main/bin/python -m bench.run thresholds --data ~/bench/data.json --source checkout --jobs 8 --out ~/bench/thresholds-head.json
 ```
 
 Part D takes `--data`, `--source`, `--repeats`, `--no-rivals`, `--jobs` and `--out` too, `--sizes`
@@ -130,10 +159,11 @@ PYTHONPATH="$PWD/src" OMP_NUM_THREADS=1 /tmp/bench-nannyml/bin/python -m bench.r
 
 - `--source` is required and checked in the command's process and in each worker, before anything
   is measured: a checkout and an installed release can carry one version number, so the version
-  proves nothing. `checkout` is exactly this checkout's `src/s1ops`. `other` is any other copy:
+  proves nothing. `checkout` is exactly this checkout's `src/s1ops`. `other` is any other copy, from 0.25.0 on:
   the command prints the path it imported, and whether that is the copy you meant is yours to read
   from it. A worker that imported another copy than the command is refused.
-- `--out` writes the unrounded rows, each repeat's count included, with the path of the s1ops that
+- `--out` writes the unrounded rows, each repeat's own result included (the threshold in part A, the
+  number of hits in C, the verdict in D), with the path of the s1ops that
   was imported, the harness's commit and whether its tree had changes, and the version of every
   rival. It is written as a new file: a path that exists, under any name, is refused before
   anything is measured and never replaced, so give each run its own.
@@ -150,7 +180,8 @@ git worktree add /tmp/s1ops-base <base commit>
 PYTHONPATH=/tmp/s1ops-base/src /tmp/bench-main/bin/python -m bench.run labels --data ~/bench/data.json --source other --jobs 8 --out ~/bench/labels-base.json
 ```
 
-For part D it is the same with `drift` and the Evidently environment. Give the `mean` line of each
+For part A it is the same with `thresholds`: give its last table, base and head. For part D it is the
+same with `drift` and the Evidently environment. For parts C and D, give the `mean` line of each
 table (one per size in part D), base and head. The case names and the paths in a result file
 are your own: leave them out of what you publish.
 
@@ -163,5 +194,5 @@ library.
 
 ## Limits
 
-Simulated label errors and shifts on a few record files say how a rule does under those conditions,
+Resamples, simulated label errors and shifts on a few record files say how a rule does under those conditions,
 not how it does on your data.

@@ -203,5 +203,42 @@ print(next_step(0.93), next_step(0.55), next_step(0.04))
 - 질문 문장이나 모델이 바뀌면 정책을 다시 만들어야 합니다. 정책은 만든 질문과 모델에만
   적용되고, 다른 모델 이름으로 부르면 오류가 납니다.
 
+## 기준이 아직 맞는지 확인하기
+
+한 달 뒤 새 예측을 **다른 폴더**(예: `s1-data/next`)로 가져옵니다. `--question`과 `--model`은 그대로 두고
+식별자는 새것을 씁니다. 다음 확인에는 정답이 필요 없습니다.
+
+```python
+import s1ops as s1
+
+policies = s1.load_policies("s1-data/mine/policy.json")
+report = s1.audit_drift("s1-data/mine/records.jsonl", "s1-data/next/records.jsonl", policies=policies)
+for question in report["questions"]:
+    print(question["status"], "검토로 보낸 비율:", question["escalation_rate_ref"], "->", question["escalation_rate_cur"])
+```
+
+`OK`는 새 예측이 기준을 정할 때의 예측과 비슷하다는 뜻입니다. `WARN`이나 `CRITICAL`은 달라졌다는 뜻이고,
+무엇이 달라졌는지는 `question["alerts"]`에 있습니다. 아무것도 출력되지 않으면 두 폴더에 같은 질문이 없는
+것이니 질문 문장을 비교하세요.
+
+새 예측의 정답을 일부라도 알게 되면 채워 넣고 틀린 건수를 셉니다.
+
+```python
+import s1ops as s1
+
+policies = s1.load_policies("s1-data/mine/policy.json")
+tuned, _ = s1.read_tuned_on("s1-data/mine/records.jsonl", policies)
+row = s1.check_policies(s1.read_records("s1-data/next/records.jsonl"), policies, tuned)["policies"][0]
+print(row["n"], "건 중", row["accepted"], "건을 검토 없이 처리, 그중", row["errors"], "건이 틀림")
+print("실제 오류율의 상한:", row["accepted_error_upper"])
+```
+
+- 마지막 숫자는 95% 신뢰수준의 상한이고, 검토 없이 처리한 기록이 없으면 `None`입니다. 기록이 적으면 눈에
+  보이는 오류율보다 훨씬 높게 나옵니다.
+- `row["meets_budget"]`은 이 상한을 정책의 `error_budget`과 비교합니다. 따로 정하지 않았다면 직접 고른
+  밴드에도 0.10이 쓰입니다.
+- `s1-data/mine/records.jsonl`은 정책을 만들 때 그대로여야 합니다. 그 뒤에 정답을 채웠다면 정책을 다시
+  만드세요. 두 폴더에 같은 식별자가 있으면 거부합니다.
+
 더 자세한 내용은 영어 문서 [Evaluate a policy](PYTHON.md#evaluate-a-policy)와
 [Handle an escalation](PYTHON.md#handle-an-escalation)에 있습니다.

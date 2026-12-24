@@ -9,7 +9,7 @@
 
 | I want to… | With pip alone |
 | --- | --- |
-| Write records, audit and calibrate them, compare models, check drift | yes: [start with your own records](#bring-your-own-records) |
+| Write records, audit and calibrate them, compare models, [check drift](#check-later-records-for-drift) | yes: [start with your own records](#bring-your-own-records), also for [choice and score questions](#choice-and-score-questions) |
 | Route live answers with a compiled policy | yes: [`DecisionGate`](#evaluate-a-policy) |
 | Tune a policy on your records and write `policy.json` | yes, after 0.25.0: [`tune_policy`](#tune-a-policy), which runs the code `s1 policy tune` runs. Up to 0.25.0 only the command in the image does it |
 | Ask a live model | yes, with an extra: `s1ops[typesafe]` for `HttpSystemOneBackend`, `s1ops[openai]` for `OpenAIDecisionsBackend` |
@@ -267,6 +267,66 @@ Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordB
 `model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model.
 
 To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.
+
+## Choice and score questions
+
+`criteria` holds the possible answers. For a choice question it maps each option to a description, in
+the order the model was shown them. For a score question it lists the levels from the lowest, and a
+level is its position, counted from 0:
+
+```python
+import s1
+
+topic = s1.ChoiceQuestion(
+    instructions="Which team should handle this ticket?",
+    criteria={"billing": "Payments and refunds", "technical": "Errors and outages", "other": "Anything else"},
+)
+urgency = s1.ScoreQuestion(
+    instructions="How urgent is this ticket?",
+    criteria=["can wait", "this week", "today"],   # levels 0, 1 and 2
+)
+
+# What your model returned: one probability per option, or per level.
+teams = {"billing": 0.82, "technical": 0.13, "other": 0.05}
+levels = {"0": 0.1, "1": 0.2, "2": 0.7}
+best_team, best_level = max(teams, key=teams.get), max(levels, key=levels.get)
+
+common = dict(dataset="tickets", item_id="t-01", model_requested="triage-v1", model_served="triage-v1")
+rows = [
+    s1.build_record(
+        **common, question_id=s1.question_id(topic), primitive="choice", label="billing",
+        answer={"choice": best_team, "probabilities": teams, "confidence": teams[best_team]},
+    ),
+    s1.build_record(
+        **common, question_id=s1.question_id(urgency), primitive="score", label=1,
+        answer={"score": int(best_level), "probabilities": levels, "confidence": levels[best_level]},
+    ),
+]
+print(s1.sync_records("s1-data/triage/records.jsonl", rows))  # -> inserted=2
+```
+
+Give every option its probability in every record: a group has one set of options. The probabilities
+sum to 1, within 0.02. Another option, order or description is another question, with records, fits and
+policies of its own. `tune_policy`, `check_policies` and the rest take these records as they take yes/no
+ones, and the gate answers with `evaluate_choice` and `evaluate_score`.
+
+## Check later records for drift
+
+`audit_drift` compares the records you tuned on with later ones. It needs no labels:
+
+```python
+import s1ops as s1
+
+report = s1.audit_drift("s1-data/before/records.jsonl", "s1-data/after/records.jsonl")
+for question in report["questions"]:
+    print(question["question_id"], question["status"], question["alerts"])
+```
+
+`status` is `OK`, `WARN` or `CRITICAL`. Pass `policies=s1.load_policies(...)` to compare the escalation
+rate as well (`escalation_rate_ref`, `escalation_rate_cur`). Only questions both files hold are compared,
+so an empty `questions` means the wording changed, not that nothing did. Drift says that the answers
+changed, not that they got worse: for that, [check the policy](#check-a-policy-on-held-out-records) on
+later records whose answers you know.
 
 ## Tune a policy
 

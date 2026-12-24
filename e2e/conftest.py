@@ -65,6 +65,14 @@ def _serve(app) -> Iterator[str]:
         sock.close()
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _not_in_a_container() -> Iterator[None]:
+    """The Workbench serves other commands in a container, whose paths these tests could not run."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("s1ops.web.app._in_container", lambda: False)
+        yield
+
+
 @pytest.fixture(scope="session")
 def workspace(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("ws") / "demo"

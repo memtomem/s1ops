@@ -156,7 +156,8 @@ print(counts["accepted"], "of", policy.n, "decided without review,", counts["err
 ```
 
 **Check:** it prints how many of the records with known answers the band decides by itself and how many
-of those it gets wrong, and `s1-data/mine/policy.json` exists.
+of those it gets wrong, and `s1-data/mine/policy.json` exists. The copied code prints nothing: the file its
+last line names is in `s1-data/mine`.
 
 **With the command the Workbench shows:**
 

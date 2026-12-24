@@ -146,6 +146,23 @@ def test_in_a_container_links_are_followed_and_both_paths_must_be_mounted(mount,
     assert tune_python(mount / "out", mount / "real" / "r.jsonl", key, **KW) is None
 
 
+@pytest.mark.parametrize("target", ["current.json", "/data/current.json", "missing/../r.jsonl", "../outside.json"])
+def test_in_a_container_a_link_at_the_written_file_gets_no_code(mount, monkeypatch, target) -> None:
+    """An absolute link would open the host's own file of that path."""
+    (mount / "r.jsonl").write_text("", encoding="utf-8")
+    key, out = ("q-1", "m", "noul"), mount / "policy.q-1.m.json"
+    _symlink(out, Path(target))
+    assert tune_python(mount, mount / "r.jsonl", key, **KW) is None
+    out.unlink()
+    out.write_text("{}", encoding="utf-8")  # a file already there is replaced, as by the command
+    assert _literals(tune_python(mount, mount / "r.jsonl", key, **KW)) == ["r.jsonl", key, "policy.q-1.m.json"]
+    # Outside a container the paths are the command's, and so is what a link leads to.
+    out.unlink()
+    _symlink(out, Path(target))
+    monkeypatch.setattr(app, "_in_container", lambda: False)
+    assert _literals(tune_python(mount, mount / "r.jsonl", key, **KW))[2] == str(out)
+
+
 # ---- the page ----
 
 

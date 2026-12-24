@@ -159,7 +159,8 @@ print(policy.n, "건 중", counts["accepted"], "건을 검토 없이 처리, 그
 ```
 
 **확인:** 정답이 있는 기록 가운데 이 기준이 스스로 처리하는 건수와 그중 틀린 건수가 출력되고,
-`s1-data/mine/policy.json`이 생깁니다.
+`s1-data/mine/policy.json`이 생깁니다. 복사한 코드를 실행했다면 출력 없이, 코드 마지막 줄에 적힌 파일이
+`s1-data/mine`에 생깁니다.
 
 **Workbench가 보여 주는 명령으로:**
 

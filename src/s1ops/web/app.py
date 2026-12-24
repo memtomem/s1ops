@@ -215,10 +215,15 @@ def setup_display(workspace: str | Path) -> dict[str, str | None]:
 
 def tuned_policy_name(question_id: str, model_served: str) -> str:
     """The file `tune_command` writes a group's policy to, and the one the simulator looks for.
-    Both names come from a record: every other character becomes `_`, so neither can name another
-    folder. Two model names can share a file (`a/b` and `a:b`), so a reader checks the policy's own key."""
-    qid, model = (re.sub(r"[^A-Za-z0-9._-]+", "_", name) for name in (question_id, model_served))
-    return f"policy.{qid}.{model}.json"
+    Both names come from a record and may be any string. One that has to be changed to be a file's
+    name, or shortened, gets a hash of the two as they are, so no two groups write one file
+    (`a/b` and `a:b`) and neither name can reach another folder."""
+    names = (question_id, model_served)
+    qid, model = (re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:100] for name in names)
+    if (qid, model) == names and ".." not in qid + model:
+        return f"policy.{qid}.{model}.json"
+    digest = hashlib.sha256(json.dumps(names).encode("ascii")).hexdigest()[:12]
+    return f"policy.{qid}.{model}.{digest}.json"
 
 
 def tune_command(
@@ -726,20 +731,15 @@ def create_app(
         pol_file = _policy_file()
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
         entry = _entry(policies, chosen_grp.key)
-        own_name = tuned_policy_name(chosen_grp.question_id, chosen_grp.model_served)
-        # Whether running that command and asking again would show its policy: not beside a file given
-        # by name, not under a name too long for a file (no error: there is none to read), and not
-        # where another group's policy has the name.
-        read_next = policy_path is None and len(own_name) <= 255
-        if entry is None and read_next:
-            own_file = base / own_name
+        # Whether running that command and asking again would show its policy.
+        read_next = entry is None and policy_path is None
+        if read_next:
+            own_file = base / tuned_policy_name(chosen_grp.question_id, chosen_grp.model_served)
             if _present(own_file):
                 own = _load_or_400(own_file, load_policies, own_file)
                 entry = _entry(own, chosen_grp.key)
-                if entry is not None:
+                if entry is not None or policies is None:  # edited to hold another group's: named as read
                     pol_file, policies = own_file, own
-                else:
-                    read_next = False
 
         # The threshold counts what an `error_budget` policy routes, as `s1 policy tune` tunes it
         # (`--noul-routing threshold` for noul; a choice or score tie at the top escalates).

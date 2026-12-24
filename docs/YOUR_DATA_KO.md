@@ -131,10 +131,34 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
 
 ## 내 프로그램에서 기준 적용하기
 
-Workbench에서 기준을 정했다면 프로그램이 그 기준대로 움직이게 할 수 있습니다.
+Workbench에서 기준을 정했다면 프로그램이 그 기준대로 움직이게 할 수 있습니다. 정답이 있는 기록이
+필요한 단계입니다. **자동 분류 시뮬레이터**에서 하한과 상한을 고른 뒤, 아래 두 방법 중 하나로 정책
+파일을 만듭니다. 시뮬레이터의 오류 예산이 기본값 0.10이면 어느 쪽이든 같은 정책이 나옵니다. 예산을
+바꿨다면 Python 쪽에 `error_budget=`도 적습니다.
 
-1. 정답이 있는 기록이 필요한 단계입니다. **자동 분류 시뮬레이터**에서 하한과 상한을 고르고, 아래 **CLI로 재현**의 **명령 복사**를
-   누릅니다.
+**Python으로** (0.25.0 다음 버전부터), 변환 명령을 실행한 폴더에서 실행합니다. 고른 하한과 상한을
+`band`에 적습니다.
+
+```python
+import s1ops as s1
+
+question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+wanted = (s1.question_id(question), "refund-v1", "noul")   # 시뮬레이터에 보이는 질문과 모델
+
+records, source = s1.read_records_hashed("s1-data/mine/records.jsonl")
+group = next(g for g in s1.select(records).groups if g.key == wanted)   # 그 질문·모델의 정답 있는 기록
+policy = s1.tune_policy(group, band=(0.20, 0.80), source_sha256=source)
+s1.save_policies([policy], "s1-data/mine/policy.json")
+counts = policy.metrics_on_split
+print(policy.n, "건 중", counts["accepted"], "건을 검토 없이 처리, 그중", counts["errors"], "건이 틀림")
+```
+
+**확인:** 정답이 있는 기록 가운데 이 기준이 스스로 처리하는 건수와 그중 틀린 건수가 출력되고,
+`s1-data/mine/policy.json`이 생깁니다.
+
+**Workbench가 보여 주는 명령으로:**
+
+1. **CLI로 재현**의 **명령 복사**를 누릅니다.
 2. 복사한 명령이 `docker run`으로 시작하면(0.23.0부터, 작업 공간을 `/data`에 연결한 경우)
    `s1-data/mine` 폴더로 이동해 그대로 붙여 넣습니다. 이 명령은 그 폴더를 쓰기 가능하게
    연결하므로 따로 셸을 열 필요가 없습니다. 실행이 끝나면 `cd -`로 변환 명령을 실행한 폴더로
@@ -148,14 +172,16 @@ Workbench에서 기준을 정했다면 프로그램이 그 기준대로 움직�
      -v "$PWD/s1-data/mine:/data" \
      ghcr.io/memtomem/s1ops-community:0.25.0 sh
    ```
-3. `s1-data/mine`에 생긴 정책 파일을 프로그램에서 읽습니다. 파일 이름은 명령의 `-o` 뒤에 적힌
-   그대로입니다(모델 이름의 `:`, `/`, `@`, `+`는 `_`로 바뀝니다).
+3. 정책 파일이 `s1-data/mine`에 생깁니다. 파일 이름은 명령의 `-o` 뒤에 적힌 그대로입니다(모델
+   이름의 `:`, `/`, `@`, `+`는 `_`로 바뀝니다). 아래 예제의 `policy.json` 자리에 그 이름을 씁니다.
+
+이제 프로그램에서 정책 파일을 읽습니다.
 
 ```python
 import s1ops as s1
 
 question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
-gate = s1.DecisionGate.from_files("s1-data/mine/policy.q-0a75add9f6464fc5.refund-v1.json")
+gate = s1.DecisionGate.from_files("s1-data/mine/policy.json")
 
 def next_step(p):
     decision = gate.evaluate_noul(

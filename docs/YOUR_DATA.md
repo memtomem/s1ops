@@ -130,10 +130,33 @@ under **a new question**. If the Overview shows two groups, compare the wordings
 
 ## Apply a cutoff in your program
 
-Once you have chosen a band in the Workbench, your program can follow it.
+Once you have chosen a band in the Workbench, your program can follow it. This step needs records
+with known answers. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then
+write the policy either way below. Both write the same policy while the simulator's error budget is at
+its 0.10; if you moved it, pass `error_budget=` too.
 
-1. This step needs records with known answers. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then press
-   **Copy command** under **Reproduce with the CLI**.
+**With Python** (after 0.25.0), in the folder of the import. Put your two bounds in `band`:
+
+```python
+import s1ops as s1
+
+question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+wanted = (s1.question_id(question), "refund-v1", "noul")   # the question and model the simulator shows
+
+records, source = s1.read_records_hashed("s1-data/mine/records.jsonl")
+group = next(g for g in s1.select(records).groups if g.key == wanted)   # its records with known answers
+policy = s1.tune_policy(group, band=(0.20, 0.80), source_sha256=source)
+s1.save_policies([policy], "s1-data/mine/policy.json")
+counts = policy.metrics_on_split
+print(counts["accepted"], "of", policy.n, "decided without review,", counts["errors"], "of them wrong")
+```
+
+**Check:** it prints how many of the records with known answers the band decides by itself and how many
+of those it gets wrong, and `s1-data/mine/policy.json` exists.
+
+**With the command the Workbench shows:**
+
+1. Press **Copy command** under **Reproduce with the CLI**.
 2. Run the command. If it starts with `docker run`, go to `s1-data/mine` and paste it there: it mounts
    that folder writable by itself. Then `cd -` back. If it starts with `cd`, open a shell in the image
    from the import's folder, paste the command there and leave with `exit`:
@@ -143,13 +166,16 @@ Once you have chosen a band in the Workbench, your program can follow it.
      -v "$PWD/s1-data/mine:/data" \
      ghcr.io/memtomem/s1ops-community:0.25.0 sh
    ```
-3. Read the policy file it wrote into `s1-data/mine`. Its name is the one after `-o` in the command.
+3. It wrote the policy into `s1-data/mine`, under the name after `-o` in the command. Use that name
+   in place of `policy.json` below.
+
+Then read the policy file in your program:
 
 ```python
 import s1ops as s1
 
 question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
-gate = s1.DecisionGate.from_files("s1-data/mine/policy.q-0a75add9f6464fc5.refund-v1.json")
+gate = s1.DecisionGate.from_files("s1-data/mine/policy.json")
 
 def next_step(p):
     decision = gate.evaluate_noul(

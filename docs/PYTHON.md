@@ -11,7 +11,7 @@
 | --- | --- |
 | Write records, audit and calibrate them, compare models, check drift | yes: [start with your own records](#bring-your-own-records) |
 | Route live answers with a compiled policy | yes: [`DecisionGate`](#evaluate-a-policy) |
-| Tune a policy on your records and write `policy.json` | not in one step: `s1 policy tune` does it in the image. With pip, `select_threshold` or `certify_threshold` finds a threshold, if one meets the budget, and you build a `PolicyEntry` from it and write it with `save_policies` |
+| Tune a policy on your records and write `policy.json` | yes, after 0.25.0: [`tune_policy`](#tune-a-policy), which runs the code `s1 policy tune` runs. Up to 0.25.0 only the command in the image does it |
 | Ask a live model | yes, with an extra: `s1ops[typesafe]` for `HttpSystemOneBackend`, `s1ops[openai]` for `OpenAIDecisionsBackend` |
 | Send an export to Langfuse yourself | yes: `s1ops[langfuse]` installs their client; s1ops itself only writes the file |
 
@@ -62,7 +62,7 @@ print(decision.action, decision.escalated, decision.p_calibrated)  # -> 'ESCALAT
 
 ## Check a policy on held-out records
 
-`metrics_on_split` is what a policy does on the records it was tuned on. `check_policies` counts the same on records it has not seen, as [`s1 policy check`](CLI.md#check-a-policy-on-held-out-records) does. The policy must be one `s1 policy tune` wrote, since it names its tuning file and a fresh demo's `policy.json` does not: this example reads the `policy_threshold.json` the [CLI walkthrough](CLI.md#tune-a-routing-policy) writes.
+`metrics_on_split` is what a policy does on the records it was tuned on. `check_policies` counts the same on records it has not seen, as [`s1 policy check`](CLI.md#check-a-policy-on-held-out-records) does. The policy must name its tuning file (`source_sha256`), as one from `s1 policy tune` does, or from [`tune_policy`](#tune-a-policy) when you pass it; a fresh demo's `policy.json` names none: this example reads the `policy_threshold.json` the [CLI walkthrough](CLI.md#tune-a-routing-policy) writes.
 
 ```python
 import s1
@@ -263,3 +263,65 @@ Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordB
 `model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model.
 
 To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.
+
+## Tune a policy
+
+After 0.25.0, `tune_policy` makes the policy `s1 policy tune` writes for a group, with the command's
+options under the same names, and `save_policies` writes it. Continue with `my_records.jsonl` from above:
+
+```python
+import s1
+
+records = list(s1.read_records("my_records.jsonl"))
+group = s1.select(records, split="eval", allow_model_mismatch=True).groups[0]
+
+# Accept an answer when the model is sure enough that at most 5% of the accepted ones are wrong.
+policy = s1.tune_policy(group, error_budget=0.05, noul_routing="threshold")
+counts = policy.metrics_on_split
+print(round(policy.threshold, 3), counts["accepted"], "of", policy.n, counts["errors"])  # -> 0.562 89 of 100 4
+s1.save_policies([policy], "policy.json")
+
+gate = s1.DecisionGate.from_files("policy.json")
+for p in (0.97, 0.55, 0.02):
+    decision = gate.evaluate_noul(question_id=group.question_id, model_served=group.model_served, p_raw=p)
+    print(p, decision.action)  # -> 0.97 ALLOW, then 0.55 ESCALATE, then 0.02 BLOCK
+```
+
+Without `noul_routing="threshold"` a noul group gets the F1 escalation band, which `error_budget` does
+not bound; `band=(lo, hi)` writes a band you chose, such as one from the Workbench's simulator, and
+`certify=0.95` [certifies the threshold](REFERENCE.md#certify-a-threshold-before-automating). A choice
+or score group is always routed by a threshold (`mode` is `error_budget`), which is `None`, escalating
+everything, when none meets the budget. A `ValueError` names the argument: a number out of its range,
+options that replace each other (`band`, `max_false_pass`, `noul_routing="threshold"`,
+`max_escalation`), `certify` with one it does not cover, and `band` or `max_false_pass` for a choice or
+score group, which takes `noul_routing` and `max_escalation` and ignores them.
+
+The function sees only the group, so three things are yours to say:
+
+- **The tuning file**, for [`check_policies`](#check-a-policy-on-held-out-records):
+  `records, source = s1.read_records_hashed(path)` and `tune_policy(group, source_sha256=source)`.
+  `read_tuned_on` then takes every answered, labeled record of the group in that file as tuned on, so
+  pass it only when the group holds all of them, not one `split` of the file as above.
+- **A calibrated group.** To tune on calibrated probabilities, read records that carry the `calib`
+  `apply_fits` writes with `read_records(path, use_calib=True)`, and pass `calibrated=True` and the fit
+  they were calibrated through. `tuned_fit_sha256` refuses a record without a `calib`, which would
+  otherwise be tuned on its raw probability, and records calibrated through different fits:
+
+  ```python
+  from s1ops.improve.policy import tuned_fit_sha256, tuned_rows
+
+  records = list(s1.read_records("applied.jsonl", use_calib=True))   # as `s1 apply` wrote them
+  group = s1.select(records, allow_model_mismatch=True).groups[0]     # selected from those records
+  fit_sha256 = tuned_fit_sha256(group, tuned_rows(records)[group.key])
+  policy = s1.tune_policy(group, calibrated=True, fit_sha256=fit_sha256)
+  ```
+
+  A group selected from records read without `use_calib=True` holds raw probabilities, whatever
+  `calibrated` says.
+
+  The gate then needs the fits file too, and refuses another fit than the one the policy names.
+  Records from before `s1 apply` wrote `calib.fit_sha256` give `None`, and a policy that names
+  no fit is run with any fit of its group.
+- **Independence.** A certificate is about records the calibration was not fitted on: it chooses
+  its threshold on the group it is given. A held-out check is about records neither the
+  calibration nor the policy has seen.

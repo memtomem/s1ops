@@ -271,6 +271,7 @@ These are **beta**: their commands, output and files can still change without su
 | `CompareInputError`* (`s1ops.eval.compare`), `DriftInputError`* (`s1ops.monitor.drift`) | `ValueError` | `compare_records` / `audit_drift` |
 | `RoutingInputError`* (`s1ops.runtime.routing`) | `ValueError` | `audit_drift` and both exporters, for a record a policy cannot route |
 | `HeldOutItemError`, `SampleKeyError` | `ValueError` | `check_policies` / `estimate_accepted` |
+| `NoCutoffError` | `ValueError` | `tune_policy` with `max_false_pass`, when no cutoff keeps the false-pass rate, or with `use_cp_upper` its upper bound, within it. New after 0.25.0, as the function is |
 | `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions |
 | `TrainedItemError` | `ValueError` | `compare_records` with a manifest, for an item the checkpoint trained on |
 | `TrainingDataError` | `ValueError` | `build_trainrun`, for a data item the manifest does not list |

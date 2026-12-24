@@ -18,7 +18,6 @@ import sys
 import warnings
 from collections import Counter
 from contextvars import ContextVar
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +31,7 @@ from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import compare_records
 from s1ops.eval.judge import agreement as judge_agreement
 from s1ops.eval.judge import by_criterion as judge_by_criterion
-from s1ops.eval.metrics import routed_confidence, top_label
+from s1ops.eval.metrics import routed_confidence
 from s1ops.improve.calibrate import (
     AppliedFits,
     Fit,
@@ -60,23 +59,14 @@ from s1ops.improve.labelaudit import (
 from s1ops.improve.livecheck import MAX_REVIEWED, MIN_ALPHA, SampleKeyError, estimate_accepted, plan, sample_accepted
 from s1ops.improve.policy import (
     CERTIFY_MIN_BUDGET,
-    Band,
     CalibInputError,
-    DevRecord,
-    NearestThreshold,
-    Prices,
-    certify_threshold,
-    choose,
-    grid as band_grid,
-    select_false_pass_cutoff,
-    select_threshold,
-    sweep,
     threshold_curve,
     tuned_fit_sha256,
     tuned_rows,
 )
 from s1ops.improve.promotion import PROMOTION_SCHEMA
 from s1ops.improve.slices import FeatureKey, mine_error_slices, parse_feature_rows, slice_inputs_by_group, slice_report
+from s1ops.improve.tune import NoCutoffError, compile_policy
 from s1ops.improve.trainrun import (
     TrainRuns,
     build_trainrun,
@@ -121,7 +111,6 @@ from s1ops.monitor.runner import (
     run_batch,
 )
 from s1ops.runtime.gate import DecisionGate, ModelServedMismatchError, PolicyIntegrityError
-from s1ops.runtime.routing import routed_metrics
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -616,7 +605,6 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError("--max-escalation sizes the F1 band, which --noul-routing threshold replaces; pass one of them")
     if by_threshold and false_pass is not None:
         raise CliError("--noul-routing threshold and --max-false-pass each replace the F1 band; pass one of them")
-    max_escalation = 0.35 if args.max_escalation is None else args.max_escalation
     if false_pass is not None and selected and not any(grp.primitive == "noul" for grp in selected):
         raise CliError("--max-false-pass applies to noul groups, and none is selected")
     if by_threshold and selected and not any(grp.primitive == "noul" for grp in selected):
@@ -634,86 +622,39 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
             raise CliError(f"--band applies to a noul group, and {args.question} ({args.model}) is {selected[0].primitive}")
     policies: list[PolicyEntry] = []
     for grp in selected:
-        if false_pass is not None and grp.primitive == "noul":
-            policies.append(replace(_false_pass_policy(args, grp, src_sha, tuned), trainrun_id=_trainrun_id(runs, grp.model_served)))
-            continue
-        # A threshold that routes is tuned on what it routes (a choice or score tie at the top is
-        # escalated, so left out). Under the noul band it does not route, and keeps `top_label`'s,
-        # so a band policy's file stays as it was.
-        if grp.primitive == "noul" and not by_threshold:
-            conf, correct = top_label(grp.P, grp.y)
-        else:
-            conf, correct, _ = routed_confidence(grp.primitive, grp.P, grp.y)
-        certified = None
-        if args.certify is not None:
-            certified = certify_threshold(
-                conf, correct, args.error_budget, confidence_level=args.certify, n_classes=len(grp.classes)
-            )
-            tau = certified.threshold
-        else:
-            tau = select_threshold(
-                conf,
-                correct,
-                budget=args.error_budget,
+        noul = grp.primitive == "noul"
+        name = f"{args.records}: {grp.question_id} ({grp.model_served})"
+        try:
+            policy = compile_policy(
+                grp,
+                error_budget=args.error_budget,
                 use_cp_upper=args.use_cp_upper,
-                alpha=args.cp_alpha,
+                cp_alpha=args.cp_alpha,
+                cost_s1=args.cost_s1,
+                cost_sys2=args.cost_sys2,
+                max_escalation=args.max_escalation,
+                # For noul groups only: a choice or score group of the same file keeps its threshold.
+                max_false_pass=false_pass if noul else None,
+                noul_routing="threshold" if by_threshold else "band",
+                band=None if args.band is None else tuple(args.band),
+                certify=args.certify,
+                calibrated=args.use_calib,
+                # Read where it always was: after the threshold, band or cutoff, before the metrics.
+                fit_of=(lambda grp=grp: _tuned_fit_sha256(args.records, grp, tuned[grp.key])) if args.use_calib else (lambda: None),
+                source_sha256=src_sha,
+                trainrun_id=_trainrun_id(runs, grp.model_served),
             )
-
-        band_lo = None
-        band_hi = None
-        if args.band is not None:
-            # The band given, in place of the F1 sweep; every other field as that path writes it.
-            band_lo, band_hi = args.band
-        elif grp.primitive == "noul" and not by_threshold:
-            dev_recs = [
-                DevRecord(
-                    id=item_id,
-                    p_jev=float(grp.P[i, 1]),
-                    label=bool(grp.y[i] == 1),
-                    llm=bool(grp.y[i] == 1),
-                    jev_cost_usd=args.cost_s1,
-                    llm_cost_usd=args.cost_sys2,
-                )
-                for i, (_, item_id) in enumerate(grp.items)
-            ]
-            swept = sweep(
-                dev_recs,
-                band_grid(0.10),
-                Prices(jev_usd=args.cost_s1, llm_usd=args.cost_sys2),
-            )
-            best = choose(swept, metric="f1", max_escalation_rate=max_escalation)
-            if best is not None:
-                band_lo = best.band.lo
-                band_hi = best.band.hi
-
-        mode = "escalation_band" if (band_lo is not None and band_hi is not None) else "error_budget"
-        policy = PolicyEntry(
-            question_id=grp.question_id,
-            model_served=grp.model_served,
-            primitive=grp.primitive,
-            mode=mode,
-            split="eval",
-            n=grp.n,
-            threshold=tau,
-            error_budget=args.error_budget,
-            band_lo=band_lo,
-            band_hi=band_hi,
-            calibrated=args.use_calib,
-            fit_sha256=_tuned_fit_sha256(args.records, grp, tuned[grp.key]) if args.use_calib else None,
-            source_sha256=src_sha,
-            trainrun_id=_trainrun_id(runs, grp.model_served),
-        )
-        metrics = routed_metrics(policy, grp, use_cp_upper=args.use_cp_upper, cp_alpha=args.cp_alpha)
-        if certified is not None:
-            metrics["certificate"] = {
-                "confidence_level": certified.confidence_level,
-                "certified": certified.threshold is not None,
-                "thresholds_tested": certified.thresholds_tested,
-                "min_accepted": certified.min_accepted,
-            }
-            if certified.threshold is None:
-                metrics["certificate"]["nearest"] = _nearest_shown(certified.nearest, grp.n)
-        policies.append(replace(policy, metrics_on_split=metrics))
+        except NoCutoffError as e:
+            bound = f"the Clopper-Pearson upper bound (alpha {e.cp_alpha:g})" if e.use_cp_upper else "the false-pass rate"
+            raise CliError(
+                f"{name}: no cutoff keeps {bound} at or under {e.max_false_pass:g} with {e.n_false} "
+                "label-false items; more label-false items, a larger --max-false-pass or a larger --cp-alpha may help"
+            ) from None
+        except ValueError as e:
+            if false_pass is None or not noul:
+                raise
+            raise CliError(f"{name}: {e}") from None
+        policies.append(policy)
 
     if not policies:
         raise _no_groups(args, sel, args.records)
@@ -723,22 +664,6 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
         "n_policies": len(policies),
         # The file's rows, plus a null `trainrun_id` for a policy whose model no record names.
         "policies": [{**p.to_dict(), **_trainrun_shown(args, runs, p.model_served)} for p in policies],
-    }
-
-
-def _nearest_shown(nearest: NearestThreshold | None, n: int) -> dict | None:
-    """The plan for a new sample, in records like the group's `n`: ties at the top, which no threshold
-    accepts, included. Rounded up to two digits, since it is an estimate."""
-    if nearest is None:
-        return None
-    # In whole numbers, so the last digit does not hang on a float.
-    records = -(-nearest.accepted_needed * n // nearest.accepted)
-    step = 10 ** max(0, len(str(records)) - 2)
-    return {
-        "threshold": nearest.threshold,
-        "accepted": nearest.accepted,
-        "errors": nearest.errors,
-        "records_needed": -(-records // step) * step,
     }
 
 
@@ -758,53 +683,6 @@ def _check_certifiable_calib(path: str, groups: list[Group], tuned: dict[GroupKe
                     f"{path}: line {r.line}: --certify needs records the calibration was not fitted on, and item {r.item} was (calib.in_fit_sample)",
                     EXIT_IN_SAMPLE,
                 )
-
-
-def _false_pass_policy(args: argparse.Namespace, grp: Group, src_sha: str, tuned: dict[GroupKey, list[Record]]) -> PolicyEntry:
-    """A noul policy that passes (does not block) `p >= cutoff`, the smallest cutoff at which the
-    share of the group's label-false items that pass, as a double, is at most `--max-false-pass`
-    (with `--use-cp-upper`, that share's Clopper-Pearson upper bound; `select_false_pass_cutoff`).
-    Written as a band with
-    `band_lo == band_hi`, so it never escalates and the gate routes it unchanged."""
-    name = f"{args.records}: {grp.question_id} ({grp.model_served})"
-    p, label = grp.P[:, 1], grp.y == 1
-    try:
-        cut = select_false_pass_cutoff(p, label, args.max_false_pass, use_cp_upper=args.use_cp_upper, alpha=args.cp_alpha)
-    except ValueError as e:
-        raise CliError(f"{name}: {e}") from None
-    if cut is None:
-        bound = f"the Clopper-Pearson upper bound (alpha {args.cp_alpha:g})" if args.use_cp_upper else "the false-pass rate"
-        raise CliError(
-            f"{name}: no cutoff keeps {bound} at or under {args.max_false_pass:g} with {int((~label).sum())} "
-            "label-false items; more label-false items, a larger --max-false-pass or a larger --cp-alpha may help"
-        )
-    return PolicyEntry(
-        question_id=grp.question_id,
-        model_served=grp.model_served,
-        primitive=grp.primitive,
-        mode="escalation_band",
-        split="eval",
-        n=grp.n,
-        threshold=None,
-        error_budget=None,
-        band_lo=cut.cutoff,
-        band_hi=cut.cutoff,
-        calibrated=args.use_calib,
-        fit_sha256=_tuned_fit_sha256(args.records, grp, tuned[grp.key]) if args.use_calib else None,
-        source_sha256=src_sha,
-        metrics_on_split={
-            "selection": "max_false_pass",
-            "max_false_pass": args.max_false_pass,
-            "use_cp_upper": args.use_cp_upper,
-            "cp_alpha": args.cp_alpha if args.use_cp_upper else None,  # unchecked and unused otherwise
-            "n_true": cut.n_true,
-            "n_false": cut.n_false,
-            "true_pass": cut.true_pass,
-            "false_pass": cut.false_pass,
-            "true_pass_rate": cut.true_pass_rate,
-            "false_pass_rate": cut.false_pass_rate,
-        },
-    )
 
 
 def _same_file(a: str, b: str) -> bool:

@@ -50,7 +50,7 @@ from s1ops.improve.calibrate import load_fits
 from s1ops.runtime.gate import DecisionGate
 gate = DecisionGate(load_policies(sys.argv[1]), load_fits(sys.argv[2]))
 d = gate.evaluate_noul(question_id=sys.argv[3], model_served=sys.argv[4], p_raw=0.7)
-heavy = ("scipy.optimize", "sklearn", "fastapi", "uvicorn", "s1ops.cli", "s1ops.web")
+heavy = ("scipy.optimize", "sklearn", "fastapi", "uvicorn", "s1ops.cli", "s1ops.web", "s1ops.improve.tune")
 print(json.dumps({"action": d.action, "loaded": sorted(m for m in heavy if m in sys.modules)}))
 """
 

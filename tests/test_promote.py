@@ -252,7 +252,7 @@ def test_candidate_files_name_one_model_and_the_same_one(ws: dict, tmp_path: Pat
 def test_nothing_shared_with_the_model_in_place_is_refused(ws: dict, tmp_path: Path, capsys) -> None:
     out = tmp_path / "promotion"
     assert _promote(ws, out, current=ws["train"]) == 1
-    assert capsys.readouterr().err == f"s1: promote: compare: no item of {ws['eval']} was answered in {ws['train']}; nothing would be compared\n"
+    assert capsys.readouterr().err == f"s1: promote: compare: no item was answered for the same question in both {ws['train']} and {ws['eval']}; nothing would be compared\n"
     assert not out.exists()
 
 
@@ -297,6 +297,14 @@ def test_a_question_one_side_did_not_answer_is_refused(ws: dict, tmp_path: Path,
     assert not out.exists()
 
 
+@pytest.mark.parametrize("sides", [("current",), ("eval",), ("current", "eval")])
+def test_a_question_nobody_answered_is_refused(ws: dict, tmp_path: Path, capsys, sides: tuple[str, ...]) -> None:
+    files = {key: _write(tmp_path / f"{key}_failed.jsonl", [*_rows(ws[key]), *(_failed({**r, "question_id": SECOND}) for r in _rows(ws[key]))]) for key in sides}
+    assert _promote(ws, tmp_path / "promotion", **files) == 1
+    paths = {**ws, **files}
+    assert f"first {SECOND} ({paths['current']} and {paths['eval']}: no answer to it)" in capsys.readouterr().err
+
+
 def test_a_question_without_labels_is_refused_and_one_label_that_is_false_is_a_label(ws: dict, tmp_path: Path, capsys) -> None:
     rows = _two_questions(ws, tmp_path)
     for r in rows["eval"]:
@@ -321,7 +329,7 @@ def test_a_file_whose_every_call_failed_is_refused(ws: dict, tmp_path: Path, cap
     assert capsys.readouterr().err == f"s1: {failed}: no record holds an answer of the candidate\n"
 
 
-def test_a_method_the_question_cannot_use_is_refused_before_any_step(ws: dict, tmp_path: Path, capsys) -> None:
+def test_a_method_the_question_cannot_use_is_refused_after_the_trained_items(ws: dict, tmp_path: Path, capsys) -> None:
     def choice(r: dict) -> dict:
         kept = {k: r[k] for k in ("schema", "dataset", "item_id", "model_requested", "model_served")}
         label = "a" if r["label"] else "b"
@@ -330,8 +338,16 @@ def test_a_method_the_question_cannot_use_is_refused_before_any_step(ws: dict, t
     files = {key: _write(tmp_path / f"{key}_choice.jsonl", [choice(r) for r in _rows(ws[key])]) for key in ("current", "cal", "eval")}
     out = tmp_path / "promotion"
     assert _promote(ws, out, "--method", "platt", **files) == 1
-    assert capsys.readouterr().err == f"s1: {files['cal']}: --method platt is not defined for choice (question {SECOND}); use one of ['temperature']\n"
-    assert not out.exists()
+    assert capsys.readouterr().err == f"s1: promote: fit: platt is not defined for choice (question {SECOND}); use one of ['temperature']\n"
+    assert list(out.iterdir()) == []
+    # A trained item is still what is said first, with its exit code, in either fold of the candidate.
+    train = [choice(r) for r in _rows(ws["train"])]
+    leaky = _write(tmp_path / "leaky_choice.jsonl", [{**r, "model_served": CANDIDATE} for r in train])
+    assert _promote(ws, out, "--method", "platt", **{**files, "cal": leaky}) == 2
+    assert capsys.readouterr().err.startswith("s1: promote: fit: ")
+    current = _write(tmp_path / "train_choice.jsonl", train)
+    assert _promote(ws, out, "--method", "platt", **{**files, "current": current, "eval": leaky}) == 2
+    assert capsys.readouterr().err.startswith("s1: promote: compare: ")
     assert _promote(ws, out, **files) == 0
 
 

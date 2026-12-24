@@ -33,7 +33,6 @@ from s1ops.eval.judge import agreement as judge_agreement
 from s1ops.eval.judge import by_criterion as judge_by_criterion
 from s1ops.eval.metrics import routed_confidence
 from s1ops.improve.calibrate import (
-    METHODS,
     AppliedFits,
     Fit,
     FitApplyError,
@@ -1206,8 +1205,9 @@ def _promote_step(name: str, run, skeleton: list[str], **values: Any) -> dict[st
         if failure is None or (os.environ.get("S1_DEBUG") and not isinstance(e, CliError)):
             raise
         message, code = failure
+        # The steps word a refusal for their own command, whose options `promote` may not have.
+        message = message.replace(", or select a question this method fits with --question", "")
         if isinstance(e, FitApplyError) and e.kind == "in_sample":
-            # `apply_fits` words it for `s1 apply`, naming an override this command does not have.
             message = f"{e.path}: line {e.line}: {e.item} was used to fit this question's calibration; evaluate on items that --cal does not hold for it"
         raise CliError(f"promote: {name}: {message}", code) from None
 
@@ -1257,17 +1257,13 @@ def _cmd_promote(args: argparse.Namespace) -> int:
         )
     runs = {path: load_trainrun(path) for path in args.training_run or []}
     my_runs = [path for path, run in runs.items() if run.checkpoint == candidate]
-    for r in answered[args.cal]:
-        if r.label is not None and r.primitive not in METHODS[args.method]:
-            fitting = [method for method, primitives in METHODS.items() if r.primitive in primitives]
-            raise CliError(f"{args.cal}: --method {args.method} is not defined for {r.primitive} (question {r.question_id}); use one of {fitting}")
 
     compared = _promote_step(
         "compare", _compare, ["compare", "-", "-"],
         primary=args.current, shadow=args.eval, training_manifest=list(manifests), training_run=list(runs) or None,
     )  # fmt: skip
     if not compared["shared_pairs"]:
-        raise CliError(f"promote: compare: no item of {args.eval} was answered in {args.current}; nothing would be compared")
+        raise CliError(f"promote: compare: no item was answered for the same question in both {args.current} and {args.eval}; nothing would be compared")
     # `compare` reports the questions both files answered and names none of the rest, and `policy tune`
     # skips a question without labels: `replaceable` would speak for a question it says nothing of.
     compared_ids = {q["question_id"] for q in compared["questions"]}

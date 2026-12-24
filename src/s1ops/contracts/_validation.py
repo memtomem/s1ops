@@ -8,6 +8,24 @@ from pathlib import Path
 from pydantic import ValidationError
 
 
+def _rebuilt(cls: type, args: tuple, state: dict) -> BaseException:
+    error = cls.__new__(cls, *args)
+    error.args = args
+    error.__dict__.update(state)
+    return error
+
+
+class PlainError(Exception):
+    """The base of an exception whose `__init__` takes other arguments than the message it ends up with.
+
+    Python rebuilds an unpickled or copied exception by calling its class with `args`, which holds the
+    finished message alone. That fails, and in a worker process it breaks the whole pool. This one is
+    rebuilt from its message and attributes, without `__init__`."""
+
+    def __reduce__(self) -> tuple:
+        return _rebuilt, (type(self), self.args, dict(self.__dict__))
+
+
 def require_posix(feature: str) -> None:
     """Refuse a feature that rests on POSIX file locks or modes, before it creates anything."""
     if os.name != "posix":

@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from s1ops.contracts._validation import UNDECODABLE
+from s1ops.contracts._validation import UNDECODABLE, PlainError
 
 SCHEMAS = ("jev-record/1", "s1-record/1")
 DEFAULT_SCHEMA = "jev-record/1"
@@ -45,7 +45,7 @@ _SURROGATE = re.compile(f"[{chr(0xD800)}-{chr(0xDFFF)}]")
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
-class RecordError(ValueError):
+class RecordError(PlainError, ValueError):
     """An input line is not a valid decision record. Carries the 1-based line number and, when the
     record was read from a file (`read_records`, or `Record.path` after reading), the file's path,
     which then starts the message."""

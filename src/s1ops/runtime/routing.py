@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from s1ops.contracts._validation import PlainError
 from s1ops.contracts.records import Group, Record, has_calib, reparse, short_repr
 from s1ops.contracts.schemas import PolicyEntry
 
@@ -31,7 +32,7 @@ apart: their `policy_sha256` is the same, but `policy_action` and `predicted` ca
 """
 
 
-class RoutingInputError(ValueError):
+class RoutingInputError(PlainError, ValueError):
     """A record cannot be routed the way its policy was tuned. Carries the 1-based line, the file
     the record was read from (`Record.path`, `None` for a record built by `parse_record`) and, from
     `s1 drift`, the side (`"reference"` or `"current"`) the record came from.

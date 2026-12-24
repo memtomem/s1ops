@@ -23,6 +23,7 @@ from typing import Any
 
 import numpy as np
 
+from s1ops.contracts._validation import PlainError
 from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, reparse, short_repr
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.runtime.routing import RoutingInputError, route_record
@@ -45,7 +46,7 @@ KS_WARN = 0.05
 KS_ALPHA_WARN = 0.01
 
 
-class DriftInputError(ValueError):
+class DriftInputError(PlainError, ValueError):
     """`audit_drift(use_calib=True)` was given an answered record without calibrated
     probabilities, or records of one group calibrated through different fits. Carries the 1-based
     line and the side (`"reference"` or `"current"`)."""

@@ -30,6 +30,7 @@ from s1ops.contracts.questions import (
     ScoreQuestion,
     question_id,
 )
+from s1ops.contracts._validation import PlainError
 from s1ops.contracts.records import (
     ANSWER_KEYS,
     ERROR_CODE,
@@ -58,7 +59,7 @@ class BackendResponse:
     latency_ms: float
 
 
-class BackendError(RuntimeError):
+class BackendError(PlainError, RuntimeError):
     """A backend attempt that produced no usable answer.
 
     The message is `error_code` plus a fixed phrase, never server-supplied text: a server may echo

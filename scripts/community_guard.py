@@ -33,6 +33,7 @@ ADDITIONS = {
     "e2e/test_sharing_ui.py",
     "src/s1ops/bridges/sharing.py",
     "tests/test_sharing.py",
+    "tests/test_picklable_errors.py",
     "docs/SHARING.md",
     "examples/collect.py",
     "examples/from_csv.py",

@@ -213,7 +213,7 @@ def _checked(policy: PolicyEntry, fit: Fit | None, records: Sequence[Record], al
         "coverage": accepted / n if n else None,
         "accepted_error": errors / accepted if accepted else None,
         "accepted_error_upper": upper,
-        "meets_budget": None if upper is None or policy.error_budget is None else upper <= policy.error_budget,
+        "meets_budget": None if upper is None or policy.error_budget is None else bool(upper <= policy.error_budget),
     }
     if policy.primitive == "noul":
         row["false_pass"] = {

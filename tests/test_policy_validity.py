@@ -75,6 +75,12 @@ INVALID = {
     "bound that is a NumPy scalar": (_policy(band_lo=np.float32(0.25)), "band_lo: must be a number (an int or a float), got float32"),
     "threshold that is a Decimal": (_threshold(threshold=Decimal("0.9")), "threshold: must be a number (an int or a float), got Decimal"),
     "bound that only converts to a float": (_policy(band_hi=_Floatable()), "band_hi: must be a number (an int or a float), got _Floatable"),
+    "budget that is a word": (_threshold(error_budget="0.1"), "error_budget: must be a number (an int or a float), got str"),
+    "budget that is a percentage": (_threshold(error_budget=10), "error_budget: must be in [0, 1]"),
+    "budget that is a bool": (_threshold(error_budget=True), "error_budget: must be a number (an int or a float), got bool"),
+    "budget that cannot be hashed": (_threshold(error_budget={0.1}), "error_budget: must be a number (an int or a float), got set"),
+    "threshold past the digits Python prints": (_threshold(threshold=10**5000), "threshold: must be in [0, 1]"),
+    "bound past the float range beside a NumPy float": (_policy(band_lo=np.float64(0.5), band_hi=10**350), "band_lo and band_hi must satisfy 0 <= band_lo <= band_hi <= 1"),
     "fit that is a number": (_threshold(calibrated=True, fit_sha256=7), "fit_sha256: must be a string or None, got int"),
     "mode that only equals one": (_threshold(mode=UserString("error_budget")), "mode: must be 'error_budget' or 'escalation_band'"),
     "primitive that only equals one": (_threshold(primitive=np.array("noul")), "primitive: must be 'noul', 'choice' or 'score'"),
@@ -109,7 +115,7 @@ def test_a_policy_the_reader_refuses_is_refused(tmp_path: Path, sink: str, case:
 
 
 # Values no file can hold: only an entry made in memory has them.
-MEMORY_ONLY = {"mode that only equals one", "primitive that only equals one", "bound that is a NumPy scalar", "threshold that is a Decimal", "bound that only converts to a float", "threshold that is not a number at all"}
+MEMORY_ONLY = {"budget that cannot be hashed", "threshold past the digits Python prints", "bound past the float range beside a NumPy float", "mode that only equals one", "primitive that only equals one", "bound that is a NumPy scalar", "threshold that is a Decimal", "bound that only converts to a float", "threshold that is not a number at all"}
 
 
 @pytest.mark.parametrize("case", sorted(set(INVALID) - MEMORY_ONLY))
@@ -215,6 +221,12 @@ def test_a_numpy_float_is_a_float(tmp_path: Path) -> None:
     assert policy.policy_sha256 == plain.policy_sha256
     save_policies([policy], tmp_path / "policy.json")
     assert load_policies(tmp_path / "policy.json") == [plain]
+
+
+def test_a_numpy_budget_gives_a_report_json_can_hold() -> None:
+    policy = _threshold(error_budget=np.float64(0.1))
+    report = check_policies(_records(), [policy], {KEY: set()})
+    json.dumps(report)
 
 
 def test_metrics_nested_past_the_recursion_limit_are_refused_and_nothing_is_written(tmp_path: Path) -> None:

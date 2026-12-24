@@ -171,8 +171,8 @@ def load_policies(path: str | Path) -> list[PolicyEntry]:
 def policy_problem(entry: object) -> str | None:
     """Why `entry` cannot be routed with, or `None`.
 
-    Only the fields routing reads: `primitive`, `mode`, `threshold`, the band, `calibrated` and
-    `fit_sha256`, by the rule `load_policies` holds a file's row to for them (`_band_problem`).
+    Only the fields routing, `policy_sha256` and the reports' budget comparison read: `primitive`,
+    `mode`, `threshold`, `error_budget`, the band, `calibrated` and `fit_sha256`, by the rule `load_policies` holds a file's row to for them (`_band_problem`).
     It is not the reader: `n`, `split`, `trainrun_id` and `metrics_on_split` are not looked at, and
     an entry that passes may still make a file `load_policies` refuses. A `question_id` or
     `model_served` that is no plain string, and a subclass that replaces `policy_sha256`, are the
@@ -183,16 +183,23 @@ def policy_problem(entry: object) -> str | None:
     if not isinstance(entry, PolicyEntry):
         return f"not a PolicyEntry, got {type(entry).__name__}"
     # A string first: an array or a `UserString` equal to a name would pass for it and fail later.
-    if not isinstance(entry.primitive, str) or entry.primitive not in ("noul", "choice", "score"):
+    if not isinstance(entry.primitive, str):
+        return f"primitive: must be 'noul', 'choice' or 'score', got {type(entry.primitive).__name__}"
+    if entry.primitive not in ("noul", "choice", "score"):
         return f"primitive: must be 'noul', 'choice' or 'score', got {entry.primitive!r}"
-    if not isinstance(entry.mode, str) or entry.mode not in ("error_budget", "escalation_band"):
+    if not isinstance(entry.mode, str):
+        return f"mode: must be 'error_budget' or 'escalation_band', got {type(entry.mode).__name__}"
+    if entry.mode not in ("error_budget", "escalation_band"):
         return f"mode: must be 'error_budget' or 'escalation_band', got {entry.mode!r}"
-    for name in ("threshold", "band_lo", "band_hi"):
+    for name in ("threshold", "error_budget", "band_lo", "band_hi"):
         value = getattr(entry, name)
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
             return f"{name}: must be a number (an int or a float), got {type(value).__name__}"
-    if entry.threshold is not None and not 0.0 <= entry.threshold <= 1.0:  # false for a NaN
-        return f"threshold: must be in [0, 1], got {entry.threshold!r}"
+    for name in ("threshold", "error_budget"):
+        value = getattr(entry, name)
+        # False for a NaN. The value is not quoted: an integer may be past the digits Python prints.
+        if value is not None and not 0.0 <= value <= 1.0:
+            return f"{name}: must be in [0, 1]"
     if not isinstance(entry.calibrated, bool):
         return f"calibrated: must be True or False, got {type(entry.calibrated).__name__}"
     if entry.fit_sha256 is not None and not isinstance(entry.fit_sha256, str):
@@ -208,8 +215,8 @@ def check_policy(entry: PolicyEntry) -> None:
 
     A `PolicyEntry` checks nothing when it is made, and routing reads a band only when its mode and
     both bounds say so: `band_lo=0.8, band_hi=0.2` would allow `p = 0.3`. Whatever takes a policy
-    made in memory calls this once, before it routes or writes. `routing.route` itself does not:
-    it runs per answer, on a policy its caller has checked.
+    made in memory calls this once, before it routes or writes. `routing.route` itself does not
+    call it: it runs per answer, on a policy its caller has checked.
     """
     problem = policy_problem(entry)
     if problem is not None:
@@ -244,6 +251,8 @@ def _band_problem(row: dict) -> str | None:
         return None
     if lo is None or hi is None:
         return "an escalation_band policy needs both band_lo and band_hi"
-    if not 0.0 <= lo <= hi <= 1.0:
+    # Each bound against the interval first: an integer past the float range beside a NumPy float
+    # would overflow in `lo <= hi`.
+    if not (0.0 <= lo <= 1.0 and 0.0 <= hi <= 1.0 and lo <= hi):
         return f"band_lo and band_hi must satisfy 0 <= band_lo <= band_hi <= 1, got [{lo!r}, {hi!r})"
     return None

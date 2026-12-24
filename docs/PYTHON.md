@@ -123,7 +123,7 @@ for a malformed one. After 0.25.0 `save_policies` refuses to write a policy the 
 group, or metrics JSON cannot hold, such as a `NaN` or a set) and leaves an existing file as it was, and `check_policies`,
 `sample_accepted`, `audit_drift` and both exporters refuse such a policy as the gate does. The check
 is of the fields that route (`s1ops.contracts.schemas.policy_problem`), not of the whole row:
-`routing.route`, called directly, checks nothing. `PolicyFingerprintError` means a policy's routing fields no longer match the
+`routing.route`, called directly, does not run it. `PolicyFingerprintError` means a policy's routing fields no longer match the
 `policy_sha256` stored with them; a policy without one, or an edit to another field, is not detected.
 
 ## Certify a threshold

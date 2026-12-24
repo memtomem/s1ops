@@ -4,6 +4,7 @@ From the repository root, with the interpreter of an environment that holds the 
 
     PYTHONPATH="$PWD/src" python -m bench.run labels --data FILE --source checkout
     python -m bench.run labels --data FILE --source other
+    PYTHONPATH="$PWD/src" python -m bench.run drift --data FILE --source checkout --rival nannyml
 
 `--source` says whether the run must have imported this checkout's s1ops or another copy, and it
 is checked in this process and in every worker before anything is measured: an installed release
@@ -19,6 +20,7 @@ import os
 import platform
 import subprocess
 import sys
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from importlib import metadata
 from pathlib import Path
@@ -26,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from bench.common import BenchInputError, Source, data_file, load_case, load_sources
-from bench.parts import labels
+from bench.parts import drift, labels
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("checkout", "other")
@@ -101,10 +103,9 @@ def measured(source: str, workers: list[dict]) -> dict:
     }
 
 
-def _labels_job(job: tuple[Source, str, int, bool, str]) -> dict:
-    """One case and kind, in a worker. Nothing is read or measured unless this process imported the
-    s1ops `--source` names and has the rivals' usage reporting switched off."""
-    source, kind, repeats, rivals, expected = job
+def _checked_worker(expected: str) -> dict:
+    """What a worker imported. Every job starts here: nothing is read or measured unless this
+    process imported the s1ops `--source` names and has the rivals' usage reporting switched off."""
     about = imported_s1ops()
     about["no_usage_reports"] = all(os.environ.get(k) == v for k, v in NO_USAGE_REPORTS.items())
     problem = source_problem(expected, about["s1ops_file"])
@@ -112,14 +113,36 @@ def _labels_job(job: tuple[Source, str, int, bool, str]) -> dict:
         raise BenchInputError(f"a worker: {problem}")
     if not about["no_usage_reports"]:
         raise BenchInputError("a worker would run without the rivals' usage reporting switched off")
+    return about
+
+
+def _labels_job(job: tuple[Source, str, int, bool, str]) -> dict:
+    """One case and kind, in a worker."""
+    source, kind, repeats, rivals, expected = job
+    about = _checked_worker(expected)
     about["rows"] = labels.measure(load_case(source), kind, repeats=repeats, rivals=rivals)
     return about
 
 
-def run_labels(sources: list[Source], *, flips: list[str], repeats: int, rivals: bool, jobs: int, source: str) -> tuple[list[dict], list[dict]]:
-    work = [(s, kind, repeats, rivals, source) for kind in flips for s in sources]
+def _drift_job(job: tuple[Source, int, int, str | None, str]) -> dict:
+    """One case and size, in a worker."""
+    source, n, repeats, rival, expected = job
+    about = _checked_worker(expected)
+    about["rows"] = drift.measure(load_case(source), sizes=(n,), repeats=repeats, rival=rival)
+    return about
+
+
+def _run(job: Callable[[tuple], dict], work: list[tuple], jobs: int, source: str) -> tuple[list[dict], list[dict]]:
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-        return worker_rows(list(pool.map(_labels_job, work)), source, imported_s1ops()["s1ops_file"])
+        return worker_rows(list(pool.map(job, work)), source, imported_s1ops()["s1ops_file"])
+
+
+def run_labels(sources: list[Source], *, flips: list[str], repeats: int, rivals: bool, jobs: int, source: str) -> tuple[list[dict], list[dict]]:
+    return _run(_labels_job, [(s, kind, repeats, rivals, source) for kind in flips for s in sources], jobs, source)
+
+
+def run_drift(sources: list[Source], *, sizes: list[int], repeats: int, rival: str | None, jobs: int, source: str) -> tuple[list[dict], list[dict]]:
+    return _run(_drift_job, [(s, n, repeats, rival, source) for n in sizes for s in sources], jobs, source)
 
 
 def worker_rows(done: list[dict], source: str, parent: str) -> tuple[list[dict], list[dict]]:
@@ -163,17 +186,42 @@ def labels_table(rows: list[dict], kind: str) -> str:
     return "\n".join(out)
 
 
+def drift_table(rows: list[dict], shift: str) -> str:
+    """The rows of one shift as text: for each size, one line per case, then the mean of the lines."""
+    mine = [r for r in rows if r["shift"] == shift]
+    columns = list(dict.fromkeys(r["column"] for r in mine))
+    lines: dict[int, dict[str, dict[str, float]]] = {}
+    for r in mine:
+        lines.setdefault(r["n"], {}).setdefault(r["case"], {})[r["column"]] = r["rate"]
+    width = max([len("mean"), *(len(r["case"]) for r in mine)])
+    repeats = len(mine[0]["alerts"]) if mine else 0
+    what = "no shift: false alarms" if shift == "none" else f"{shift} shift: detected"
+    out = [f"{what}, % of {repeats} repeats", f"{'':{width}} {'n':>5} " + " ".join(f"{c:>14}" for c in columns)]
+    for n, cases in lines.items():
+        table = [(case, [values[c] for c in columns]) for case, values in cases.items()]
+        for case, values in [*table, ("mean", np.mean([v for _, v in table], 0))]:
+            out.append(f"{case:{width}} {n:5} " + " ".join(f"{v:14.1f}" for v in values))
+    return "\n".join(out)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m bench.run", description="Run one part of the benchmark (bench/README.md).")
     parts = parser.add_subparsers(dest="part", required=True)
-    part = parts.add_parser("labels", help="part C: label errors, against cleanlab")
-    part.add_argument("--data", help="the JSON file listing the records files (default: $S1_BENCH_DATA)")
-    part.add_argument("--source", required=True, choices=SOURCES, help="the s1ops this run must import: this checkout's, or any other copy")
+    every = argparse.ArgumentParser(add_help=False)
+    every.add_argument("--data", help="the JSON file listing the records files (default: $S1_BENCH_DATA)")
+    every.add_argument("--source", required=True, choices=SOURCES, help="the s1ops this run must import: this checkout's, or any other copy")
+    every.add_argument("--jobs", type=int, default=1, help="worker processes")
+    every.add_argument("--out", help="also write the unrounded rows and what was measured to this new JSON file")
+    part = parts.add_parser("labels", parents=[every], help="part C: label errors, against cleanlab")
+    part.add_argument("--no-rivals", action="store_true", help="measure the s1ops columns only; cleanlab is not imported")
     part.add_argument("--flips", nargs="+", choices=labels.FLIPS, default=list(labels.FLIPS), help="how a wrong label is chosen")
     part.add_argument("--repeats", type=int, default=labels.REPEATS, help="repeats per rate (the protocol's is the default)")
-    part.add_argument("--no-rivals", action="store_true", help="measure the s1ops columns only; cleanlab is not imported")
-    part.add_argument("--jobs", type=int, default=1, help="worker processes")
-    part.add_argument("--out", help="also write the unrounded rows and what was measured to this new JSON file")
+    part = parts.add_parser("drift", parents=[every], help="part D: drift, against Evidently or NannyML")
+    rival = part.add_mutually_exclusive_group()
+    rival.add_argument("--rival", choices=list(drift.RIVALS), default="evidently", help="the tool beside s1ops; each needs its own environment")
+    rival.add_argument("--no-rivals", action="store_true", help="measure the s1ops column only; no rival is imported")
+    part.add_argument("--sizes", nargs="+", type=int, default=list(drift.SIZES), help="records per side (the protocol's are the default)")
+    part.add_argument("--repeats", type=int, default=drift.REPEATS, help="repeats per size and shift (the protocol's is the default)")
     return parser
 
 
@@ -186,8 +234,10 @@ def main(argv: list[str] | None = None) -> int:
             raise BenchInputError(problem)
         if args.repeats < 1 or args.jobs < 1:
             raise BenchInputError("--repeats and --jobs must be at least 1")
-        if len(set(args.flips)) != len(args.flips):
+        if args.part == "labels" and len(set(args.flips)) != len(args.flips):
             raise BenchInputError("--flips names a kind twice")
+        if args.part == "drift" and (min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes)):
+            raise BenchInputError("--sizes needs different numbers, each at least 1")
         if args.out == "":
             raise BenchInputError("--out needs a path")
         data = data_file(args.data)
@@ -195,7 +245,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.out is not None and os.path.lexists(args.out):
             # Said before the run rather than after it; `write_new` is what refuses.
             raise BenchInputError(f"--out {args.out} already exists; a result is written as a new file, and nothing was measured")
-        rows, workers = run_labels(sources, flips=args.flips, repeats=args.repeats, rivals=not args.no_rivals, jobs=args.jobs, source=args.source)
+        if args.part == "labels":
+            rows, workers = run_labels(sources, flips=args.flips, repeats=args.repeats, rivals=not args.no_rivals, jobs=args.jobs, source=args.source)
+            tables = [labels_table(rows, kind) for kind in args.flips]
+        else:
+            rival = None if args.no_rivals else args.rival
+            rows, workers = run_drift(sources, sizes=args.sizes, repeats=args.repeats, rival=rival, jobs=args.jobs, source=args.source)
+            tables = [drift_table(rows, shift) for shift in drift.SHIFTS]
         about = measured(args.source, workers)
         if args.out is not None:
             write_new(args.out, json.dumps({"part": args.part, "measured": about, "rows": rows}, indent=1) + "\n")
@@ -209,9 +265,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"bench: {error}", file=sys.stderr)
         return 1
     print(f"s1ops {about['s1ops_version']} ({about['source']}: {about['s1ops_file']}); harness commit {about['harness_commit']}, with changes: {about['harness_dirty']}")
-    for kind in args.flips:
+    for table in tables:
         print()
-        print(labels_table(rows, kind))
+        print(table)
     return 0
 
 

@@ -107,8 +107,11 @@ ADDITIONS = {
     "bench/RESULTS.md",
     "bench/common.py",
     "bench/run.py",
+    "bench/parts/drift.py",
     "bench/parts/labels.py",
+    "bench/requirements-evidently.txt",
     "bench/requirements-main.txt",
+    "bench/requirements-nannyml.txt",
     "tests/test_bench_smoke.py",
 }
 REMOTES = {

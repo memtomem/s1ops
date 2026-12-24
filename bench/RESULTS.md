@@ -13,9 +13,9 @@ columns are not in the repository.
 | B. calibration, log loss | temperature | scikit-learn temperature: the same log loss to four decimals on all 10 files | tie (sigmoid: better on 2, worse on 3 of 10) | not in this harness yet |
 | C. random label flips, precision in top k | 48.7% (`balance=False` 50.3%) | cleanlab self_confidence 71.2% | loss | `bench.run labels`, as in [the README](README.md#run) |
 | C. confusable flips (post hoc) | 41.5% (`balance=False` 48.5%) | cleanlab self_confidence 53.9% | loss | `bench.run labels`, as in [the README](README.md#run) |
-| D. drift, n = 100 / 300 / 1000: false alarms | 5.3 / 5.6 / 0.0% | Evidently 3.3 / 3.8 / 4.5%; NannyML default 40.1 / 26.5 / 30.4% | Evidently at 100 and 300, s1ops at 1000 | not in this harness yet |
-| D. detects low-conf shift | 51.2 / 97.1 / 99.1% | Evidently 88.7 / 100 / 100%; NannyML default 79.4 / 73.3 / 98.3% | loss to Evidently; NannyML's rates come with its false alarms above | not in this harness yet |
-| D. detects errors shift | 8.4 / 18.3 / 0.4% | Evidently 12.9 / 35.3 / 80.9%; NannyML default 49.6 / 29.7 / 36.5% | loss to Evidently; NannyML's rates come with its false alarms above | not in this harness yet |
+| D. drift, n = 100 / 300 / 1000: false alarms | 5.3 / 5.6 / 0.0% | Evidently 3.3 / 3.8 / 4.5%; NannyML default 40.1 / 26.5 / 30.4% | Evidently at 100 and 300, s1ops at 1000 | `bench.run drift`, as in [the README](README.md#run) |
+| D. detects low-conf shift | 51.2 / 97.1 / 99.1% | Evidently 88.7 / 100 / 100%; NannyML default 79.4 / 73.3 / 98.3% | loss to Evidently; NannyML's rates come with its false alarms above | `bench.run drift`, as in [the README](README.md#run) |
+| D. detects errors shift | 8.4 / 18.3 / 0.4% | Evidently 12.9 / 35.3 / 80.9%; NannyML default 49.6 / 29.7 / 36.5% | loss to Evidently; NannyML's rates come with its false alarms above | `bench.run drift`, as in [the README](README.md#run) |
 | E. live accuracy, mean abs. error: none / low-conf / errors | no label-free estimate; a reviewed random sample, simulated with NumPy and not drawn by `s1 policy sample`: 100 reviews 3.0 / 3.3 / 3.6, 200 reviews 1.9 / 2.0 / 2.1 points | NannyML CBPE 4.5 / 4.5 / 15.7, no reviews | 100 simulated reviews beat CBPE; s1ops has nothing without reviews | not in this harness yet |
 
 Notes
@@ -27,15 +27,15 @@ Notes
 - A: `--use-cp-upper` (promises nothing): worst 5.3%, over 5% in 3 of 80 settings, coverage 27.0%.
 - A: `fixed_sequence` is not better everywhere: with few records above 0.99 it stops at once (one KLUE model at
   budget 0.10, n = 200: coverage 0.2% against 0.9%).
-- D: at n = 1000 s1ops raised an alert on the errors shift in 0.4% of runs. The first run put that down to PSI
-  staying under its 0.10 floor; which of the alert's two conditions failed was not saved, so the cause is to be
-  checked when the part is moved here.
+- D: at n = 1000 s1ops raised an alert on the errors shift in 0.4% of runs because PSI stayed under its 0.10
+  floor: it reached the floor in 0.4% of the 5,000 runs (median 0.035), while its permutation test was under
+  0.05 in 61.8%. Checked when the part was moved here; the first run had only supposed it.
 - E: mean temperature-scaled confidence (not an s1ops feature) estimates accuracy better than CBPE: 2.4 / 3.0 / 10.2
   points.
 - D: NannyML's second line, the whole current side against a constant 0.1: false alarms 99.5 / 85.4 / 3.3%, the low-conf
   shift detected in 100 / 100 / 100% and the errors shift in 99.6 / 93.5 / 45.0%.
-- D: the first run called inner functions for speed; a check on one file at n = 200 found the public API's
-  verdict in 40 of 40 cases for each tool.
+- D: the first run called inner functions of each tool for speed. The harness asks the public APIs, and all
+  180,000 verdicts of the three tools are the same.
 
 Limits: 10 record files from two Korean datasets, i.i.d. resamples, simulated shifts and label errors.
 Not run: netcal, CoSQ, SeaPig. Usage reporting of NannyML and Evidently was switched off.
@@ -53,11 +53,24 @@ of the margin `p[answer] - p[label]`. The same record files, repeats and rival; 
 Without the class balance the two tools find the same number of flipped labels in all but 17 of 2,000 repeats.
 Between s1ops' own two columns, taking the labels in turn costs 12.3 and 7.9 points on these files.
 
-Part D has not been run again. The drift report on main also warns by a Kolmogorov-Smirnov test, which the
-rows of part D above, measured on 0.25.0, do not include.
+Part D again on the main branch of 2026-12-24 (8a9672a), where the drift report also warns by a
+Kolmogorov-Smirnov test (D of 0.05 or more, p under 0.01). The same record files, draws and rival; Evidently's
+verdicts are the same in every repeat. NannyML was not run beside main: its rows do not depend on s1ops.
+
+| Part D, n = 100 / 300 / 1000 | 0.25.0 | main | Evidently | Verdict |
+|---|---|---|---|---|
+| false alarms | 5.3 / 5.6 / 0.0% | 5.9 / 6.0 / 1.0% | 3.3 / 3.8 / 4.5% | Evidently at 100 and 300, s1ops at 1000 |
+| detects low-conf shift | 51.2 / 97.1 / 99.1% | 79.5 / 99.9 / 100.0% | 88.7 / 100.0 / 100.0% | loss at 100, 9.2 points; within 0.1 at 300 and 1000 |
+| detects errors shift | 8.4 / 18.3 / 0.4% | 11.3 / 25.4 / 64.7% | 12.9 / 35.3 / 80.9% | loss at every size: 1.6, 9.9 and 16.2 points |
+
+The KS test adds alerts and takes none away: no repeat that alerted on 0.25.0 is silent on main. Evidently
+alerts on the same test at p of 0.05 or less, with no floor on D; at n = 1000 it finds more of the errors shift
+and raises more false alarms.
 
 ## What this harness reproduces
 
-Part C, from the checkout or from another copy of s1ops, such as an installed release. The rewrite was held to the scripts of the first run on
+Parts C and D, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on
 s1ops 0.25.0: all 320 means and all 16,000 repeats are equal, unrounded, and the 336 printed values are the ones
-of the first run's tables. Parts A, B, D and E are the first run's numbers until they are moved here.
+of the first run's tables. The rewrite of part D was held to them the same way: every verdict of every repeat is
+equal, 45,000 for s1ops, 45,000 for Evidently and 90,000 for NannyML's two lines. Parts A, B and E are the
+first run's numbers until they are moved here.

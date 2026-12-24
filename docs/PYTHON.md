@@ -11,7 +11,7 @@
 | --- | --- |
 | Write records, audit and calibrate them, compare models, check drift | yes: [start with your own records](#bring-your-own-records) |
 | Route live answers with a compiled policy | yes: [`DecisionGate`](#evaluate-a-policy) |
-| Tune a policy on your records and write `policy.json` | yes, after 0.25.0: [`tune_policy`](#tune-a-policy), the function `s1 policy tune` calls. Up to 0.25.0 only the command in the image does it |
+| Tune a policy on your records and write `policy.json` | yes, after 0.25.0: [`tune_policy`](#tune-a-policy), which runs the code `s1 policy tune` runs. Up to 0.25.0 only the command in the image does it |
 | Ask a live model | yes, with an extra: `s1ops[typesafe]` for `HttpSystemOneBackend`, `s1ops[openai]` for `OpenAIDecisionsBackend` |
 | Send an export to Langfuse yourself | yes: `s1ops[langfuse]` installs their client; s1ops itself only writes the file |
 
@@ -290,7 +290,8 @@ for p in (0.97, 0.55, 0.02):
 Without `noul_routing="threshold"` a noul group gets the F1 escalation band, which `error_budget` does
 not bound; `band=(lo, hi)` writes a band you chose, such as one from the Workbench's simulator, and
 `certify=0.95` [certifies the threshold](REFERENCE.md#certify-a-threshold-before-automating). A choice
-or score group always gets a threshold. A `ValueError` names the argument: a number out of its range,
+or score group is always routed by a threshold (`mode` is `error_budget`), which is `None`, escalating
+everything, when none meets the budget. A `ValueError` names the argument: a number out of its range,
 options that replace each other (`band`, `max_false_pass`, `noul_routing="threshold"`,
 `max_escalation`), `certify` with one it does not cover, and `band` or `max_false_pass` for a choice or
 score group, which takes `noul_routing` and `max_escalation` and ignores them.
@@ -309,9 +310,14 @@ The function sees only the group, so three things are yours to say:
   ```python
   from s1ops.improve.policy import tuned_fit_sha256, tuned_rows
 
+  records = list(s1.read_records("applied.jsonl", use_calib=True))   # as `s1 apply` wrote them
+  group = s1.select(records, allow_model_mismatch=True).groups[0]     # selected from those records
   fit_sha256 = tuned_fit_sha256(group, tuned_rows(records)[group.key])
   policy = s1.tune_policy(group, calibrated=True, fit_sha256=fit_sha256)
   ```
+
+  A group selected from records read without `use_calib=True` holds raw probabilities, whatever
+  `calibrated` says.
 
   The gate then needs the fits file too, and refuses another fit.
 - **Independence.** A certificate, and a held-out check, are about records the policy and its

@@ -132,7 +132,8 @@ under **a new question**. If the Overview shows two groups, compare the wordings
 
 Once you have chosen a band in the Workbench, your program can follow it. This step needs records
 with known answers. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then
-write the policy either way below: both write the same policy.
+write the policy either way below. Both write the same policy while the simulator's error budget is at
+its 0.10; if you moved it, pass `error_budget=` too.
 
 **With Python** (after 0.25.0), in the folder of the import. Put your two bounds in `band`:
 

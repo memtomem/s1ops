@@ -1,7 +1,7 @@
 """`s1ops.tune_policy`: the policy `s1 policy tune` writes for a group, without the command (#325).
 
 The wheel leaves the CLI out, so this function is how a pip install gets from records to a
-`policy.json`. The command calls it, so the first tests hold the two equal over the demo's files;
+`policy.json`. The command runs the same compiler, so the first tests hold the two equal over the demo's files;
 the ones after them hold the function to values worked out by hand, which a change to both
 would not move.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 import json
 import pickle
+import re
 from pathlib import Path
 
 import pytest
@@ -333,6 +334,11 @@ def test_what_the_command_refuses_the_function_refuses(tmp_path: Path, capsys, a
         (dict(noul_routing="cutoff"), "noul_routing must be 'band' or 'threshold'"),
         (dict(fit_sha256=FIT), "pass calibrated=True with it"),
         (dict(band=0.5), "band must be a (lo, hi) pair"),
+        (dict(band={0: 0.9, 1: 0.1}), "band must be a (lo, hi) pair"),
+        (dict(band=(0.2, 0.5, 0.8)), "band must be a (lo, hi) pair"),
+        (dict(error_budget=10**400), "error_budget must be a number in [0, 1]"),
+        (dict(cost_s1=10**400), "cost_s1 must be a finite non-negative number"),
+        (dict(use_cp_upper=True, cp_alpha=10**400), "cp_alpha must be in (0, 1)"),
         (dict(error_budget=True), "error_budget must be a number"),
         (dict(certify=0.95, noul_routing="threshold", calibrated=True), "certify needs the fit"),
         (dict(fit_sha256=64, calibrated=True), "fit_sha256 must be a string, got int"),
@@ -347,7 +353,7 @@ def test_what_the_command_refuses_the_function_refuses(tmp_path: Path, capsys, a
 )
 def test_an_argument_only_the_function_takes_is_checked(options, said) -> None:
     group, _ = _group(*TEN)
-    with pytest.raises(ValueError, match=said.replace("(", r"\(").replace(")", r"\)")):
+    with pytest.raises(ValueError, match=re.escape(said)):
         tune_policy(group, **options)
 
 
@@ -387,6 +393,13 @@ def test_a_false_pass_refusal_comes_before_a_missing_calibration(tmp_path: Path,
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert cli_main(["policy", "tune", str(path), "-o", str(tmp_path / "p.json"), "--max-false-pass", "0.1", "--use-calib"]) == 1
     assert capsys.readouterr().err == f"s1: {path}: {QID} (m): no label-false items: nothing bounds the false-pass rate\n"
+
+
+def test_an_unused_alpha_is_neither_checked_nor_converted() -> None:
+    group, _ = _group(*TEN)
+    plain = tune_policy(group, noul_routing="threshold")
+    assert tune_policy(group, noul_routing="threshold", cp_alpha=10**400).policy_sha256 == plain.policy_sha256
+    assert tune_policy(group, band=[0.3, 0.7]).policy_sha256 == tune_policy(group, band=(0.3, 0.7)).policy_sha256
 
 
 @pytest.mark.parametrize("options", [dict(noul_routing="threshold"), dict(max_false_pass=0.25), dict(band=(0.3, 0.7))])

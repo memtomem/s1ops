@@ -77,7 +77,12 @@ def _check_options(
     trainrun_id: str | None,
 ) -> None:
     def number(value: object) -> bool:
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(value)
+        except OverflowError:  # an integer past the float range
+            return False
 
     # `"false"` is true: a flag is a bool, or the policy says what was not asked for.
     for name, value in (("use_cp_upper", use_cp_upper), ("calibrated", calibrated)):
@@ -114,10 +119,10 @@ def _check_options(
         if noul and not by_threshold:
             raise ValueError("certify covers a threshold, and a noul group is routed by the F1 band; pass noul_routing='threshold'")
     if band is not None:
-        try:
-            lo, hi = band
-        except (TypeError, ValueError):
-            raise ValueError(f"band must be a (lo, hi) pair, got {band!r}") from None
+        # A pair in order: a mapping's keys would pass for its bounds.
+        if not isinstance(band, (tuple, list)) or len(band) != 2:
+            raise ValueError(f"band must be a (lo, hi) pair, got {band!r}")
+        lo, hi = band
         if not (number(lo) and number(hi) and 0.0 <= lo <= hi <= 1.0):
             raise ValueError(f"band needs 0 <= lo <= hi <= 1, got {lo!r} {hi!r}")
         if max_escalation is not None:
@@ -266,7 +271,9 @@ def compile_policy(
         trainrun_id=trainrun_id,
     )
     # As argparse hands them over: `0` and `0.0` are two fingerprints.
-    error_budget, cp_alpha, cost_s1, cost_sys2 = float(error_budget), float(cp_alpha), float(cost_s1), float(cost_sys2)
+    error_budget, cost_s1, cost_sys2 = float(error_budget), float(cost_s1), float(cost_sys2)
+    if use_cp_upper:  # unchecked and unused otherwise
+        cp_alpha = float(cp_alpha)
     if max_false_pass is not None:
         return _false_pass_policy(
             group,

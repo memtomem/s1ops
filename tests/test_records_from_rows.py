@@ -1,0 +1,94 @@
+"""The rows `build_record` returns go straight into what takes records (#344).
+
+`select(rows)` failed with `'dict' object has no attribute 'model_served'`, and so did most of the
+SDK. Each call here is held equal to the same call over the records read from the rows' file.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import s1ops as s1
+from s1ops.bridges.langfuse import build_langfuse_events
+from s1ops.bridges.openinference import build_openinference_spans
+from s1ops.contracts.records import RecordError, as_records
+from s1ops.improve.policy import tuned_rows
+
+QUESTION = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+QID = s1.question_id(QUESTION)
+KEY = (QID, "m", "noul")
+
+
+def _rows(tag: str, n: int = 40) -> list[dict]:
+    rows = [
+        s1.build_record(
+            item_id=f"{tag}-{i}", dataset="d", question_id=QID, primitive="noul", model_requested="m", model_served="m",
+            answer={"p": round(0.02 + 0.96 * i / (n - 1), 3)}, label=i % 5 != 0 if i >= n // 2 else i % 7 == 0, latency_ms=10 + i,
+            state=f"text {tag} {i}",
+        )
+        for i in range(n)
+    ]
+    rows.append(s1.build_record(item_id=f"{tag}-failed", dataset="d", question_id=QID, primitive="noul", model_requested="m", model_served=None, error_code="timeout"))
+    return rows
+
+
+def _policy(rows) -> s1.PolicyEntry:
+    return s1.tune_policy(s1.select(rows).groups[0], band=(0.3, 0.7))
+
+
+def _groups(selection: s1.Selection) -> list:
+    return [(g.key, g.classes, g.P.tolist(), g.y.tolist(), g.items, g.lines) for g in selection.groups] + [selection.as_dict()]
+
+
+def _applied(records) -> list:
+    fit = s1.fit_group(s1.select(_rows("fit")).groups[0], method="temperature", split="cal")
+    out = s1.apply_fits(records, [fit])
+    return out.lines
+
+
+TUNING = _rows("tune")
+CALLS = {
+    "select": lambda records: _groups(s1.select(records)),
+    "tuned_rows": lambda records: {k: [r.item for r in rows] for k, rows in tuned_rows(records).items()},
+    "apply_fits": _applied,
+    "check_policies": lambda records: s1.check_policies(records, [_policy(TUNING)], {KEY: set()}),
+    "audit_drift": lambda records: s1.audit_drift(TUNING, records, policies=[_policy(TUNING)]),
+    "audit_drift, reference": lambda records: s1.audit_drift(records, TUNING),
+    "sample_accepted": lambda records: s1.sample_accepted(records, _policy(TUNING), {("d", f"x-{i}"): f"text x {i}" for i in range(40)}, 3, seed=7).key,
+    "build_langfuse_events": lambda records: json.loads(json.dumps(build_langfuse_events(records, policies=[_policy(TUNING)]), sort_keys=True)),
+    "build_openinference_spans": lambda records: json.loads(json.dumps(build_openinference_spans(records, policies=[_policy(TUNING)]), sort_keys=True)),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CALLS))
+def test_rows_give_what_their_file_gives(tmp_path: Path, name: str) -> None:
+    rows = _rows("x")
+    path = tmp_path / "records.jsonl"
+    path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows), encoding="utf-8")
+    before = json.dumps(rows)
+    from_file = CALLS[name](s1.read_records(path))
+    assert CALLS[name](rows) == from_file
+    assert CALLS[name](iter(rows)) == from_file  # read once
+    assert json.dumps(rows) == before
+
+
+@pytest.mark.parametrize("name", sorted(CALLS))
+@pytest.mark.parametrize("bad, said", [({"p": 0.9}, "missing required keys"), (3, "expected a JSON object, got int")])
+def test_what_is_no_record_is_said_with_its_position(name: str, bad: object, said: str) -> None:
+    with pytest.raises(RecordError, match=said) as refused:
+        CALLS[name]([*_rows("x")[:2], bad])
+    assert refused.value.line == 3
+
+
+def test_a_record_passes_through_and_the_two_can_be_mixed() -> None:
+    record = s1.parse_record(_rows("x")[0], 9)
+    passed, parsed = as_records([record, _rows("x")[1]])
+    assert passed is record and (parsed.line, parsed.item_id) == (2, "x-1")
+
+
+def test_a_row_is_selected_on_its_raw_probability() -> None:
+    row = {**_rows("x")[-2], "calib": {"p": 0.5}}
+    assert s1.select([row]).groups[0].P[0, 1] == row["p"] != 0.5

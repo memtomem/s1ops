@@ -10,6 +10,7 @@ import sys
 BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 # Extend only after a source and distribution review. Never auto-discover new roots.
 ADDITIONS = {
+    "tests/test_records_from_rows.py",
     "src/s1ops/improve/tune.py",
     "tests/test_tune_policy.py",
     "tests/test_policy_validity.py",

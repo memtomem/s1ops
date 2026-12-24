@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from s1ops.contracts._validation import pydantic_errors
 from s1ops.contracts.questions import QuestionModel, ScoreQuestion, parse_wire_question
-from s1ops.contracts.records import ItemKey, Record, StateValue, check_classes, repeated_item, reparse, state_sha256
+from s1ops.contracts.records import ItemKey, Record, as_records, StateValue, check_classes, repeated_item, reparse, state_sha256
 from s1ops.contracts.schemas import PolicyEntry, check_policy
 from s1ops.improve.calibrate import Fit, apply_fits
 from s1ops.improve.labelaudit import (
@@ -149,7 +149,7 @@ def _check_states(items: list[Identity], text_of: Mapping[Identity, StateValue],
 
 
 def sample_accepted(
-    records: Iterable[Record],
+    records: Iterable[Record | dict],
     policy: PolicyEntry,
     text_of: Mapping[Identity, StateValue],
     size: int,
@@ -193,7 +193,7 @@ def sample_accepted(
             raise ValueError(f"{name} was tuned through fit {policy.fit_sha256!r}, but the fit given is {fit.fit_sha256!r}")
 
     answered: dict[ItemKey, Record] = {}
-    for record in map(reparse, records):
+    for record in map(reparse, as_records(records)):
         if record.model_served is None or record.key != key:
             continue
         if answered:

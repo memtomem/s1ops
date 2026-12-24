@@ -25,7 +25,7 @@ from enum import Enum
 
 import numpy as np
 
-from s1ops.contracts.records import Group, GroupKey, Record, has_calib, short_repr
+from s1ops.contracts.records import Group, GroupKey, Record, as_records, has_calib, short_repr
 
 
 def _check_cost(name: str, value: float) -> None:
@@ -628,11 +628,11 @@ class CalibInputError(ValueError):
     record without the calibrated distribution, or a group calibrated through more than one fit."""
 
 
-def tuned_rows(records: Iterable[Record]) -> dict[GroupKey, list[Record]]:
+def tuned_rows(records: Iterable[Record | dict]) -> dict[GroupKey, list[Record]]:
     """The records `select(records, allow_model_mismatch=True)` tunes on, by group: answered and
     labeled (`select` refuses a repeated item within a group)."""
     rows: dict[GroupKey, list[Record]] = defaultdict(list)
-    for r in records:
+    for r in as_records(records):
         if r.model_served is not None and r.label is not None:
             rows[r.key].append(r)
     return rows

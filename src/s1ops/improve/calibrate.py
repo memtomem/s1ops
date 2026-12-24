@@ -12,7 +12,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from s1ops.contracts._validation import PicklableError, pydantic_errors, read_json_file
-from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, read_row, reparse, score_levels, without_state
+from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, as_records, read_row, reparse, score_levels, without_state
 from s1ops.eval.metrics import EPS, log_loss
 
 FIT_SCHEMAS = ("jev-calib-fit/2", "s1-calib-fit/1")
@@ -390,7 +390,7 @@ class AppliedFits:
 
 
 def apply_fits(
-    records: Iterable[Record],
+    records: Iterable[Record | dict],
     fits: list[Fit],
     *,
     allow_in_sample: bool = False,
@@ -415,7 +415,7 @@ def apply_fits(
     rows: list[dict] = []
     calibrated = 0
     passed: dict[GroupKey, dict] = {}
-    for record in records:
+    for record in as_records(records):
         rec = reparse(record)
         sources.append(rec)
         if rec.model_served is None:

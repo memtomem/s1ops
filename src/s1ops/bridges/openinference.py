@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from s1ops.bridges.langfuse import _id_seed, _predict_info
-from s1ops.contracts.records import Record
+from s1ops.contracts.records import Record, as_records
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 
 
@@ -52,7 +52,7 @@ def normalize_status(status: str | None) -> str:
 
 
 def build_openinference_spans(
-    records: list[Record],
+    records: list[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,
@@ -66,6 +66,7 @@ def build_openinference_spans(
             f"Unsupported redaction profile {redaction!r}; s1ops enforces 'safe-v1' (body-free)"
         )
 
+    records = list(as_records(records))
     if record_currencies:
         unique_currencies = set(record_currencies.values())
         if len(unique_currencies) > 1:
@@ -145,7 +146,7 @@ def build_openinference_spans(
 
 def export_openinference_jsonl(
     path: str | Path,
-    records: list[Record],
+    records: list[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,

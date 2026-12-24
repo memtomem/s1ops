@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from s1ops.contracts.records import Record, reparse, score_level, surrogate_problem
+from s1ops.contracts.records import Record, as_records, reparse, score_level, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 from s1ops.improve.trainrun import TrainRun, TrainRuns, TrainRunError, runs_by_checkpoint
 from s1ops.runtime.routing import ROUTING_RULE, policy_distribution, route
@@ -171,7 +171,7 @@ def annotation_candidate(n: int, item: object) -> dict[str, Any]:
 
 
 def build_langfuse_events(
-    records: list[Record],
+    records: list[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,
@@ -194,6 +194,7 @@ def build_langfuse_events(
         raise ValueError(
             f"Unsupported redaction profile {redaction!r}; s1ops enforces 'safe-v1' (body-free)"
         )
+    records = list(as_records(records))
     candidates = [annotation_candidate(n, item) for n, item in enumerate(annotation_candidates or (), start=1)]
     runs: TrainRuns = {}
     if training_runs:
@@ -343,7 +344,7 @@ def build_langfuse_events(
 
 def export_langfuse_file(
     path: str | Path,
-    records: list[Record],
+    records: list[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,

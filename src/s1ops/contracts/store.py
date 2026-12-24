@@ -89,7 +89,10 @@ def _csv_row(header: list[str], values: list[str]) -> dict:
         if key in data:
             data[key] = float(data[key])
     if "score" in data:
-        data["score"] = int(data["score"])
+        try:
+            data["score"] = int(data["score"])  # exact, where a float past 2**53 is not
+        except ValueError:
+            data["score"] = float(data["score"])
     if "probabilities" in data:
         data["probabilities"] = json.loads(data["probabilities"], object_pairs_hook=_unique_fields)
     if "label" in data:

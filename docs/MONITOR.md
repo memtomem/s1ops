@@ -294,7 +294,8 @@ print(store.import_file("s1-data/tickets/records.jsonl"))
   model, an explicit requested model and an `error_code`. Leave answer and latency blank.
 - Use 1–128 ASCII characters for `trace_id`. Start with a letter or digit and use letters, digits, `.`, `_`, `:` or `-` for the rest. Supply it on the original row and on retries.
 - For `choice` or `score`, supply the matching answer column, `confidence` and a
-  CSV-quoted JSON `probabilities` object. Choice labels are text and scores are integers.
+  CSV-quoted JSON `probabilities` object. Choice labels are text.
+  A `score` is any finite number, such as the expected level 1.6; its label is a whole level.
 
 ```csv
 item_id,question_id,model_requested,model_served,p,label,latency_ms,error_code

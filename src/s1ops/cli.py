@@ -527,14 +527,14 @@ def _check_policy_args(args: argparse.Namespace) -> None:
     if args.use_cp_upper and not (math.isfinite(args.cp_alpha) and 0.0 < args.cp_alpha < 1.0):
         raise CliError(f"--cp-alpha must be in (0, 1), got {args.cp_alpha!r}")
     # Checked even when no selected group uses it (only noul groups under --max-false-pass).
-    if not (math.isfinite(args.error_budget) and 0.0 <= args.error_budget <= 1.0):
+    if args.error_budget is not None and not (math.isfinite(args.error_budget) and 0.0 <= args.error_budget <= 1.0):
         raise CliError(f"--error-budget must be a number in [0, 1], got {args.error_budget!r}")
     if args.max_false_pass is not None and not (math.isfinite(args.max_false_pass) and 0.0 <= args.max_false_pass < 1.0):
         raise CliError(f"--max-false-pass must be a number in [0, 1), got {args.max_false_pass!r}")
     if args.certify is not None:
         if not (math.isfinite(args.certify) and 0.5 <= args.certify < 1.0):
             raise CliError(f"--certify must be a confidence level in [0.5, 1), such as 0.95, got {args.certify!r}")
-        if not CERTIFY_MIN_BUDGET <= args.error_budget < 1.0:
+        if args.error_budget is not None and not CERTIFY_MIN_BUDGET <= args.error_budget < 1.0:
             raise CliError(f"--certify needs an --error-budget in [{CERTIFY_MIN_BUDGET:g}, 1), got {args.error_budget!r}")
         for flag, given in (("--use-cp-upper", args.use_cp_upper), ("--max-false-pass", args.max_false_pass is not None), ("--band", args.band is not None)):
             if given:
@@ -2095,7 +2095,7 @@ _TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sy
 
 def _add_tune_options(p: argparse.ArgumentParser) -> None:
     """The options that decide what `s1 policy tune` compiles; `s1 promote` takes the same ones."""
-    p.add_argument("--error-budget", type=float, default=0.10, help="maximum error rate among auto-accepted items; the threshold is the lowest tie-safe one that meets it. A noul group is routed by the F1 band instead, which this does not bound (metrics_on_split.accepted_error says what it does), unless --noul-routing threshold (choice and score groups only under --max-false-pass)")
+    p.add_argument("--error-budget", type=float, default=None, help="maximum error rate among auto-accepted items (default: 0.1; none for a band given by hand, which it does not bound: `s1 policy check` judges that band only against a budget given here); the threshold is the lowest tie-safe one that meets it. A noul group is routed by the F1 band instead, which this does not bound (metrics_on_split.accepted_error says what it does), unless --noul-routing threshold (choice and score groups only under --max-false-pass)")
     p.add_argument("--use-cp-upper", action="store_true", help="judge the budget (or --max-false-pass) against the Clopper-Pearson upper bound instead of the point estimate, at each candidate threshold on its own: that does not bound the one chosen, which `s1 policy check` does on held-out records")
     p.add_argument("--cp-alpha", type=float, default=0.05, help="significance level of the Clopper-Pearson bound")
     p.add_argument("--cost-s1", type=float, default=0.00004, help=_H_COST_S1)
@@ -2199,7 +2199,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs=2,
         metavar=("LO", "HI"),
         default=None,
-        help="write this escalation band (escalate when LO <= p < HI) for the one noul group --question and --model select, in place of the F1 band; 0 <= LO <= HI <= 1. Not with --max-escalation, --max-false-pass, --certify or --noul-routing threshold",
+        help="write this escalation band (escalate when LO <= p < HI) for the one noul group --question and --model select, in place of the F1 band; 0 <= LO <= HI <= 1. The policy records an error budget only if --error-budget is given. Not with --max-escalation, --max-false-pass, --certify or --noul-routing threshold",
     )
     p_pt.add_argument("--use-calib", action="store_true", help=_H_USE_CALIB)
     p_pt.add_argument("--training-manifest", action="append", help=_H_TRAINING_MANIFEST)

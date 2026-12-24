@@ -25,7 +25,7 @@ from s1ops.contracts.records import parse_record, read_records, read_records_has
 from s1ops.contracts.schemas import load_policies, save_policies
 from s1ops.demo import generate_workspace
 from s1ops.improve.policy import tuned_fit_sha256, tuned_rows
-from s1ops.improve.tune import NoCutoffError, tune_policy
+from s1ops.improve.tune import ERROR_BUDGET, NoCutoffError, tune_policy
 from s1ops.runtime.gate import DecisionGate
 
 QID = "q-0000000000000000"
@@ -204,7 +204,8 @@ def test_the_defaults_are_the_command_s() -> None:
     defaults = {name: p.default for name, p in inspect.signature(tune_policy).parameters.items() if p.default is not inspect.Parameter.empty}
     for name in ("error_budget", "cp_alpha", "cost_s1", "cost_sys2", "use_cp_upper", "max_escalation", "max_false_pass", "certify", "band"):
         assert defaults[name] == getattr(args, name), name
-    assert (defaults["error_budget"], defaults["cp_alpha"], defaults["cost_s1"], defaults["cost_sys2"]) == (0.10, 0.05, 0.00004, 0.004)
+    assert (defaults["cp_alpha"], defaults["cost_s1"], defaults["cost_sys2"]) == (0.05, 0.00004, 0.004)
+    assert defaults["error_budget"] is None and ERROR_BUDGET == 0.10  # not given: 0.10, or none for a band given
     assert args.noul_routing is None and defaults["noul_routing"] == "band"
 
 
@@ -405,6 +406,20 @@ def test_a_false_pass_refusal_comes_before_a_missing_calibration(tmp_path: Path,
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert cli_main(["policy", "tune", str(path), "-o", str(tmp_path / "p.json"), "--max-false-pass", "0.1", "--use-calib"]) == 1
     assert capsys.readouterr().err == f"s1: {path}: {QID} (m): no label-false items: nothing bounds the false-pass rate\n"
+
+
+def test_the_default_budget_is_recorded_for_every_policy_but_a_band_given() -> None:
+    noul, _ = _group(*TEN)
+    choice = _choice_group((6, 0.9, "A"), (1, 0.8, "B"))
+    for group, options in ((noul, {}), (noul, dict(noul_routing="threshold")), (choice, {})):
+        left_out, given = tune_policy(group, **options), tune_policy(group, error_budget=0.1, **options)
+        assert left_out.error_budget == 0.1 and left_out.policy_sha256 == given.policy_sha256
+        assert left_out.metrics_on_split == given.metrics_on_split
+    band = tune_policy(noul, band=(0.3, 0.7))
+    assert (band.error_budget, band.threshold, band.metrics_on_split["error_budget"]) == (None, None, None)
+    judged = tune_policy(noul, band=(0.3, 0.7), error_budget=0.1)
+    assert judged.error_budget == 0.1 and judged.threshold == tune_policy(noul).threshold is not None
+    assert (judged.band_lo, judged.band_hi) == (band.band_lo, band.band_hi) == (0.3, 0.7)
 
 
 def test_an_unused_alpha_is_neither_checked_nor_converted() -> None:

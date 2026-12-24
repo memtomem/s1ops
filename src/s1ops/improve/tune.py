@@ -32,6 +32,7 @@ from s1ops.improve.policy import grid as band_grid
 from s1ops.runtime.routing import routed_metrics
 
 ERROR_BUDGET = 0.10
+"""The budget when `error_budget` is not given. A band given takes none then."""
 CP_ALPHA = 0.05
 COST_S1 = 0.00004
 COST_SYS2 = 0.004
@@ -147,7 +148,7 @@ def _check_options(
 def tune_policy(
     group: Group,
     *,
-    error_budget: float = ERROR_BUDGET,
+    error_budget: float | None = None,
     use_cp_upper: bool = False,
     cp_alpha: float = CP_ALPHA,
     cost_s1: float = COST_S1,
@@ -173,11 +174,13 @@ def tune_policy(
       says what it does;
     - a noul group with `noul_routing='threshold'`: the `error_budget` threshold on `max(p, 1 - p)`;
     - a noul group with `band=(lo, hi)`: that band (escalate when `lo <= p < hi`), as chosen in the
-      Workbench's simulator;
+      Workbench's simulator. `error_budget` does not bound it, so one not given is recorded as
+      `None`, as is the `threshold` it would have tuned: `check_policies` then gives no
+      `meets_budget`. Give one to have the band judged against it;
     - a noul group with `max_false_pass`: one cutoff, the smallest at which at most that share of
       the label-false items pass (`NoCutoffError` when none does).
 
-    `use_cp_upper` judges the budget, or `max_false_pass`, by its Clopper-Pearson upper bound at
+    `error_budget` is 0.10 when it is not given, but for a `band`. `use_cp_upper` judges the budget, or `max_false_pass`, by its Clopper-Pearson upper bound at
     `cp_alpha`, at each candidate on its own. `certify` (a confidence level such as 0.95) chooses the
     threshold with `certify_threshold` instead and records `metrics_on_split.certificate`.
     `cost_s1` and `cost_sys2` price the F1 band's sweep.
@@ -247,7 +250,7 @@ def tune_policy(
 def compile_policy(
     group: Group,
     *,
-    error_budget: float,
+    error_budget: float | None,
     use_cp_upper: bool,
     cp_alpha: float,
     cost_s1: float,
@@ -265,6 +268,10 @@ def compile_policy(
     """`tune_policy`, with the fit looked up (`fit_of()`) where `s1 policy tune` has always read
     it: after the threshold, band or cutoff is found and before the policy's metrics are counted.
     A refusal's order is part of what the command prints, so the command passes its own lookup."""
+    # The default is no choice of the caller's, so a band given is not recorded as held to it.
+    no_budget = band is not None and error_budget is None
+    if error_budget is None:
+        error_budget = ERROR_BUDGET
     _check_options(
         group,
         error_budget=error_budget,
@@ -309,13 +316,15 @@ def compile_policy(
     if certify is not None:
         certified = certify_threshold(conf, correct, error_budget, confidence_level=float(certify), n_classes=len(group.classes))
         tau = certified.threshold
+    elif no_budget:
+        tau = None
     else:
         tau = select_threshold(conf, correct, budget=error_budget, use_cp_upper=use_cp_upper, alpha=cp_alpha)
 
     band_lo = None
     band_hi = None
     if band is not None:
-        # The band given, in place of the F1 sweep; every other field as that path writes it.
+        # The band given, in place of the F1 sweep.
         band_lo, band_hi = float(band[0]), float(band[1])
     elif noul and not by_threshold:
         dev_recs = [
@@ -343,7 +352,7 @@ def compile_policy(
         split="eval",
         n=group.n,
         threshold=tau,
-        error_budget=error_budget,
+        error_budget=None if no_budget else error_budget,
         band_lo=band_lo,
         band_hi=band_hi,
         calibrated=calibrated,

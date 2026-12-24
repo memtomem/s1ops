@@ -60,7 +60,7 @@ def test_the_f1_band_given_writes_the_file_the_sweep_writes(ws, tmp_path, capsys
     assert _tune(ws["records"], default) == 0
     swept = json.loads(default.read_text(encoding="utf-8"))["policies"]
     assert len(swept) == 1 and swept[0]["mode"] == "escalation_band"
-    assert _band(ws, given, repr(swept[0]["band_lo"]), repr(swept[0]["band_hi"])) == 0
+    assert _band(ws, given, repr(swept[0]["band_lo"]), repr(swept[0]["band_hi"]), "--error-budget", "0.1") == 0
     assert _without_created_at(given) == _without_created_at(default)
 
 
@@ -74,10 +74,10 @@ def test_the_band_given_is_the_one_written_and_routed(ws, tmp_path, capsys, lo, 
     (policy,) = load_policies(given)
     assert (policy.mode, policy.band_lo, policy.band_hi) == ("escalation_band", float(lo), float(hi))
     assert printed["policies"] == [policy.to_dict()]
-    # Every other field is what the F1 path writes; only the band and what it routes differ.
+    # Every other field is what the F1 path writes; only the band, what it routes and the budget differ.
     before, after = _without_created_at(default)["policies"][0], _without_created_at(given)["policies"][0]
     differ = {k for k in before if before[k] != after.get(k)}
-    assert differ <= {"band_lo", "band_hi", "metrics_on_split", "policy_sha256"}
+    assert differ <= {"band_lo", "band_hi", "metrics_on_split", "policy_sha256", "error_budget", "threshold"}
     assert before.keys() == after.keys()
     # The gate escalates exactly `lo <= p < hi`, and the counts in the file are what it does.
     gate = DecisionGate([policy])
@@ -93,6 +93,26 @@ def test_the_band_given_is_the_one_written_and_routed(ws, tmp_path, capsys, lo, 
             errors += d.predicted != rec.label
     m = policy.metrics_on_split
     assert (m["accepted"], m["errors"]) == (accepted, errors)
+
+
+def test_a_band_is_judged_only_against_a_budget_that_was_given(ws, tmp_path, capsys) -> None:
+    """The budget bounds no band, so the default one is nobody's choice (#341)."""
+    held_out = str(Path(ws["records"]).with_name("records_holdout.jsonl"))
+    rows = {}
+    for name, extra in (("none", ()), ("default", ("--error-budget", "0.1")), ("wide", ("--error-budget", "0.9"))):
+        out = tmp_path / f"{name}.json"
+        assert _band(ws, out, "0.2", "0.8", *extra) == 0
+        (policy,) = load_policies(out)
+        assert policy.metrics_on_split["error_budget"] == policy.error_budget
+        assert (policy.threshold is None) == (policy.error_budget is None)
+        capsys.readouterr()
+        assert cli_main(["policy", "check", held_out, "--policy", str(out), "--tuned-on", ws["records"]]) == 0
+        (rows[name],) = json.loads(capsys.readouterr().out)["policies"]
+    assert {k: (r["error_budget"], r["meets_budget"]) for k, r in rows.items()} == {
+        "none": (None, None), "default": (0.1, False), "wide": (0.9, True)}
+    # The counts and the bound are there either way.
+    counts = [{k: r[k] for k in ("n", "accepted", "errors", "accepted_error", "accepted_error_upper")} for r in rows.values()]
+    assert counts[0]["accepted"] > 0 and counts[0]["accepted_error_upper"] > 0.1 and counts[0] == counts[1] == counts[2]
 
 
 def test_a_calibrated_band_names_its_fit(ws, tmp_path, capsys) -> None:

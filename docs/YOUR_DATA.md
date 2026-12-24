@@ -132,8 +132,10 @@ under **a new question**. If the Overview shows two groups, compare the wordings
 
 Once you have chosen a band in the Workbench, your program can follow it. This step needs records
 with known answers. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then
-write the policy either way below. Both write the same policy while the simulator's error budget is at
-its 0.10; if you moved it, pass `error_budget=` too.
+write the policy either way below. After 0.25.0 both write the same policy while the simulator's error
+budget is at its 0.10; if you moved it, pass `error_budget=` too. The command the 0.25.0 image shows
+always names the budget, so to write the policy it writes, pass the budget the simulator shows
+(`error_budget=0.10` if you did not move it).
 
 **With Python** (after 0.25.0), in the folder of the import. Put your two bounds in `band`:
 
@@ -232,8 +234,9 @@ print("upper bound on the error rate:", row["accepted_error_upper"])
 - The last number is an upper bound at 95% confidence on how often such decisions are wrong, for randomly
   picked predictions only ([what the bound assumes](REFERENCE.md#held-out-policy-check-s1-policy-check)).
   With few of them it can be far above the rate you see. It is `None` when none was decided without review.
-- `row["meets_budget"]` compares that bound with the policy's `error_budget`, which is 0.10 unless you
-  set it, also for a band you chose yourself.
+- `row["meets_budget"]` compares that bound with the policy's `error_budget`. A band you chose has none
+  unless you set one, and the value is then `None`: pass `error_budget=` above to have it judged. The
+  command the 0.25.0 image shows sets one, 0.10 unless you moved it.
 - `s1-data/mine/records.jsonl` must be as it was when you made the policy. If you filled in answers there
   since, make the policy again. Use new
   identifiers: a labeled prediction whose identifier was among those the policy was made from is refused.

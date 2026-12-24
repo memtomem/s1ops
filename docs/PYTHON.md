@@ -369,7 +369,7 @@ for p in (0.97, 0.55, 0.02):
 ```
 
 Without `noul_routing="threshold"` a noul group gets the F1 escalation band, which `error_budget` does
-not bound; `band=(lo, hi)` writes a band you chose, such as one from the Workbench's simulator, and
+not bound; `band=(lo, hi)` writes a band you chose, such as one from the Workbench's simulator, with a budget only when you give `error_budget`, and
 `certify=0.95` [certifies the threshold](REFERENCE.md#certify-a-threshold-before-automating). A choice
 or score group is always routed by a threshold (`mode` is `error_budget`), which is `None`, escalating
 everything, when none meets the budget. A `ValueError` names the argument: a number out of its range,

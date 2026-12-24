@@ -1,7 +1,9 @@
 """The rows `build_record` returns go straight into what takes records (#344).
 
 `select(rows)` failed with `'dict' object has no attribute 'model_served'`, and so did most of the
-SDK. Each call here is held equal to the same call over the records read from the rows' file.
+SDK. Each call here is held equal to the same call over the records read from the rows' file. The
+file keeps each row's key order, as the rows do: one written with sorted keys orders a choice's
+options by name, which decides a tie.
 """
 
 from __future__ import annotations
@@ -14,8 +16,9 @@ import pytest
 import s1ops as s1
 from s1ops.bridges.langfuse import build_langfuse_events
 from s1ops.bridges.openinference import build_openinference_spans
+from s1ops.bridges.sharing import Quality
 from s1ops.contracts.records import RecordError, as_records
-from s1ops.improve.policy import tuned_rows
+from s1ops.improve.policy import CalibInputError, tuned_fit_sha256, tuned_rows
 
 QUESTION = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
 QID = s1.question_id(QUESTION)
@@ -27,12 +30,24 @@ def _rows(tag: str, n: int = 40) -> list[dict]:
         s1.build_record(
             item_id=f"{tag}-{i}", dataset="d", question_id=QID, primitive="noul", model_requested="m", model_served="m",
             answer={"p": round(0.02 + 0.96 * i / (n - 1), 3)}, label=i % 5 != 0 if i >= n // 2 else i % 7 == 0, latency_ms=10 + i,
-            state=f"text {tag} {i}",
+            state=f"text {tag} {i}", split="train",
         )
         for i in range(n)
     ]
     rows.append(s1.build_record(item_id=f"{tag}-failed", dataset="d", question_id=QID, primitive="noul", model_requested="m", model_served=None, error_code="timeout"))
     return rows
+
+
+class _Once:
+    """Rows that can be gone through once."""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows: list[dict] | None = rows
+
+    def __iter__(self):
+        assert self.rows is not None, "read a second time"
+        rows, self.rows = self.rows, None
+        return iter(rows)
 
 
 def _policy(rows) -> s1.PolicyEntry:
@@ -58,6 +73,8 @@ CALLS = {
     "audit_drift": lambda records: s1.audit_drift(TUNING, records, policies=[_policy(TUNING)]),
     "audit_drift, reference": lambda records: s1.audit_drift(records, TUNING),
     "sample_accepted": lambda records: s1.sample_accepted(records, _policy(TUNING), {("d", f"x-{i}"): f"text x {i}" for i in range(40)}, 3, seed=7).key,
+    "build_manifest": lambda records: vars(s1.build_manifest(records, split="train", checkpoint="c", source_sha256="a" * 64)),
+    "Quality.summarize": Quality.summarize,
     "build_langfuse_events": lambda records: json.loads(json.dumps(build_langfuse_events(records, policies=[_policy(TUNING)]), sort_keys=True)),
     "build_openinference_spans": lambda records: json.loads(json.dumps(build_openinference_spans(records, policies=[_policy(TUNING)]), sort_keys=True)),
 }
@@ -67,11 +84,11 @@ CALLS = {
 def test_rows_give_what_their_file_gives(tmp_path: Path, name: str) -> None:
     rows = _rows("x")
     path = tmp_path / "records.jsonl"
-    path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows), encoding="utf-8")
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     before = json.dumps(rows)
     from_file = CALLS[name](s1.read_records(path))
     assert CALLS[name](rows) == from_file
-    assert CALLS[name](iter(rows)) == from_file  # read once
+    assert CALLS[name](_Once(rows)) == from_file
     assert json.dumps(rows) == before
 
 
@@ -92,3 +109,29 @@ def test_a_record_passes_through_and_the_two_can_be_mixed() -> None:
 def test_a_row_is_selected_on_its_raw_probability() -> None:
     row = {**_rows("x")[-2], "calib": {"p": 0.5}}
     assert s1.select([row]).groups[0].P[0, 1] == row["p"] != 0.5
+
+
+def test_a_choice_row_keeps_the_order_of_its_options() -> None:
+    row = s1.build_record(item_id="a", question_id="q", primitive="choice", model_requested="m", model_served="m", label="A",
+                          answer={"choice": "B", "probabilities": {"B": 0.5, "A": 0.5}, "confidence": 0.5})
+    assert s1.select([row]).groups[0].classes == s1.select([s1.parse_record(row)]).groups[0].classes == ("B", "A")
+
+
+def test_the_fit_of_calibrated_rows_is_read_from_rows() -> None:
+    rows = [{**row, "calib": {"p": row["p"], "fit_sha256": "f" * 64}} for row in _rows("x")[:-1]]
+    group = s1.select(rows).groups[0]
+    assert tuned_fit_sha256(group, _Once(rows)) == "f" * 64
+    with pytest.raises(CalibInputError, match="line 2 has no calibrated probabilities"):
+        tuned_fit_sha256(group, [rows[0], _rows("x")[1]])
+    with pytest.raises(CalibInputError, match="different fits"):
+        tuned_fit_sha256(group, [rows[0], {**rows[1], "calib": {**rows[1]["calib"], "fit_sha256": "e" * 64}}])
+
+
+def test_the_phoenix_exporter_reads_no_further_than_a_refusal() -> None:
+    def rows():
+        yield _rows("x")[0]
+        raise AssertionError("read past the record that is refused")
+
+    policy = s1.tune_policy(s1.select(TUNING).groups[0], band=(0.3, 0.7), calibrated=True)
+    with pytest.raises(s1.RoutingInputError):  # the record has no calib
+        build_openinference_spans(rows(), policies=[policy])

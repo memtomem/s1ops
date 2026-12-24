@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from urllib.parse import urlsplit
 
-from s1ops.contracts.records import Record
+from s1ops.contracts.records import Record, as_records
 
 PURPOSE = "project-quality/1"
 MINIMUM = 20
@@ -30,10 +30,10 @@ class Quality:
     errors: int
 
     @classmethod
-    def summarize(cls, records: Iterable[Record]) -> Quality:
+    def summarize(cls, records: Iterable[Record | dict]) -> Quality:
         """Slow means at least 1000 ms. Errors compare the raw top class with known labels."""
         attempted = failed = measured = slow = labeled = errors = 0
-        for row in records:
+        for row in as_records(records):
             attempted += 1
             if row.model_served is None:
                 failed += 1

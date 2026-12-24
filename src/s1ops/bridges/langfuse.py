@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -171,7 +171,7 @@ def annotation_candidate(n: int, item: object) -> dict[str, Any]:
 
 
 def build_langfuse_events(
-    records: list[Record | dict[str, Any]],
+    records: Iterable[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,
@@ -344,7 +344,7 @@ def build_langfuse_events(
 
 def export_langfuse_file(
     path: str | Path,
-    records: list[Record | dict[str, Any]],
+    records: Iterable[Record | dict[str, Any]],
     *,
     run_name: str = "s1ops-eval",
     policies: list[PolicyEntry] | None = None,

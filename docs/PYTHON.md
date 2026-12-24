@@ -267,8 +267,9 @@ Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordB
 `model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model.
 
 After 0.25.0 the rows also work without a file: `select`, `apply_fits`, `check_policies`, `sample_accepted`,
-`audit_drift` and both exporters take a list of them in place of the records `read_records` gives, as
-`compare_records` does. An error then names the row's position, from 1, as its line. Up to 0.25.0, turn them
+`audit_drift`, `build_manifest` and both exporters take a list of them in place of the records `read_records` gives, as
+`compare_records` does. An error about one row then gives its position,
+from 1, as the line. Up to 0.25.0, turn them
 into records first: `[s1.parse_record(row, i) for i, row in enumerate(rows, 1)]`. To
 [tune on calibrated probabilities](#tune-a-policy), read them from a file with `use_calib=True`:
 `select` takes a row's raw ones.

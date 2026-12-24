@@ -638,11 +638,12 @@ def tuned_rows(records: Iterable[Record | dict]) -> dict[GroupKey, list[Record]]
     return rows
 
 
-def tuned_fit_sha256(grp: Group, rows: Sequence[Record]) -> str | None:
+def tuned_fit_sha256(grp: Group, rows: Iterable[Record | dict]) -> str | None:
     """The `fit_sha256` that every record tuned into `grp` was calibrated through, or `None` for
     records from before `s1 apply` wrote it. A record without the calibrated distribution would be
     tuned on its raw one (`parse_record` falls back), so it is refused rather than counted."""
     name = f"{grp.question_id} ({grp.model_served})"
+    rows = list(as_records(rows))
     for r in rows:
         if not has_calib(r.raw, grp.primitive):
             raise CalibInputError(

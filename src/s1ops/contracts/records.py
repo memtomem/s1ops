@@ -456,7 +456,7 @@ def as_records(records: Iterable[Record | dict[str, Any]]) -> Iterator[Record]:
     """`records` as `Record`s, one at a time: a `Record` as it is, and a row such as `build_record`
     returns parsed as `parse_record` parses it, its position (from 1) as its line.
 
-    What takes records calls this, so rows need no file on the way. As from a file, a row that is
+    The SDK functions that take records call this, so rows need no file on the way. As from a file, a row that is
     no record is a `RecordError`; its `calib` is read where a function asks for it, not here.
     """
     for line, record in enumerate(records, start=1):

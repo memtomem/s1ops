@@ -212,8 +212,7 @@ for question in report["questions"]:
 ```
 
 `WARN` or `CRITICAL` means something changed; `question["alerts"]` says what. `OK` means no alert was
-raised. With few predictions that says little: a shift too uncertain to alert on is in
-`question["notes"]`. The share sent to review never raises an alert, so compare the two numbers yourself.
+raised. With few predictions that says little, since a shift has to be significant to raise one. The share sent to review never raises an alert, so compare the two numbers yourself.
 If nothing is printed, the two folders hold no common question: compare the wordings.
 
 To count mistakes you need some of the new answers. **Pick the predictions to label at random** from all
@@ -232,9 +231,9 @@ print("upper bound on the error rate:", row["accepted_error_upper"])
 
 - The last number is an upper bound at 95% confidence on how often such decisions are wrong, for randomly
   picked predictions only ([what the bound assumes](REFERENCE.md#held-out-policy-check-s1-policy-check)).
-  With few of them it is far above the rate you see. It is `None` when none was decided without review.
+  With few of them it can be far above the rate you see. It is `None` when none was decided without review.
 - `row["meets_budget"]` compares that bound with the policy's `error_budget`, which is 0.10 unless you
   set it, also for a band you chose yourself.
 - `s1-data/mine/records.jsonl` must be as it was when you made the policy. If you filled in answers there
   since, make the policy again. Use new
-  identifiers: one that already had an answer when you made the policy is refused.
+  identifiers: a labeled prediction whose identifier was among those the policy was made from is refused.

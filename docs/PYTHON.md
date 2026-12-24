@@ -324,9 +324,10 @@ for question in report["questions"]:
     print(question["question_id"], question["status"], question["alerts"])
 ```
 
-`status` is the worst alert raised: `WARN`, `CRITICAL`, or `OK` for none. A shift too uncertain to alert
-on, as in a small sample, is in `question["notes"]`, so `OK` on few records says little. Alerts also cover
-a changed `model_served` and a jump in failed calls.
+`status` is the worst alert raised: `WARN`, `CRITICAL`, or `OK` for none. Read `alerts` for the reason: a
+shift in the probabilities, another `model_served`, answers from a model other than the one requested, or
+a jump in failed calls. `OK` on few records says little, since a shift has to be significant to raise an
+alert. `question["notes"]` names a large PSI that was not; empty notes do not show that nothing moved.
 
 Pass `policies=s1.load_policies(...)` to report the escalation rates too (`escalation_rate_ref`,
 `escalation_rate_cur`). They never change the status, so read them yourself. A question no policy covers
@@ -334,7 +335,7 @@ has `None`, and a policy tuned on calibrated probabilities needs records that ca
 
 Only questions with the same `question_id` in both files are compared. An empty `questions` means there
 is none, for example because the wording, an option or their order changed, not that nothing drifted.
-Drift says that the answers changed, not that they got worse: for that,
+None of this says whether the answers got worse: for that,
 [check the policy](#check-a-policy-on-held-out-records) on later records whose answers you know.
 
 ## Tune a policy

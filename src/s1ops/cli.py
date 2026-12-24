@@ -1191,10 +1191,6 @@ _PROMOTE_FILES = {
 }
 
 
-def _answered(path: str) -> list[Record]:
-    return [r for r in read_records(path) if r.model_served is not None]
-
-
 def _promote_step(name: str, run, skeleton: list[str], **values: Any) -> dict[str, Any]:
     """Run one command of the sequence as its own parser would have it: `skeleton` gives the
     subcommand its defaults, `values` are set over them. A refusal keeps its exit code and says
@@ -1208,7 +1204,20 @@ def _promote_step(name: str, run, skeleton: list[str], **values: Any) -> dict[st
         failure = _failure(e)
         if failure is None or (os.environ.get("S1_DEBUG") and not isinstance(e, CliError)):
             raise
-        raise CliError(f"promote: {name}: {failure[0]}", failure[1]) from None
+        message, code = failure
+        # The steps word a refusal for their own command, whose options `promote` may not have.
+        message = message.replace(", or select a question this method fits with --question", "")
+        if isinstance(e, FitApplyError) and e.kind == "in_sample":
+            message = f"{e.path}: line {e.line}: {e.item} was used to fit this question's calibration; evaluate on items that --cal does not hold for it"
+        raise CliError(f"promote: {name}: {message}", code) from None
+
+
+def _refuse_promoted(out_dir: Path) -> None:
+    """A promotion is written as new files, so no run replaces an earlier one, an input or a policy in
+    use, and none is refused half-way with its files beside another run's."""
+    for name in _PROMOTE_FILES.values():
+        if os.path.lexists(out_dir / name):
+            raise CliError(f"--output {out_dir} already holds {name}; a promotion is written as new files, so give it a new directory")
 
 
 def _cmd_promote(args: argparse.Namespace) -> int:
@@ -1221,20 +1230,20 @@ def _cmd_promote(args: argparse.Namespace) -> int:
     if out_dir.exists() and not out_dir.is_dir():
         raise CliError(f"--output {out_dir} is not a directory; the promotion's files are written into it")
     out = {key: out_dir / name for key, name in _PROMOTE_FILES.items()}
-    for path in out.values():
-        for other in inputs:
-            if path.exists() and path.samefile(other):
-                raise CliError(f"--output {out_dir} would write {path}, which is the input {other}")
+    _refuse_promoted(out_dir)
 
-    evaluated = _answered(args.eval)
-    served = {args.cal: {r.model_served for r in _answered(args.cal)}, args.eval: {r.model_served for r in evaluated}}
+    records = {path: read_records(path) for path in (args.current, args.cal, args.eval)}
+    answered = {path: [r for r in rows if r.model_served is not None] for path, rows in records.items()}
+    served = {path: {r.model_served for r in answered[path]} for path in (args.cal, args.eval)}
     for path, names in served.items():
+        if not names:
+            raise CliError(f"{path}: no record holds an answer of the candidate")
         if len(names) != 1:
             raise CliError(f"{path}: a candidate's records are answered by one model, and these name {sorted(names)}")
     (candidate,) = served[args.cal]
     if served[args.eval] != {candidate}:
         raise CliError(f"{args.eval}: answered by {sorted(served[args.eval])}, and {args.cal} by {candidate!r}; both are the candidate's")
-    current_models = {r.model_served for r in _answered(args.current)}
+    current_models = {r.model_served for r in answered[args.current]}
     if candidate in current_models:
         raise CliError(f"{args.current}: holds answers of the candidate {candidate!r}; it is the model in place that is compared with it")
     # Each step refuses a manifest or record whose checkpoint answered nothing in its input, so the
@@ -1254,18 +1263,23 @@ def _cmd_promote(args: argparse.Namespace) -> int:
         primary=args.current, shadow=args.eval, training_manifest=list(manifests), training_run=list(runs) or None,
     )  # fmt: skip
     if not compared["shared_pairs"]:
-        raise CliError(f"promote: compare: no item of {args.eval} was answered in {args.current}; nothing would be compared")
-    # `compare` and `drift` report the questions both files hold and say nothing of the rest, while
-    # `fit` and `policy tune` would compile a policy for every question of the candidate's files.
-    uncompared = sorted({r.question_id for r in evaluated} - {q["question_id"] for q in compared["questions"]})
+        raise CliError(f"promote: compare: no item was answered for the same question in both {args.current} and {args.eval}; nothing would be compared")
+    # `compare` reports the questions both files answered and names none of the rest, and `policy tune`
+    # skips a question without labels: `replaceable` would speak for a question it says nothing of.
+    compared_ids = {q["question_id"] for q in compared["questions"]}
+    uncompared = sorted({r.question_id for path in (args.current, args.eval) for r in records[path]} - compared_ids)
     if uncompared:
-        raise CliError(
-            f"promote: compare: {len(uncompared)} question(s) of {args.eval} share no item with {args.current}, first {uncompared[0]}; "
-            "a policy would be compiled for a question the candidate was never compared on"
-        )
+        first = uncompared[0]
+        unanswered = [path for path in (args.current, args.eval) if all(r.question_id != first for r in answered[path])]
+        why = f"{' and '.join(unanswered)}: no answer to it" if unanswered else f"no item of it is answered in both {args.current} and {args.eval}"
+        raise CliError(f"promote: compare: {len(uncompared)} question(s) were not compared, first {first} ({why}); a promotion covers every question of both files")
+    unlabeled = sorted(compared_ids - {r.question_id for r in answered[args.eval] if r.label is not None})
+    if unlabeled:
+        raise CliError(f"promote: policy tune: {len(unlabeled)} question(s) of {args.eval} have no labeled answer, first {unlabeled[0]}; no policy can be tuned for it")
     drift = _promote_step("drift", _drift, ["drift", "-", "-"], reference=args.current, current=args.eval)
     # Nothing is written before this line; a step that fails after it leaves the files of the steps before it.
     out_dir.mkdir(parents=True, exist_ok=True)
+    _refuse_promoted(out_dir)  # again: a path through a folder that did not exist can name another one now
     fitted = _promote_step(
         "fit", _fit, ["fit", "-", "-o", "-"],
         records=args.cal, output=str(out["fits"]), training_manifest=mine, method=args.method, min_n=args.min_n,
@@ -2371,7 +2385,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         "--output",
         required=True,
-        help="directory to write fits.json, candidate_eval_calibrated.jsonl, policy.json and promotion.json (the printed report) into; created if missing",
+        help="directory to write fits.json, candidate_eval_calibrated.jsonl, policy.json and promotion.json (the printed report) into, each a new file; created if missing",
     )
     p_pro.add_argument("--method", choices=["temperature", "platt", "isotonic"], default="temperature", help="calibration map for `s1 fit`; platt and isotonic are noul-only")
     p_pro.add_argument("--min-n", type=int, default=30, help="as `s1 fit --min-n`: smaller groups are fitted with a small-sample warning")

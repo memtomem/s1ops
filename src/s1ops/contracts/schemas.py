@@ -82,19 +82,33 @@ def save_policies(entries: list[PolicyEntry], path: str | Path) -> None:
 
     Everything is checked before the file is opened, so a refusal (`ValueError`) leaves an
     existing file as it was: an entry the reader refuses (`check_policy`), two for one group, and a
-    `metrics_on_split` that is not JSON, holds `NaN`, or text that is not UTF-8.
+    `metrics_on_split` that JSON cannot hold or would not give back as it is (a `NaN`, a set, a key
+    that is not a string, a tuple), or text that is not UTF-8.
     """
     entries = list(entries)
     check_policies_usable(entries)
-    doc = {"schema": POLICY_SCHEMA, "policies": [e.to_dict() for e in entries]}
     try:
-        data = (json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        doc = {"schema": POLICY_SCHEMA, "policies": [e.to_dict() for e in entries]}
+        text = json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+        text.encode("utf-8")
+        reads_back = json.loads(text) == doc and _same_shapes(json.loads(text), doc)
     except UnicodeEncodeError:
         raise ValueError("policy.json cannot hold these policies: a string holds a lone surrogate, which is not UTF-8") from None
     except (TypeError, ValueError, RecursionError) as e:
         raise ValueError(f"policy.json cannot hold these policies: {e}") from None
-    with open(path, "wb") as f:
-        f.write(data)
+    if not reads_back:
+        raise ValueError("policy.json cannot hold these policies: metrics_on_split would not read back as it is (a key that is not a string, or a tuple)")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _same_shapes(read: object, written: object) -> bool:
+    """Whether `read` is `written` container for container: `==` takes a tuple's list for a list's."""
+    if isinstance(written, dict):
+        return type(read) is dict and all(_same_shapes(read[k], v) for k, v in written.items())
+    if isinstance(written, (list, tuple)):
+        return type(written) is list and len(read) == len(written) and all(map(_same_shapes, read, written))
+    return True
 
 
 class _PolicyRow(BaseModel):
@@ -169,11 +183,16 @@ def policy_problem(entry: object) -> str | None:
     """Why `load_policies` would refuse the row `entry` writes, or `None`.
 
     The reader's own rule (`_PolicyRow`, then `_band_problem`) over the entry's fields as they are:
-    nothing is copied or converted, so `1` stays an integer and `metrics_on_split` is not walked.
+    the entry is not changed, `1` stays an integer, and nothing inside `metrics_on_split` is read.
+    A number must be a plain `int` or `float`, as a file gives it: a NumPy scalar or a `Decimal`
+    would pass for one here and fail where the policy is hashed.
     """
     if not isinstance(entry, PolicyEntry):
         return f"not a PolicyEntry, got {type(entry).__name__}"
     row = {name: getattr(entry, name) for name in entry.__dataclass_fields__}
+    for name in ("n", "threshold", "error_budget", "band_lo", "band_hi"):
+        if row[name] is not None and type(row[name]) not in (int, float):
+            return f"{name}: must be a plain number, got {type(row[name]).__name__}"
     try:
         _PolicyRow.model_validate(row)
     except ValidationError as e:

@@ -77,6 +77,7 @@ def build_openinference_spans(
 
     policy_map: dict[tuple[str, str, str], PolicyEntry] = {}
     if policies:
+        policies = list(policies)  # read once: an iterator would be empty after the check
         check_policies_usable(policies)
         for pol in policies:
             policy_map[(pol.question_id, pol.model_served, pol.primitive)] = pol

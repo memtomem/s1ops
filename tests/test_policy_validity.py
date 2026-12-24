@@ -9,17 +9,21 @@ the reader's rule.
 
 from __future__ import annotations
 
+import copy
 import json
+import os
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from s1ops.bridges.langfuse import build_langfuse_events
 from s1ops.bridges.openinference import build_openinference_spans
 from s1ops.contracts.records import parse_record
 from s1ops.contracts.schemas import POLICY_SCHEMA, PolicyEntry, check_policy, load_policies, policy_problem, save_policies
-from s1ops.improve.holdout import check_policies
+from s1ops.improve.holdout import check_policies, read_tuned_on
 from s1ops.improve.livecheck import sample_accepted
 from s1ops.monitor.drift import audit_drift
 from s1ops.runtime.gate import DecisionGate
@@ -46,6 +50,11 @@ def _records(tag: str = "i") -> list:
     return [parse_record(row, n + 1) for n, row in enumerate(rows)]
 
 
+class _Floatable:
+    def __float__(self) -> float:
+        return 0.75
+
+
 # What a hand may write, and the reader's word for it.
 INVALID = {
     "reversed band": (_policy(band_lo=0.8, band_hi=0.2), "band_lo and band_hi must satisfy 0 <= band_lo <= band_hi <= 1"),
@@ -60,6 +69,10 @@ INVALID = {
     "no records": (_threshold(n=0), "n"),
     "primitive that is none": (_threshold(primitive="binary"), "primitive"),
     "categorical band": (_policy(primitive="choice"), "an escalation_band policy is noul-only"),
+    "bound that is a NumPy scalar": (_policy(band_lo=np.float32(0.25)), "band_lo: must be a plain number, got float32"),
+    "threshold that is a Decimal": (_threshold(threshold=Decimal("0.9")), "threshold: must be a plain number, got Decimal"),
+    "bound that only converts to a float": (_policy(band_hi=_Floatable()), "band_hi: must be a plain number, got _Floatable"),
+    "count that is a bool": (_threshold(n=True), "n: must be a plain number, got bool"),
 }
 
 SINKS = {
@@ -70,6 +83,8 @@ SINKS = {
     "build_langfuse_events": lambda p: build_langfuse_events(_records(), policies=[p]),
     "build_openinference_spans": lambda p: build_openinference_spans(_records(), policies=[p]),
     "sample_accepted": lambda p: sample_accepted(_records(), p, {}, 1, seed=0),
+    # Before the file is looked for: the path names nothing.
+    "read_tuned_on": lambda p: read_tuned_on("no-such-records.jsonl", [replace(p, source_sha256="a" * 64)]),
 }
 
 
@@ -87,7 +102,11 @@ def test_a_policy_the_reader_refuses_is_refused(tmp_path: Path, sink: str, case:
     assert not (tmp_path / "policy.json").exists()
 
 
-@pytest.mark.parametrize("case", sorted(INVALID))
+# Values no file can hold: only an entry made in memory has them.
+MEMORY_ONLY = {"bound that is a NumPy scalar", "threshold that is a Decimal", "bound that only converts to a float", "count that is a bool"}
+
+
+@pytest.mark.parametrize("case", sorted(set(INVALID) - MEMORY_ONLY))
 def test_the_rule_is_the_reader_s(tmp_path: Path, case: str) -> None:
     """Each case, written as the file a hand would write, is refused by `load_policies` for the same reason."""
     policy, said = INVALID[case]
@@ -126,6 +145,10 @@ def test_a_refused_write_leaves_the_file_as_it_was(tmp_path: Path) -> None:
         [_policy(), _policy()],  # one group twice: the reader refuses that file
         [_policy(metrics_on_split={"rate": float("nan")})],  # the reader refuses NaN
         [_policy(metrics_on_split={"seen": {1, 2}})],  # not JSON
+        [_policy(metrics_on_split={1: "a", "1": "b"})],  # two keys that JSON makes one
+        [_policy(metrics_on_split={"pair": (1, 2)})],  # read back as a list
+        [_policy(metrics_on_split={"made": (n for n in range(2))})],  # cannot be copied
+        [_policy(metrics_on_split=_itself())],  # holds itself
         [_policy(source_sha256="\ud800")],  # not UTF-8
     ):
         with pytest.raises(ValueError):
@@ -133,11 +156,28 @@ def test_a_refused_write_leaves_the_file_as_it_was(tmp_path: Path) -> None:
         assert path.read_bytes() == before
 
 
+def _itself() -> dict:
+    metrics: dict = {}
+    metrics["again"] = metrics
+    return metrics
+
+
 def test_a_write_is_the_bytes_it_was(tmp_path: Path) -> None:
-    policies = [_policy(), _threshold(model_served="other", metrics_on_split={"n": 10, "name": "é"})]
+    policies = [_policy(), _threshold(model_served="other", metrics_on_split={"n": 10, "name": "é", "nested": {"list": [1, 2.5, None, True]}})]
     save_policies(policies, tmp_path / "policy.json")
     doc = {"schema": POLICY_SCHEMA, "policies": [p.to_dict() for p in policies]}
-    assert (tmp_path / "policy.json").read_text(encoding="utf-8") == json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    # In the platform's line endings, as the text-mode writer before it.
+    text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    assert (tmp_path / "policy.json").read_bytes() == text.replace("\n", os.linesep).encode("utf-8")
+
+
+@pytest.mark.parametrize("build", [build_langfuse_events, build_openinference_spans])
+def test_policies_given_as_an_iterator_still_route(build) -> None:
+    def actions(out) -> list:
+        return sorted(json.dumps(out, sort_keys=True, default=str).split("policy_action")[1:])
+
+    assert actions(build(_records(), policies=iter([_policy()]))) == actions(build(_records(), policies=[_policy()]))
+    assert "ESCALATE" in json.dumps(build(_records(), policies=iter([_policy()])), default=str)
 
 
 @pytest.mark.parametrize("sink", ["audit_drift", "build_langfuse_events", "build_openinference_spans"])
@@ -161,8 +201,9 @@ def test_what_is_not_a_policy_is_said_so() -> None:
 def test_a_checked_policy_is_not_copied_or_changed() -> None:
     metrics = {"nested": {"deep": [1, 2, 3]}}
     policy = _policy(metrics_on_split=metrics)
+    before = copy.deepcopy(policy)
     check_policy(policy)
-    assert policy.metrics_on_split is metrics and replace(policy) == policy
+    assert policy.metrics_on_split is metrics and policy == before
 
 
 @pytest.mark.parametrize("options", [dict(), dict(noul_routing="threshold"), dict(band=(0, 1)), dict(max_false_pass=0.5), dict(noul_routing="threshold", error_budget=0)])

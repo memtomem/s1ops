@@ -305,9 +305,11 @@ def test_a_policy_on_another_distribution_is_not_compared(noul) -> None:
 @needs_node
 def test_no_file_and_no_policy_are_said(noul) -> None:
     html = _view({**noul, "current_policy": None, "display": {**noul["display"], "tuned_policy_is_read": True}})["html"]
-    assert "No policy file was read" in html and "Run the command below, then press Refresh" in html
+    assert "No policy file was read" in html and "Run the command or the Python code below, then press Refresh" in html
+    html = _view({**noul, "current_policy": None, "display": {**noul["display"], "tuned_policy_is_read": True, "tune_python": None}})["html"]
+    assert "Run the command below, then press Refresh" in html and "Python" not in html
     html = _view({**noul, "current_policy": None, "display": {**noul["display"], "tuned_policy_is_read": False}})["html"]
-    assert "No policy file was read" in html and "Run the command below" not in html
+    assert "No policy file was read" in html and "Run the command" not in html
     html = _view({**noul, "current_policy": {**noul["current_policy"], "policy": None, "same_distribution": None, "band": None}})["html"]
     assert "policy.json has no policy for this group." in html
 

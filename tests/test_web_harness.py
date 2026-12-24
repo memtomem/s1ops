@@ -332,7 +332,7 @@ def test_every_tab_renders_the_unchanged_payload(payloads, case) -> None:
 # names, file formats. Commands and options are in <code>, file names hold a dot or an underscore.
 KOREAN_KEEPS = set(
     "sha rows items source_sha inherited_items "  # a run record's fields, as its file names them
-    "noul choice score CRITICAL WARN OK error warning info PSI JSD JS KS ID ms System CSV JSON SVG PNG CLI POSIX Docker SHA USD "
+    "noul choice score CRITICAL WARN OK error warning info PSI JSD JS KS ID ms System CSV JSON SVG PNG CLI POSIX Docker Python SHA USD "
     "p_yes p_inverse p_holm policy_sha top_k item_id ece_floor ECE Brier LogLoss NLL MAE McNemar Holm TVD Benjamini Hochberg Clopper Pearson CP TP FP FN TN FDR JL ro safe true false dataset".split()
 )
 

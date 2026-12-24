@@ -137,7 +137,9 @@ budget is at its 0.10; if you moved it, pass `error_budget=` too. The command th
 always names the budget, so to write the policy it writes, pass the budget the simulator shows
 (`error_budget=0.10` if you did not move it).
 
-**With Python** (after 0.25.0), in the folder of the import. Put your two bounds in `band`:
+**With Python** (after 0.25.0), in the folder of the import. Put your two bounds in `band`, or press **Copy
+code** under **Reproduce in Python** and run that from `s1-data/mine`, then `cd -` back: it is filled in, prints
+nothing, and writes the file name in its last line, to use in place of `policy.json` below:
 
 ```python
 import s1ops as s1
@@ -154,7 +156,8 @@ print(counts["accepted"], "of", policy.n, "decided without review,", counts["err
 ```
 
 **Check:** it prints how many of the records with known answers the band decides by itself and how many
-of those it gets wrong, and `s1-data/mine/policy.json` exists.
+of those it gets wrong, and `s1-data/mine/policy.json` exists. The copied code prints nothing: the file its
+last line names is in `s1-data/mine`.
 
 **With the command the Workbench shows:**
 

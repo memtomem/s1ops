@@ -291,6 +291,55 @@ def tune_command(
     return command if command.isprintable() else None
 
 
+def tune_python(
+    workspace: str | Path,
+    records: str | Path,
+    group: GroupKey,
+    *,
+    band: tuple[float, float] | None,
+    use_calib: bool,
+    error_budget: float | None,
+    cost_s1: float,
+    cost_sys2: float,
+    name_primitive: bool = False,
+) -> str | None:
+    """`tune_command` as Python for the pip package, which has no CLI: the same policy, written to the
+    same file. The paths are absolute, but for a server in a container, whose paths are not those of
+    the computer the package is on: there they are relative to the folder mounted at `/data`, with
+    their links followed, and `None` when that folder does not hold both, or when the written file is
+    a link, which may lead to another file on the host. Every value is a literal
+    (`repr`), so no name is read as code."""
+    qid, model, primitive = group
+    name = tuned_policy_name(qid, model, primitive if name_primitive else None)
+    folder, rec = _absolute(workspace), _absolute(records)
+    if _in_container():
+        if not (_under_mount(folder) and _under_mount(rec)) or os.path.islink(os.path.join(folder, name)):
+            return None
+        mount = os.path.realpath(CONTAINER_MOUNT)
+        folder, rec = (os.path.relpath(os.path.realpath(path), mount) for path in (folder, rec))
+    out = os.path.normpath(os.path.join(folder, name))
+    lines = ["import s1"]
+    if use_calib:
+        lines.append("from s1ops.improve.policy import tuned_fit_sha256, tuned_rows")
+    lines += [
+        "",
+        f"records, source = s1.read_records_hashed({rec!r}{', use_calib=True' if use_calib else ''})",
+        f"key = {(qid, model, primitive)!r}",
+        "group = next(g for g in s1.select(records, allow_model_mismatch=True).groups if g.key == key)",
+        "policy = s1.tune_policy(",
+        "    group,",
+    ]
+    if band is not None:
+        lines.append(f"    band={(band[0], band[1])!r},")
+    if error_budget is not None:
+        lines.append(f"    error_budget={error_budget!r},")
+    lines += [f"    cost_s1={cost_s1!r},", f"    cost_sys2={cost_sys2!r},"]
+    if use_calib:
+        lines += ["    calibrated=True,", "    fit_sha256=tuned_fit_sha256(group, tuned_rows(records)[key]),"]
+    lines += ["    source_sha256=source,", ")", f"s1.save_policies([policy], {out!r})"]
+    return "\n".join(lines) + "\n"
+
+
 def _load_or_400(what: str | Path, fn: Any, *args: Any, **kwargs: Any) -> Any:
     """Run one input-reading or input-validation call; a malformed or unreadable input becomes
     HTTP 400 naming `what`.
@@ -787,6 +836,15 @@ def create_app(
         )
         # A band is held to a budget only when one was chosen, which the starting value is not.
         policy_budget = None if chosen_grp.primitive == "noul" and error_budget == ERROR_BUDGET else error_budget
+        written: dict[str, Any] = {
+            "band": (min(tau_low, tau_high), max(tau_low, tau_high)) if chosen_grp.primitive == "noul" else None,
+            "use_calib": bool(use_calib),
+            "error_budget": policy_budget,
+            "cost_s1": cost_s1,
+            "cost_sys2": cost_sys2,
+            "name_primitive": name_primitive,
+        }
+        command = tune_command(base, rec_file, chosen_grp.key, **written)
         out: dict[str, Any] = {
             "group": {
                 "question_id": chosen_grp.question_id,
@@ -815,18 +873,13 @@ def create_app(
                 },
                 "swept_bands": None,
                 # Copied by the page: what writes this simulation's policy from the shell.
-                "tune_command": tune_command(
-                    base,
-                    rec_file,
-                    chosen_grp.key,
-                    band=(min(tau_low, tau_high), max(tau_low, tau_high)) if chosen_grp.primitive == "noul" else None,
-                    use_calib=bool(use_calib),
-                    error_budget=policy_budget,
-                    cost_s1=cost_s1,
-                    cost_sys2=cost_sys2,
-                    name_primitive=name_primitive,
-                ),
-                # The budget the policy that command writes records, null for none.
+                "tune_command": command,
+                # The same policy from the pip package. Null with the command, and where a container's
+                # paths cannot be named on the host.
+                "tune_python": None if command is None else tune_python(base, rec_file, chosen_grp.key, **written),
+                # Whether the paths in `tune_python` are relative to the folder mounted at `/data`.
+                "python_in_mount": _in_container(),
+                # The budget the policy both write records, null for none.
                 "policy_budget": policy_budget,
             },
         }

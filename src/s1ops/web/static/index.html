@@ -4405,8 +4405,10 @@
       const cp = d.current_policy;
       const head = `<h3 class="section-head">${uiText("Current Policy", "현재 정책")}</h3>`;
       if (!cp || typeof cp !== "object") {
-        const next = d.display && d.display.tuned_policy_is_read === true
-          ? uiText(" Run the command below, then press Refresh to compare with the policy it writes.", " 아래 명령을 실행한 뒤 새로고침을 누르면 저장된 정책과 비교합니다.") : "";
+        const next = !(d.display && d.display.tuned_policy_is_read === true) ? ""
+          : typeof d.display.tune_python === "string"
+            ? uiText(" Run the command or the Python code below, then press Refresh to compare with the policy it writes.", " 아래 명령이나 Python 코드를 실행한 뒤 새로고침을 누르면 저장된 정책과 비교합니다.")
+            : uiText(" Run the command below, then press Refresh to compare with the policy it writes.", " 아래 명령을 실행한 뒤 새로고침을 누르면 저장된 정책과 비교합니다.");
         return `${head}<div class="sub">${uiText("No policy file was read, so there is no current policy to compare with.", "정책 파일이 없어 비교할 수 없습니다.")}${next}</div>`;
       }
       const p = cp.policy;
@@ -4482,14 +4484,29 @@
             <div class="sub">${writes} ${where}</div>
             <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
             <button type="button" class="tool" data-act="policy-copy-command">${uiText("Copy command", "명령 복사")}</button>
-            <span id="policy-command-status" class="sub" role="status"></span>`;
+            <span id="policy-command-status" class="sub" role="status"></span>
+            ${tunePythonHtml(d)}`;
     }
 
-    // Copies the command on screen (the text of #policy-command, so it is what the viewer reads);
-    // where the clipboard is refused, selects it instead.
-    function copyPolicyCommand() {
-      const code = document.getElementById("policy-command");
-      const status = document.getElementById("policy-command-status");
+    // The same policy as served Python for the pip package, which has no `s1` command.
+    function tunePythonHtml(d) {
+      const code = typeof d.display.tune_python === "string" ? d.display.tune_python : "";
+      if (!code) return "";
+      const where = d.display.python_in_mount === true
+        ? uiText(" This Workbench runs in a container, so run the code on your computer, from the folder you mounted at /data.", " 이 Workbench는 컨테이너에서 실행 중이므로, 내 컴퓨터에서 /data에 연결한 폴더로 이동해 실행하세요.") : "";
+      return `
+            <h3 class="section-head">${uiText("Reproduce in Python", "Python으로 재현")}</h3>
+            <div class="sub">${uiText("Writes the same policy to the same file as the command. It needs the s1ops package of this Workbench's version, not the image.", "명령과 같은 정책을 같은 파일에 저장합니다. 이미지 없이 이 화면과 같은 버전의 s1ops 패키지만 있으면 됩니다.")}${where}</div>
+            <pre class="cmd"><code id="policy-python">${esc(code)}</code></pre>
+            <button type="button" class="tool" data-act="policy-copy-python">${uiText("Copy code", "코드 복사")}</button>
+            <span id="policy-python-status" class="sub" role="status"></span>`;
+    }
+
+    // Copies the command or the code on screen (the text of its element, so it is what the viewer
+    // reads); where the clipboard is refused, selects it instead.
+    function copyPolicyCommand(id = "policy-command") {
+      const code = document.getElementById(id);
+      const status = document.getElementById(`${id}-status`);
       if (!code || !status) return Promise.resolve(false);
       const cmd = code.textContent;
       const fallback = () => {
@@ -4498,7 +4515,9 @@
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
-        status.textContent = uiText("Could not copy: the command is selected instead.", "복사하지 못해 명령을 선택했습니다.");
+        status.textContent = id === "policy-python"
+          ? uiText("Could not copy: the code is selected instead.", "복사하지 못해 코드를 선택했습니다.")
+          : uiText("Could not copy: the command is selected instead.", "복사하지 못해 명령을 선택했습니다.");
         return false;
       };
       if (!(navigator.clipboard && navigator.clipboard.writeText)) return Promise.resolve(fallback());
@@ -8181,6 +8200,7 @@
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
       if (el.dataset.act === "copy-sdk") copySdkCommand(el);
       if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
+      if (el.dataset.act === "policy-copy-python") copyPolicyCommand("policy-python");
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();
       if (el.dataset.act === "project-open") {

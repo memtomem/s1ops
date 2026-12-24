@@ -16,7 +16,8 @@ from scipy.stats import binom
 from s1ops import certify_threshold, select_threshold
 from s1ops.cli import main as cli_main
 from s1ops.contracts.schemas import load_policies
-from s1ops.improve.policy import _certify_shares, _fewest_right
+from s1ops.improve.policy import NearestThreshold, _certify_shares, _fewest_right
+from s1ops.improve.tune import _nearest_shown
 from s1ops.runtime.gate import DecisionGate
 
 QID = "q-0000000000000000"
@@ -365,6 +366,57 @@ def test_the_records_needed_count_the_ties_no_threshold_accepts(tmp_path: Path) 
     assert policy.n == 100
     # 144 accepted answers, and half of these records are accepted: 288, rounded up.
     assert policy.metrics_on_split["certificate"]["nearest"]["records_needed"] == 290
+
+
+def _tuned_nearest(tmp_path: Path, budget: str, right: int, wrong: int, ties: int = 0) -> dict:
+    """`certificate.nearest` as `policy.json` holds it: two-option answers at 0.95, and ties at 0.5."""
+    def row(i: int) -> str:
+        a, label = (0.5, "a") if i >= right + wrong else (0.95, "a" if i < right else "b")
+        return json.dumps({"schema": "s1-record/1", "dataset": "d", "item_id": f"i{i}", "question_id": QID, "primitive": "choice",
+                           "model_requested": "m", "model_served": "m", "choice": "a", "confidence": a,
+                           "probabilities": {"a": a, "b": 1 - a}, "label": label}) + "\n"  # fmt: skip
+
+    path, out = tmp_path / "r.jsonl", tmp_path / "policy.json"
+    path.write_text("".join(row(i) for i in range(right + wrong + ties)), encoding="utf-8")
+    assert _tune(str(path), out, "--certify", "0.95", "--error-budget", budget) == 0
+    (policy,) = load_policies(out)
+    assert policy.threshold is None
+    # The note is no part of the fingerprint.
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    sha = doc["policies"][0]["policy_sha256"]
+    doc["policies"][0]["metrics_on_split"]["certificate"]["nearest"].pop("note", None)
+    out.write_text(json.dumps(doc), encoding="utf-8")
+    assert load_policies(out)[0].policy_sha256 == sha == policy.policy_sha256
+    return policy.metrics_on_split["certificate"]["nearest"]
+
+
+@pytest.mark.parametrize(
+    ("budget", "right", "wrong", "ties", "records_needed", "noted"),
+    [
+        ("0.05", 179, 8, 0, 120_000, True),  # an error close to the budget (#345)
+        ("0.02", 50, 0, 0, 450_000, True),  # no error at all, among few answers
+        ("0.02", 50, 0, 5000, 45_000_000, True),
+        ("0.1", 50, 0, 5000, 15_000, False),  # 144 accepted answers: it is the ties that take the records
+    ],
+)
+def test_a_plan_too_large_to_be_practical_says_so_and_keeps_its_number(
+    tmp_path: Path, budget: str, right: int, wrong: int, ties: int, records_needed: int, noted: bool
+) -> None:
+    nearest = _tuned_nearest(tmp_path, budget, right, wrong, ties)
+    assert (nearest["accepted"], nearest["errors"], nearest["records_needed"]) == (right + wrong, wrong, records_needed)
+    assert ("note" in nearest) is noted
+    if noted:
+        assert "too many labels" in nearest["note"] and "If few answers were accepted" in nearest["note"]
+
+
+def test_the_note_starts_past_ten_thousand_accepted_answers() -> None:
+    def shown(needed: int) -> dict:
+        got = _nearest_shown(NearestThreshold(threshold=0.9, accepted=100, errors=1, accepted_needed=needed), 100)
+        assert got is not None
+        return got
+
+    assert shown(10_000) == {"threshold": 0.9, "accepted": 100, "errors": 1, "records_needed": 10_000}
+    assert set(shown(10_001)) == {"threshold", "accepted", "errors", "records_needed", "note"}
 
 
 def test_a_policy_tuned_without_the_option_holds_no_certificate(tmp_path: Path) -> None:

@@ -143,7 +143,7 @@ print(result.threshold, result.accepted, result.errors)
 print(result.min_accepted)  # the fewest accepted answers, all right, that could certify one
 ```
 
-After 0.25.0, when `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. Plan a new sample of about `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included.
+After 0.25.0, when `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. The size of a new sample is estimated at `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included. Label that many when `accepted_needed` is at most 10,000. More is rarely practical: if `result.nearest.accepted` is small, the estimate is rough and a larger new sample may show that far fewer are enough; if not, raise the budget or improve the model. `tune_policy` and `s1 policy tune` say so in `certificate.nearest.note`.
 
 `budget` is from 0.000001 to under 1, and `n_classes` is the number of options the question has (2 for Noul). Leave out a choice or score answer with a tie at the top, since `DecisionGate` escalates it at any threshold.
 

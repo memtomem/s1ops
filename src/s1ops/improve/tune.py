@@ -373,20 +373,34 @@ def compile_policy(
     return replace(policy, metrics_on_split=metrics)
 
 
+_PRACTICAL_ACCEPTED = 10_000
+"""Over this many accepted answers, a failed certificate's plan carries `_IMPRACTICAL`. A judgment of what
+people will label, not a statistic."""
+
+_IMPRACTICAL = (
+    "This is too many labels to be a practical plan. If few answers were accepted here, the estimate is rough, "
+    "and a larger new sample may show that far fewer are enough. If many were, raise the budget or improve the model."
+)
+
+
 def _nearest_shown(nearest: NearestThreshold | None, n: int) -> dict | None:
     """The plan for a new sample, in records like the group's `n`: ties at the top, which no threshold
-    accepts, included. Rounded up to two digits, since it is an estimate."""
+    accepts, included. Rounded up to two digits, since it is an estimate. `note` is there only for a plan
+    too large to be practical, by its accepted answers: a small accepted share raises `records_needed` too."""
     if nearest is None:
         return None
     # In whole numbers, so the last digit does not hang on a float.
     records = -(-nearest.accepted_needed * n // nearest.accepted)
     step = 10 ** max(0, len(str(records)) - 2)
-    return {
+    shown = {
         "threshold": nearest.threshold,
         "accepted": nearest.accepted,
         "errors": nearest.errors,
         "records_needed": -(-records // step) * step,
     }
+    if nearest.accepted_needed > _PRACTICAL_ACCEPTED:
+        shown["note"] = _IMPRACTICAL
+    return shown
 
 
 def _false_pass_policy(

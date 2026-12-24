@@ -4,6 +4,7 @@ the budget at a stated confidence, although it is chosen on the records it is ju
 from __future__ import annotations
 
 import json
+import math
 from fractions import Fraction
 from math import comb
 from pathlib import Path
@@ -15,6 +16,7 @@ from scipy.stats import binom
 from s1ops import certify_threshold, select_threshold
 from s1ops.cli import main as cli_main
 from s1ops.contracts.schemas import load_policies
+from s1ops.improve.policy import _certify_shares, _fewest_right
 from s1ops.runtime.gate import DecisionGate
 
 QID = "q-0000000000000000"
@@ -26,22 +28,37 @@ def _sample(*groups: tuple[int, int, float]) -> tuple[list[float], list[bool]]:
     return conf, [ok for right, wrong, _ in groups for ok in [True] * right + [False] * wrong]
 
 
+def _shares(m: int) -> list[Fraction]:
+    """The documented split: half equally, half from 0.99 down, each step 0.7 times the one above."""
+    steps = [Fraction(7, 10) ** k for k in range(m - 1)]
+    return [Fraction(1, 2 * m)] + [Fraction(1, 2 * m) + step / sum(steps) / 2 for step in steps]
+
+
 def _exact_reference(conf, correct, budget: Fraction, alpha: Fraction, n_classes: int):
     """The documented procedure in exact arithmetic, one threshold at a time."""
     grid = [Fraction(i, 100) for i in range(100, 100 // n_classes - 1, -1)]
-    chosen, run = None, 0
-    for t in grid:
+    chosen, handed = None, Fraction(0)
+    for t, share in zip(grid, _shares(len(grid))):
         kept = [ok for c, ok in zip(conf, correct) if c >= float(t)]
         n, wrong = len(kept), len(kept) - sum(kept)
         p = sum(comb(n, k) * budget**k * (1 - budget) ** (n - k) for k in range(wrong + 1))
-        if p <= alpha / len(grid) * (run + 1):
-            chosen, run = float(t), run + 1
+        level = alpha * share + handed
+        if p <= level:
+            chosen, handed = float(t), level
         else:
-            run = 0
+            handed = Fraction(0)
     return chosen
 
 
-@pytest.mark.parametrize("n_classes", [2, 3, 7])
+@pytest.mark.parametrize(("n_classes", "tests"), [(2, 51), (3, 68), (7, 87), (100, 100), (101, 101), (5000, 101)])
+def test_the_shares_are_the_documented_ones_and_spend_the_level_once(n_classes: int, tests: int) -> None:
+    assert certify_threshold([], [], 0.1, n_classes=n_classes).thresholds_tested == tests
+    exact = _shares(tests)
+    assert sum(exact) == 1 and min(exact) > 0 and exact[1] == max(exact)
+    assert _certify_shares(tests) == pytest.approx([float(x) for x in exact], rel=1e-12)
+
+
+@pytest.mark.parametrize("n_classes", [2, 3, 7, 101])
 def test_matches_the_procedure_in_exact_arithmetic(n_classes: int) -> None:
     rng = np.random.default_rng(n_classes)
     found = 0
@@ -60,11 +77,13 @@ def test_matches_the_procedure_in_exact_arithmetic(n_classes: int) -> None:
 
 @pytest.mark.parametrize("budget", [1e-4, 0.01, 0.05, 0.1, 0.3])
 @pytest.mark.parametrize("n_classes", [2, 4])
-def test_min_accepted_is_the_fewest_right_answers_that_certify(budget: float, n_classes: int) -> None:
-    need = certify_threshold([], [], budget, n_classes=n_classes).min_accepted
-    # All at confidence 1.0: every candidate accepts them, and the first test has one share.
-    assert certify_threshold([1.0] * need, [True] * need, budget, n_classes=n_classes).threshold is not None
-    assert certify_threshold([0.995] * (need - 1), [True] * (need - 1), budget, n_classes=n_classes).threshold is None
+@pytest.mark.parametrize("level", [0.5, 0.95, 0.999])
+def test_min_accepted_is_the_fewest_right_answers_that_certify(budget: float, n_classes: int, level: float) -> None:
+    options = {"n_classes": n_classes, "confidence_level": level}
+    need = certify_threshold([], [], budget, **options).min_accepted
+    # 0.99 has the largest share, and is the first to accept these.
+    assert certify_threshold([0.995] * need, [True] * need, budget, **options).threshold is not None
+    assert certify_threshold([0.995] * (need - 1), [True] * (need - 1), budget, **options).threshold is None
 
 
 def test_the_true_error_is_over_budget_no_more_often_than_stated() -> None:
@@ -92,10 +111,44 @@ def test_the_error_on_the_records_themselves_is_within_the_budget_at_every_level
             assert got.threshold is None or got.errors / got.accepted <= budget
 
 
-def test_min_accepted_at_an_exact_boundary() -> None:
-    # share is exactly 2**-29, which the logarithms put just past 29.
-    got = certify_threshold([1.0] * 29, [True] * 29, 0.5, confidence_level=1 - 51 * 2**-29)
-    assert (got.threshold, got.min_accepted) == (0.5, 29)
+@pytest.mark.parametrize("budget", [0.5, 0.1, 0.05, 0.01, 0.005])
+def test_the_fewest_right_answers_at_and_beside_an_exact_boundary(budget: float) -> None:
+    """The logarithms land on either side of a level that `n` right answers reach exactly."""
+    for n in range(1, 200):
+        level = float(binom.cdf(0, n, budget))
+        assert _fewest_right(level, budget) == n
+        assert _fewest_right(math.nextafter(level, 0), budget) == n + 1
+
+
+def test_min_accepted_where_the_largest_share_is_met_exactly() -> None:
+    level = 0.9601844230650303  # 48 right answers have just the level 0.99 is tested at
+    for confidence_level, need in ((level, 48), (math.nextafter(level, 1), 49)):
+        got = certify_threshold([0.99] * 48, [True] * 48, 0.1, confidence_level=confidence_level)
+        assert (got.min_accepted, got.threshold is not None) == (need, need == 48)
+
+
+def test_the_level_spent_on_high_thresholds_keeps_the_promise() -> None:
+    """Answers from 0.90 up are wrong just more often than the budget, and those below just less often, so
+    every threshold down to 0.63 is a wrong one, and the good ones below seldom pass and hide it."""
+    rng = np.random.default_rng(20261224)
+    grid = np.arange(50, 101)
+    rate = np.where(grid >= 90, 0.1005, 0.0998)
+    true_error = np.cumsum(rate[::-1])[::-1] / np.arange(len(grid), 0, -1)
+    wrong_from = 63
+    assert ((true_error > 0.10) == (grid >= wrong_from)).all()
+    runs, wrong = 2000, 0
+    for _ in range(runs):
+        i = rng.integers(0, len(grid), 1500)
+        t = certify_threshold(grid[i] / 100, rng.random(1500) >= rate[i], 0.10).threshold
+        wrong += t is not None and round(t * 100) >= wrong_from
+    assert 0 < wrong <= runs * 0.05  # 189 if each threshold from 0.90 up had the whole level
+
+
+def test_what_the_split_wins_and_what_it_costs() -> None:
+    # The equal split of 0.25.0 took 66 right answers wherever they were.
+    assert certify_threshold([0.995] * 46, [True] * 46, 0.10).threshold == 0.5
+    assert certify_threshold([0.6] * 66, [True] * 66, 0.10).threshold is None
+    assert certify_threshold([0.6] * 73, [True] * 73, 0.10).threshold == 0.5
 
 
 def test_records_that_are_wrong_together_break_the_guarantee() -> None:
@@ -123,8 +176,8 @@ def test_nearest_plans_a_little_more_than_a_four_in_five_chance_takes(budget: fl
             continue
         near = got.nearest
         assert (near.threshold, near.accepted, near.errors) == (0.9, right + wrong, wrong)
-        assert near.accepted_needed >= got.min_accepted
-        share = (1 - level) / got.thresholds_tested  # what one threshold's own test has
+        share = (1 - level) * float(_shares(got.thresholds_tested)[10])  # what 0.90's own test has
+        assert near.accepted_needed >= _fewest_right(share, budget) >= got.min_accepted
         n = np.arange(1, near.accepted_needed + 1)
         allowed = binom.ppf(share, n, budget)
         allowed -= binom.cdf(allowed, n, budget) > share
@@ -134,14 +187,34 @@ def test_nearest_plans_a_little_more_than_a_four_in_five_chance_takes(budget: fl
     assert compared
 
 
-def test_nearest_never_plans_fewer_than_any_certificate_takes() -> None:
+# The formula plans high for a small share, so only 0.99, with the largest, is held close to 0.8.
+@pytest.mark.parametrize(("confidence", "most"), [(0.99, 0.83), (0.9, 0.92), (0.6, 0.92)])
+@pytest.mark.parametrize("budget", [0.02, 0.05, 0.1])
+def test_a_sample_of_the_planned_size_passes_about_four_times_in_five(budget: float, confidence: float, most: float) -> None:
+    compared = 0
+    for right, wrong in ((38, 0), (190, 0), (100, 2), (97, 3), (190, 10), (400, 30)):
+        near = certify_threshold(*_sample((right, wrong, confidence)), budget).nearest
+        if near is None:
+            continue
+        assert near.threshold == confidence
+        level = 0.05 * float(_shares(51)[100 - round(confidence * 100)])
+        n = near.accepted_needed
+        allowed = binom.ppf(level, n, budget)
+        allowed -= binom.cdf(allowed, n, budget) > level
+        assert 0.75 <= binom.cdf(allowed, n, (wrong + 1) / (right + wrong + 2)) <= most
+        compared += 1
+    assert compared
+
+
+def test_nearest_never_plans_fewer_than_its_own_threshold_takes() -> None:
+    # One right answer certifies 0.99 at this budget, and 0.9, with its smaller share, takes two.
     got = certify_threshold([0.9], [True], 0.995)
-    assert got.nearest is not None and got.nearest.accepted_needed == got.min_accepted == 2
+    assert got.nearest is not None and (got.min_accepted, got.nearest.threshold, got.nearest.accepted_needed) == (1, 0.9, 2)
 
 
-@pytest.mark.parametrize(("wrong", "threshold"), [(987, 0.8), (988, 0.9)])
+@pytest.mark.parametrize(("wrong", "threshold"), [(986, 0.8), (987, 0.9)])
 def test_nearest_passes_over_a_threshold_that_needs_over_a_million_answers(wrong: int, threshold: float) -> None:
-    # 0.8 accepts a thousand times what 0.9 does and needs 935,788 answers, then 1,110,566.
+    # 0.8 accepts a thousand times what 0.9 does and needs 880,493 answers, then over a million.
     got = certify_threshold(*_sample((10, 0, 0.9), (9990 - wrong, wrong, 0.8)), 0.10)
     assert got.nearest is not None and got.nearest.threshold == threshold
 
@@ -177,11 +250,11 @@ def test_a_certified_threshold_has_no_nearest() -> None:
     assert got.threshold is not None and got.nearest is None
 
 
-def test_a_failed_threshold_does_not_pass_its_share_on() -> None:
-    # 1.0 fails (all wrong); the shares restart below it.
-    conf, correct = _sample((0, 5, 1.0), (400, 0, 0.9))
+def test_a_failed_threshold_hands_nothing_on() -> None:
+    # 0.99 passes and hands its level to 0.98, which fails. 0.97 would pass with that level, not with its own.
+    conf, correct = _sample((46, 0, 0.99), (0, 1, 0.98), (15, 0, 0.97))
     got = certify_threshold(conf, correct, 0.10)
-    assert (got.threshold, got.accepted, got.errors) == (0.5, 405, 5)
+    assert (got.threshold, got.accepted, got.errors) == (0.99, 46, 0)
 
 
 @pytest.mark.parametrize(
@@ -233,7 +306,7 @@ def test_a_certified_policy_is_written_and_the_gate_routes_by_it(tmp_path: Path,
     assert policy.threshold == 0.61
     m = policy.metrics_on_split
     assert (m["accepted"], m["errors"]) == (400, 0)
-    assert m["certificate"] == {"confidence_level": 0.95, "certified": True, "thresholds_tested": 51, "min_accepted": 66}
+    assert m["certificate"] == {"confidence_level": 0.95, "certified": True, "thresholds_tested": 51, "min_accepted": 46}
     assert json.loads(capsys.readouterr().out)["policies"][0]["metrics_on_split"] == m
     gate = DecisionGate([policy])
     actions = [gate.evaluate_noul(question_id=QID, model_served="m", p_raw=p).action for p in (0.95, 0.05, 0.6)]
@@ -241,17 +314,17 @@ def test_a_certified_policy_is_written_and_the_gate_routes_by_it(tmp_path: Path,
 
 
 def test_too_few_records_escalate_everything_and_say_how_many_are_needed(tmp_path: Path) -> None:
-    records = _noul(tmp_path / "r.jsonl", (60, 0.95, True))
+    records = _noul(tmp_path / "r.jsonl", (50, 0.95, True))
     out = tmp_path / "policy.json"
     assert _tune(records, out, *CERTIFY) == 0
     (policy,) = load_policies(out)
     assert policy.threshold is None
     assert policy.metrics_on_split["certificate"]["certified"] is False
-    assert policy.metrics_on_split["certificate"]["min_accepted"] == 66
+    assert policy.metrics_on_split["certificate"]["min_accepted"] == 46
     # A true answer at 0.95 passes every threshold down to 0.5; the highest that accepts it is named.
-    near = certify_threshold([0.95] * 60, [True] * 60, 0.1).nearest
-    assert near is not None and near.accepted_needed == 153
-    assert policy.metrics_on_split["certificate"]["nearest"] == {"threshold": 0.95, "accepted": 60, "errors": 0, "records_needed": 160}
+    near = certify_threshold([0.95] * 50, [True] * 50, 0.1).nearest
+    assert near is not None and near.accepted_needed == 144
+    assert policy.metrics_on_split["certificate"]["nearest"] == {"threshold": 0.95, "accepted": 50, "errors": 0, "records_needed": 150}
     assert DecisionGate([policy]).evaluate_noul(question_id=QID, model_served="m", p_raw=0.99).action == "ESCALATE"
 
 
@@ -286,12 +359,12 @@ def test_the_records_needed_count_the_ties_no_threshold_accepts(tmp_path: Path) 
                            "probabilities": {"a": a, "b": b}, "label": "a"}) + "\n"  # fmt: skip
 
     path, out = tmp_path / "r.jsonl", tmp_path / "policy.json"
-    path.write_text("".join(row(i, *((0.95, 0.05) if i < 60 else (0.5, 0.5))) for i in range(120)), encoding="utf-8")
+    path.write_text("".join(row(i, *((0.95, 0.05) if i < 50 else (0.5, 0.5))) for i in range(100)), encoding="utf-8")
     assert _tune(str(path), out, "--certify", "0.95") == 0
     (policy,) = load_policies(out)
-    assert policy.n == 120
-    # 153 accepted answers, and half of these records are accepted: 306, rounded up.
-    assert policy.metrics_on_split["certificate"]["nearest"]["records_needed"] == 310
+    assert policy.n == 100
+    # 144 accepted answers, and half of these records are accepted: 288, rounded up.
+    assert policy.metrics_on_split["certificate"]["nearest"]["records_needed"] == 290
 
 
 def test_a_policy_tuned_without_the_option_holds_no_certificate(tmp_path: Path) -> None:

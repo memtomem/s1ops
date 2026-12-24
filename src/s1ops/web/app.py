@@ -37,7 +37,7 @@ from starlette.requests import HTTPConnection
 from s1ops import __version__
 from s1ops.contracts._validation import UNDECODABLE
 from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, select, surrogate_problem
-from s1ops.contracts.schemas import load_policies
+from s1ops.contracts.schemas import PolicyEntry, load_policies
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import CompareInputError, compare_records
 from s1ops.eval.judge import agreement as judge_agreement
@@ -213,6 +213,19 @@ def setup_display(workspace: str | Path) -> dict[str, str | None]:
     }
 
 
+def tuned_policy_name(question_id: str, model_served: str) -> str:
+    """The file `tune_command` writes a group's policy to, and the one the simulator looks for.
+    Both names come from a record and may be any string. One that has to be changed to be a file's
+    name, or shortened, gets a hash of the two as they are, so no two groups write one file
+    (`a/b` and `a:b`) and neither name can reach another folder."""
+    names = (question_id, model_served)
+    qid, model = (re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:100] for name in names)
+    if (qid, model) == names and ".." not in qid + model:
+        return f"policy.{qid}.{model}.json"
+    digest = hashlib.sha256(json.dumps(names).encode("ascii")).hexdigest()[:12]
+    return f"policy.{qid}.{model}.{digest}.json"
+
+
 def tune_command(
     workspace: str | Path,
     records: str | Path,
@@ -236,7 +249,7 @@ def tune_command(
     ws = os.path.abspath(workspace)
     rec = os.path.abspath(records)
     inside = os.path.commonpath([ws, rec]) == ws
-    out = f"policy.{qid}.{re.sub(r'[^A-Za-z0-9._-]+', '_', model)}.json"
+    out = tuned_policy_name(qid, model)
     rel = os.path.relpath(rec, ws) if inside else rec
     # A name the parser would read as an option is not one: `./` before a file, `=` after a flag.
     argv = ["s1", "policy", "tune", "./" + rel if rel.startswith("-") else rel, f"--question={qid}", f"--model={model}"]
@@ -266,6 +279,10 @@ def _load_or_400(what: str | Path, fn: Any, *args: Any, **kwargs: Any) -> Any:
         message = f"cannot read: {e.strerror or e}"
     prefix = f"{what}: "
     raise HTTPException(status_code=400, detail=message if message.startswith(prefix) else prefix + message) from None
+
+
+def _entry(policies: Sequence[PolicyEntry] | None, key: GroupKey) -> PolicyEntry | None:
+    return next((e for e in policies or () if (e.question_id, e.model_served, e.primitive) == key), None)
 
 
 def _record_health(records: list[Record]) -> dict[str, Any]:
@@ -708,9 +725,21 @@ def create_app(
             except CalibInputError as e:
                 raise HTTPException(status_code=400, detail=f"{rec_file.name}: {e}") from None
         # The policy file the workbench reads, as the drift and checkpoint views do: a malformed one
-        # is a 400 naming it, a missing one leaves `current_policy` null.
+        # is a 400 naming it, a missing one leaves `current_policy` null. Where it holds none for this
+        # group, the file the copied command below writes is read. Only here: a policy tried out must
+        # not start routing the drift report, which would refuse records it cannot route.
         pol_file = _policy_file()
         policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
+        entry = _entry(policies, chosen_grp.key)
+        # Whether running that command and asking again would show its policy.
+        read_next = entry is None and policy_path is None
+        if read_next:
+            own_file = base / tuned_policy_name(chosen_grp.question_id, chosen_grp.model_served)
+            if _present(own_file):
+                own = _load_or_400(own_file, load_policies, own_file)
+                entry = _entry(own, chosen_grp.key)
+                if entry is not None or policies is None:  # edited to hold another group's: named as read
+                    pol_file, policies = own_file, own
 
         # The threshold counts what an `error_budget` policy routes, as `s1 policy tune` tunes it
         # (`--noul-routing threshold` for noul; a choice or score tie at the top escalates).
@@ -765,12 +794,12 @@ def create_app(
                 ),
             },
         }
+        out["display"]["tuned_policy_is_read"] = read_next and out["display"]["tune_command"] is not None
         # The same command as one line for the host's shell, when this server runs in a container
         # (null otherwise): `s1` is not installed outside the image.
         out["display"]["container_command"] = container_tune_command(out["display"]["tune_command"], base, rec_file)
         current = None
         if policies is not None:
-            entry = next((e for e in policies if (e.question_id, e.model_served, e.primitive) == chosen_grp.key), None)
             current = {
                 "file": pol_file.name,
                 "policy": entry.to_dict() if entry is not None else None,

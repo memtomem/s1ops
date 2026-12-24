@@ -457,9 +457,13 @@
         ? uiText("This Workbench runs in a container, so the line starts the image again with your folder writable. Run it on your computer, in a POSIX shell, from the folder you mounted at /data. It writes its own file in the workspace, not policy.json.", "이 Workbench는 컨테이너에서 실행 중이므로, 아래 명령은 내 폴더를 쓰기 가능하게 연결해 이미지를 한 번 더 실행합니다. 내 컴퓨터의 POSIX 셸에서 /data에 연결한 폴더로 이동해 실행하세요. 작업 공간에 policy.json과 별도 파일로 저장합니다.")
         : uiText("It runs in a POSIX shell from the workspace and writes its own file there, not policy.json. Under Docker, run it in the image with the workspace mounted without :ro.", "작업 공간의 POSIX 셸에서 실행하면 policy.json과 별도 파일에 저장합니다. Docker에서는 작업 공간을 :ro 없이 연결한 이미지 안에서 실행하세요.");
       const what = d.band_supported ? uiText("the active band", "선택 구간") : uiText("the error-budget threshold", "허용 오류율 기준");
+      const from = esc(distributionName(d.distribution));
+      const writes = d.display.policy_budget === null
+        ? uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs set above, with no error budget.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용으로, 허용 오류율 없이 저장합니다.", what, from)
+        : uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다.", what, from);
       return `
             <h3 class="section-head">${uiText("Reproduce with the CLI", "CLI로 재현")}</h3>
-            <div class="sub">${uiText("The command that writes {0} of this simulation as a policy, from {1} probabilities at the costs and budget set above.", "시뮬레이션의 {0} 정책을 {1} 확률과 위 비용 및 허용 오류율로 저장합니다.", what, esc(distributionName(d.distribution)))} ${where}</div>
+            <div class="sub">${writes} ${where}</div>
             <pre class="cmd"><code id="policy-command">${esc(cmd)}</code></pre>
             <button type="button" class="tool" data-act="policy-copy-command">${uiText("Copy command", "명령 복사")}</button>
             <span id="policy-command-status" class="sub" role="status"></span>`;

@@ -234,13 +234,13 @@ def tune_command(
     *,
     band: tuple[float, float] | None,
     use_calib: bool,
-    error_budget: float,
+    error_budget: float | None,
     cost_s1: float,
     cost_sys2: float,
 ) -> str | None:
     """The `s1 policy tune` command, for a POSIX shell, that writes the policy the simulator shows for
     `group`: its band (noul) or its error-budget threshold (choice, score), on the same distribution
-    and costs. It runs in the workspace, names the records file relative to it when the file is
+    and costs; an `error_budget` of `None` names none. It runs in the workspace, names the records file relative to it when the file is
     inside, and writes `policy.<question_id>.<model>.json` there, never the workbench's `policy.json`.
     Every value is quoted, so a name the shell would read as syntax stays one argument, and none
     can be taken for an option. `None` when the command would hold a character that is not printable
@@ -258,8 +258,7 @@ def tune_command(
         argv += ["--band", repr(band[0]), repr(band[1])]
     if use_calib:
         argv.append("--use-calib")
-    # A band is held to a budget only when one was chosen, which the simulator's starting value is not.
-    if band is None or error_budget != ERROR_BUDGET:
+    if error_budget is not None:
         argv += ["--error-budget", repr(error_budget)]
     argv += ["--cost-s1", repr(cost_s1), "--cost-sys2", repr(cost_sys2), "-o", out]
     command = f"cd {shlex.quote(ws)} && " + " ".join(shlex.quote(a) for a in argv)
@@ -758,6 +757,8 @@ def create_app(
             delegate_accuracy=CURVE_DELEGATE_ACCURACY,
             always_escalated=escalated,
         )
+        # A band is held to a budget only when one was chosen, which the starting value is not.
+        policy_budget = None if chosen_grp.primitive == "noul" and error_budget == ERROR_BUDGET else error_budget
         out: dict[str, Any] = {
             "group": {
                 "question_id": chosen_grp.question_id,
@@ -792,10 +793,12 @@ def create_app(
                     chosen_grp.key,
                     band=(min(tau_low, tau_high), max(tau_low, tau_high)) if chosen_grp.primitive == "noul" else None,
                     use_calib=bool(use_calib),
-                    error_budget=error_budget,
+                    error_budget=policy_budget,
                     cost_s1=cost_s1,
                     cost_sys2=cost_sys2,
                 ),
+                # The budget the policy that command writes records, null for none.
+                "policy_budget": policy_budget,
             },
         }
         out["display"]["tuned_policy_is_read"] = read_next and out["display"]["tune_command"] is not None

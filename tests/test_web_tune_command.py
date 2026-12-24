@@ -74,9 +74,19 @@ def test_a_band_at_the_starting_budget_names_none(ws, tmp_path, monkeypatch) -> 
     for asked, recorded in ((None, None), (0.1, None), (0.2, 0.2)):
         d = _get(client, tau_low=0.3, tau_high=0.6, **({} if asked is None else {"error_budget": asked}))
         argv = _run(d["display"]["tune_command"], monkeypatch)
-        assert ("--error-budget" in argv) == (recorded is not None)
+        assert ("--error-budget" in argv) == (recorded is not None) and d["display"]["policy_budget"] == recorded
         (policy,) = load_policies(_output(str(root), argv))
         assert (policy.band_lo, policy.band_hi, policy.error_budget) == (0.3, 0.6, recorded)
+
+
+@needs_node
+def test_the_caption_says_whether_the_command_names_the_budget(ws) -> None:
+    root = Path(ws["records"]).parent
+    noul = TestClient(create_app(root))
+    choice = TestClient(create_app(root, records_path=ws["records_categorical"]))
+    for d, named in ((_get(noul), False), (_get(noul, error_budget=0.2), True), (_get(choice, primitive="choice"), True)):
+        html = _view(d)["html"]
+        assert ("at the costs and budget set above." in html, "at the costs set above, with no error budget." in html) == (named, not named)
 
 
 def test_raw_probabilities_leave_out_use_calib(ws) -> None:

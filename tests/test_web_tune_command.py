@@ -321,16 +321,17 @@ def test_no_command_draws_no_section(ws) -> None:
     assert "Reproduce with the CLI" not in html and "policy-command" not in html
 
 
-def _copy(clipboard: str) -> dict:
+def _copy(clipboard: str, call: str = "copyPolicyCommand()", shown: str = "policy-command") -> dict:
     return _node(f"""
-const els = {{"policy-command": {{textContent: "cd /w && s1 policy tune r.jsonl"}}, "policy-command-status": {{textContent: ""}}}};
+const els = {{"policy-command": {{textContent: "cd /w && s1 policy tune r.jsonl"}}, "policy-command-status": {{textContent: ""}},
+             "policy-python": {{textContent: "import s1\\n"}}, "policy-python-status": {{textContent: ""}}}};
 const document = {{getElementById: id => els[id] || null, createRange: () => ({{selectNodeContents: n => {{ selected.push(n.textContent); }}}})}};
 const selected = [];
 const window = {{getSelection: () => ({{removeAllRanges: () => {{}}, addRange: () => {{}}}})}};
 const written = [];
 const navigator = {clipboard};
 {_all_functions()}
-copyPolicyCommand().then(ok => process.stdout.write(JSON.stringify({{ok, written, selected, status: els["policy-command-status"].textContent}})));
+{call}.then(ok => process.stdout.write(JSON.stringify({{ok, written, selected, status: els["{shown}-status"].textContent}})));
 """)
 
 

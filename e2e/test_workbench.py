@@ -206,6 +206,16 @@ def test_the_copied_tune_command_writes_the_simulated_band(page, own_workbench) 
     (want,) = json.loads(expected.read_text(encoding="utf-8"))["policies"]
     assert [p["policy_sha256"] for p in written] == [want["policy_sha256"]]
     assert (written[0]["band_lo"], written[0]["band_hi"]) == (0.35, 0.6)
+    # The Python code beside it writes the same file, once the command's is gone.
+    out = root / argv[argv.index("-o") + 1]
+    out.unlink()
+    page.click('[data-act="policy-copy-python"]')
+    page.wait_for_function("() => document.getElementById('policy-python-status').textContent !== ''")
+    assert page.text_content("#policy-python-status") == "Copied."
+    code = page.evaluate("() => navigator.clipboard.readText()")
+    assert code == page.text_content("#policy-python")
+    subprocess.run([sys.executable, "-c", code], check=True, env=env, capture_output=True)
+    assert [p["policy_sha256"] for p in json.loads(out.read_text(encoding="utf-8"))["policies"]] == [want["policy_sha256"]]
     assert _js_errors(page) == [] and page.failed_responses == []
 
 

@@ -845,6 +845,7 @@
       if (el.dataset.act === "policy-apply-band") applyPolicyBand(el.dataset.lo, el.dataset.hi);
       if (el.dataset.act === "copy-sdk") copySdkCommand(el);
       if (el.dataset.act === "policy-copy-command") copyPolicyCommand();
+      if (el.dataset.act === "policy-copy-python") copyPolicyCommand("policy-python");
       if (el.dataset.act === "ov-check" && !(el.dataset.issue && el.ariaDisabled === "true")) checkRoute(el.dataset.route);
       if (el.dataset.act === "ov-check-all") checkAllRoutes();
       if (el.dataset.act === "project-open") {

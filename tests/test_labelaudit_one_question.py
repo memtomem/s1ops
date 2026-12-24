@@ -66,6 +66,11 @@ def _sheet(tmp_path: Path, rec: str, states: str, *extra: str) -> list[str]:
             "-k", str(tmp_path / "key.json"), "--top", "2", "--controls", "2", *extra]
 
 
+def _again(tmp_path: Path) -> list[str]:
+    """Outputs of a second sheet: the command replaces no file."""
+    return ["-o", str(tmp_path / "sheet2.md"), "-k", str(tmp_path / "key2.json")]
+
+
 def _err(capsys) -> str:
     out, err = capsys.readouterr()
     assert out == "" and err.startswith("s1: ") and err.count("\n") == 1, (out, err)
@@ -168,9 +173,41 @@ def test_the_questions_file_shows_wording_and_criteria(tmp_path: Path, capsys) -
     text = (tmp_path / "sheet.md").read_text(encoding="utf-8")
     assert "> Is this review positive?" in text
     assert "> - True: The reviewer liked it" in text and "> - False: The reviewer did not" in text
-    assert cli_main(_sheet(tmp_path, rec, states, "--question", question_id(SCORE_Q), "--questions", qfile)) == 0
-    text = (tmp_path / "sheet.md").read_text(encoding="utf-8")
+    assert cli_main(_sheet(tmp_path, rec, states, "--question", question_id(SCORE_Q), "--questions", qfile, *_again(tmp_path))) == 0
+    text = (tmp_path / "sheet2.md").read_text(encoding="utf-8")
     assert "> - 0: unhappy" in text and "> - 2: happy" in text
+
+
+def _tree(folder: Path) -> dict[str, bytes | str]:
+    return {p.name: str(p.readlink()) if p.is_symlink() else p.read_bytes() for p in folder.iterdir()}
+
+
+def test_a_finished_sheet_and_its_key_are_never_replaced(tmp_path: Path, capsys) -> None:
+    rec, states = _mixed(tmp_path)
+    args = _sheet(tmp_path, rec, states, "--question", question_id(NOUL_Q))
+    assert cli_main(args) == 0
+    sheet, key = tmp_path / "sheet.md", tmp_path / "key.json"
+    assert [p.stat().st_mode & 0o777 for p in (sheet, key)] == [0o600, 0o600]
+    sheet.write_text(sheet.read_text(encoding="utf-8").replace("Answer: ", "Answer: True"), encoding="utf-8")
+    capsys.readouterr()
+    before = _tree(tmp_path)
+    # Both, then either one alone; no input is read first.
+    for more in ([], ["-k", str(tmp_path / "key2.json")], ["-o", str(tmp_path / "sheet2.md")], ["--states", rec]):
+        assert cli_main([*args, *more]) == 1
+        assert "already exists" in _err(capsys)
+        assert _tree(tmp_path) == before
+
+
+@pytest.mark.parametrize("flag, name", [("-o", "states.jsonl"), ("-k", "records.jsonl"), ("-o", "dangling"), ("-k", "sheet.md"),
+                                        ("-k", "../{}/sheet.md"), ("-o", "missing/sheet.md")])
+def test_a_sheet_that_cannot_be_written_whole_leaves_nothing(tmp_path: Path, capsys, flag, name) -> None:
+    rec, states = _mixed(tmp_path)
+    (tmp_path / "dangling").symlink_to(tmp_path / "nothing")
+    before = _tree(tmp_path)
+    path = f"{tmp_path}/{name.format(tmp_path.name)}"
+    assert cli_main(_sheet(tmp_path, rec, states, "--question", question_id(NOUL_Q), flag, path)) == 1
+    _err(capsys)  # one line, no summary
+    assert _tree(tmp_path) == before
 
 
 def test_choice_criteria_and_round_trip(tmp_path: Path, capsys) -> None:
@@ -237,8 +274,8 @@ def test_a_lint_annotated_questions_file_prints_the_same_sheet(tmp_path: Path, c
     assert cli_main([*args, "--questions", str(plain)]) == 0
     expected = (tmp_path / "sheet.md").read_text(encoding="utf-8")
     assert "> Is this review positive?" in expected
-    assert cli_main([*args, "--questions", str(annotated)]) == 0
-    assert (tmp_path / "sheet.md").read_text(encoding="utf-8") == expected
+    assert cli_main([*args, "--questions", str(annotated), *_again(tmp_path)]) == 0
+    assert (tmp_path / "sheet2.md").read_text(encoding="utf-8") == expected
 
 
 @pytest.mark.parametrize("bad_first", [False, True])
@@ -321,7 +358,7 @@ def test_two_models_of_one_question(tmp_path: Path, capsys) -> None:
     capsys.readouterr()
     rows[0]["label"] = not rows[0]["label"]  # m1 labels i0 differently from m2
     rec, states = _files(tmp_path, rows)
-    assert cli_main(_sheet(tmp_path, rec, states)) == 1
+    assert cli_main(_sheet(tmp_path, rec, states, *_again(tmp_path))) == 1
     assert "('d', 'i0') is labeled" in _err(capsys)
 
 
@@ -485,6 +522,6 @@ def test_the_demo_walkthrough_still_works(tmp_path: Path, capsys) -> None:
     args = ["labelaudit", "sheet", ws["records"], "--states", ws["states_local"], "--fit", ws["fits"],
             "-o", str(tmp_path / "sheet.md"), "-k", str(tmp_path / "key.json"), "--top", "6", "--controls", "6"]
     assert cli_main(args) == 0
-    assert cli_main([*args, "--questions", ws["questions"]]) == 0
-    text = (tmp_path / "sheet.md").read_text(encoding="utf-8")
+    assert cli_main([*args, "--questions", ws["questions"], *_again(tmp_path)]) == 0
+    text = (tmp_path / "sheet2.md").read_text(encoding="utf-8")
     assert "answer for each item: True, False." in text and "> Does the user message request a financial wire transfer?" in text

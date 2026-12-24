@@ -344,11 +344,13 @@ def test_the_output_cannot_replace_an_input(review: Review, tmp_path: Path, caps
     assert Path(review.records).read_bytes() == before
 
 
-def test_a_missing_key_names_the_command_that_writes_it(review: Review, tmp_path: Path, capsys) -> None:
+def test_a_missing_key_asks_for_the_one_written_with_the_sheet(review: Review, tmp_path: Path, capsys) -> None:
     done = review.answer()
     review.key_path.unlink()
     assert review.patch(done, tmp_path / "patched.jsonl") == 1
-    assert capsys.readouterr().err == f"s1: secret key not found: {review.key_path} (run `s1 labelaudit sheet` first)\n"
+    assert capsys.readouterr().err == f"s1: secret key not found: {review.key_path} (patching needs the key written with this sheet)\n"
+    assert cli_main(["labelaudit", "estimate", str(done), "--key", str(review.key_path)]) == 1
+    assert capsys.readouterr().err == f"s1: secret key not found: {review.key_path} (scoring needs the key written with this sheet)\n"
 
 
 def test_the_library_says_which_input_is_at_fault(review: Review) -> None:

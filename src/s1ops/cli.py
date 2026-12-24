@@ -198,7 +198,7 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
 }
 
 
-def _require_file(value: str, what: str, producer: str | None) -> None:
+def _require_file(value: str, what: str, hint: str | None) -> None:
     """Refuse a missing input, a directory, or one that cannot be inspected, naming why. Other
     non-regular files (a FIFO from `<(...)` process substitution) are accepted."""
     p = Path(value)
@@ -208,8 +208,7 @@ def _require_file(value: str, what: str, producer: str | None) -> None:
         try:
             os.lstat(p)
         except OSError:
-            hint = f" (run `{producer}` first)" if producer else ""
-            raise CliError(f"{what} not found: {p}{hint}") from None
+            raise CliError(f"{what} not found: {p}" + (f" ({hint})" if hint else "")) from None
         raise CliError(f"{what} is a dangling symbolic link: {p}") from None
     except OSError as e:  # a symlink loop, no search permission on a parent
         raise CliError(f"{what} cannot be read: {p}: {e.strerror or e}") from None
@@ -226,14 +225,18 @@ def _check_inputs(args: argparse.Namespace) -> None:
         _check_web_args(args)
     fifos: dict[tuple[int, int], tuple[str, str]] = {}
     inputs = dict(_INPUTS)
-    if getattr(args, "la_cmd", None) in ("estimate", "patch"):  # `sheet` writes its --key
-        inputs["key"] = ("secret key", "s1 labelaudit sheet")
-    if getattr(args, "policy_cmd", None) == "estimate":  # and so does `policy sample`
-        inputs["key"] = ("secret key", "s1 policy sample")
+    # `labelaudit sheet` and `policy sample` write their --key.
+    if getattr(args, "la_cmd", None) in ("estimate", "patch") or getattr(args, "policy_cmd", None) == "estimate":
+        inputs["key"] = ("secret key", None)
     for dest, (what, producer) in inputs.items():
+        hint = f"run `{producer}` first" if producer else None
+        if dest == "key":
+            # Never the command that writes one: a finished sheet is read only with its own key.
+            use = "patching" if getattr(args, "la_cmd", None) == "patch" else "scoring"
+            hint = f"{use} needs the key written with this sheet"
         value = getattr(args, dest, None)
         for one in value if isinstance(value, list) else [value] if value is not None else []:
-            _require_file(one, what, producer)
+            _require_file(one, what, hint)
             st = os.stat(Path(one))
             if not stat.S_ISFIFO(st.st_mode):
                 continue
@@ -775,6 +778,13 @@ def _write_new(files: list[tuple[str, str]]) -> None:
         raise
 
 
+def _refuse_existing(*paths: str) -> None:
+    """Refuse an output that exists before any input is read; `_write_new` is what enforces it."""
+    for path in paths:
+        if os.path.lexists(path):
+            raise _exists(path)
+
+
 def _exists(path: str) -> CliError:
     return CliError(f"{path} already exists or is the other output; the sheet and its key are written as two new files")
 
@@ -786,9 +796,7 @@ def _policy_sample(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(f"--alpha must be at least {MIN_ALPHA} and under 1, got {args.alpha!r}")
     if not 1 <= args.size <= MAX_REVIEWED:
         raise CliError(f"--size must be from 1 to {MAX_REVIEWED}, got {args.size}")
-    for path in (args.output, args.key):
-        if os.path.lexists(path):
-            raise _exists(path)
+    _refuse_existing(args.output, args.key)
     records, src_sha = read_records_hashed(args.records)
     chosen = [
         p
@@ -976,7 +984,6 @@ def _fit_refused(args: argparse.Namespace, error: LabelAuditInputError) -> CliEr
 
 def _cmd_labelaudit(args: argparse.Namespace) -> int:
     if args.la_cmd == "estimate":
-        _require_file(args.key, "secret key", "s1 labelaudit sheet")
         form_text = _read_text(Path(args.sheet))
         key_doc = _read_json(Path(args.key))
         try:
@@ -1009,6 +1016,8 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
     if args.la_cmd == "pull":
         return _labelaudit_pull(args)
 
+    if args.la_cmd == "sheet":
+        _refuse_existing(args.output, args.key)
     records = _filtered_records(args)
     # `--fit` given means calibrate, even when the file holds no fits: every record is then refused.
     fits = load_fits(args.fit) if getattr(args, "fit", None) else None
@@ -1067,8 +1076,7 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
         where = {"question": args.questions, "states": args.states}.get(e.source, args.records)
         raise CliError(f"{where}: {e}" + (": pass --question" if e.many_questions else "")) from None
     question_id, options = sheet.key["question_id"], sheet.key["options"]
-    Path(args.output).write_text(sheet.form, encoding="utf-8")
-    Path(args.key).write_text(json.dumps(sheet.key, indent=2) + "\n", encoding="utf-8")
+    _write_new([(args.key, json.dumps(sheet.key, indent=2) + "\n"), (args.output, sheet.form)])
     print(
         json.dumps(
             {
@@ -1088,7 +1096,6 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
 
 
 def _labelaudit_patch(args: argparse.Namespace) -> int:
-    _require_file(args.key, "secret key", "s1 labelaudit sheet")
     output = Path(args.output)
     if output.exists():
         for other in (args.records, args.sheet, args.key):
@@ -2279,8 +2286,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_las.add_argument("records", help=_H_RECORDS)
     p_las.add_argument("--states", required=True, help="local-only states JSONL (`dataset`, `item_id`, `state`; no `dataset` means \"default\", as for `s1 probe`) to show reviewers; never written to records")
     p_las.add_argument("--fit", default=None, help=f"{_H_FIT_IN}; each record is ranked on its own group's calibrated distribution (temperature, platt or isotonic), and a record whose group has no fit is refused")
-    p_las.add_argument("-o", "--output", required=True, help="markdown review sheet to write")
-    p_las.add_argument("-k", "--key", required=True, help="secret answer key JSON to write; keep it away from reviewers")
+    p_las.add_argument("-o", "--output", required=True, help="markdown review sheet to write, a new file")
+    p_las.add_argument("-k", "--key", required=True, help="secret answer key JSON to write, a new file; keep it away from reviewers")
     p_las.add_argument("--top", type=int, default=10, help="flagged candidates on the sheet")
     p_las.add_argument("--controls", type=int, default=5, help="control items drawn at random from the items not flagged, to measure how often the reviewer disagrees with those labels")
     p_las.add_argument("--no-balance", dest="balance", action="store_false", help="rank by score alone instead of letting the given labels take turns; use it when a question has many labels")

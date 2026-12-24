@@ -203,6 +203,8 @@ docker run --rm --network none --user "$owner" -v "$PWD/s1-data:/data" "$image" 
   -o s1-demo/blind_sheet.md -k s1-demo/blind_key.json --top 6 --controls 6
 ```
 
+Give `-o` and `-k` new file names each time. Up to 0.25.0 the command replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
+
 The path below assumes `s1-data/s1-demo/blind_sheet.md`. Mount a directory containing
 only data approved for review. Keep original state files and the separate answer key
 out of this directory when working with real data.

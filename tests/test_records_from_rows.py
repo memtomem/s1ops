@@ -58,22 +58,25 @@ def _groups(selection: s1.Selection) -> list:
     return [(g.key, g.classes, g.P.tolist(), g.y.tolist(), g.items, g.lines) for g in selection.groups] + [selection.as_dict()]
 
 
-def _applied(records) -> list:
-    fit = s1.fit_group(s1.select(_rows("fit")).groups[0], method="temperature", split="cal")
-    out = s1.apply_fits(records, [fit])
-    return out.lines
+def _manifest(records) -> dict:
+    fields = vars(s1.build_manifest(records, split="train", checkpoint="c", source_sha256="a" * 64))
+    built = {**fields, "manifest": vars(fields["manifest"])} if "manifest" in fields else fields
+    return json.loads(json.dumps(built, default=str), object_hook=lambda d: {k: v for k, v in d.items() if k != "created_at"})
 
 
-TUNING = _rows("tune")
+# Fewer, less sure and slower than the rows under test, so drift's two sides are told apart.
+TUNING = [{**row, "p": round(0.5 + (row["p"] - 0.5) / 4, 4), "latency_ms": 500} for row in _rows("tune", 20)[:-1]]
+# One fit for every call: its time of fitting is written into what it is applied to.
+FIT = s1.fit_group(s1.select(_rows("fit")).groups[0], method="temperature", split="cal")
 CALLS = {
     "select": lambda records: _groups(s1.select(records)),
     "tuned_rows": lambda records: {k: [r.item for r in rows] for k, rows in tuned_rows(records).items()},
-    "apply_fits": _applied,
+    "apply_fits": lambda records: s1.apply_fits(records, [FIT]).lines,
     "check_policies": lambda records: s1.check_policies(records, [_policy(TUNING)], {KEY: set()}),
     "audit_drift": lambda records: s1.audit_drift(TUNING, records, policies=[_policy(TUNING)]),
     "audit_drift, reference": lambda records: s1.audit_drift(records, TUNING),
     "sample_accepted": lambda records: s1.sample_accepted(records, _policy(TUNING), {("d", f"x-{i}"): f"text x {i}" for i in range(40)}, 3, seed=7).key,
-    "build_manifest": lambda records: vars(s1.build_manifest(records, split="train", checkpoint="c", source_sha256="a" * 64)),
+    "build_manifest": _manifest,
     "Quality.summarize": Quality.summarize,
     "build_langfuse_events": lambda records: json.loads(json.dumps(build_langfuse_events(records, policies=[_policy(TUNING)]), sort_keys=True)),
     "build_openinference_spans": lambda records: json.loads(json.dumps(build_openinference_spans(records, policies=[_policy(TUNING)]), sort_keys=True)),
@@ -127,11 +130,26 @@ def test_the_fit_of_calibrated_rows_is_read_from_rows() -> None:
         tuned_fit_sha256(group, [rows[0], {**rows[1], "calib": {**rows[1]["calib"], "fit_sha256": "e" * 64}}])
 
 
-def test_the_phoenix_exporter_reads_no_further_than_a_refusal() -> None:
+def test_drift_keeps_its_sides_apart() -> None:
+    (q,) = s1.audit_drift(TUNING, _rows("x"))["questions"]
+    assert (q["n_ref"], q["n_cur"], q["latency_ref"]["p50_ms"], q["status"]) == (20, 41, 500, "CRITICAL")
+
+
+@pytest.mark.parametrize("build", [build_langfuse_events, build_openinference_spans])
+def test_an_exporter_reads_no_further_than_a_refusal(build) -> None:
     def rows():
         yield _rows("x")[0]
         raise AssertionError("read past the record that is refused")
 
     policy = s1.tune_policy(s1.select(TUNING).groups[0], band=(0.3, 0.7), calibrated=True)
     with pytest.raises(s1.RoutingInputError):  # the record has no calib
-        build_openinference_spans(rows(), policies=[policy])
+        build(rows(), policies=[policy])
+
+
+def test_a_missing_calibration_is_refused_where_it_is_met() -> None:
+    def rows():
+        yield _rows("x")[0]
+        raise AssertionError("read past the row that is refused")
+
+    with pytest.raises(CalibInputError, match="line 1 has no calibrated probabilities"):
+        tuned_fit_sha256(s1.select(TUNING).groups[0], rows())

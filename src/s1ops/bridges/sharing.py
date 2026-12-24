@@ -31,7 +31,8 @@ class Quality:
 
     @classmethod
     def summarize(cls, records: Iterable[Record | dict]) -> Quality:
-        """Slow means at least 1000 ms. Errors compare the raw top class with known labels."""
+        """Slow means at least 1000 ms. Errors compare the top class with known labels: a row's
+        raw one, and a `Record`'s as it was read."""
         attempted = failed = measured = slow = labeled = errors = 0
         for row in as_records(records):
             attempted += 1

@@ -22,6 +22,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from enum import Enum
+from typing import Any
 
 import numpy as np
 
@@ -643,18 +644,18 @@ def tuned_fit_sha256(grp: Group, rows: Iterable[Record | dict]) -> str | None:
     records from before `s1 apply` wrote it. A record without the calibrated distribution would be
     tuned on its raw one (`parse_record` falls back), so it is refused rather than counted."""
     name = f"{grp.question_id} ({grp.model_served})"
-    rows = list(as_records(rows))
-    for r in rows:
+    calibs: list[tuple[int, Any]] = []
+    for r in as_records(rows):
         if not has_calib(r.raw, grp.primitive):
             raise CalibInputError(
                 f"{name}: line {r.line} has no calibrated probabilities (the `calib` that `s1 apply` "
                 "writes); apply the fit to every record first"
             )
-    for r in rows:
-        h = r.raw["calib"].get("fit_sha256")
+        calibs.append((r.line, r.raw["calib"].get("fit_sha256")))
+    for line, h in calibs:
         if h is not None and not isinstance(h, str):
-            raise CalibInputError(f"{name}: line {r.line}: calib.fit_sha256 must be a string, got {short_repr(h)}")
-    hashes = {r.raw["calib"].get("fit_sha256") for r in rows}
+            raise CalibInputError(f"{name}: line {line}: calib.fit_sha256 must be a string, got {short_repr(h)}")
+    hashes = {h for _, h in calibs}
     if len(hashes) > 1:
         shown = ", ".join(sorted(repr(h) for h in hashes))
         raise CalibInputError(f"{name}: records were calibrated through different fits ({shown}); apply one fit file")

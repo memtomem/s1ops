@@ -82,6 +82,52 @@ Of the 80 settings, main covers more than 0.25.0 in 60 and as much in 20; it cov
 `fixed_sequence` in 8, as much in 13 and less in 59. The new split was settled on a set of files that includes
 these ten, so the gain is not independent evidence of its size. The promise does not rest on it.
 
+## On files no rule was developed on
+
+The three changes after 0.25.0 were settled on record files that include the ten above. Parts A, C and D
+again, 2026-12-25, on files none of the development scripts read: s1ops 0.25.0 against the commit released as
+0.26.0 (40b65ff, whose package differs from the release in the version number only), the same rivals, the
+harness's defaults. What would count as confirmed was written down before each run: for A, `certify_threshold`
+keeps its promise and covers more than on 0.25.0; for C, the default order has a higher mean precision than on
+0.25.0, on random and on confusable flips; for D, more of the errors shift is detected at n = 1000 and false
+alarms rise by at most 2 points at any size.
+
+Two sets of files. The first is 43 files of answers requested from other models on the same two datasets, and
+the same items, as the ten: held out from the development of the rules, not by dataset. Forty of them were
+served under one name, so the records alone do not show how far those models differ. The second is 8 files of
+a yes/no question on a third dataset, 500 records each, of which the 300 of the larger split are scored.
+Forty-one of the 51 files were served under another name than the one requested, and the harness leaves such
+rows out; they were read as copies with `model_requested` set to the served name and nothing else changed.
+
+| 43 files, other models | 0.25.0 | 0.26.0 | Rival | Criterion |
+|---|---|---|---|---|
+| A. `certify_threshold` at 0.95, 344 settings: worst over budget, coverage | 0.9%, 4.57% | 2.8%, 6.80% | MAPIE default 0.2%, 3.95%; `fixed_sequence` 3.7%, 8.19% | met; loss to `fixed_sequence`, 1.4 points |
+| C. random label flips, precision in top k | 44.9% (`balance=False` 40.6%) | 52.0% (`balance=False` 54.1%) | cleanlab self_confidence 54.1% | met; loss by default, 2.1 points |
+| C. confusable flips | 38.8% (`balance=False` 39.3%) | 41.4% (`balance=False` 42.1%) | cleanlab self_confidence 42.1% | met; loss by default, 0.7 points |
+| D. false alarms, n = 100 / 300 / 1000 | 4.8 / 4.7 / 0.0% | 5.2 / 5.1 / 0.6% | Evidently 2.2 / 2.5 / 3.3% | met; more false alarms than Evidently at 100 and 300, fewer at 1000 |
+| D. detects low-conf shift | 35.1 / 68.5 / 54.3% | 68.9 / 95.5 / 100.0% | Evidently 76.3 / 97.2 / 100.0% | not a criterion; loss at 100 and 300 |
+| D. detects errors shift | 7.9 / 16.2 / 0.5% | 10.6 / 22.2 / 47.0% | Evidently 9.9 / 27.6 / 58.7% | met; loss at 300 and 1000, 5.4 and 11.7 points |
+
+| 8 files, a third dataset, yes/no | 0.25.0 | 0.26.0 | Rival | Criterion |
+|---|---|---|---|---|
+| A. `certify_threshold` at 0.95, 64 settings: worst over budget, coverage | 5.1%, 71.40% | 5.2%, 74.04% | MAPIE default 0.2%, 37.85%; `fixed_sequence` 4.8%, 60.35% | not met: both versions are over 5% in 1 of the 64 settings, and both of MAPIE's lines keep their promise |
+| C. label flips, precision in top k (with two classes both kinds of flip are the same) | 75.8% (`balance=False` 70.2%) | 75.8% (`balance=False` 70.2%) | cleanlab self_confidence 70.2% | not met: the same to one decimal |
+| D. false alarms, n = 100 / 300 / 1000 | 3.9 / 4.2 / 0.0% | 4.4 / 4.7 / 0.9% | Evidently 2.5 / 3.5 / 3.8% | met; more false alarms than Evidently at 100 and 300, fewer at 1000 |
+| D. detects low-conf shift | 32.7 / 80.6 / 83.6% | 68.5 / 99.8 / 100.0% | Evidently 76.2 / 99.8 / 100.0% | not a criterion; loss at 100 |
+| D. detects errors shift | 8.8 / 21.3 / 6.0% | 10.3 / 23.3 / 26.0% | Evidently 6.0 / 13.3 / 43.8% | met; loss at 1000, 17.8 points |
+
+- A, the promise on the yes/no files: one setting of the 64 (budget 0.10, n = 1600) was over the budget in 5.2%
+  of its 1,000 repeats, and in 5.1% on 0.25.0, which the harness counts as broken. That setting again with
+  20,000 repeats: 3.7% and 3.6%. The longer run was decided after the result was seen.
+- C on the yes/no files: the two versions found the same number of flipped labels in every repeat on 7 of
+  the 8 files. On the eighth, for each kind of flip, the default order's count differed in 1 of 50 repeats
+  at 5% flips and in 5 of 50 at 10%, and its mean precision rose by 0.13 and 0.33 points; with
+  `balance=False` the counts were the same in every repeat.
+- Part A draws its samples of 800 and 1600 with replacement from the 300 scored records of a yes/no file, so
+  records recur within a sample.
+- Part C measures simulated label flips only, as above: a label that was wrong before is unknown to the
+  benchmark and counts as a miss.
+
 ## What this harness reproduces
 
 Parts A, C and D, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on

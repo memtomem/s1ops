@@ -107,7 +107,7 @@ The p-value (`psi_p_value`) is a Monte Carlo estimate from 1,000 resamples of th
 
 PSI compares ten fixed bins, so it can stay small while the scores move inside or between a few of them, and more records do not change that. A two-sample Kolmogorov-Smirnov test of the same scores therefore warns too: where PSI did not alert, D >= 0.05 with p < 0.05 is `WARN` (`ks_statistic`, `ks_p_value`; it uses no `--bins`). It never makes a question `CRITICAL`, so `--fail-on-critical` does not depend on it.
 
-The limits on p were chosen in simulations on ten labeled record files and then checked on files not used to choose them, against criteria written first. **That check failed as a whole**: one of its four criteria was not met on the second set below. The limits were adopted knowing that. Share of runs that alerted, mean over files, by records a side:
+The limits on p were chosen in simulations on ten labeled record files and then checked on two other sets of files, against criteria written first. **That check failed as a whole**: one of its four criteria was not met on the second set below. The limits were adopted knowing that. Share of runs that alerted, mean over files, by records a side:
 
 | | 100 | 300 | 1,000 |
 |---|---|---|---|
@@ -116,7 +116,7 @@ The limits on p were chosen in simulations on ten labeled record files and then 
 | 8 yes/no files, no shift: 0.26.0, now | 4.4 %, 3.4 % | 4.7 %, 4.4 % | 0.9 %, 3.8 % |
 | 8 yes/no files, wrong answers drawn twice as often: 0.26.0, now | 10.4 %, 7.5 % | 23.3 %, 18.3 % | 26.0 %, 43.9 % |
 
-So on those yes/no files a fall in accuracy is found less often than before at 100 and 300 records, and at 1,000 a question that did not change warns more often than before. At 300 records most of these falls go unseen, and a fall in accuracy that leaves the scores as they were is invisible to both tests. The shifts are simulated, by drawing recorded answers with other weights, and the 43 files share their datasets and items with the ten. [The benchmark's results](../bench/RESULTS.md#drift-limits-chosen-after-0260) hold every row, the criteria and the limits of the check.
+So on those yes/no files a fall in accuracy is found less often than before at 100 and 300 records, and at 1,000 a question that did not change warns more often than before. At 300 records most of these falls go unseen, and a fall in accuracy that leaves the scores as they were is invisible to both tests. The shifts are simulated, by drawing recorded answers with other weights, the 43 files share their datasets and items with the ten, and 40 of them were served under one name. Both sets had been measured with the limits of 0.26.0 before, so the gain at 1,000 records was to be expected. Single files go higher than these means: at 1,000 records the most false alarms of one file are 6.8 % now, 1.6 % with 0.26.0. [The benchmark's results](../bench/RESULTS.md#drift-limits-chosen-after-0260) hold every row, the criteria and the limits of the check.
 
 Two tests per question mean two chances of a false alarm: their nominal alphas add up to 6 %, 1 for PSI and 5 for KS. SciPy tries an exact KS p for up to 10,000 records a side, which ties can only make too large. Past that, or where the exact calculation fails, it approximates, and the p can be a little too small when one side has very few records.
 

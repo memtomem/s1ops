@@ -186,6 +186,7 @@ def test_a_card_shows_the_ks_test_and_no_badge_on_a_single_alert(payloads) -> No
     for alert in q["alerts"]:
         assert f'<div style="margin:4px 0;">{alert.replace(">", "&gt;")}</div>' in card
     assert card.count(">CRITICAL</span>") == 1
+    assert "WARN needs PSI ≥ 0.10 and p &lt; 0.01, CRITICAL PSI ≥ 0.25 and p &lt; 0.01." in html
     assert "Where PSI does not alert, a KS D ≥ 0.05 with p &lt; 0.05 is a WARN." in html
     d["report"]["ks_test"]["alerts"] = False
     assert "The KS test is shown and does not alert." in _render(d)

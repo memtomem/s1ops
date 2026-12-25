@@ -120,16 +120,20 @@ def test_alpha_is_strict(tmp_path: Path, monkeypatch, psi, p, status) -> None:
 def test_the_messages_name_the_limit(tmp_path: Path, monkeypatch) -> None:
     """The lowest p over the limit and the highest under it print alike at three decimals."""
     monkeypatch.setattr(drift, "ks_test", lambda *a: (0.0, 1.0))
+    # The counts are of answered records; the same share failed on both sides.
+    ref, cur = [0.1] * 3 + [None], [0.9] * 6 + [None] * 2
     for psi, start in ((0.2, "moderate"), (0.3, "severe")):
         reached = 0.25 if psi == 0.3 else 0.1
         monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=psi, **k: (_psi, 10 / 1001))
-        q = _status(tmp_path, [0.1] * 5, [0.9] * 5)
-        assert q["alerts"] == [f"{start} probability distribution shift: PSI={psi:.3f} >= {reached} (p < 0.01, n_ref=5, n_cur=5)"]
+        q = _status(tmp_path, ref, cur)
+        assert q["alerts"] == [f"{start} probability distribution shift: PSI={psi:.3f} >= {reached} (p < 0.01, n_ref=3, n_cur=6)"]
+        assert q["psi_p_value"] == pytest.approx(10 / 1001, abs=1e-6)
         monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=psi, **k: (_psi, 0.01))
-        q = _status(tmp_path, [0.1] * 5, [0.9] * 5)
+        q = _status(tmp_path, ref, cur)
         assert q["alerts"] == [] and q["notes"] == [
-            f"PSI={psi:.3f} >= {reached}, but the PSI test did not reach significance at p < 0.01 (p=0.010, n_ref=5, n_cur=5); not alerted"
+            f"PSI={psi:.3f} >= {reached}, but the PSI test did not reach significance at p < 0.01 (p=0.010, n_ref=3, n_cur=6); not alerted"
         ]
+        assert q["psi_p_value"] == 0.01
 
 
 @pytest.mark.parametrize(
@@ -294,6 +298,15 @@ def test_a_model_change_is_critical_whatever_the_psi(tmp_path: Path) -> None:
     _write(c, _sample("c", 40), served="m2")
     q = audit_drift(r, c)["questions"][0]
     assert q["status"] == "CRITICAL" and q["model_drift_detected"] is True
+
+
+def test_a_moderate_psi_leaves_a_model_change_critical(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (0.2, 0.001))
+    r, c = tmp_path / "r.jsonl", tmp_path / "c.jsonl"
+    _write(r, [0.1] * 5, served="m1")
+    _write(c, [0.9] * 5, served="m2")
+    q = audit_drift(r, c)["questions"][0]
+    assert q["status"] == "CRITICAL" and [a[:12] for a in q["alerts"]] == ["model_served", "moderate pro"]
 
 
 def test_sampler_matches_exhaustive_enumeration() -> None:

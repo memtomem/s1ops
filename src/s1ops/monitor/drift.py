@@ -454,7 +454,7 @@ def audit_drift(
 
     PSI over `PSI_WARN` / `PSI_CRITICAL` raises the status only when its permutation p-value
     (`psi_test`, `psi_resamples` draws) is under `PSI_ALPHA_WARN` / `PSI_ALPHA_CRITICAL`; a PSI over
-    a threshold that reaches neither is reported in `notes`. `psi_resamples=0` turns the test off
+    a threshold whose p-value is not under its limit is reported in `notes`. `psi_resamples=0` turns the test off
     (PSI thresholds alone); otherwise it must be at least `PSI_MIN_RESAMPLES`.
 
     A Kolmogorov-Smirnov D of `KS_WARN` or more with p under `KS_ALPHA_WARN` (`ks_test`, same scores, no

@@ -86,7 +86,7 @@ def test_a_warning_does_not_fail_the_cli(tmp_path: Path, capsys) -> None:
 
 def test_a_psi_that_is_not_significant_keeps_its_note_beside_the_warning(tmp_path: Path) -> None:
     q = _question(tmp_path, [0.31] * 40, [0.37] * 39 + [0.41])
-    assert q["psi"] >= 0.10 and q["psi_p_value"] > 0.05
+    assert q["psi"] >= 0.10 and q["psi_p_value"] >= 0.01
     assert q["status"] == "WARN" and len(q["alerts"]) == 1 and "KS D=1.000" in q["alerts"][0]
     assert len(q["notes"]) == 1 and "did not reach significance" in q["notes"][0]
 
@@ -95,17 +95,17 @@ def test_a_psi_that_is_not_significant_keeps_its_note_beside_the_warning(tmp_pat
 def test_ks_speaks_only_where_psi_does_not_alert(tmp_path: Path, monkeypatch, psi: float) -> None:
     monkeypatch.setattr(drift, "ks_test", lambda *a: (0.2, 0.02))
     monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (psi, 0.0099))
-    q = _question(tmp_path, [0.3] * 5, [0.3] * 5)
+    q = _question(tmp_path, [0.3] * 3 + [None], [0.3] * 6 + [None] * 2)
     assert len(q["alerts"]) == 1 and f"PSI={psi:.3f}" in q["alerts"][0] and q["notes"] == []
     monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (psi, 0.02))
-    q = _question(tmp_path, [0.3] * 5, [0.3] * 5)
-    assert q["status"] == "WARN" and q["alerts"] == ["score distribution shift: KS D=0.200 >= 0.05 (p < 0.05, n_ref=5, n_cur=5)"]
-    assert len(q["notes"]) == 1 and "at p < 0.01 (p=0.020, " in q["notes"][0]
+    q = _question(tmp_path, [0.3] * 3 + [None], [0.3] * 6 + [None] * 2)
+    assert q["status"] == "WARN" and q["alerts"] == ["score distribution shift: KS D=0.200 >= 0.05 (p < 0.05, n_ref=3, n_cur=6)"]
+    assert len(q["notes"]) == 1 and "at p < 0.01 (p=0.020, n_ref=3, n_cur=6)" in q["notes"][0]
 
 
 def test_one_alert_where_psi_already_alerted(tmp_path: Path) -> None:
     q = _question(tmp_path, [0.1] * 50, [0.9] * 50)
-    assert q["ks_statistic"] == 1.0 and q["ks_p_value"] < 0.01
+    assert q["ks_statistic"] == 1.0 and q["ks_p_value"] < 0.05
     assert q["status"] == "CRITICAL" and len(q["alerts"]) == 1 and "PSI=" in q["alerts"][0]
 
 

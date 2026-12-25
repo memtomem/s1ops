@@ -165,9 +165,10 @@ the 8 files 17.9 points at n = 1000 stand against 2.8 and 5.0 points lost at 100
 
 - 500 repeats a file up to n = 1000 and 100 at n = 5000; means over files. The last column is the rule Evidently
   applies by default up to n = 1000, computed here with the same test, not by Evidently.
-- Single files go higher than the means: the most false alarms of one file are 6.8% now at n = 1000, 1.6% on 0.26.0.
-- The floor on D costs detection at n = 5000 (the last column has none) and is what keeps a fall of about two points
-  in accuracy from warning there.
+- Single files go higher than the means: at n = 1000 the most false alarms of one file are 6.8% now, 1.6% on 0.26.0.
+- The floor on D matters at n = 5000. Without it (the last column) the errors shift is found in 85.44 and 81.88% of
+  repeats instead of 63.40 and 41.75%, and wrong answers only 1.1 times as likely warn in 10.07 and 7.50% instead of
+  0.07 and 0.00%.
 - The shifts are simulated, by drawing recorded answers with other weights. The 43 files share their datasets and
   items with the ten, and 40 of them were served under one name.
 - Neither set was unseen: the rates of 0.26.0 and of Evidently in the section above come from the same files, so the first

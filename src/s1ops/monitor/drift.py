@@ -530,7 +530,8 @@ def audit_drift(
             )
             if status == "OK":
                 status = "WARN"
-        # The threshold reached and its own limit on p.
+        # The threshold reached and its limit on p. The two limits are equal: with a looser one for WARN, a PSI over
+        # PSI_CRITICAL that misses only the stricter limit would have to warn.
         severe = psi_val >= PSI_CRITICAL
         reached, alpha = (PSI_CRITICAL, PSI_ALPHA_CRITICAL) if severe else (PSI_WARN, PSI_ALPHA_WARN)
         psi_alerted = psi_val >= PSI_WARN and (psi_p is None or psi_p < alpha)

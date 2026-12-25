@@ -163,8 +163,8 @@ the 8 files 17.9 points at n = 1000 stand against 2.8 and 5.0 points lost at 100
 | scores from Q1 to Q3, both included, 3 times as likely | 26.95 / 82.17 / 100.00 / 100.00 | 29.60 / 92.15 / 100.00 / 100.00 | 26.40 / 91.40 / 100.00 / 100.00 |
 | the other scores 3 times as likely | 43.05 / 94.22 / 100.00 / 100.00 | 49.68 / 98.27 / 100.00 / 100.00 | 47.13 / 97.73 / 100.00 / 100.00 |
 
-- 500 repeats a file up to n = 1000 and 100 at n = 5000; means over files. The last column is the rule Evidently
-  applies by default up to n = 1000, computed here with the same test, not by Evidently.
+- 500 repeats a file up to n = 1000 and 100 at n = 5000; means over files. The last column stands for
+  Evidently's default up to n = 1000: the same test computed here, at p under 0.05 where Evidently alerts at 0.05 or less.
 - Single files go higher than the means: at n = 1000 the most false alarms of one file are 6.8% now, 1.6% on 0.26.0.
 - The floor on D matters at n = 5000. Without it (the last column) the errors shift is found in 85.44 and 81.88% of
   repeats instead of 63.40 and 41.75%, and wrong answers only 1.1 times as likely warn in 10.07 and 7.50% instead of
@@ -180,8 +180,8 @@ are the same in every repeat). These rows show what the rule does there, not tha
 | Part D, n = 100 / 300 / 1000 | 0.26.0 | now | Evidently | Verdict |
 |---|---|---|---|---|
 | false alarms | 5.9 / 6.0 / 1.0% | 4.5 / 4.8 / 4.5% | 3.3 / 3.8 / 4.5% | Evidently at 100 and 300, a tie at 1000 |
-| detects low-conf shift | 79.5 / 99.9 / 100.0% | 88.9 / 100.0 / 100.0% | 88.7 / 100.0 / 100.0% | s1ops by 0.2 points at 100, a tie at 300 and 1000 |
-| detects errors shift | 11.3 / 25.4 / 64.7% | 14.0 / 36.0 / 80.9% | 12.9 / 35.3 / 80.9% | s1ops by 1.1 and 0.7 points at 100 and 300, a tie at 1000 |
+| detects low-conf shift | 79.5 / 99.9 / 100.0% | 88.9 / 100.0 / 100.0% | 88.7 / 100.0 / 100.0% | s1ops by 0.2 points at 100, with its false alarms above; a tie at 300 and 1000 |
+| detects errors shift | 11.3 / 25.4 / 64.7% | 14.0 / 36.0 / 80.9% | 12.9 / 35.3 / 80.9% | s1ops by 1.1 and 0.7 points at 100 and 300, with its false alarms above; a tie at 1000 |
 
 ## What this harness reproduces
 

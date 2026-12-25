@@ -778,7 +778,8 @@ def _policy_check(args: argparse.Namespace) -> dict[str, Any]:
 
 def _write_new(files: list[tuple[str, str]]) -> None:
     """Write each `(path, text)` as a new file only its owner can read. When one cannot be written,
-    each path that still names the file this call made there is removed.
+    the cleanup tries each path on its own, removing it where it is seen to name the file this call
+    made there still; a path it cannot inspect or remove is left, and an interrupt ends it.
 
     Nothing that exists is replaced, whatever name it is reached by: an input, the other output under
     another name, or the key of a sheet that is still with a reviewer. Nor is it removed: a path that
@@ -788,8 +789,12 @@ def _write_new(files: list[tuple[str, str]]) -> None:
     try:
         for path, text in files:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # a symbolic link is refused too
+            try:
+                made.append((path, os.fstat(fd)))  # before anything else can fail, so the cleanup knows of it
+            except BaseException:
+                os.close(fd)
+                raise
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                made.append((path, os.fstat(fd)))
                 f.write(text)
     except BaseException as e:
         for done, mine in made:

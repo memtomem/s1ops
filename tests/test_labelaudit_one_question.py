@@ -227,20 +227,24 @@ def _after_create(monkeypatch, then) -> None:
     monkeypatch.setattr("s1ops.cli.os.open", opening)
 
 
-def _failing_write(monkeypatch, error: BaseException, before=lambda: None) -> None:
-    """The second new file (the sheet) is made, `before()` runs, and its write raises `error`."""
-    real, opened = os.fdopen, []
+def _failing_write(monkeypatch, sheet: Path, error: BaseException, before=lambda: None, wrapping: bool = False) -> None:
+    """The sheet is made, `before()` runs, and its write raises `error` (`wrapping`: before it is a
+    stream at all). Every other descriptor is wrapped as it was asked to be."""
+    real = os.fdopen
 
     class Failing(io.TextIOWrapper):
         def write(self, text):
             before()
             raise error
 
-    def fdopen(fd, mode, encoding):
-        opened.append(fd)
-        if len(opened) < 2:
-            return real(fd, mode, encoding=encoding)
-        return Failing(real(fd, mode.replace("w", "wb")), encoding=encoding)
+    def fdopen(fd, *args, **kw):
+        if not (sheet.exists() and os.path.samestat(os.fstat(fd), os.stat(sheet))):
+            return real(fd, *args, **kw)
+        if wrapping:
+            os.close(fd)
+            before()
+            raise error
+        return Failing(real(fd, "wb"), encoding="utf-8")
 
     monkeypatch.setattr("s1ops.cli.os.fdopen", fdopen)
 
@@ -296,7 +300,7 @@ def test_a_file_put_where_the_sheet_was_made_is_left(tmp_path: Path, capsys, mon
         sheet.write_text("another sheet\n", encoding="utf-8")
 
     args = _one_sheet(tmp_path)
-    _failing_write(monkeypatch, OSError(28, "No space left on device"), replace)
+    _failing_write(monkeypatch, sheet, OSError(28, "No space left on device"), replace)
     assert cli_main(args) == 1
     assert "No space left on device" in _err(capsys)
     assert sheet.read_text(encoding="utf-8") == "another sheet\n" and aside.exists()
@@ -316,18 +320,34 @@ def test_a_path_that_cannot_be_inspected_does_not_stop_the_cleanup(tmp_path: Pat
         monkeypatch.setattr("s1ops.cli.os.lstat", lstat)
 
     args = _one_sheet(tmp_path)
-    _failing_write(monkeypatch, OSError(28, "No space left on device"), refuse_the_key)
+    _failing_write(monkeypatch, sheet, OSError(28, "No space left on device"), refuse_the_key)
     assert cli_main(args) == 1
     assert "No space left on device" in _err(capsys)  # not the cleanup's own error
     monkeypatch.setattr("s1ops.cli.os.lstat", real)
     assert key.exists() and not sheet.exists()
 
 
+def test_a_file_put_where_the_key_was_made_does_not_stop_the_cleanup(tmp_path: Path, capsys, monkeypatch) -> None:
+    sheet, key, aside = tmp_path / "sheet.md", tmp_path / "key.json", tmp_path / "aside.json"
+
+    def replace() -> None:
+        key.rename(aside)  # moved, not removed: a removed file's inode could be given to the new one
+        key.write_text("another key\n", encoding="utf-8")
+
+    args = _one_sheet(tmp_path)
+    _failing_write(monkeypatch, sheet, OSError(28, "No space left on device"), replace)
+    assert cli_main(args) == 1
+    assert "No space left on device" in _err(capsys)
+    assert key.read_text(encoding="utf-8") == "another key\n" and aside.exists()
+    assert not sheet.exists()
+
+
+@pytest.mark.parametrize("wrapping", [False, True])
 @pytest.mark.parametrize("error", [OSError(28, "No space left on device"), KeyboardInterrupt()])
-def test_a_write_that_fails_part_way_leaves_nothing(tmp_path: Path, capsys, monkeypatch, error) -> None:
+def test_a_write_that_fails_part_way_leaves_nothing(tmp_path: Path, capsys, monkeypatch, error, wrapping) -> None:
     args = _one_sheet(tmp_path)
     before = _tree(tmp_path)
-    _failing_write(monkeypatch, error)
+    _failing_write(monkeypatch, tmp_path / "sheet.md", error, wrapping=wrapping)
     if isinstance(error, OSError):
         assert cli_main(args) == 1
         assert "No space left on device" in _err(capsys)
@@ -335,7 +355,6 @@ def test_a_write_that_fails_part_way_leaves_nothing(tmp_path: Path, capsys, monk
         with pytest.raises(KeyboardInterrupt):
             cli_main(args)
     assert _tree(tmp_path) == before
-
 
 def test_choice_criteria_and_round_trip(tmp_path: Path, capsys) -> None:
     rows = [_row(i, CHOICE_Q, ("sports", "world", "tech")[i % 3]) for i in range(9)]

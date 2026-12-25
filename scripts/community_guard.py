@@ -123,6 +123,8 @@ ADDITIONS = {
     "bench/requirements-main.txt",
     "bench/requirements-nannyml.txt",
     "tests/test_bench_smoke.py",
+    # `s1 drift --calibrated`'s expected accuracy.
+    "tests/test_drift_expected_accuracy.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

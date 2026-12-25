@@ -189,8 +189,9 @@ def test_a_report_built_with_the_arguments_of_before_has_none(tmp_path: Path) ->
         "n_cur_answered failure_rate_ref failure_rate_cur psi psi_p_value js_divergence quantiles_ref quantiles_cur mean_entropy_ref "
         "mean_entropy_cur entropy_delta escalation_rate_ref escalation_rate_cur latency_ref latency_cur status alerts notes"
     ).split()
-    assert list(_question(tmp_path, [0.2], [0.2])) == [*before, "ks_statistic", "ks_p_value"]
-    assert DriftReport(*before).as_dict() == {**{k: k for k in before}, "ks_statistic": None, "ks_p_value": None}
+    later = ["ks_statistic", "ks_p_value", "expected_accuracy_ref", "expected_accuracy_cur"]
+    assert list(_question(tmp_path, [0.2], [0.2])) == [*before, *later]
+    assert DriftReport(*before).as_dict() == {**{k: k for k in before}, **dict.fromkeys(later)}
 
 
 def test_the_web_report_without_a_canary_has_every_key(tmp_path: Path) -> None:

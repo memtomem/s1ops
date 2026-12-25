@@ -5874,7 +5874,7 @@
       };
     }
 
-    // Reference against current for every per-side statistic the report serves.
+    // Reference against current for every per-side statistic a raw comparison serves (its expected accuracy is null).
     function driftMetricsTable(q, context, unread) {
       const qr = q.quantiles_ref || {}, qc = q.quantiles_cur || {}, lr = q.latency_ref || {}, lc = q.latency_cur || {};
       const diff = (a, b) => typeof a === "number" && typeof b === "number" ? b - a : null;

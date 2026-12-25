@@ -9,6 +9,8 @@ per `question_id` without ever requiring ground-truth labels on the current wind
    escalation rate under an active `PolicyEntry`.
 4. **Silent `model_served` Upgrade / Mismatch Detector**: immediately alerts if `model_served` changed
    between reference and current windows or if `model_requested != model_served`.
+5. **Expected accuracy** of each side, from calibrated probabilities alone (`_expected_accuracy`): reported,
+   never alerted on.
 """
 
 from __future__ import annotations
@@ -288,6 +290,20 @@ def _quantiles(scores: Sequence[float]) -> dict[str, float]:
     }
 
 
+def _expected_accuracy(records: Sequence[Record], use_calib: bool) -> float | None:
+    """The mean probability of each answered record's most probable answer: the expected fraction of
+    correct answers if the calibrated probabilities are accurate. `None` for a raw comparison, which
+    applies no calibration, and for a side without an answered record.
+
+    A record counts its largest probability whatever a policy would do with it (a noul answer is true
+    at `p >= 0.5`, and a tied top counts the tied value), so this is not the accuracy of a policy's
+    decisions. No label is read. The mean is `_quantiles`' arithmetic, so for choice and score, whose
+    `_primary_score` is that largest probability, it equals the side's `quantiles` mean."""
+    if not use_calib or not records:
+        return None
+    return round(float(np.asarray([max(r.probs) for r in records], dtype=float).mean()), 6)
+
+
 def _latency_ms(value: int | float) -> float:
     try:
         return float(value)
@@ -369,6 +385,8 @@ class DriftReport:
     notes: list[str] = field(default_factory=list)
     ks_statistic: float | None = None
     ks_p_value: float | None = None
+    expected_accuracy_ref: float | None = None
+    expected_accuracy_cur: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -440,6 +458,10 @@ def audit_drift(
 
     A Kolmogorov-Smirnov D of `KS_WARN` or more with p under `KS_ALPHA_WARN` (`ks_test`, same scores, no
     bins) makes the status at least WARN, never CRITICAL, unless PSI itself alerted.
+
+    With `use_calib`, `expected_accuracy_ref` / `expected_accuracy_cur` are each side's mean calibrated
+    probability of its records' most probable answers (`_expected_accuracy`); without it they are
+    `None`. They read no label and no policy, and change no status, alert or note.
 
     Records passed in are re-parsed from their `raw` with the default `sum_tol`, validating any
     stored `calib` in both modes, so one the caller parsed without `use_calib` or with a looser
@@ -574,6 +596,8 @@ def audit_drift(
                 notes=notes,
                 ks_statistic=ks_val,
                 ks_p_value=ks_p,
+                expected_accuracy_ref=_expected_accuracy(r_ok, use_calib),
+                expected_accuracy_cur=_expected_accuracy(c_ok, use_calib),
             )
         )
 

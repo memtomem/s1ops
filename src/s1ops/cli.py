@@ -2326,7 +2326,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         "--output",
         required=True,
-        help="records JSONL to write, every input row with corrected labels; item `state` is never written (safe-v1). Fits and policies made from the old labels are not changed: fit and tune again",
+        help="records JSONL to write, every input row with corrected labels; item `state` is never written (safe-v1). Fits and policies made from the old labels are not changed, nor is a row's `calib`: after a new `s1 fit`, run `s1 apply` with it before `s1 policy tune --use-calib`",
     )
     _h = (
         "(beta) Apply reviews made in a Langfuse annotation queue to the records' labels: a score `s1.<question_id>.label` "
@@ -2344,7 +2344,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         "--output",
         required=True,
-        help="records JSONL to write, every input row with corrected labels; item `state` is never written (safe-v1). Fits and policies made from the old labels are not changed: fit and tune again",
+        help="records JSONL to write, every input row with corrected labels; item `state` is never written (safe-v1). Fits and policies made from the old labels are not changed, nor is a row's `calib`: after a new `s1 fit`, run `s1 apply` with it before `s1 policy tune --use-calib`",
     )
     p_la.set_defaults(func=_cmd_labelaudit)
 

@@ -103,6 +103,20 @@ def test_a_reviewers_answer_becomes_the_label_of_every_record_of_the_item(queue:
     assert len(read_records(out)) == 2 * N
 
 
+def test_labels_two_models_differ_on_stop_a_pull_only_for_a_reviewed_item(queue: Queue, tmp_path: Path, capsys) -> None:
+    rows = [{**r, "label": True} if (r["item_id"], r["model_served"]) == ("i3", "m2") else r for r in _noul_rows()]
+    differs, out = _write(tmp_path / "differs.jsonl", rows), tmp_path / "pulled.jsonl"
+    assert queue.pull(queue.scores_file([queue.score("i1", True)]), out, records=differs) == 0
+    capsys.readouterr()
+    assert [(r["item_id"], r["model_served"], r["label"]) for r in _rows(out)] == [
+        (r["item_id"], r["model_served"], True if r["item_id"] == "i1" else r["label"]) for r in rows
+    ]
+    out.unlink()
+    assert queue.pull(queue.scores_file([queue.score("i1", True), queue.score("i3", True)]), out, records=differs) == 1
+    assert "item ('d', 'i3') is labeled False in a record of model 'm1' and True in one of model 'm2'" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_a_score_on_the_trace_reviews_the_item(queue: Queue, tmp_path: Path, capsys) -> None:
     out = tmp_path / "pulled.jsonl"
     # i3 is labeled False; the trace is the item, so the score reviews both models' records of it.

@@ -53,7 +53,7 @@ def _rows(path: Path | str) -> list[dict]:
 class Review:
     """A sheet built by the CLI from `rows`, and the key it was built with."""
 
-    def __init__(self, tmp_path: Path, rows: list[dict], capsys, question: str = QID) -> None:
+    def __init__(self, tmp_path: Path, rows: list[dict], capsys, question: str = QID, *extra: str) -> None:
         tmp_path.mkdir(exist_ok=True)
         self.dir = tmp_path
         self.records = _write(tmp_path / "records.jsonl", rows)
@@ -63,7 +63,7 @@ class Review:
         argv = ["labelaudit", "sheet", self.records, "--states", states, "-o", str(self.sheet), "-k", str(self.key_path), "--top", "4", "--controls", "4"]
         if len({r["question_id"] for r in rows}) > 1:
             argv += ["--question", question]
-        assert cli_main(argv) == 0
+        assert cli_main([*argv, *extra]) == 0
         capsys.readouterr()
         self.key = json.loads(self.key_path.read_text())
 
@@ -180,14 +180,69 @@ def test_records_relabeled_since_the_sheet_are_refused_by_line(review: Review, t
     (a,) = review.reviewed(1)
     rows = _rows(review.records)
     line = next(n for n, r in enumerate(rows, start=1) if r["item_id"] == a)
-    for r in rows:  # in every model's record: one item with two labels is refused before this
+    for r in rows:
         if r["item_id"] == a:
             r["label"] = not r["label"]
     edited = _write(tmp_path / "edited.jsonl", rows)
     out = tmp_path / "patched.jsonl"
     assert review.patch(review.answer(), out, records=edited) == 1
     err = capsys.readouterr().err
-    assert err.startswith(f"s1: {edited}: line {line}: item ('d', '{a}') is labeled") and "not the records the sheet was built from" in err
+    now = rows[line - 1]["label"]
+    n = next(i["n"] for i in review.key["items"] if i["item_id"] == a)
+    assert err == (
+        f"s1: {edited}: line {line}: item ('d', '{a}') is labeled {now}, and the review was of the label {not now} and answered {not now} "
+        f"(item {n} of the key); a label that is neither is not overwritten\n"
+    )
+    assert not out.exists()
+
+
+def _m2_differs_on(rows: list[dict], item: str) -> list[dict]:
+    return [{**r, "label": not r["label"]} if (r["item_id"], r["model_served"]) == (item, "m2") else r for r in rows]
+
+
+def test_a_sheet_of_one_model_applies_to_records_two_models_label_differently(tmp_path: Path, capsys) -> None:
+    only = Review(tmp_path / "only", _noul_rows()[:N], capsys)
+    a, b = only.reviewed(2)
+    off = next(f"i{i}" for i in range(N) if f"i{i}" not in only.reviewed(N))
+    for item in (off, a, b):
+        rows = _m2_differs_on(_noul_rows(), item)
+        review = Review(tmp_path / item, rows, capsys, QID, "--model", "m1")
+        assert review.key["items"] == only.key["items"]
+        old = {i["item_id"]: i["label"] == "True" for i in review.key["items"]}
+        out = tmp_path / f"{item}.jsonl"
+        code = review.patch(review.answer({a: str(not old[a])}), out)
+        said = capsys.readouterr()
+        if item == b:  # the reviewer confirmed the label that m2's row does not hold
+            assert code == 1 and f"item ('d', '{b}') is labeled {not old[b]}" in said.err and not out.exists()
+            continue
+        assert code == 0
+        summary = json.loads(said.out)
+        assert (summary["corrected"], summary["records_patched"], summary["records_already"]) == ((1, 1, 1) if item == a else (1, 2, 0))
+        assert _rows(out) == [{**r, "label": not old[a]} if r["item_id"] == a else r for r in rows]
+
+
+def test_a_partly_corrected_file_is_finished(review: Review, tmp_path: Path, capsys) -> None:
+    (a,) = review.reviewed(1)
+    old = next(r["label"] for r in _rows(review.records) if r["item_id"] == a)
+    done, first, again = review.answer({a: str(not old)}), tmp_path / "first.jsonl", tmp_path / "again.jsonl"
+    assert review.patch(done, first) == 0
+    capsys.readouterr()
+    for mixed in (_rows(first)[:N] + _rows(review.records)[N:], _rows(review.records)[:N] + _rows(first)[N:]):
+        assert review.patch(done, again, records=_write(tmp_path / "mixed.jsonl", mixed)) == 0
+        summary = json.loads(capsys.readouterr().out)
+        assert (summary["corrected"], summary["records_patched"], summary["records_already"]) == (1, 1, 1)
+        assert again.read_bytes() == first.read_bytes()
+
+
+def test_a_label_that_is_neither_the_reviewed_one_nor_the_answer_is_refused(tmp_path: Path, capsys) -> None:
+    rows = [_choice(f"i{i}", m, ("bug", "billing")[i % 2], "bug") for m in ("m1", "m2") for i in range(N)]
+    review = Review(tmp_path / "r", rows, capsys)
+    a = next(i["item_id"] for i in review.key["items"] if i["label"] == "bug")
+    line = next(n for n, r in enumerate(rows, start=1) if (r["item_id"], r["model_served"]) == (a, "m2"))
+    third = _write(tmp_path / "third.jsonl", [{**r, "label": "other"} if n == line else r for n, r in enumerate(rows, start=1)])
+    out = tmp_path / "patched.jsonl"
+    assert review.patch(review.answer({a: "billing"}), out, records=third) == 1
+    assert f"line {line}: item ('d', '{a}') is labeled 'other', and the review was of the label 'bug' and answered 'billing'" in capsys.readouterr().err
     assert not out.exists()
 
 

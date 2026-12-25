@@ -239,13 +239,17 @@ def check_sheet_records(records: Sequence[Record]) -> None:
     """Refuse answered, labeled records of one question that one review sheet cannot ask about
     consistently: more than one primitive, different class sets, or one item labeled differently
     by two records (a sheet shows each item once, so it would keep whichever label ranked first)."""
-    if not records:
-        return
+    if records:
+        _check_one_kind(records)
+        _check_one_label(records)
+
+
+def _check_one_kind(records: Sequence[Record]) -> None:
+    """Refuse records of one question with more than one primitive or different class sets."""
     primitives = sorted({r.primitive for r in records})
     if len(primitives) > 1:
         raise ValueError(f"question {records[0].question_id} is answered as {', '.join(primitives)}; a sheet asks one kind of question")
     first = records[0]
-    labels: dict[Identity, Record] = {}
     for r in records:
         # Primitive first: noul (False, True) and score (0, 1) compare equal as sets.
         if set(r.classes) != set(first.classes):
@@ -253,6 +257,12 @@ def check_sheet_records(records: Sequence[Record]) -> None:
                 f"item {r.item} of model {r.model_served!r} has classes {list(r.classes)}, "
                 f"item {first.item} of model {first.model_served!r} has {list(first.classes)}"
             )
+
+
+def _check_one_label(records: Sequence[Record]) -> None:
+    """Refuse records of one question that label one item differently."""
+    labels: dict[Identity, Record] = {}
+    for r in records:
         seen = labels.setdefault(r.item, r)
         if seen.label != r.label:
             raise ValueError(
@@ -781,7 +791,7 @@ class LabelPatch:
     corrections: tuple[Correction, ...]
     records_patched: int
     records_already: int
-    """Rows of a corrected item that carried the reviewer's answer already: the patch was applied before."""
+    """Rows of a corrected item that carried the reviewer's answer already, as after an earlier patch."""
 
 
 class _PatchKeyItem(_KeyItem):
@@ -806,10 +816,13 @@ def patch_labels(records: Sequence[Record], form: str, key: Mapping) -> LabelPat
     answer is one of the sheet's options, which are the question's classes written out, so it
     becomes the class it names (a noul boolean, a choice option, a score level).
 
-    The records must be the sheet's: every reviewed item is in them, and a row of a corrected item
-    carries either the label the reviewer was shown to disagree with or, when the patch was applied
-    before, the answer. Anything else is refused (`LabelPatchError`) rather than overwritten.
-    Rows are copied as `s1 apply` copies them, without a top-level `state`."""
+    The records must be the sheet's: every reviewed item is in them, and each of its labeled rows
+    carries the label the review was of or the reviewer's answer, in any mix: another model's row,
+    or one added since an earlier patch, can differ. Labels of items that were not reviewed are not
+    compared, since a sheet made for one model never looked at the others'. Anything else is refused
+    rather than overwritten: a row with another label by a `RecordError` naming its line, and a
+    sheet, key and records that do not go together by a `LabelPatchError`. Rows are copied as
+    `s1 apply` copies them, without a top-level `state`."""
     try:
         check_key(key)
         doc = _PatchKey.model_validate(key)
@@ -839,7 +852,7 @@ def patch_labels(records: Sequence[Record], form: str, key: Mapping) -> LabelPat
     if not asked:
         raise LabelPatchError(f"no answered, labeled record is for question {doc.question_id}, the one the sheet asked")
     try:
-        check_sheet_records(asked)
+        _check_one_kind(asked)
         sheet_options(asked, doc.options)
     except ValueError as e:
         raise LabelPatchError(str(e)) from None
@@ -906,8 +919,8 @@ def _relabel(records: Sequence[Record], reviewed: Mapping[tuple[Identity, str], 
             if str(label) not in (review.old, review.answer):
                 raise RecordError(
                     r.line,
-                    f"item {r.item} is labeled {label!r}, and the review was of the label {old!r} ({review.where}); "
-                    f"these are not the records {made_from} was built from",
+                    f"item {r.item} is labeled {label!r}, and the review was of the label {old!r} and answered {new!r} ({review.where}); "
+                    "a label that is neither is not overwritten",
                     r.path,
                 )
             if review.answer != review.old:
@@ -1104,7 +1117,9 @@ def pull_labels(records: Sequence[Record], export: object, scores: object) -> La
         if not asked:
             raise LabelPatchError(f"no answered, labeled record is for question {qid}, which the scores label")
         try:
-            check_sheet_records(asked)
+            _check_one_kind(asked)
+            # The label a review was of is read from the records, so a reviewed item needs one.
+            _check_one_label([r for r in asked if (r.item, qid) in answers])
             options = sheet_options(asked)
         except ValueError as e:
             raise LabelPatchError(str(e)) from None

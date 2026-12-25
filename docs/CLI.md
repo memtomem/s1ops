@@ -154,13 +154,20 @@ Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-label
 
 The reviewer can answer in the workbench instead of an editor (`s1 web --sheet SHEET`, the Blind Sheet Review view; from Docker, start it as in [Review a file](WORKBENCH.md#review-a-file)) and download the completed sheet. When the reviewer has written an answer under every item, `s1 labelaudit estimate SHEET --key KEY` scores the sheet against the key, and `s1 labelaudit patch RECORDS --sheet SHEET --key KEY -o RELABELED.jsonl` applies it: where the reviewer answered otherwise than the label, every labeled record of that item and question takes the answer, whichever model answered it and a failed probe's row as well, as a noul boolean, a choice option or a score level.
 
-Records of other questions, unlabeled records and items that were not on the sheet are copied as they are, without a top-level `state`. The sheet, the key and the records must be of one review. A sheet that asks another question than the key's (its `Question ID:` block), or answers an item the key does not have, exits 1, as does a key that lists one item twice; so does a reviewed item that is missing from the records or carries a label the review was not of.
+Records of other questions, unlabeled records and items that were not on the sheet are copied as they are, without a top-level `state`. The sheet, the key and the records must be of one review. A sheet that asks another question than the key's (its `Question ID:` block), or answers an item the key does not have, exits 1, as does a key that lists one item twice; so does a reviewed item that is missing from the records or carries a label that is neither the reviewed one nor the reviewer's answer.
 
 Nothing is written then. Two sheets of one question cannot be told apart this way, so keep each sheet with its own key. A second run over the patched file changes nothing more (`records_already`). The summary lists each correction by id with its old and new label.
 
 One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
 
-Fits and policies made from the old labels are not changed and no longer describe the file: run `s1 fit` and `s1 policy tune` again. Labels in a states file are not changed either, so a new `s1 probe` from it writes the old ones.
+Labels are checked for the reviewed items only: each of their labeled rows must hold the label the review was of or the reviewer's answer, and any other label is refused, not overwritten. Up to 0.26.0 a label that two models' rows disagreed on was refused for any item of the question.
+
+Fits and policies made from the old labels are not changed and no longer describe the file:
+
+- **A policy on raw probabilities:** run `s1 policy tune` again on the corrected records.
+- **A calibrated policy:** if the records its fit was fitted on were corrected, run `s1 fit` again. Then run `s1 apply` with the new fit on the records you tune on, which must not hold items it was fitted on, and `s1 policy tune --use-calib` on the result. `patch` keeps each row's `calib`, so without `s1 apply` the policy is tuned on the old fit's probabilities. It then names the old fit, and the gate refuses it with a fit whose `fit_sha256` differs; a policy whose `fit_sha256` is null, from records calibrated before `calib` named its fit, is not caught.
+
+Labels in a states file are not changed either, so a new `s1 probe` from it writes the old ones.
 
 ## Compare models and check drift
 
@@ -214,7 +221,7 @@ A review can also be done in a Langfuse annotation queue over the observations o
 
 `GET /api/public/v3/scores?name=s1.<question_id>.label&fields=subject` (join the pages into one JSON list, or keep one response), and then run `s1 labelaudit pull RECORDS --export EXPORT.json --scores SCORES.json -o RELABELED.jsonl`.
 
-A score on an exported observation, or on its trace (one trace is one item), reviews that item and question, and the answer is applied as `patch` applies a sheet's, to the same records and with the same refusals, taking the item's label in the records as the one the review was of.
+A score on an exported observation, or on its trace (one trace is one item), reviews that item and question, and the answer is applied as `patch` applies a sheet's, to the same records, taking the item's label in the records as the one the review was of. So, unlike `patch`, it refuses a reviewed item whose answered records are labeled differently.
 
 Scores of other names are not read, and label scores on observations and traces the export does not hold are left out and counted (`scores_elsewhere`); a file with none for this export exits 1. Two scores of one item and question that answer differently exit 1, as does an answer the question cannot take (a NUMERIC on a noul question, an option it does not have), a score without its `subject` and a label score on a session.
 

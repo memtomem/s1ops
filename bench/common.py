@@ -83,7 +83,8 @@ def load_sources(path: Path) -> list[Source]:
 
 
 def _one_group(records: list[Record], split: str, source: Source) -> Group:
-    groups = s1.select(records, split=split).groups
+    # As every command of the CLI selects: the group is the model that answered, whatever name was asked for.
+    groups = s1.select(records, split=split, allow_model_mismatch=True).groups
     if len(groups) != 1:
         raise BenchInputError(f"{source.path}: split {split!r} holds {len(groups)} groups, expected exactly one")
     return groups[0]
@@ -105,8 +106,8 @@ def load_case(source: Source) -> Case:
         raise BenchInputError(f"{source.path}: an item is in both splits, so the fitted fold is not held out")
     if not hasattr(score, "lines"):
         raise BenchInputError(f"s1ops {s1.__version__} at {s1.__file__} does not say which rows it selected: the benchmark needs 0.25.0 or later")
-    # By line, never by item: a row the selection left out (no answer, another model than the one
-    # requested) can carry a selected item's identity.
+    # By line, never by item: a row the selection left out (no answer, no label, another split) can
+    # carry a selected item's identity.
     by_line = {r.line: r.raw for r in records}
     rows = tuple(dict(by_line[line]) for line in score.lines)
     # The rows a part relabels must be the rows the group's `y` was read from.

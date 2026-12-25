@@ -646,23 +646,63 @@ def test_the_scored_rows_keep_their_own_class_order(tmp_path):
 
 
 def test_the_scored_rows_are_the_selected_lines_not_a_later_row_of_that_item(tmp_path):
-    """A row the selection leaves out can carry a selected item's dataset, id and label: one
-    answered by another model than the one requested, or one without an answer. The rows a part
-    relabels are still the ones the group's probabilities came from."""
+    """A row the selection leaves out can carry a selected item's dataset and id: one of another split,
+    one without a label, or one without an answer. The rows a part relabels are still the ones the
+    group's probabilities came from."""
     good = _sure_rows("val", 40) + _sure_rows("test", 80)
     first = good[40]
-    other_model = {**first, "model_requested": "m-0", "probabilities": {c: 0.25 for c in CLASSES}, "confidence": 0.25}
+    unsure = {"probabilities": {c: 0.25 for c in CLASSES}, "confidence": 0.25}
+    other_split = {**first, **unsure, "split": "other"}
+    unlabeled = {**good[42], **unsure, "label": None}
     unanswered = {k: v for k, v in good[41].items() if k not in ("probabilities", "choice", "confidence")}
     unanswered.update(model_served=None, error_code="timeout")
-    case = load_case(_source(_write(tmp_path / "r.jsonl", good + [other_model, unanswered])))
+    case = load_case(_source(_write(tmp_path / "r.jsonl", good + [other_split, unlabeled, unanswered])))
     assert case.score.n == 80 and len(case.rows) == 80
-    assert case.rows[0] == first and case.rows[1] == good[41]
+    assert list(case.rows) == good[40:]
     for row, probs in zip(case.rows, case.score.P):
         assert [row["probabilities"][c] for c in case.score.classes] == probs.tolist()
 
 
+def test_a_file_served_under_another_name_measures_as_one_requested_by_that_name(tmp_path, no_rivals):
+    """A server may report one name whatever was asked for. Every part gives what it gives on the
+    same rows requested by the served name; the drift report's own warning is no alert here."""
+    rows = _sure_rows("val", 40) + _sure_rows("test", 80)
+    for i in range(40, 60):  # wrong and less sure answers, so that part D has a shift to make
+        wrong = next(c for c in CLASSES if c != rows[i]["label"])
+        probs = {c: 0.7 if c == wrong else 0.1 for c in CLASSES}
+        rows[i].update(probabilities=probs, choice=wrong, confidence=0.7)
+    renamed = [{**r, "model_requested": "m-asked"} for r in rows]
+    some = [{**r, "model_requested": "m-asked"} if i % 2 else r for i, r in enumerate(rows)]
+    plain, *others = (load_case(_source(_write(tmp_path / f"{i}.jsonl", r))) for i, r in enumerate((rows, renamed, some)))
+
+    def measured(case):
+        return (
+            thresholds.measure(case, budgets=(0.3,), sizes=(60,), repeats=3, rivals=False),
+            labels.measure(case, repeats=3, rivals=False),
+            drift.measure(case, sizes=(60,), repeats=10, rival=None),
+        )
+
+    expected = measured(plain)
+    alerts = {r["shift"]: r["alerts"] for r in expected[2]}
+    # Else a warning in every repeat, or a report that never warns, would not show.
+    assert 0 in alerts[drift.SHIFTS[0]] and 1 in alerts["low-conf"]
+    for case in others:
+        assert (case.fit.n, case.score.n) == (40, 80)
+        assert measured(case) == expected
+
+
 def test_a_records_file_that_would_score_the_wrong_rows_is_refused(tmp_path):
     good = _sure_rows("val", 40) + _sure_rows("test", 80)
+
+    # Some rows answered by another model than the one requested: two models, never one of them alone.
+    fallback = good[:-8] + [{**r, "model_served": "m-2"} for r in good[-8:]]
+    with pytest.raises(BenchInputError, match="holds 2 groups"):
+        load_case(_source(_write(tmp_path / "fallback.jsonl", fallback)))
+
+    # One item answered twice by one model under two requested names: which answer to score is not known.
+    twice = {**good[40], "model_requested": "m-0"}
+    with pytest.raises(BenchInputError, match="test-000"):
+        load_case(_source(_write(tmp_path / "twice.jsonl", good + [twice])))
 
     second_model = [{**r, "item_id": "x" + r["item_id"], "model_requested": "m-2", "model_served": "m-2"} for r in _sure_rows("test", 8)]
     with pytest.raises(BenchInputError, match="holds 2 groups"):

@@ -777,20 +777,27 @@ def _policy_check(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _write_new(files: list[tuple[str, str]]) -> None:
-    """Write each `(path, text)` as a new file only its owner can read, or none of them.
+    """Write each `(path, text)` as a new file only its owner can read. When one cannot be written,
+    each path that still names the file this call made there is removed.
 
     Nothing that exists is replaced, whatever name it is reached by: an input, the other output under
-    another name, or the key of a sheet that is still with a reviewer."""
-    made: list[str] = []
+    another name, or the key of a sheet that is still with a reviewer. Nor is it removed: a path that
+    names another file by then (its folder was replaced, a link was put there) is left, and so is the
+    file this call made under it, which no path it was given names any more."""
+    made: list[tuple[str, os.stat_result]] = []
     try:
         for path, text in files:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # a symbolic link is refused too
-            made.append(path)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
+                made.append((path, os.fstat(fd)))
                 f.write(text)
     except BaseException as e:
-        for done in made:
-            os.unlink(done)
+        for done, mine in made:
+            try:
+                if os.path.samestat(os.lstat(done), mine):
+                    os.unlink(done)
+            except OSError:
+                pass  # gone, or not to be inspected or removed: the error that ended the write is the one raised
         if isinstance(e, FileExistsError):
             raise _exists(path) from None
         raise

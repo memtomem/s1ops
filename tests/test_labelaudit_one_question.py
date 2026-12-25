@@ -6,7 +6,9 @@ which 8 were score items (labels 0..4 in the key), and never showed the question
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import re
 from pathlib import Path
 
@@ -207,6 +209,131 @@ def test_a_sheet_that_cannot_be_written_whole_leaves_nothing(tmp_path: Path, cap
     path = f"{tmp_path}/{name.format(tmp_path.name)}"
     assert cli_main(_sheet(tmp_path, rec, states, "--question", question_id(NOUL_Q), flag, path)) == 1
     _err(capsys)  # one line, no summary
+    assert _tree(tmp_path) == before
+
+
+def _after_create(monkeypatch, then) -> None:
+    """Run `then()` once, right after the command has made its first new file (the key)."""
+    real, made = os.open, []
+
+    def opening(path, flags, mode=0o777, **kw):
+        fd = real(path, flags, mode, **kw)
+        if flags & os.O_EXCL:
+            made.append(path)
+            if len(made) == 1:
+                then()
+        return fd
+
+    monkeypatch.setattr("s1ops.cli.os.open", opening)
+
+
+def _failing_write(monkeypatch, error: BaseException, before=lambda: None) -> None:
+    """The second new file (the sheet) is made, `before()` runs, and its write raises `error`."""
+    real, opened = os.fdopen, []
+
+    class Failing(io.TextIOWrapper):
+        def write(self, text):
+            before()
+            raise error
+
+    def fdopen(fd, mode, encoding):
+        opened.append(fd)
+        if len(opened) < 2:
+            return real(fd, mode, encoding=encoding)
+        return Failing(real(fd, mode.replace("w", "wb")), encoding=encoding)
+
+    monkeypatch.setattr("s1ops.cli.os.fdopen", fdopen)
+
+
+def _one_sheet(tmp_path: Path, *extra: str) -> list[str]:
+    rec, states = _mixed(tmp_path)
+    return _sheet(tmp_path, rec, states, "--question", question_id(NOUL_Q), *extra)
+
+
+def test_a_failed_write_never_removes_a_file_it_did_not_make(tmp_path: Path, capsys, monkeypatch) -> None:
+    new, done, current = tmp_path / "new", tmp_path / "done", tmp_path / "current"
+    new.mkdir()
+    done.mkdir()
+    (done / "sheet.md").write_text("a finished sheet\n", encoding="utf-8")
+    (done / "key.json").write_text("its key\n", encoding="utf-8")
+    current.symlink_to(new)
+    before = _tree(done)
+
+    def switch() -> None:
+        current.unlink()
+        current.symlink_to(done)
+
+    args = _one_sheet(tmp_path, "-o", str(current / "sheet.md"), "-k", str(current / "key.json"))
+    _after_create(monkeypatch, switch)
+    assert cli_main(args) == 1
+    assert "already exists" in _err(capsys)
+    assert _tree(done) == before
+    # The run's own key: no path the command was given names it any more.
+    assert [p.name for p in new.iterdir()] == ["key.json"]
+
+
+def test_a_link_put_where_the_key_was_made_is_left(tmp_path: Path, capsys, monkeypatch) -> None:
+    sheet, key, moved = tmp_path / "sheet.md", tmp_path / "key.json", tmp_path / "moved.json"
+
+    def replace() -> None:
+        key.rename(moved)
+        key.symlink_to(moved)
+        sheet.write_text("another sheet\n", encoding="utf-8")
+
+    args = _one_sheet(tmp_path)
+    _after_create(monkeypatch, replace)
+    assert cli_main(args) == 1
+    assert "already exists" in _err(capsys)
+    assert key.is_symlink() and key.readlink() == moved and moved.is_file()
+    assert sheet.read_text(encoding="utf-8") == "another sheet\n"
+
+
+def test_a_file_put_where_the_sheet_was_made_is_left(tmp_path: Path, capsys, monkeypatch) -> None:
+    sheet, key, aside = tmp_path / "sheet.md", tmp_path / "key.json", tmp_path / "aside.md"
+
+    def replace() -> None:
+        sheet.rename(aside)
+        sheet.write_text("another sheet\n", encoding="utf-8")
+
+    args = _one_sheet(tmp_path)
+    _failing_write(monkeypatch, OSError(28, "No space left on device"), replace)
+    assert cli_main(args) == 1
+    assert "No space left on device" in _err(capsys)
+    assert sheet.read_text(encoding="utf-8") == "another sheet\n" and aside.exists()
+    assert not key.exists()
+
+
+def test_a_path_that_cannot_be_inspected_does_not_stop_the_cleanup(tmp_path: Path, capsys, monkeypatch) -> None:
+    sheet, key = tmp_path / "sheet.md", tmp_path / "key.json"
+    real = os.lstat
+
+    def refuse_the_key() -> None:
+        def lstat(path, **kw):
+            if str(path) == str(key):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, **kw)
+
+        monkeypatch.setattr("s1ops.cli.os.lstat", lstat)
+
+    args = _one_sheet(tmp_path)
+    _failing_write(monkeypatch, OSError(28, "No space left on device"), refuse_the_key)
+    assert cli_main(args) == 1
+    assert "No space left on device" in _err(capsys)  # not the cleanup's own error
+    monkeypatch.setattr("s1ops.cli.os.lstat", real)
+    assert key.exists() and not sheet.exists()
+
+
+@pytest.mark.parametrize("error", [OSError(28, "No space left on device"), KeyboardInterrupt()])
+def test_a_write_that_fails_part_way_leaves_nothing(tmp_path: Path, capsys, monkeypatch, error) -> None:
+    args = _one_sheet(tmp_path)
+    before = _tree(tmp_path)
+    _failing_write(monkeypatch, error)
+    if isinstance(error, OSError):
+        assert cli_main(args) == 1
+        assert "No space left on device" in _err(capsys)
+    else:
+        with pytest.raises(KeyboardInterrupt):
+            cli_main(args)
     assert _tree(tmp_path) == before
 
 

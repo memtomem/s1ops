@@ -8,6 +8,7 @@
       // Kept only once it is on screen, as the drift view's payload.
       document.getElementById("checkpoints-container").innerHTML = renderCheckpoints(d, ctx.ck ? ctx.ck() : "", ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);
+      return unreadOutcome(d, uiText("Checkpoints", "체크포인트"));
     }
 
     // A path's own name: the page shows file names, exports keep the path.
@@ -38,12 +39,14 @@
 
     // Every name of the report, in its order (checkpoints with a manifest or a run first).
     function checkpointsTable(d) {
+      // Unknown, not zero, while the policy file is unread.
+      const noPolicies = unreadFiles(d, "policy").length > 0;
       const rows = (Array.isArray(d.checkpoints) ? d.checkpoints : []).map(c => {
         const st = checkpointStatus(c), rec = runRecord(c);
         return {
           checkpoint: c.checkpoint, status: st.text, rank: st.rank, n_records: c.n_records, n_trained: c.n_trained, n_trained_hits: c.n_trained_hits,
           manifests: (c.manifests || []).length, trainrun_id: c.run ? c.run.trainrun_id : null, parent: rec.parent ? rec.parent.checkpoint : null,
-          steps: Array.isArray(rec.steps) ? rec.steps.length : null, policies: (c.policies || []).length,
+          steps: Array.isArray(rec.steps) ? rec.steps.length : null, policies: noPolicies ? null : (c.policies || []).length,
           promotions: (c.promotions || []).length,
         };
       });
@@ -380,7 +383,7 @@
       return checkpointNotes(c).map(n => `<div style="margin:4px 0;"><span class="badge ${n.cls}">${n.name}</span> ${n.html}</div>`).join("");
     }
 
-    function checkpointCardHtml(c, index, tstate, chosen) {
+    function checkpointCardHtml(c, index, tstate, chosen, noPolicies) {
       const st = checkpointStatus(c), rec = runRecord(c);
       const manifests = c.manifests || [];
       const ids = {steps: "ckpt-steps-table-" + index};
@@ -423,6 +426,7 @@
               </div>
             </div>
             <div class="panel-block">${stepChartsHtml(c, ids.steps)}</div>
+            ${noPolicies ? `<div class="panel-block sub"><span class="badge badge-warn">${uiText("FILE NOT READ", "파일을 읽지 못함")}</span> ${uiText("The policy file could not be read, so it is unknown whether it holds a policy for this model.", "정책 파일을 읽지 못해 이 모델의 정책이 있는지 알 수 없습니다.")}</div>` : ""}
             ${tables.map(t => `<div class="panel-block${/^checkpoints:(steps|run):/.test(t.spec.id) ? " scroll-table" : ""}">${tableHtml(t.domId ? {...t.spec, domId: t.domId} : t.spec, t.rows, tstate)}</div>`).join("")}
           </div>`;
     }
@@ -433,8 +437,9 @@
       const patterns = display.patterns || {};
       const files = display.files || {};
       const reads = `<code>${esc(patterns.training_manifests)}</code>${uiText(" (written by ", " (생성 명령 ")}<code>s1 trainset export</code>), <code>${esc(patterns.training_runs)}</code> (<code>s1 trainset record</code>${uiText(") and ", ") 및 ")}<code>${esc(patterns.promotions)}</code> (<code>s1 promote</code>)`;
+      const notRead = unreadFilesHtml(unreadFiles(d, "policy"), uiText("No policy is listed under any checkpoint: which models this file holds policies for is unknown.", "어느 체크포인트에도 정책을 표시하지 않습니다. 이 파일에 어떤 모델의 정책이 있는지 알 수 없습니다."));
       if (!all.length) {
-        return `<div class="card state-card"><strong>${uiText("No checkpoint in this workspace.", "체크포인트가 없습니다.")}</strong>${uiText(" No record names a served model, and the workspace folder holds no {0}.", " 응답 모델이 없고 폴더에 {0}도 없습니다.", reads)}</div>`;
+        return notRead + `<div class="card state-card"><strong>${uiText("No checkpoint in this workspace.", "체크포인트가 없습니다.")}</strong>${uiText(" No record names a served model, and the workspace folder holds no {0}.", " 응답 모델이 없고 폴더에 {0}도 없습니다.", reads)}</div>`;
       }
       const tstate = (opts && opts.tstate) || {};
       const sm = d.summary || {};
@@ -447,8 +452,8 @@
       const overview = `<div class="card">${tableHtml(ct.spec, ct.rows, tstate)}<div class="calib-note">${uiText("A checkpoint is a name: ", "체크포인트 이름은 ")}<code>model_served</code>${uiText(" in records, ", " 기록의 경우 ")}<code>checkpoint</code>${uiText(" in a manifest or a run record. An item trained on is counted as ", " 명세 또는 실행 기록에 있는 이름입니다. 학습 항목 판정 기준은 ")}<code>--training-manifest</code>${uiText(" refuses it: by (dataset, item_id) across questions, inherited items included. This view is read-only; s1ops starts no training. Show opens one checkpoint; the picker above does the same.", " 와 동일합니다. 질문 구분 없이 상속 항목까지 (dataset, item_id)로 확인합니다. 읽기 전용이며 학습을 시작하지 않습니다. 보기나 위 목록에서 하나를 선택하세요.")}</div></div>`;
       const shown = ck ? all.filter(c => c.checkpoint === ck) : all;
       if (ck && !shown.length) {
-        return picker + summary + none + overview + `<div class="card state-card"><strong>${uiText("No checkpoint {0} in this workspace.", "체크포인트 {0}이 없습니다.", esc(ck))}</strong>${uiText(" Choose another checkpoint, or all checkpoints.", " 다른 체크포인트나 전체를 선택하세요.")}</div>`;
+        return notRead + picker + summary + none + overview + `<div class="card state-card"><strong>${uiText("No checkpoint {0} in this workspace.", "체크포인트 {0}이 없습니다.", esc(ck))}</strong>${uiText(" Choose another checkpoint, or all checkpoints.", " 다른 체크포인트나 전체를 선택하세요.")}</div>`;
       }
-      return picker + summary + none + overview + shown.map(c => checkpointCardHtml(c, all.indexOf(c), tstate, Boolean(ck))).join("");
+      return notRead + picker + summary + none + overview + shown.map(c => checkpointCardHtml(c, all.indexOf(c), tstate, Boolean(ck), unreadFiles(d, "policy").length > 0)).join("");
     }
 

@@ -156,6 +156,10 @@
       let out;
       try {
         const data = await fetchJson(def.url(STATE));
+        // A report computed without a file it could not read is this row's error, as the refused
+        // request was: counted, it would read as a clean result.
+        const unread = unreadFiles(data);
+        if (unread.length) throw Object.assign(new Error(unread[0].detail), {status: 400});
         out = def.summarize(data);
         // Keep just the two short summaries, not the report. A language change
         // must not re-run a check or discard its original result and timestamp.

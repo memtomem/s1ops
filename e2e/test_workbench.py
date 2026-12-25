@@ -88,6 +88,27 @@ def test_each_view_has_no_serious_axe_violation(page, workbench: str, axe_source
     assert violations == [], _describe(violations)
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("view", ["policy", "drift", "checkpoints"])
+def test_a_view_over_an_unread_policy_file_is_drawn_and_says_so(page, own_workbench, axe_source: str, view: str, scheme: str) -> None:
+    # A policy file that cannot be read fails no request of these views: each is drawn under a card
+    # naming the file, and its status line says it is partial.
+    url, root = own_workbench
+    (root / "policy.json").write_text("{not json", encoding="utf-8")
+    page.emulate_media(color_scheme=scheme)
+    page.goto(f"{url}/#{view}")
+    page.wait_for_function("() => /^(Partially loaded |Loaded |Failed to load )/.test(document.getElementById('loaded-at').textContent)", timeout=30_000)
+    line = page.text_content("#loaded-at")
+    assert line.startswith("Partially loaded ") and "policy.json" in line, line
+    cards = page.locator(f"#{CONTAINER[view]} > .card")
+    first = cards.first.text_content()
+    assert "FILE NOT READ" in first and "policy.json: not valid JSON" in first
+    assert cards.count() > 1
+    assert page.failed_responses == [] and _js_errors(page) == []
+    violations = _axe(page, axe_source)
+    assert violations == [], _describe(violations)
+
+
 def test_the_nav_walks_every_tab_by_keyboard(page, workbench: str) -> None:
     page.goto(f"{workbench}/#overview")
     _settled(page, CONTAINER["overview"])

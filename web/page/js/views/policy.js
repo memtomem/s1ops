@@ -388,6 +388,9 @@
     function currentPolicyHtml(d) {
       const cp = d.current_policy;
       const head = `<h3 class="section-head">${uiText("Current Policy", "현재 정책")}</h3>`;
+      if ((!cp || typeof cp !== "object") && unreadFiles(d, "policy").length) {
+        return `${head}<div class="sub">${uiText("The policy file could not be read, so it is unknown whether there is a current policy for this group.", "정책 파일을 읽지 못해 이 그룹의 현재 정책이 있는지 알 수 없습니다.")}</div>`;
+      }
       if (!cp || typeof cp !== "object") {
         const next = !(d.display && d.display.tuned_policy_is_read === true) ? ""
           : typeof d.display.tune_python === "string"
@@ -554,6 +557,8 @@
         return;
       }
       const t = d.tuned_threshold;
+      const notRead = unreadFilesHtml(unreadFiles(d, "policy"), uiText("The simulation is shown without a current policy to compare with.", "비교할 현재 정책 없이 시뮬레이션을 표시합니다."));
+      const partial = unreadOutcome(d, uiText("Simulator", "자동 분류 시뮬레이터"));
       const distLine = `<div class="sub">${uiText("On {0} probabilities", "확률 유형 {0}", esc(distributionName(d.distribution)))}</div>`;
       // The simulator's threshold is the one `s1 policy tune` writes for the same group, budget and
       // distribution (by empirical error rate; the simulator has no --use-cp-upper). A noul policy
@@ -576,7 +581,7 @@
       document.querySelectorAll(".band-control").forEach(el => { el.style.display = d.band_supported ? "" : "none"; });
       if (!b) {
         // Choice and score policies are error_budget only: show the threshold and its operating curve.
-        document.getElementById("policy-container").innerHTML = `
+        document.getElementById("policy-container").innerHTML = `${notRead}
           <div class="card">
             <h3>${uiText("Error-Budget Threshold on {0} ({1}, {2})", "허용 오류율 기준 {0} ({1}, {2})", esc(d.group.question_id), esc(d.group.model_served), esc(d.group.primitive))}</h3>
             ${groupLinksHtml(d.group, "policy")}
@@ -591,12 +596,12 @@
         // Kept only once it is on screen (both branches): a response a builder throws on leaves
         // nothing behind the error card for a table action to read.
         viewData.policy = d;
-        return;
+        return partial;
       }
       const escPct = (b.escalation_rate * 100).toFixed(1);
       const autoPct = (100 - b.escalation_rate * 100).toFixed(1);
 
-      document.getElementById("policy-container").innerHTML = `
+      document.getElementById("policy-container").innerHTML = `${notRead}
         <div class="card">
           <h3>${uiText("Active Escalation Band {0} on {1} ({2})", "선택 이관 구간 {0} · {1} ({2})", esc(b.band), esc(d.group.question_id), esc(d.group.model_served))}</h3>
           ${groupLinksHtml(d.group, "policy")}
@@ -625,6 +630,7 @@
         </div>
       `;
       viewData.policy = d;
+      return partial;
     }
 
     // A simulator control requests only while the group is resolved, as the shell does.

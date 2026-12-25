@@ -153,7 +153,7 @@ Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-label
 
 The reviewer can answer in the workbench instead of an editor (`s1 web --sheet SHEET`, the Blind Sheet Review view; from Docker, start it as in [Review a file](WORKBENCH.md#review-a-file)) and download the completed sheet. When the reviewer has written an answer under every item, `s1 labelaudit estimate SHEET --key KEY` scores the sheet against the key, and `s1 labelaudit patch RECORDS --sheet SHEET --key KEY -o RELABELED.jsonl` applies it: where the reviewer answered otherwise than the label, every labeled record of that item and question takes the answer, whichever model answered it and a failed probe's row as well, as a noul boolean, a choice option or a score level.
 
-Records of other questions, unlabeled records and items that were not on the sheet are copied as they are, without a top-level `state`. The sheet, the key and the records must be of one review. A sheet that asks another question than the key's (its `Question ID:` block), or answers an item the key does not have, exits 1, as does a key that lists one item twice; so does a reviewed item that is missing from the records or carries a label the review was not of.
+Records of other questions, unlabeled records and items that were not on the sheet are copied as they are, without a top-level `state`. The sheet, the key and the records must be of one review. A sheet that asks another question than the key's (its `Question ID:` block), or answers an item the key does not have, exits 1, as does a key that lists one item twice; so does a reviewed item that is missing from the records or carries a label that is neither the reviewed one nor the reviewer's answer.
 
 Nothing is written then. Two sheets of one question cannot be told apart this way, so keep each sheet with its own key. A second run over the patched file changes nothing more (`records_already`). The summary lists each correction by id with its old and new label.
 
@@ -164,7 +164,7 @@ Labels are checked for the reviewed items only: each of their labeled rows must 
 Fits and policies made from the old labels are not changed and no longer describe the file:
 
 - **A policy on raw probabilities:** run `s1 policy tune` again on the corrected records.
-- **A calibrated policy:** if the records its fit was fitted on were corrected, run `s1 fit` again. Then run `s1 apply` with the new fit on the records you tune on, which must not hold items it was fitted on, and `s1 policy tune --use-calib` on the result. `patch` keeps each row's `calib`, so without `s1 apply` the policy is tuned on the old fit's probabilities. It then names the old fit, and the gate refuses it with the new one; a policy whose `fit_sha256` is null, from records calibrated before `calib` named its fit, is not caught.
+- **A calibrated policy:** if the records its fit was fitted on were corrected, run `s1 fit` again. Then run `s1 apply` with the new fit on the records you tune on, which must not hold items it was fitted on, and `s1 policy tune --use-calib` on the result. `patch` keeps each row's `calib`, so without `s1 apply` the policy is tuned on the old fit's probabilities. It then names the old fit, and the gate refuses it with a fit whose `fit_sha256` differs; a policy whose `fit_sha256` is null, from records calibrated before `calib` named its fit, is not caught.
 
 Labels in a states file are not changed either, so a new `s1 probe` from it writes the old ones.
 

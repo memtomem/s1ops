@@ -118,7 +118,8 @@ rows out; they were read as copies with `model_requested` set to the served name
 
 - A, the promise on the yes/no files: one setting of the 64 (budget 0.10, n = 1600) was over the budget in 5.2%
   of its 1,000 repeats, and in 5.1% on 0.25.0, which the harness counts as broken. That setting again with
-  20,000 repeats: 3.7% and 3.6%. The longer run was decided after the result was seen.
+  20,000 repeats: 3.7% and 3.6%. The longer run was decided after the result was seen, and it is not a second
+  sample: the harness seeds a setting by its size and budget, so its first 1,000 repeats are the same ones.
 - C on the yes/no files: the two versions found the same number of flipped labels in every repeat on 7 of
   the 8 files. On the eighth, for each kind of flip, the default order's count differed in 1 of 50 repeats
   at 5% flips and in 5 of 50 at 10%, and its mean precision rose by 0.13 and 0.33 points; with

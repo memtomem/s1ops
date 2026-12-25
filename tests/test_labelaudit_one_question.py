@@ -307,23 +307,24 @@ def test_a_file_put_where_the_sheet_was_made_is_left(tmp_path: Path, capsys, mon
     assert not key.exists()
 
 
-def test_a_path_that_cannot_be_inspected_does_not_stop_the_cleanup(tmp_path: Path, capsys, monkeypatch) -> None:
+@pytest.mark.parametrize("call", ["lstat", "unlink"])
+def test_a_path_the_cleanup_is_refused_does_not_stop_it(tmp_path: Path, capsys, monkeypatch, call) -> None:
     sheet, key = tmp_path / "sheet.md", tmp_path / "key.json"
-    real = os.lstat
+    real = getattr(os, call)
 
     def refuse_the_key() -> None:
-        def lstat(path, **kw):
+        def refusing(path, **kw):
             if str(path) == str(key):
                 raise PermissionError(13, "Permission denied", str(path))
             return real(path, **kw)
 
-        monkeypatch.setattr("s1ops.cli.os.lstat", lstat)
+        monkeypatch.setattr(f"s1ops.cli.os.{call}", refusing)
 
     args = _one_sheet(tmp_path)
     _failing_write(monkeypatch, sheet, OSError(28, "No space left on device"), refuse_the_key)
     assert cli_main(args) == 1
     assert "No space left on device" in _err(capsys)  # not the cleanup's own error
-    monkeypatch.setattr("s1ops.cli.os.lstat", real)
+    monkeypatch.setattr(f"s1ops.cli.os.{call}", real)
     assert key.exists() and not sheet.exists()
 
 

@@ -789,11 +789,7 @@ def _write_new(files: list[tuple[str, str]]) -> None:
     try:
         for path, text in files:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # a symbolic link is refused too
-            try:
-                made.append((path, os.fstat(fd)))  # before anything else can fail, so the cleanup knows of it
-            except BaseException:
-                os.close(fd)
-                raise
+            made.append((path, os.fstat(fd)))  # before anything else can fail, so the cleanup knows of it
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(text)
     except BaseException as e:

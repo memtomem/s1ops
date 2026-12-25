@@ -101,21 +101,30 @@ Drift reports per `question_id` and pools its models, so a changed `model_served
 
 ### Drift Alerts Need Evidence (`s1 drift`)
 
-PSI of two samples from one distribution grows with smaller samples (about 0.33 at 54 records per side, over the `CRITICAL` threshold of 0.25), so a PSI over a threshold raises the status only when a permutation test puts it outside sampling noise: `CRITICAL` needs PSI >= 0.25 and p < 0.01, `WARN` needs PSI >= 0.10 and p < 0.05.
+PSI of two samples from one distribution grows with smaller samples (about 0.33 at 54 records per side, over the `CRITICAL` threshold of 0.25), so a PSI over a threshold raises the status only when a permutation test puts it outside sampling noise: `CRITICAL` needs PSI >= 0.25 and p < 0.01, `WARN` needs PSI >= 0.10 and p < 0.01.
 
 The p-value (`psi_p_value`) is a Monte Carlo estimate from 1,000 resamples of the answered records' bin counts (seeded per question; the draws can differ under another numpy, which matters only for a p near alpha).
 
-PSI compares ten fixed bins, so it can stay small while the scores move inside or between a few of them, and more records do not change that. A two-sample Kolmogorov-Smirnov test of the same scores therefore warns too: where PSI did not alert, D >= 0.05 with p < 0.01 is `WARN` (`ks_statistic`, `ks_p_value`; it uses no `--bins`). It never makes a question `CRITICAL`, so `--fail-on-critical` does not depend on it.
+PSI compares ten fixed bins, so it can stay small while the scores move inside or between a few of them, and more records do not change that. A two-sample Kolmogorov-Smirnov test of the same scores therefore warns too: where PSI did not alert, D >= 0.05 with p < 0.05 is `WARN` (`ks_statistic`, `ks_p_value`; it uses no `--bins`). It never makes a question `CRITICAL`, so `--fail-on-critical` does not depend on it.
 
-In simulations on 70 labeled record files, drawing the wrongly answered records twice as often cost 12 to 16 points of accuracy. At 1,000 records a side PSI alone alerted in 0 to 2 % of runs, and with the KS test 24 to 82 % (means of four datasets). Without any shift the combined rule alerted in 0.7 to 1.2 % of runs at 1,000 records and 3.8 to 7.1 % at 100; the worst single file had 2.5 % and 10 %. The two limits were chosen on these files. At 300 records most of those drops still go unseen, and a fall in accuracy that leaves the scores as they were is invisible to both tests.
+The limits on p were chosen in simulations on ten labeled record files and then checked on files not used to choose them, against criteria written first. **That check failed as a whole**: one of its four criteria was not met on the second set below. The limits were adopted knowing that. Share of runs that alerted, mean over files, by records a side:
 
-Two tests per question mean two chances of a false alarm: their nominal alphas add up to 6 %, where PSI alone had 5 %. SciPy tries an exact KS p for up to 10,000 records a side, which ties can only make too large. Past that, or where the exact calculation fails, it approximates, and the p can be a little too small when one side has very few records.
+| | 100 | 300 | 1,000 |
+|---|---|---|---|
+| 43 files, no shift: 0.26.0, now | 5.2 %, 3.0 % | 5.1 %, 3.4 % | 0.6 %, 3.3 % |
+| 43 files, wrong answers drawn twice as often: 0.26.0, now | 10.6 %, 10.8 % | 22.2 %, 28.5 % | 47.0 %, 58.7 % |
+| 8 yes/no files, no shift: 0.26.0, now | 4.4 %, 3.4 % | 4.7 %, 4.4 % | 0.9 %, 3.8 % |
+| 8 yes/no files, wrong answers drawn twice as often: 0.26.0, now | 10.4 %, 7.5 % | 23.3 %, 18.3 % | 26.0 %, 43.9 % |
+
+So on those yes/no files a fall in accuracy is found less often than before at 100 and 300 records, and at 1,000 a question that did not change warns more often than before. At 300 records most of these falls go unseen, and a fall in accuracy that leaves the scores as they were is invisible to both tests. The shifts are simulated, by drawing recorded answers with other weights, and the 43 files share their datasets and items with the ten. [The benchmark's results](../bench/RESULTS.md#drift-limits-chosen-after-0260) hold every row, the criteria and the limits of the check.
+
+Two tests per question mean two chances of a false alarm: their nominal alphas add up to 6 %, 1 for PSI and 5 for KS. SciPy tries an exact KS p for up to 10,000 records a side, which ties can only make too large. Past that, or where the exact calculation fails, it approximates, and the p can be a little too small when one side has very few records.
 
 A PSI over a threshold that is not significant is listed in `notes`, not `alerts`; each question also reports `n_ref_answered` / `n_cur_answered`, the records the test used. `OK` does not establish stability: small samples miss real shifts (in one measurement, 50 of 120 comparisons with a moderate shift at about 54 records per side stayed `OK`).
 
 Both tests treat records as exchangeable, so they do not fit autocorrelated windows, and their nominal alphas are per question and per comparison, not across questions or repeated runs. Model changes, `model_requested` mismatches and failure-rate jumps alert as before.
 
-The latency summary is informational: a statistic is `null` when no record has a numeric `latency_ms`, or when it is not finite (`latency_ms` is not validated, so very large values can overflow it). `audit_drift(..., psi_resamples=0)` restores the threshold-only rule: the KS test is then reported and does not alert (`ks_test.alerts` is `false`). s1ops 0.6.0 and earlier alerted on PSI alone, and 0.25.0 and earlier had no KS test, so a comparison they called `OK` can be `WARN` now.
+The latency summary is informational: a statistic is `null` when no record has a numeric `latency_ms`, or when it is not finite (`latency_ms` is not validated, so very large values can overflow it). `audit_drift(..., psi_resamples=0)` restores the threshold-only rule: the KS test is then reported and does not alert (`ks_test.alerts` is `false`). s1ops 0.6.0 and earlier alerted on PSI alone, 0.25.0 and earlier had no KS test, and 0.26.0 warned by PSI at p < 0.05 and by KS at p < 0.01. A comparison one of them called `OK` can be `WARN` now, and one that 0.26.0 called `WARN` can be `OK`; `CRITICAL` needs what it needed in 0.26.0.
 
 ### Expected Accuracy Without Labels (`s1 drift --calibrated`)
 

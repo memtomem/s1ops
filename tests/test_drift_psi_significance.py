@@ -87,7 +87,7 @@ def test_a_strong_shift_is_critical_and_fails_the_cli(tmp_path: Path) -> None:
     q = audit_drift(r, c)["questions"][0]
     assert q["status"] == "CRITICAL" and q["psi_p_value"] < PSI_ALPHA_CRITICAL
     assert q["model_drift_detected"] is False and q["failure_rate_cur"] == 0.0
-    assert "p=" in q["alerts"][0] and "n_ref=60, n_cur=60" in q["alerts"][0]
+    assert "(p < 0.01, n_ref=60, n_cur=60)" in q["alerts"][0]
     assert cli_main(["drift", str(r), str(c), "--fail-on-critical"]) == 4
 
 
@@ -106,27 +106,30 @@ def test_noise_over_the_threshold_is_a_note_and_passes_the_cli(tmp_path: Path) -
     assert _status(tmp_path / "old", ref, cur, psi_resamples=0)["status"] == "CRITICAL"
 
 
-def test_critical_psi_significant_only_at_the_warn_alpha_is_warn(tmp_path: Path) -> None:
-    for power, seed in itertools.product((0.85, 0.8, 0.75, 0.7, 0.65), range(80)):
-        q = _status(tmp_path / "w", _sample(("ref", seed), 50), _sample(("cur", seed), 50, power=power))
-        if q["psi"] >= PSI_CRITICAL and PSI_ALPHA_CRITICAL <= q["psi_p_value"] < PSI_ALPHA_WARN:
-            break
-    else:
-        pytest.fail("no PSI >= 0.25 with 0.01 <= p < 0.05 found")
-    assert q["status"] == "WARN"
-    assert len(q["alerts"]) == 1 and "significant at 0.05 but not at 0.01" in q["alerts"][0]
-    assert q["notes"] == []
-
-
 @pytest.mark.parametrize(
-    ("p", "status", "has_note"),
-    [(0.0099, "CRITICAL", False), (0.01, "WARN", False), (0.0499, "WARN", False), (0.05, "OK", True)],
+    ("psi", "p", "status"),
+    [(0.3, 0.0099, "CRITICAL"), (0.3, 0.01, "OK"), (0.3, 0.02, "OK"), (0.2, 0.0099, "WARN"), (0.2, 0.01, "OK"), (0.2, 0.02, "OK")],
 )
-def test_alpha_is_strict(tmp_path: Path, monkeypatch, p, status, has_note) -> None:
+def test_alpha_is_strict(tmp_path: Path, monkeypatch, psi, p, status) -> None:
     monkeypatch.setattr(drift, "ks_test", lambda *a: (0.0, 1.0))  # PSI's own rule only
-    monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (0.3, p))
+    monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (psi, p))
     q = _status(tmp_path, [0.1] * 5, [0.9] * 5)
-    assert q["status"] == status and bool(q["notes"]) is has_note
+    assert q["status"] == status and len(q["alerts"]) == (status != "OK") and len(q["notes"]) == (status == "OK")
+
+
+def test_the_messages_name_the_limit(tmp_path: Path, monkeypatch) -> None:
+    """The lowest p over the limit and the highest under it print alike at three decimals."""
+    monkeypatch.setattr(drift, "ks_test", lambda *a: (0.0, 1.0))
+    for psi, start in ((0.2, "moderate"), (0.3, "severe")):
+        reached = 0.25 if psi == 0.3 else 0.1
+        monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=psi, **k: (_psi, 10 / 1001))
+        q = _status(tmp_path, [0.1] * 5, [0.9] * 5)
+        assert q["alerts"] == [f"{start} probability distribution shift: PSI={psi:.3f} >= {reached} (p < 0.01, n_ref=5, n_cur=5)"]
+        monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=psi, **k: (_psi, 0.01))
+        q = _status(tmp_path, [0.1] * 5, [0.9] * 5)
+        assert q["alerts"] == [] and q["notes"] == [
+            f"PSI={psi:.3f} >= {reached}, but the PSI test did not reach significance at p < 0.01 (p=0.010, n_ref=5, n_cur=5); not alerted"
+        ]
 
 
 @pytest.mark.parametrize(
@@ -239,11 +242,17 @@ def test_zero_resamples_restores_the_threshold_rule(tmp_path: Path) -> None:
     assert q["status"] == expected
 
 
+@pytest.mark.parametrize(("psi", "alert"), [(0.2, "moderate probability distribution shift: PSI=0.200 >= 0.1"), (0.3, "severe probability distribution shift: PSI=0.300 >= 0.25")])
+def test_an_untested_psi_alert_names_no_limit_and_no_p(tmp_path: Path, monkeypatch, psi, alert) -> None:
+    monkeypatch.setattr(drift, "psi_test", lambda *a, **k: (psi, None))
+    assert _status(tmp_path, [0.1] * 5, [0.9] * 5, psi_resamples=0)["alerts"] == [alert]
+
+
 def test_report_carries_the_test_settings(tmp_path: Path) -> None:
     r, c = _pair(tmp_path, [0.1], [0.2])
     assert audit_drift(r, c)["psi_test"] == {
         "method": "permutation-by-bin-counts", "resamples": 1000, "seed": 0,
-        "alpha_warn": 0.05, "alpha_critical": 0.01,
+        "alpha_warn": 0.01, "alpha_critical": 0.01,
     }
 
 

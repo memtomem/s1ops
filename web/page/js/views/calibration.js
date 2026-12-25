@@ -16,6 +16,7 @@
       // the error card for a later re-render or table action to read.
       el.innerHTML = renderCalib(data, ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(data);
+      return unreadOutcome(data, uiText("Calibration", "신뢰도 보정"));
     }
 
     // A Korean reading of a served audit warning (eval/audit.py), shown after the original, which
@@ -119,7 +120,9 @@
 
     // The group's tables for one strategy: its bins and its metrics, keyed by table id (the
     // view, the table and the group key, so a sort or filter survives a refetch of the group).
-    function auditTables(g, strategy, index = 0) {
+    // `unread` is the fit file when it could not be read: the metrics' export says so on every row,
+    // since an empty `after` is also what a group without a fit has.
+    function auditTables(g, strategy, index = 0, unread = []) {
       const context = tableGroupContext(g, index);
       const key = JSON.stringify([g.question_id, g.model_served, g.primitive]);
       const groupCols = [
@@ -136,7 +139,7 @@
       const before = g.before || {}, after = g.after || null;
       const pair = (section, k) => section && Array.isArray(section[k]) ? section[k] : null;
       const metrics = Object.keys(before).map(k => ({
-        ...ident, metric: k, before: before[k], before_ci: pair(g.before_ci, k),
+        ...ident, ...(unread.length ? {fit_file: "not read"} : {}), metric: k, before: before[k], before_ci: pair(g.before_ci, k),
         after: after ? after[k] : null, after_ci: pair(g.after_ci, k), delta_ci: pair(g.delta_ci, k),
       }));
       return {
@@ -168,6 +171,7 @@
             {key: "after", name: uiText("After", "보정 후"), kind: "num", digits: 4},
             {key: "after_ci", name: uiText("After 95% CI", "보정 후 95% 신뢰구간"), kind: "range", digits: 4},
             {key: "delta_ci", name: uiText("Δ (after − before) 95% CI", "Δ (후 − 전) 95% 신뢰구간"), kind: "range", digits: 4},
+            ...fitUnreadColumn(unread),
           ]},
           rows: metrics,
         },
@@ -212,7 +216,7 @@
       const strategy = opts && opts.cbins === "width" ? "width" : "mass";
       const out = {};
       ((d && d.groups) || []).forEach((g, index) => {
-        Object.values(auditTables(g, strategy, index)).forEach(t => { out[t.spec.id] = t; });
+        Object.values(auditTables(g, strategy, index, unreadFiles(d, "fits"))).forEach(t => { out[t.spec.id] = t; });
       });
       return out;
     }
@@ -229,19 +233,21 @@
           </div>`;
       }
       const groups = d.groups || [];
-      if (!groups.length) return noLabeledHtml(uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다."));
+      const unread = unreadFiles(d, "fits");
+      const notRead = unreadFilesHtml(unread, uiText("The figures are computed without a fit: whether this file has one for a group is unknown.", "보정 함수 없이 계산한 값입니다. 이 파일에 그룹별 보정 함수가 있는지 알 수 없습니다."));
+      if (!groups.length) return notRead + noLabeledHtml(uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다."));
       const strategy = opts && opts.cbins === "width" ? "width" : "mass";
-      return groups.map((g, i) => auditCardHtml(g, strategy, tstate, i)).join("");
+      return notRead + groups.map((g, i) => auditCardHtml(g, strategy, tstate, i, unread)).join("");
     }
 
     // `index` makes the DOM ids of the card unique within the view.
-    function auditCardHtml(g, strategy, tstate, index) {
+    function auditCardHtml(g, strategy, tstate, index, unread = []) {
         const bef = g.before;
         const aft = g.after || null;
         const {floor, above: aboveFloor} = rawFloorVerdict(g);
         const tie = g.tie_mass || {max_tie_share: 0, max_tie_value: 0};
         const series = reliabilitySeries(g, strategy);
-        const tables = auditTables(g, strategy, index);
+        const tables = auditTables(g, strategy, index, unread);
         const binsDomId = "calib-bins-table-" + Number(index || 0);
         const legend = svgLegend([
           ...series.map(s => ({name: s.name, cls: s.cls, shape: s.shape, dashed: s.dashed})),

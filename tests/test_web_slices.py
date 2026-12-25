@@ -735,19 +735,20 @@ NO_FINALLY_GUARD = (
 
 @pytest.fixture(scope="module")
 def failing(ws, tmp_path_factory) -> dict:
-    """The real 400s of each route: a fit file that is not one (the issue's case, which /api/slices
-    never reads) and a features file that is not JSON (which /api/labelaudit never reads)."""
+    """The real 400s of each route: a fit file that was read and holds no fit for the ranked
+    group (which /api/slices never reads; one that cannot be read is no 400, tests/test_web_unread_fits.py) and a features file that is not JSON (which /api/labelaudit never reads)."""
     out = {}
     for name, broken in (("labels", "fits.json"), ("slices", "features.jsonl")):
         root = tmp_path_factory.mktemp(f"broken-{name}")
         for src in Path(ws["records"]).parent.iterdir():
             (root / src.name).write_bytes(src.read_bytes())
-        (root / broken).write_text('{"schema": "nope"}' if broken == "fits.json" else "not json\n", encoding="utf-8")
+        text = json.dumps({**json.loads((root / broken).read_text(encoding="utf-8")), "fits": []}) if broken == "fits.json" else "not json\n"
+        (root / broken).write_text(text, encoding="utf-8")
         c = TestClient(create_app(root))
         s, la = c.get("/api/slices"), c.get("/api/labelaudit")
         out[name] = {"slices": s.json(), "labels": la.json(), "status": (s.status_code, la.status_code), "file": str(root / broken)}
     assert out["labels"]["status"] == (200, 400) and out["slices"]["status"] == (400, 200)
-    assert out["labels"]["labels"]["detail"].startswith(out["labels"]["file"] + ": ")
+    assert out["labels"]["labels"]["detail"].startswith("records.jsonl vs fits.json: ")
     assert out["slices"]["slices"]["detail"].startswith(out["slices"]["file"] + ": ")
     return out
 
@@ -771,11 +772,11 @@ SLICES_HEAD, LABELS_HEAD = "<h3>Answerability and error slices</h3>", "<h3>Blind
 
 
 def _error(html: str, detail: str) -> bool:
-    return f'<span class="badge badge-err">ERROR</span> {html_lib.escape(detail, quote=True)}</div>' in html
+    return f'<span class="badge badge-err">ERROR</span> {html_lib.escape(detail, quote=True).replace("&#x27;", "&#39;")}</div>' in html
 
 
 @needs_node
-def test_a_broken_fit_file_hides_only_the_ranking(failing) -> None:
+def test_a_refused_ranking_hides_only_the_ranking(failing) -> None:
     payload = {k: failing["labels"][k] for k in ("slices", "labels")}
     out = _shell_run(SETTLE_STEPS, payload)
     assert out["html"].count("<h3>Group:") == len(payload["slices"]["groups"]) >= 1

@@ -135,9 +135,9 @@ def test_a_query_and_the_inner_apps_own_refusals_pass_through(made) -> None:
         assert (mine.status_code, mine.json()) == (theirs.status_code, theirs.json()), url
     assert _get(made["client"], "/p/1/api/audit?n_boot=5").status_code == 422
     # A broken workspace file is that file's 400, as in the workspace app.
-    (made["alpha"] / "fits.json").write_text("{", encoding="utf-8")
+    (made["alpha"] / "records.jsonl").write_text("{", encoding="utf-8")
     r = _get(made["client"], "/p/1/api/overview")
-    assert r.status_code == 400 and r.json()["detail"].startswith(str(made["alpha"] / "fits.json"))
+    assert r.status_code == 400 and r.json()["detail"].startswith(str(made["alpha"] / "records.jsonl"))
     # The inner app's own slash redirect stays inside the project.
     r = _get(made["client"], "/p/1/api/overview/")
     assert (r.status_code, r.headers["location"]) == (307, "http://127.0.0.1:8765/p/1/api/overview")

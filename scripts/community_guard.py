@@ -61,6 +61,7 @@ ADDITIONS = {
     # v0.19.0 web A2: the page's failure banner, icon and version.
     "tests/test_web_page_failure.py",
     "tests/test_web_unread_policy.py",
+    "tests/test_web_unread_fits.py",
     "docs/README.md",
     "docs/CLI.md",
     "docs/CONCEPTS.md",

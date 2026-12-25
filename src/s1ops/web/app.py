@@ -43,7 +43,7 @@ from s1ops.eval.compare import CompareInputError, compare_records
 from s1ops.eval.judge import agreement as judge_agreement
 from s1ops.eval.judge import by_criterion as judge_by_criterion
 from s1ops.eval.metrics import reliability_counts, reliability_points, routed_confidence
-from s1ops.improve.calibrate import Fit, fit_for, fitted_items, load_fits, transform
+from s1ops.improve.calibrate import fit_for, fitted_items, load_fits, transform
 from s1ops.improve.checkpoints import checkpoints_report
 from s1ops.improve.labelaudit import LabelAuditInputError, rank_with_skips, read_sheet
 from s1ops.improve.policy import (
@@ -649,11 +649,6 @@ def create_app(
             return []
         return _load_or_400(rec_file, read_records, rec_file, use_calib=use_calib)
 
-    def _get_fits() -> list[Fit]:
-        if not _present(fit_file):
-            return []
-        return _load_or_400(fit_file, load_fits, fit_file)
-
     def _select(records: list[Record]) -> Any:
         # Duplicate (dataset, item_id) rows pass the per-line parser and fail here.
         return _load_or_400(rec_file, select, records, allow_model_mismatch=True)
@@ -664,8 +659,7 @@ def create_app(
 
     @app.get("/api/groups")
     def api_groups() -> dict[str, Any]:
-        """The labeled groups the policy simulator can run on, from records.jsonl alone, so a bad
-        fits.json (which /api/overview reports) does not empty the simulator's group picker."""
+        """The labeled groups the policy simulator can run on, from records.jsonl alone."""
         records = _get_records()
         if not records:
             return {"groups": []}
@@ -678,9 +672,13 @@ def create_app(
 
     @app.get("/api/overview")
     def api_overview() -> dict[str, Any]:
+        """What the workspace holds. Every file but the records is optional: one that cannot be read
+        is listed under `unread_files`, keeps its path in `files` (it is there, so it is not among
+        `missing_files`), and an unread fit file makes each group's `has_fit` null, not false. Only
+        the fit file's contents are read; of the others, whether there is a file to read."""
         records = _get_records()
-        fits = _get_fits()
-        fit_keys: set[GroupKey] = {f.key for f in fits}
+        fits, fits_unread = _optional(fit_file, load_fits, "fits")
+        fit_keys: set[GroupKey] = {f.key for f in fits or []}
         optional_files = {
             "records": rec_file,
             "compare_records": cmp_file,
@@ -708,11 +706,22 @@ def create_app(
                 "primitive": prim,
                 "n_records": len(rows),
                 **_record_health(rows),
-                "has_fit": (qid, model, prim) in fit_keys,
+                "has_fit": (qid, model, prim) in fit_keys if fits_unread is None else None,
             }
             for (qid, model, prim), rows in sorted(groups_map.items())
         ]
-        present = {name: _present(path) for name, path in optional_files.items()}
+        present: dict[str, bool] = {}
+        unread: list[dict[str, str]] = []
+        for name, path in optional_files.items():
+            # `_get_records` has already refused a records file that cannot be read.
+            if name == "fits":
+                found, problem = fits is not None, fits_unread
+            else:
+                seen, problem = _optional(path, lambda p: p, name)
+                found = seen is not None
+            if problem is not None:
+                unread.append(problem)
+            present[name] = found or problem is not None
         return {
             **({"temporary_demo": True} if temporary_demo else {}),
             "workspace": str(base),
@@ -724,6 +733,7 @@ def create_app(
             "groups": groups,
             "version": __version__,
             "display": setup_display(base),
+            **({"unread_files": unread} if unread else {}),
         }
 
     @app.get("/api/audit")
@@ -736,7 +746,7 @@ def create_app(
         records = _get_records(use_calib=False)
         if not records:
             return {"groups": []}
-        fits = _get_fits()
+        fits, unread = _optional(fit_file, load_fits, "fits")
         sel = _select(records)
         results: list[dict[str, Any]] = []
         for grp in sel.groups:
@@ -746,7 +756,7 @@ def create_app(
                 continue
             if primitive and grp.primitive != primitive:
                 continue
-            fit = fit_for(fits, grp.key)
+            fit = fit_for(fits or [], grp.key)
             after_P = (
                 transform(fit.method, fit.primitive, fit.params, grp.P)
                 if fit is not None
@@ -778,7 +788,7 @@ def create_app(
                     "n_in_sample": sum(item in in_sample for item in grp.items),
                 }
             results.append(report)
-        return {"groups": results}
+        return {"groups": results, **({"unread_files": [unread]} if unread is not None else {})}
 
     @app.get("/api/simulate-policy")
     def api_simulate_policy(
@@ -1080,8 +1090,9 @@ def create_app(
             and (not model_served or r.model_served == model_served)
             and (not primitive or r.primitive == primitive)
         ]
-        # A fits.json that exists means calibrate, even with no fits in it; only a missing one ranks raw.
-        fits = _get_fits() if _present(fit_file) else None
+        # A fits.json that was read means calibrate, even with no fits in it; a missing one, or one
+        # that cannot be read (`unread_files` says so), ranks raw.
+        fits, unread = _optional(fit_file, load_fits, "fits")
         raw_rows = [r.raw for r in records]
         try:
             flags, skipped = rank_with_skips(raw_rows, temperature=fits)
@@ -1100,6 +1111,7 @@ def create_app(
                 }
                 for i, f in enumerate(flags[:top_k])
             ],
+            **({"unread_files": [unread]} if unread is not None else {}),
         }
 
     @app.get("/api/compare")

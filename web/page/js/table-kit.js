@@ -328,14 +328,16 @@
 
     // New workspaces show collection progress. The file inventory stays in Overview.
     function overviewMetaText(data) {
+      const names = unreadNames(data);
+      const notRead = names ? uiText(" | Not read: ", " · 읽지 못함 ") + names : "";
       if (!data.temporary_demo && data.files && !data.files.fits && !data.files.policy) {
-        if (!data.n_records) return uiText("No records yet · Connect a local SDK workspace in Overview", "기록이 없습니다 · 개요에서 로컬 SDK 작업 공간 연결");
+        if (!data.n_records) return uiText("No records yet · Connect a local SDK workspace in Overview", "기록이 없습니다 · 개요에서 로컬 SDK 작업 공간 연결") + notRead;
         const labeled = (data.groups || []).reduce((n, g) => n + g.labeled, 0);
-        return uiText("Records: {0} | Groups: {1} | Labeled answers: {2}", "기록 {0} · 그룹 {1} · 정답이 있는 응답 {2}", data.n_records, data.n_groups, labeled);
+        return uiText("Records: {0} | Groups: {1} | Labeled answers: {2}", "기록 {0} · 그룹 {1} · 정답이 있는 응답 {2}", data.n_records, data.n_groups, labeled) + notRead;
       }
       const missing = data.missing_files || [];
       return (data.temporary_demo ? uiText("Demo · ", "데모 · ") : "") + uiText("Records: {0} | Groups: {1}", "기록 {0} · 그룹 {1}", data.n_records, data.n_groups) +
-        (missing.length ? uiText(" | Missing: {0}", " · 누락 {0}", missing.join(", ")) : "");
+        (missing.length ? uiText(" | Missing: {0}", " · 누락 {0}", missing.join(", ")) : "") + notRead;
     }
 
     // The package version beside the name: the served string, or nothing when the answer has none.
@@ -430,6 +432,15 @@
       // `files` names each path, null when nothing is there; the file shown is the path's own name.
       const isMissing = k => files[k] === null || files[k] === undefined;
       const absent = overviewAbsent(data);
+      // There, but not read: neither present nor missing, and a fit file's fits are unknown.
+      const isUnread = k => !isMissing(k) && unreadFiles(data, k).length > 0;
+      const nUnread = keys.filter(isUnread).length;
+      const fileNote = [
+        nUnread ? uiText("{0} not read", "{0}개 읽지 못함", nUnread) : "",
+        absent.includes("records") ? uiText("{0} missing; the views they feed show what is absent", "{0}개 누락. 관련 화면에서 확인하세요", absent.length)
+          : absent.length ? uiText("{0} optional not added; each feeds one view", "선택 파일 {0}개 없음. 파일마다 화면 하나에 쓰입니다", absent.length)
+          : nUnread ? "" : uiText("all present", "모두 있음"),
+      ].filter(Boolean).join(" · ");
       const groups = data.groups || [];
       const groupRows = groups.map(g => `
             <tr>
@@ -437,13 +448,13 @@
               <td class="mono">${esc(g.model_served)}</td>
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
-              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit CALIBRATION.jsonl -o fits.json</code> ${uiText("(labeled items not in these records)", "(이 기록에 없는, 정답이 있는 항목)")}</span>`}</td>
+              <td>${isUnread("fits") ? `<span class="badge badge-warn">${uiText("fit file not read", "보정 파일을 읽지 못함")}</span>` : g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit CALIBRATION.jsonl -o fits.json</code> ${uiText("(labeled items not in these records)", "(이 기록에 없는, 정답이 있는 항목)")}</span>`}</td>
               <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
             <tr>
               <td class="mono">${isMissing(k) ? info[k].file : esc(String(files[k]).split(/[\\/]/).pop())}</td>
-              <td>${isMissing(k) ? (k === "records" ? `<span class="badge badge-warn">${uiText("missing", "누락")}</span>` : `<span class="badge badge-none">${uiText("missing (optional)", "없음 (선택)")}</span>`) : `<span class="badge badge-ok">${uiText("present", "있음")}</span>`}</td>
+              <td>${isMissing(k) ? (k === "records" ? `<span class="badge badge-warn">${uiText("missing", "누락")}</span>` : `<span class="badge badge-none">${uiText("missing (optional)", "없음 (선택)")}</span>`) : isUnread(k) ? `<span class="badge badge-warn">${uiText("not read", "읽지 못함")}</span>` : `<span class="badge badge-ok">${uiText("present", "있음")}</span>`}</td>
               <td class="sub">${info[k].views}</td>
               <td class="sub">${isMissing(k) ? `<code>${info[k].producer}</code>` : ''}</td>
             </tr>`).join("");
@@ -453,8 +464,8 @@
             <div class="sub">${uiText("{0} carry a calibrated distribution", "{0}건에 보정된 분포 포함", Number(data.n_calibrated_records))}</div></div>
           <div class="card"><div class="sub">${uiText("Groups (question · model · primitive)", "그룹 (질문 · 모델 · 방식)")}</div><div class="kpi">${Number(data.n_groups)}</div>
             <div class="sub">${uiText("metrics are never pooled across groups", "그룹별로 따로 계산합니다")}</div></div>
-          <div class="card"><div class="sub">${uiText("Workspace files", "작업 공간 파일")}</div><div class="kpi">${keys.length - absent.length} / ${keys.length}</div>
-            <div class="sub">${absent.includes("records") ? uiText("{0} missing; the views they feed show what is absent", "{0}개 누락. 관련 화면에서 확인하세요", absent.length) : absent.length ? uiText("{0} optional not added; each feeds one view", "선택 파일 {0}개 없음. 파일마다 화면 하나에 쓰입니다", absent.length) : uiText("all present", "모두 있음")}</div></div>
+          <div class="card"><div class="sub">${uiText("Workspace files", "작업 공간 파일")}</div><div class="kpi">${keys.length - absent.length - nUnread} / ${keys.length}</div>
+            <div class="sub">${fileNote}</div></div>
         </div>
         <div class="card">
           <h3>${uiText("Groups", "그룹")}</h3>
@@ -589,6 +600,14 @@
       </div>`;
     }
 
+    // The overview's cards for files it could not read: a fit file's fits are unknown here, while
+    // any other file is only inspected, for the views it feeds.
+    function overviewUnreadHtml(data) {
+      return unreadFiles(data).map(x => unreadFilesHtml([x], x.role === "fits"
+        ? uiText("Which groups have a fit is unknown.", "어느 그룹에 보정 함수가 있는지 알 수 없습니다.")
+        : uiText("The rest of the workspace is shown.", "나머지 작업 공간은 그대로 표시합니다."))).join("");
+    }
+
     async function loadOverview(ctx = {}) {
       let data;
       try {
@@ -601,6 +620,7 @@
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
       // Above the checks, so it is the first thing a new workspace shows.
-      document.getElementById("overview-next").innerHTML = overviewGuide(data);
+      document.getElementById("overview-next").innerHTML = overviewUnreadHtml(data) + overviewGuide(data);
+      return unreadOutcome(data, uiText("Overview", "개요"));
     }
 

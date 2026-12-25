@@ -109,6 +109,28 @@ def test_a_view_over_an_unread_policy_file_is_drawn_and_says_so(page, own_workbe
     assert violations == [], _describe(violations)
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("view, card", [
+    ("overview", "#overview-next > .card:first-child"),
+    ("calib", "#calib-container > .card:first-child"),
+    ("slices", "#slices-container > .card:nth-last-child(2)"),  # directly above the label ranking
+])
+def test_a_view_over_an_unread_fit_file_is_drawn_and_says_so(page, own_workbench, axe_source: str, view: str, card: str, scheme: str) -> None:
+    url, root = own_workbench
+    (root / "fits.json").write_text("{not json", encoding="utf-8")
+    page.emulate_media(color_scheme=scheme)
+    page.goto(f"{url}/#{view}")
+    page.wait_for_function("() => /^(Partially loaded |Loaded |Failed to load )/.test(document.getElementById('loaded-at').textContent)", timeout=30_000)
+    line = page.text_content("#loaded-at")
+    assert line.startswith("Partially loaded ") and "fits.json" in line, line
+    shown = page.text_content(card)
+    assert "FILE NOT READ" in shown and "fits.json: not valid JSON" in shown
+    page.wait_for_function("() => document.getElementById('overview-meta').textContent.endsWith('Not read: fits.json')")
+    assert page.failed_responses == [] and _js_errors(page) == []
+    violations = _axe(page, axe_source)
+    assert violations == [], _describe(violations)
+
+
 def test_the_nav_walks_every_tab_by_keyboard(page, workbench: str) -> None:
     page.goto(f"{workbench}/#overview")
     _settled(page, CONTAINER["overview"])

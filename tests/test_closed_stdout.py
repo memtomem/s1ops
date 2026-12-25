@@ -262,7 +262,7 @@ class _Watching(io.StringIO):
 
 def _watch_library_streams(monkeypatch) -> tuple[_Watching, _Watching]:
     """Bind both `sys.stdout` and `sys.__stdout__` to watching streams in an environment where
-    argparse would otherwise probe them for color (3.14) and terminal width (all versions)."""
+    argparse would otherwise probe them for color (3.14 and later) and terminal width (all versions)."""
     monkeypatch.setenv("TERM", "xterm-256color")
     for name in ("NO_COLOR", "FORCE_COLOR", "PYTHON_COLORS", "COLUMNS", "LINES"):
         monkeypatch.delenv(name, raising=False)
@@ -275,7 +275,7 @@ def _watch_library_streams(monkeypatch) -> tuple[_Watching, _Watching]:
 
 def test_main_as_a_library_leaves_stdout_alone(ws, monkeypatch) -> None:
     """An embedding process keeps both `sys.stdout` and `sys.__stdout__`: no flush, no touching
-    either descriptor, no color probe on Python 3.14, and no terminal-width probe even when
+    either descriptor, no color probe on Python 3.14 and later, and no terminal-width probe even when
     `COLUMNS` and `LINES` are unset."""
     stdout, real_stdout = _watch_library_streams(monkeypatch)
     assert cli_main(["audit", ws["records"]]) == 0

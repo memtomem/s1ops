@@ -40,3 +40,12 @@ mean +- 3 std of the reference chunks' distances. Default line: both sides in it
 counts. Second line: the whole current side as one chunk against the constant 0.1.
 C, post hoc (added after C was seen): the same with flips to a confusable class (probability proportional to the mean
 predicted probability of each other class on test records of the true class).
+
+## Part E in the harness, 2026-12-25 (written after its numbers were seen)
+The s1ops column is now `expected_accuracy_cur`, which `s1 drift --calibrated` reports since that day. That it is the plain mean of
+the calibrated top probabilities was settled by a rule written after the ten files' numbers for that mean were seen and before those
+of two other estimators, either of which could have replaced it; neither met the rule. CBPE, the chunks, the shifts and the
+reviews are those of the addendum of 2026-12-23. Added here: the fit split's accuracy as a constant estimate, which the first run
+printed; the first class on a tie; and the binary form of CBPE for two classes. CBPE was first run on the 51 other files while the
+move was planned, with no criterion for that comparison written before. The mean itself had been held to one on 43 of them, against
+the constant, before s1ops reported it.

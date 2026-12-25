@@ -16,7 +16,7 @@ columns are not in the repository.
 | D. drift, n = 100 / 300 / 1000: false alarms | 5.3 / 5.6 / 0.0% | Evidently 3.3 / 3.8 / 4.5%; NannyML default 40.1 / 26.5 / 30.4% | Evidently at 100 and 300, s1ops at 1000 | `bench.run drift`, as in [the README](README.md#run) |
 | D. detects low-conf shift | 51.2 / 97.1 / 99.1% | Evidently 88.7 / 100 / 100%; NannyML default 79.4 / 73.3 / 98.3% | loss to Evidently; NannyML's rates come with its false alarms above | `bench.run drift`, as in [the README](README.md#run) |
 | D. detects errors shift | 8.4 / 18.3 / 0.4% | Evidently 12.9 / 35.3 / 80.9%; NannyML default 49.6 / 29.7 / 36.5% | loss to Evidently; NannyML's rates come with its false alarms above | `bench.run drift`, as in [the README](README.md#run) |
-| E. live accuracy, mean abs. error: none / low-conf / errors | no label-free estimate; a reviewed random sample, simulated with NumPy and not drawn by `s1 policy sample`: 100 reviews 3.0 / 3.3 / 3.6, 200 reviews 1.9 / 2.0 / 2.1 points | NannyML CBPE 4.5 / 4.5 / 15.7, no reviews | 100 simulated reviews beat CBPE; s1ops has nothing without reviews | not in this harness yet |
+| E. live accuracy, mean abs. error: none / low-conf / errors | no label-free estimate; a reviewed random sample, simulated with NumPy and not drawn by `s1 policy sample`: 100 reviews 3.0 / 3.3 / 3.6, 200 reviews 1.9 / 2.0 / 2.1 points | NannyML CBPE 4.5 / 4.5 / 15.7, no reviews | 100 simulated reviews beat CBPE; s1ops 0.25.0 has nothing without reviews | `bench.run accuracy` on a later s1ops, as in [the README](README.md#run) |
 
 Notes
 
@@ -30,7 +30,7 @@ Notes
 - D: at n = 1000 s1ops raised an alert on the errors shift in only 0.4% of runs, because PSI stayed under its 0.10
   floor: it reached the floor in 0.4% of the 5,000 runs (median 0.035), while its permutation test was under
   0.05 in 61.8%. Checked when the part was moved here; the first run had only supposed it.
-- E: mean temperature-scaled confidence (not an s1ops feature) estimates accuracy better than CBPE: 2.4 / 3.0 / 10.2
+- E: mean temperature-scaled confidence (not an s1ops feature in 0.25.0) estimates accuracy better than CBPE: 2.4 / 3.0 / 10.2
   points.
 - D: NannyML's second line, the whole current side against a constant 0.1: false alarms 99.5 / 85.4 / 3.3%, the low-conf
   shift detected in 100 / 100 / 100% and the errors shift in 99.6 / 93.5 / 45.0%.
@@ -82,6 +82,20 @@ Of the 80 settings, main covers more than 0.25.0 in 60 and as much in 20; it cov
 `fixed_sequence` in 8, as much in 13 and less in 59. The new split was settled on a set of files that includes
 these ten, so the gain is not independent evidence of its size. The promise does not rest on it.
 
+Part E on the main branch of 2026-12-25 (09191f5), where a calibrated drift report gives each side's expected
+accuracy, the mean calibrated top probability. The same record files, chunks and rival.
+
+| Part E, mean absolute error in points | none | low-conf | errors |
+|---|---|---|---|
+| s1ops `expected_accuracy_cur`, main | 2.4 | 3.0 | 10.2 |
+| NannyML CBPE | 4.5 | 4.5 | 15.7 |
+| the fit split's accuracy, a constant | 3.3 | 9.6 | 16.5 |
+| 100 simulated reviews | 3.0 | 3.3 | 3.6 |
+| 200 simulated reviews | 1.9 | 2.0 | 2.1 |
+
+Of the 10 files, s1ops was nearer than CBPE on 8, 7 and 10. In the errors draws both were too high on average, by
+10.2 and 15.7 points, and 100 reviews were nearer than either.
+
 ## On files no rule was developed on
 
 The three changes after 0.25.0 were settled on record files that include the ten above. Parts A, C and D
@@ -129,6 +143,25 @@ such rows out; they were read as copies with `model_requested` set to the served
   records recur within a sample.
 - Part C measures simulated label flips only, as above: a label that was wrong before is unknown to the
   benchmark and counts as a miss.
+
+Part E on the same two sets of files, 2026-12-25, on the main branch (09191f5). Neither release above has the
+field, so there is no column for them, and the original files were read, not the copies. No criterion was
+written for the comparison with CBPE before its numbers were seen, so none is given. The files are not new to the field:
+whether to report it was decided on the first set, by a rule written before its numbers there were seen (at most 0.5 points worse
+than the constant without a shift, and better in the low-conf draws), which it met.
+
+| Part E, mean absolute error in points: none / low-conf / errors | 43 files, other models | 8 files, a third dataset, yes/no |
+|---|---|---|
+| s1ops `expected_accuracy_cur`, main | 2.8 / 3.3 / 13.3 | 1.6 / 2.7 / 7.3 |
+| NannyML CBPE | 6.0 / 6.0 / 17.5 | 4.4 / 6.3 / 6.9 |
+| the fit split's accuracy, a constant | 3.8 / 9.1 / 16.0 | 1.4 / 5.4 / 8.6 |
+| 100 simulated reviews | 3.0 / 3.2 / 3.4 | 2.1 / 2.4 / 2.5 |
+| 200 simulated reviews | 1.8 / 2.0 / 2.1 | 1.3 / 1.4 / 1.5 |
+| files on which s1ops was nearer than CBPE | 41 / 35 / 40 of 43 | 6 / 7 / 4 of 8 |
+
+On the yes/no files s1ops loses twice: to CBPE in the errors draws, 7.3 against 6.9, and to the constant without a
+shift, 1.6 against 1.4. In the errors draws 100 reviews had a lower mean error than every estimate without
+labels, on both sets.
 
 ## Drift limits chosen after 0.26.0
 
@@ -185,9 +218,11 @@ are the same in every repeat). These rows show what the rule does there, not tha
 
 ## What this harness reproduces
 
-Parts A, C and D, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on
+Parts A, C, D and E, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on
 s1ops 0.25.0: all 320 means and all 16,000 repeats are equal, unrounded, and the 336 printed values are the ones
 of the first run's tables. The rewrite of part D was held to them the same way: every verdict of every repeat is
 equal, 45,000 for s1ops, 45,000 for Evidently and 90,000 for NannyML's two lines. The rewrite of part
-A gives the first run's outcome in all 400,000 repeats, 80,000 for each of the five rules. Parts B and E are
-the first run's numbers until they are moved here.
+A gives the first run's outcome in all 400,000 repeats, 80,000 for each of the five rules. The rewrite
+of part E gives the first run's estimate in each of the 6,000 chunks, exactly for the constant and both review
+columns, for CBPE to within 1e-12 points, and for s1ops within the rounding of the reported field, 0.00005 points. Part B is the first run's
+number until it is moved here.

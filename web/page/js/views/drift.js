@@ -11,12 +11,20 @@
       // error card for a later re-render or table action to read.
       document.getElementById("drift-container").innerHTML = renderDrift(d.report, ctx.dq ? ctx.dq() : "", driftOpts(d, ctx.opts ? ctx.opts() : {}));
       if (ctx.keep) ctx.keep(d);
+      return unreadOutcome(d, uiText("Drift", "드리프트"));
     }
 
     // The renderer's options for a kept /api/drift/histograms response: the one place its keys are
-    // read, for the loader, a re-render and the table actions alike.
+    // read, for the loader, a re-render and the table actions alike. `unread` is the policy file
+    // the report was computed without, if any: its escalation rates are then unknown, not absent.
     function driftOpts(d, base) {
-      return {...(base || {}), hist: d && d.histograms ? d.histograms : null};
+      return {...(base || {}), hist: d && d.histograms ? d.histograms : null, unread: unreadFiles(d, "policy")};
+    }
+
+    // The export's column saying the policy file was not read, only in a table of such a report:
+    // a null escalation rate there is not "no policy for this group".
+    function driftUnreadColumn(unread) {
+      return unread && unread.length ? [{key: "policy_file", name: "policy_file", kind: "text", exportOnly: true}] : [];
     }
 
     // A latency as served (milliseconds, 0 included); "N/A" when there is none.
@@ -65,8 +73,9 @@
     }
 
     // Every question of the report, most severe first (then the report's order, by question id).
-    function driftQuestionsTable(d) {
+    function driftQuestionsTable(d, unread) {
       const rows = (d.questions || []).map((q, i) => ({
+        ...(unread && unread.length ? {policy_file: "not read"} : {}),
         i, severity: driftSeverity(q.status), status: q.status, question_id: q.question_id, primitive: q.primitive,
         n_ref: q.n_ref, n_cur: q.n_cur, n_ref_answered: q.n_ref_answered, n_cur_answered: q.n_cur_answered,
         psi: q.psi, psi_p_value: q.psi_p_value, js_divergence: q.js_divergence,
@@ -108,6 +117,7 @@
           {key: "model_mismatch_count_cur", name: uiText("Requested ≠ served", "요청과 응답 모델 불일치"), kind: "num", digits: 0},
           {key: "alerts", name: uiText("Alerts", "경보"), kind: "num", digits: 0},
           {key: "notes", name: uiText("Notes", "참고"), kind: "num", digits: 0},
+          ...driftUnreadColumn(unread),
         ]},
         rows,
       };
@@ -160,10 +170,10 @@
     }
 
     // Reference against current for every per-side statistic a raw comparison serves (its expected accuracy is null).
-    function driftMetricsTable(q, context) {
+    function driftMetricsTable(q, context, unread) {
       const qr = q.quantiles_ref || {}, qc = q.quantiles_cur || {}, lr = q.latency_ref || {}, lc = q.latency_cur || {};
       const diff = (a, b) => typeof a === "number" && typeof b === "number" ? b - a : null;
-      const row = (metric, ref, cur, digits, change) => ({question_id: q.question_id, metric, ref, cur, digits,
+      const row = (metric, ref, cur, digits, change) => ({...(unread && unread.length ? {policy_file: "not read"} : {}), question_id: q.question_id, metric, ref, cur, digits,
         change: change === undefined ? diff(ref, cur) : change});
       const both = (v1, v2) => [sideStat(q, "ref", v1), sideStat(q, "cur", v2)];
       const [er, ec] = both(q.mean_entropy_ref, q.mean_entropy_cur);
@@ -198,6 +208,7 @@
           {key: "ref", name: uiText("Reference", "기준 데이터"), kind: "num", digitsKey: "digits"},
           {key: "cur", name: uiText("Current", "현재"), kind: "num", digitsKey: "digits"},
           {key: "change", name: uiText("Change (cur − ref)", "변화 (현재 − 기준)"), kind: "num", digitsKey: "digits"},
+          ...driftUnreadColumn(unread),
           {key: "digits", name: "digits", kind: "num", digits: 0, exportOnly: true},
         ]},
         rows,
@@ -268,16 +279,16 @@
     // Every table the drift view can show, by id, for what it holds.
     function driftTables(d, opts) {
       const report = d && d.report ? d.report : {};
-      const hist = driftOpts(d, opts).hist;
+      const {hist, unread} = driftOpts(d, opts);
       const out = {};
       const add = t => { out[t.spec.id] = t; };
-      add(driftQuestionsTable(report));
+      add(driftQuestionsTable(report, unread));
       (report.questions || []).forEach((q, index) => {
         const context = driftQuestionContext(q, index);
         const h = driftHistFor(hist, q.question_id);
         add(driftBinsTable(q, h, context));
         if (hasDriftModelSplit(h)) add(driftModelBinsTable(q, h, context));
-        add(driftMetricsTable(q, context));
+        add(driftMetricsTable(q, context, unread));
       });
       return out;
     }
@@ -472,8 +483,10 @@
 
     function renderDrift(d, dq, opts) {
       const all = d.questions || [];
+      const unread = (opts && opts.unread) || [];
+      const notRead = unreadFilesHtml(unread, uiText("This report is computed without a policy: escalation rates are not shown.", "정책 없이 계산한 보고서입니다. 이관율은 표시하지 않습니다."));
       if (all.length === 0) {
-        return driftEmptyHtml();
+        return notRead + driftEmptyHtml();
       }
       const tstate = (opts && opts.tstate) || {};
       const hist = opts ? opts.hist : undefined;
@@ -481,10 +494,10 @@
       const sm = d.summary || {};
       const summary = `<div class="sub" style="margin:0 0 12px">${uiText("Every question in the report: {0} OK · {1} WARN · {2} CRITICAL.", "전체 질문 · 정상 {0} · 경고 {1} · 심각 {2}", Number(sm.ok), Number(sm.warn), Number(sm.critical))}</div>`;
       const picker = questionPickerHtml("drift-question", all, dq, uiText("All drift questions", "모든 드리프트 질문"));
-      const qt = driftQuestionsTable(d);
+      const qt = driftQuestionsTable(d, unread);
       const overview = `<div class="card">${tableHtml(qt.spec, qt.rows, tstate)}<div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(psiTestText(d.psi_test) + ksTestText(d.ks_test)))}</div></div>`;
-      if (dq && !qs.length) return picker + summary + overview + questionMissingHtml(dq, uiText("drift report", "드리프트 보고서"));
-      return picker + summary + overview + qs.map((q, index) => {
+      if (dq && !qs.length) return notRead + picker + summary + overview + questionMissingHtml(dq, uiText("drift report", "드리프트 보고서"));
+      return notRead + picker + summary + overview + qs.map((q, index) => {
         const badgeCls = driftStatusClass(q.status);
         // No badge per alert: the status is the question's worst, which one alert alone may not be.
         const alertsHtml = (q.alerts || []).map(a => `<div style="margin:4px 0;">${esc(a)}</div>`).join('')
@@ -493,7 +506,7 @@
         const h = hist === undefined || hist === null ? undefined : driftHistFor(hist, q.question_id);
         const ids = {bins: "drift-bins-table-" + index, metrics: "drift-metrics-table-" + index, modelBins: "drift-model-bins-table-" + index};
         const context = driftQuestionContext(q, dq ? all.indexOf(q) : index);
-        const bins = driftBinsTable(q, h || null, context), metrics = driftMetricsTable(q, context);
+        const bins = driftBinsTable(q, h || null, context), metrics = driftMetricsTable(q, context, unread);
         const modelSplit = h && hasDriftModelSplit(h);
         const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;
         const charts = h === undefined ? `<div class="sub">${uiText("Distribution not loaded.", "분포를 불러오지 않았습니다.")}</div>` : driftChartsHtml(q, h, ids);
@@ -527,7 +540,7 @@
               <div>
                 <div class="sub">${uiText("Escalation Rate under the policy file (Ref → Cur)", "정책에 따른 이관율 (기준 → 현재)")}</div>
                 <div class="kpi">${fmtRate(q.escalation_rate_ref)} → ${fmtRate(q.escalation_rate_cur)}</div>
-                <span class="sub">${q.escalation_rate_ref === null || q.escalation_rate_ref === undefined ? uiText("No policy for this group", "그룹 정책 없음") : uiText("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율")}</span>
+                <span class="sub">${unread.length ? uiText("Policy file not read", "정책 파일을 읽지 못함") : q.escalation_rate_ref === null || q.escalation_rate_ref === undefined ? uiText("No policy for this group", "그룹 정책 없음") : uiText("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율")}</span>
               </div>
             </div>
             <div class="panel-block">${charts}</div>

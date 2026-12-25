@@ -214,7 +214,21 @@ def _mixed_question(root: Path) -> None:
         f.write(json.dumps({**_row("choice", 999, 0.7), "question_id": first["question_id"]}) + "\n")
 
 
-@pytest.mark.parametrize("break_it", [_bad_canary_line, _bad_policy, _mixed_question])
+def test_an_unread_policy_file_is_the_one_difference_between_the_drift_routes(tmp_path) -> None:
+    # /api/drift refuses the file, as `s1 drift` does; the page's route answers the report of a
+    # workspace without a policy file and names the one it could not read.
+    root = tmp_path / "w"
+    generate_workspace(root)
+    (root / "policy.json").unlink()
+    without = _client(root).get("/api/drift").json()
+    _bad_policy(root)
+    plain, both = _client(root).get("/api/drift"), _client(root).get("/api/drift/histograms")
+    assert plain.status_code == 400 and both.status_code == 200
+    assert both.json()["report"] == without
+    assert both.json()["unread_files"] == [{"role": "policy", "file": str(root / "policy.json"), "detail": plain.json()["detail"]}]
+
+
+@pytest.mark.parametrize("break_it", [_bad_canary_line, _mixed_question])
 def test_errors_are_the_drift_routes(tmp_path, break_it) -> None:
     root = tmp_path / "w"
     generate_workspace(root)

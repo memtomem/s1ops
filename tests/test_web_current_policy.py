@@ -204,11 +204,14 @@ def test_a_file_without_the_group_names_itself(ws, tmp_path) -> None:
 
 
 @pytest.mark.parametrize("text", ["{not json", json.dumps({"schema": "s1-policy/1", "policies": [{"question_id": 1}]})])
-def test_a_malformed_policy_file_is_a_400_naming_it(ws, tmp_path, text) -> None:
+def test_a_malformed_policy_file_is_named_and_no_current_policy_is_served(ws, tmp_path, text) -> None:
+    # The simulation needs no policy: it is served, with the file it could not read (tests/test_web_unread_policy.py).
     root = _copy(ws, tmp_path)
     (root / "policy.json").write_text(text, encoding="utf-8")
-    r = TestClient(create_app(root)).get("/api/simulate-policy")
-    assert r.status_code == 400 and r.json()["detail"].startswith(str(root / "policy.json"))
+    d = _get(TestClient(create_app(root)))
+    assert d["current_policy"] is None and d["tuned_threshold"] is not None
+    [unread] = d["unread_files"]
+    assert unread["role"] == "policy" and unread["detail"].startswith(str(root / "policy.json") + ": ")
 
 
 def test_the_policy_flag_names_the_file_read(ws, tmp_path) -> None:

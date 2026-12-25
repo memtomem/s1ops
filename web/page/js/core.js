@@ -203,6 +203,29 @@
       document.getElementById(containerId).innerHTML = errorHtml(err);
     }
 
+    // The files a response was computed without (`unread_files`), of one role when one is named:
+    // each could not be read, which is not the same as there being none.
+    function unreadFiles(d, role) {
+      const list = d && Array.isArray(d.unread_files) ? d.unread_files : [];
+      return list.filter(x => x && typeof x === "object" && typeof x.detail === "string" && (!role || x.role === role));
+    }
+
+    // One card per unread file, first in its view: the server's sentence naming the file, then
+    // `without`, the page's own words for what the view shows without it.
+    function unreadFilesHtml(list, without) {
+      return list.map(x => `<div class="card"><div><span class="badge badge-warn">${uiText("FILE NOT READ", "파일을 읽지 못함")}</span> ${esc(x.detail)}</div><div class="sub">${without} ${uiText("Fix the file named above, then Refresh.", "위 파일을 고친 다음 새로고침하세요.")}</div></div>`).join("");
+    }
+
+    // A loader's outcome for an answer computed without a file, so the status line says so; nothing
+    // when every file was read. `name` is the page's own name of the view. The line names each file
+    // and no more: the reason is in the card, and a policy file's can be a sentence per row.
+    function unreadOutcome(d, name) {
+      const list = unreadFiles(d);
+      if (!list.length) return undefined;
+      const names = list.map(x => (typeof x.file === "string" && x.file.split(/[\\/]/).pop()) || String(x.role));
+      return {partial: uiText("Partially loaded {0}. Not read: ", "{0} 일부만 표시합니다. 읽지 못한 파일 ", name) + names.join(", ")};
+    }
+
     // A failed request's card. `heading` is the page's own words naming what failed, for a view
     // that shows more than one report (never a server string).
     function errorHtml(err, heading) {

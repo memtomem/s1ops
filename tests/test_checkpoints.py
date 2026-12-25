@@ -476,11 +476,15 @@ def test_a_dangling_link_is_400_and_a_fifo_is_400(ws: Path, name: str) -> None:
     assert r.status_code == 400 and r.json()["detail"] == f"{ws / name}: not a regular file"
 
 
-def test_a_malformed_records_file_or_policy_is_400_naming_it(ws: Path) -> None:
+def test_a_malformed_records_file_is_400_naming_it_and_a_malformed_policy_is_listed_unread(ws: Path) -> None:
     (ws / "records_kev.jsonl").write_text("{not json}\n")
     r = _refused(ws).get("/api/checkpoints")
     assert r.status_code == 400 and "records_kev.jsonl: line 1" in r.json()["detail"]
     (ws / "records_kev.jsonl").unlink()
+    # The view needs no policy: its checkpoints are served without one, the file named beside them.
     (ws / "policy.json").write_text("{}")
     r = _refused(ws).get("/api/checkpoints")
-    assert r.status_code == 400 and "policy.json" in r.json()["detail"]
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [u["file"] for u in d["unread_files"]] == [str(ws / "policy.json")] and d["display"]["files"]["policy"] is None
+    assert d["checkpoints"] and all(c["policies"] == [] for c in d["checkpoints"])

@@ -365,6 +365,24 @@ def _load_or_400(what: str | Path, fn: Any, *args: Any, **kwargs: Any) -> Any:
     raise HTTPException(status_code=400, detail=message if message.startswith(prefix) else prefix + message) from None
 
 
+def _optional(path: Path, load: Any, role: str) -> tuple[Any, dict[str, str] | None]:
+    """Read a file a view can be computed without: `(value, None)` for one that was read,
+    `(None, None)` for nothing at the path, and `(None, problem)` where `_present` or
+    `_load_or_400` refuses it, `problem` being what a response lists under `unread_files`.
+
+    `detail` is the refused request's own sentence. Only those two calls are inside the `try`, and
+    only a 400 is taken (a loader's own other status is its answer): a computation is never passed here.
+    """
+    try:
+        if not _present(path):
+            return None, None
+        return _load_or_400(path, load, path), None
+    except HTTPException as e:
+        if e.status_code != 400:
+            raise
+        return None, {"role": role, "file": str(path), "detail": str(e.detail)}
+
+
 def _entry(policies: Sequence[PolicyEntry] | None, key: GroupKey) -> PolicyEntry | None:
     return next((e for e in policies or () if (e.question_id, e.model_served, e.primitive) == key), None)
 
@@ -810,22 +828,30 @@ def create_app(
                 group_fit = tuned_fit_sha256(chosen_grp, tuned_rows(records)[chosen_grp.key])
             except CalibInputError as e:
                 raise HTTPException(status_code=400, detail=f"{rec_file.name}: {e}") from None
-        # The policy file the workbench reads, as the drift and checkpoint views do: a malformed one
-        # is a 400 naming it, a missing one leaves `current_policy` null. Where it holds none for this
-        # group, the file the copied command below writes is read. Only here: a policy tried out must
-        # not start routing the drift report, which would refuse records it cannot route.
+        # The policy file the workbench reads, as the drift and checkpoint views do: a missing one
+        # leaves `current_policy` null, and so does one that cannot be read, which the response
+        # lists under `unread_files`. Where it holds none for this group, the file the copied
+        # command below writes is read. Only here: a policy tried out must not start routing the
+        # drift report, which would refuse records it cannot route.
         pol_file = _policy_file()
-        policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
+        policies, unread = _optional(pol_file, load_policies, "policy")
         entry = _entry(policies, chosen_grp.key)
         # Whether running that command and asking again would show its policy.
         read_next = entry is None and policy_path is None
-        if read_next:
+        # The file that command writes is not an optional input: one that cannot be read is a 400.
+        # It is looked at whenever the policy file was not read, an explicit one too (which may be
+        # this very file), and nothing of it is shown then: no answer that was a 400 for the file
+        # the command writes becomes a 200 offering that command.
+        if read_next or unread is not None:
             own_file = base / tuned_policy_name(*chosen_grp.key[:2], chosen_grp.primitive if name_primitive else None)
             if _present(own_file):
                 own = _load_or_400(own_file, load_policies, own_file)
-                entry = _entry(own, chosen_grp.key)
-                if entry is not None or policies is None:  # edited to hold another group's: named as read
-                    pol_file, policies = own_file, own
+                if unread is None:
+                    entry = _entry(own, chosen_grp.key)
+                    if entry is not None or policies is None:  # edited to hold another group's: named as read
+                        pol_file, policies = own_file, own
+        # Unknown while the policy file is unread: it may hold this group's policy.
+        read_next = read_next and unread is None
 
         # The threshold counts what an `error_budget` policy routes, as `s1 policy tune` tunes it
         # (`--noul-routing threshold` for noul; a choice or score tie at the top escalates).
@@ -910,6 +936,8 @@ def create_app(
                 "band": None,
             }
         out["current_policy"] = current
+        if unread is not None:
+            out["unread_files"] = [unread]
         if chosen_grp.primitive != "noul":
             # An escalation band is a noul rule (`policy tune` compiles none for choice or score):
             # binarizing a choice or score label here would report metrics of no policy.
@@ -1116,14 +1144,20 @@ def create_app(
             "judge": judge_out,
         }
 
-    def _drift_inputs() -> tuple[list[Record], list[Record], Any, Path] | None:
+    def _drift_inputs(unread: list[dict[str, str]] | None = None) -> tuple[list[Record], list[Record], Any, Path] | None:
         """Both record files and the policies, read as the drift report needs them, and the
-        canary's path (errors name it); None when either record file is missing."""
+        canary's path (errors name it); None when either record file is missing. A policy file
+        that cannot be read is a 400, or, given `unread`, is added to it and read as absent."""
         canary_file = _canary_file()
         pol_file = _policy_file()
         if not _present(rec_file) or not _present(canary_file):
             return None
-        policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
+        if unread is None:
+            policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else None
+        else:
+            policies, problem = _optional(pol_file, load_policies, "policy")
+            if problem is not None:
+                unread.append(problem)
         # Read with use_calib so a malformed stored calib is a 400 naming its file; the report
         # still compares raw probabilities, re-parsed by audit_drift.
         refs = _load_or_400(rec_file, read_records, rec_file, require_answer=True, use_calib=True)
@@ -1150,8 +1184,11 @@ def create_app(
     @app.get("/api/drift/histograms")
     def api_drift_histograms() -> dict[str, Any]:
         """The drift report (what /api/drift answers) and its binned scores, from one read of the
-        files, so the page never pairs a report with another version's distributions."""
-        inputs = _drift_inputs()
+        files, so the page never pairs a report with another version's distributions. Where the
+        policy file cannot be read, /api/drift is a 400 and this is the report without a policy,
+        the file listed under `unread_files`."""
+        unread: list[dict[str, str]] = []
+        inputs = _drift_inputs(unread)
         report = _drift_report(inputs)
         if inputs is None:
             return {"report": report, "histograms": {"schema": "s1-drift-histograms/1", "distribution": "raw", "bins": 10, "questions": []}}
@@ -1160,7 +1197,7 @@ def create_app(
             histograms = score_histograms(refs, curs)
         except DriftInputError as e:
             raise _drift_400(e, canary_file) from None
-        return {"report": report, "histograms": histograms}
+        return {"report": report, "histograms": histograms, **({"unread_files": unread} if unread else {})}
 
     @app.get("/api/checkpoints")
     def api_checkpoints() -> dict[str, Any]:
@@ -1185,18 +1222,20 @@ def create_app(
             st = os.stat(f)
             by_file.setdefault((st.st_dev, st.st_ino), f)
         records = {str(f): _load_or_400(f, read_records, f) for f in by_file.values()}
-        policies = _load_or_400(pol_file, load_policies, pol_file) if _present(pol_file) else []
+        policies, unread = _optional(pol_file, load_policies, "policy")
         promotion_files = _promotions(promotion_paths)
         promotions = [_load_or_400(path, load_promotion, path) for path in promotion_files]
         return {
-            **checkpoints_report(manifests, runs, records, policies, promotions),
+            **checkpoints_report(manifests, runs, records, policies or [], promotions),
+            # A policy file that could not be read: no policy is listed, and it is not among the files read.
+            **({"unread_files": [unread]} if unread is not None else {}),
             # For the page only: what was read, and the names the workspace is searched for.
             "display": {
                 "files": {
                     "training_manifests": [str(f) for f in manifest_files],
                     "training_runs": [str(f) for f in run_files],
                     "records": list(records),
-                    "policy": str(pol_file) if _present(pol_file) else None,
+                    "policy": str(pol_file) if policies is not None else None,
                     "promotions": [str(f) for f in promotion_files],
                 },
                 "patterns": {

@@ -238,7 +238,14 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     audit_filled = get(client, "/api/audit")
     for g in audit_filled["groups"]:
         g["warnings"] = g["warnings"] or ["a warning"]
+    # A policy file that cannot be read: the three views that read it are computed without it.
+    shutil.copytree(root / "w", root / "unread")
+    (root / "unread" / "policy.json").write_text("{not json", encoding="utf-8")
+    unread = TestClient(create_app(workspace_dir=root / "unread"))
     return {
+        "policy-unread": {"/api/simulate-policy": get(unread, "/api/simulate-policy")},
+        "drift-unread": {"/api/drift/histograms": get(unread, "/api/drift/histograms")},
+        "checkpoints-unread": {"/api/checkpoints": get(unread, "/api/checkpoints")},
         "overview": {"/api/overview": get(client, "/api/overview")},
         "audit-noul": {"/api/audit": get(client, "/api/audit")},
         "audit-categorical": {"/api/audit": get(cat, "/api/audit")},
@@ -280,6 +287,9 @@ def _categorical_compare() -> dict:
 
 
 LOADERS = {
+    "policy-unread": "loadPolicy",
+    "drift-unread": "loadDrift",
+    "checkpoints-unread": "loadCheckpoints",
     "overview": "loadOverview",
     "audit-noul": "loadAudit",
     "audit-categorical": "loadAudit",

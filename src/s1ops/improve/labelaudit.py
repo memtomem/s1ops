@@ -816,11 +816,13 @@ def patch_labels(records: Sequence[Record], form: str, key: Mapping) -> LabelPat
     answer is one of the sheet's options, which are the question's classes written out, so it
     becomes the class it names (a noul boolean, a choice option, a score level).
 
-    The records must be the sheet's: every reviewed item is in them, and each of its rows carries
-    the label the review was of or the reviewer's answer, in any mix: another model's row, or one
-    added since an earlier patch, can differ. Labels of items that were not reviewed are not
-    compared, since a sheet made for one model never looked at the others'. Anything else is refused (`LabelPatchError`) rather than overwritten.
-    Rows are copied as `s1 apply` copies them, without a top-level `state`."""
+    The records must be the sheet's: every reviewed item is in them, and each of its labeled rows
+    carries the label the review was of or the reviewer's answer, in any mix: another model's row,
+    or one added since an earlier patch, can differ. Labels of items that were not reviewed are not
+    compared, since a sheet made for one model never looked at the others'. Anything else is refused
+    rather than overwritten: a row with another label by a `RecordError` naming its line, and a
+    sheet, key and records that do not go together by a `LabelPatchError`. Rows are copied as
+    `s1 apply` copies them, without a top-level `state`."""
     try:
         check_key(key)
         doc = _PatchKey.model_validate(key)

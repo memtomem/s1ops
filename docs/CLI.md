@@ -159,12 +159,12 @@ Nothing is written then. Two sheets of one question cannot be told apart this wa
 
 One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
 
-Labels are checked for the reviewed items only: each of their rows must hold the label the review was of or the reviewer's answer, and any other label is refused, not overwritten. Up to 0.25.0 a label that two models' rows disagreed on was refused for any item of the question.
+Labels are checked for the reviewed items only: each of their labeled rows must hold the label the review was of or the reviewer's answer, and any other label is refused, not overwritten. Up to 0.25.0 a label that two models' rows disagreed on was refused for any item of the question.
 
 Fits and policies made from the old labels are not changed and no longer describe the file:
 
 - **A policy on raw probabilities:** run `s1 policy tune` again on the corrected records.
-- **A calibrated policy:** if the records its fit was fitted on were corrected, run `s1 fit` again. Then run `s1 apply` with the new fit on the records you tune on, which must not hold items it was fitted on, and `s1 policy tune --use-calib` on the result. `patch` keeps each row's `calib`, so tuning without `s1 apply` names the old fit, and the gate refuses that policy with the new one.
+- **A calibrated policy:** if the records its fit was fitted on were corrected, run `s1 fit` again. Then run `s1 apply` with the new fit on the records you tune on, which must not hold items it was fitted on, and `s1 policy tune --use-calib` on the result. `patch` keeps each row's `calib`, so without `s1 apply` the policy is tuned on the old fit's probabilities. It then names the old fit, and the gate refuses it with the new one; a policy whose `fit_sha256` is null, from records calibrated before `calib` named its fit, is not caught.
 
 Labels in a states file are not changed either, so a new `s1 probe` from it writes the old ones.
 

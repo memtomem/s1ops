@@ -159,7 +159,14 @@ Nothing is written then. Two sheets of one question cannot be told apart this wa
 
 One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
 
-Fits and policies made from the old labels are not changed and no longer describe the file: run `s1 fit` and `s1 policy tune` again. Labels in a states file are not changed either, so a new `s1 probe` from it writes the old ones.
+Labels are checked for the reviewed items only: each of their rows must hold the label the review was of or the reviewer's answer, and any other label is refused, not overwritten. Up to 0.25.0 a label that two models' rows disagreed on was refused for any item of the question.
+
+Fits and policies made from the old labels are not changed and no longer describe the file:
+
+- **A policy on raw probabilities:** run `s1 policy tune` again on the corrected records.
+- **A calibrated policy:** if the records its fit was fitted on were corrected, run `s1 fit` again. Then run `s1 apply` with the new fit on the records you tune on, which must not hold items it was fitted on, and `s1 policy tune --use-calib` on the result. `patch` keeps each row's `calib`, so tuning without `s1 apply` names the old fit, and the gate refuses that policy with the new one.
+
+Labels in a states file are not changed either, so a new `s1 probe` from it writes the old ones.
 
 ## Compare models and check drift
 
@@ -213,7 +220,7 @@ A review can also be done in a Langfuse annotation queue over the observations o
 
 `GET /api/public/v3/scores?name=s1.<question_id>.label&fields=subject` (join the pages into one JSON list, or keep one response), and then run `s1 labelaudit pull RECORDS --export EXPORT.json --scores SCORES.json -o RELABELED.jsonl`.
 
-A score on an exported observation, or on its trace (one trace is one item), reviews that item and question, and the answer is applied as `patch` applies a sheet's, to the same records and with the same refusals, taking the item's label in the records as the one the review was of.
+A score on an exported observation, or on its trace (one trace is one item), reviews that item and question, and the answer is applied as `patch` applies a sheet's, to the same records, taking the item's label in the records as the one the review was of. So, unlike `patch`, it refuses a reviewed item whose answered records are labeled differently.
 
 Scores of other names are not read, and label scores on observations and traces the export does not hold are left out and counted (`scores_elsewhere`); a file with none for this export exits 1. Two scores of one item and question that answer differently exit 1, as does an answer the question cannot take (a NUMERIC on a noul question, an option it does not have), a score without its `subject` and a label score on a session.
 

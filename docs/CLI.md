@@ -176,7 +176,7 @@ s1 compare s1-demo/records.jsonl s1-demo/records_kev.jsonl
 s1 judge audit s1-demo/judge_grades.jsonl
 ```
 
-Compare the baseline with a canary. The default uses raw probabilities. Use `--calibrated` for records with `calib` on every answer. Avoid mixing fits within a question and model. For a live canary, `--fit s1-demo/fits.json` applies the fit in memory. See [drift and fit checks](REFERENCE.md#safety-and-statistical-guardrails).
+Compare the baseline with a canary. The default uses raw probabilities. Use `--calibrated` for records with `calib` on every answer; that comparison also reports each side's [expected accuracy](REFERENCE.md#expected-accuracy-without-labels-s1-drift---calibrated), an estimate that reads no label. Avoid mixing fits within a question and model. For a live canary, `--fit s1-demo/fits.json` applies the fit in memory. See [drift and fit checks](REFERENCE.md#safety-and-statistical-guardrails).
 
 ```bash
 s1 drift s1-demo/records.jsonl s1-demo/records_canary.jsonl --policy s1-demo/policy.json

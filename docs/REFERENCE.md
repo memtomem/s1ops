@@ -117,6 +117,24 @@ Both tests treat records as exchangeable, so they do not fit autocorrelated wind
 
 The latency summary is informational: a statistic is `null` when no record has a numeric `latency_ms`, or when it is not finite (`latency_ms` is not validated, so very large values can overflow it). `audit_drift(..., psi_resamples=0)` restores the threshold-only rule: the KS test is then reported and does not alert (`ks_test.alerts` is `false`). s1ops 0.6.0 and earlier alerted on PSI alone, and 0.25.0 and earlier had no KS test, so a comparison they called `OK` can be `WARN` now.
 
+### Expected Accuracy Without Labels (`s1 drift --calibrated`)
+
+A calibrated comparison also reports `expected_accuracy_ref` and `expected_accuracy_cur`: over a side's answered records, the mean calibrated probability of each record's most probable answer (noul: true at `p >= 0.5`). That is the expected fraction of correct answers if the calibrated probabilities are accurate. No label is read, so the current side needs none. Both are `null` for a raw comparison, the default, which compares the probabilities as the model gave them and applies no calibration; one is `null` for a side without an answered record. They change no status, alert or note.
+
+It is not the accuracy of a policy's decisions, nor of the ones it accepts. No policy is read: a noul record counts `max(p, 1 - p)` even where a band blocks or escalates it, and a tied choice or score top counts the tied value. For a policy's accepted decisions, review a random sample: `s1 policy sample`, the finished sheet, then `s1 policy estimate`.
+
+Two files with the same calibrated probabilities get the same number whatever their accuracies, so a fall in accuracy that leaves the probabilities as they were does not move it.
+
+What was measured, on 2026-12-25: a temperature fit on each file's fit split, then 200 draws of 500 of its scored records per condition. "Low-conf" drew a scored record whose raw top probability was under the median of the scored records three times as often. "Errors" drew a scored record whose raw top answer (the first class of a tie) was not its label twice as often. The estimate is compared with the accuracy counted that same way, and beside it stands one constant used as the estimate, the accuracy of the fit split.
+
+| Files | Mean absolute error of the estimate, points: none / low-conf / errors | Mean absolute error of the fit split's accuracy as the estimate | Mean change, low-conf: accuracy / estimate | Mean change, errors: accuracy / estimate | Errors, per file: the estimate's change |
+|---|---|---|---|---|---|
+| 10 choice files | 2.4 / 3.0 / 10.2 | 3.3 / 9.6 / 16.5 | -8.04 / -8.81 | -15.02 / -3.28 | -4.44 to -1.50 |
+| 43 choice files: other outputs on the same items | 2.8 / 3.3 / 13.3 | 3.8 / 9.1 / 16.0 | -7.54 / -8.04 | -14.46 / -2.82 | -5.35 to 0.00 |
+| 8 noul files of another dataset, 300 scored records each | 1.6 / 2.7 / 7.3 | 1.4 / 5.4 / 8.6 | -2.61 / -3.21 | -7.85 / -1.27 | -2.59 to +0.08 |
+
+In the errors draws the estimate was too high by 10.2, 13.3 and 7.3 points on average, and in one noul file the accuracy fell 16.41 points while the estimate rose 0.08. These are resamples of one file, not a change over time, and no score file and no Platt or isotonic fit was measured.
+
 ### Out-of-Sample & Model-Mismatch Enforcement (`s1 apply` & `DecisionGate`)
 
 - Attempting to apply a calibration fit to any `(dataset, item_id)` used during `s1 fit` exits with **code `2`**.

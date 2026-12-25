@@ -2453,7 +2453,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_drf.add_argument("--policy", default=None, help=f"{_H_POLICY_IN}; enables escalation-rate drift")
     p_drf.add_argument("--bins", type=int, default=10, help="histogram bins for PSI and Jensen-Shannon; the Kolmogorov-Smirnov test uses none")
     p_drf_dist = p_drf.add_mutually_exclusive_group()
-    p_drf_dist.add_argument("--calibrated", action="store_true", help="compare calibrated probabilities (PSI, Kolmogorov-Smirnov, JS divergence, quantiles, entropy); every answered record in both files must carry `calib` from `s1 apply`, made by one fit per (question, model) group (or by none, for records applied before s1ops recorded it). The escalation rate always routes what each policy was tuned on")
+    p_drf_dist.add_argument("--calibrated", action="store_true", help="compare calibrated probabilities (PSI, Kolmogorov-Smirnov, JS divergence, quantiles, entropy) and report each side's expected accuracy (`expected_accuracy_ref` / `expected_accuracy_cur`, null without this option); every answered record in both files must carry `calib` from `s1 apply`, made by one fit per (question, model) group (or by none, for records applied before s1ops recorded it). The escalation rate always routes what each policy was tuned on")
     p_drf_dist.add_argument("--raw-only", action="store_true", help="compare raw probabilities; the default, kept for scripts written for s1ops 0.1.0")
     p_drf.add_argument("--fit", default=None, help=f"{_H_FIT_IN_MEMORY}; needs --policy or --calibrated, and the report gains a `fit` block saying what was calibrated")
     p_drf.add_argument("--allow-in-sample", action="store_true", help=_H_ALLOW_IN_SAMPLE)

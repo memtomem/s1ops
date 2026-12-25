@@ -130,6 +130,59 @@ such rows out; they were read as copies with `model_requested` set to the served
 - Part C measures simulated label flips only, as above: a label that was wrong before is unknown to the
   benchmark and counts as a miss.
 
+## Drift limits chosen after 0.26.0
+
+The drift report warned by PSI at p under 0.05 and by the Kolmogorov-Smirnov test at p under 0.01; it now does so at
+0.01 and 0.05. The PSI thresholds (0.10, 0.25), the floor on D (0.05) and what is CRITICAL did not change. The two limits
+were chosen on the ten files of the first run, then checked on 2026-12-25 on the 43 and the 8 files of the section above.
+Four criteria were written down before the check, all of them to hold on both sets:
+
+1. the errors shift is found at least 5 points more often at n = 1000: met on both sets;
+2. it is found no less often at n = 100 and 300: met on the 43 files, **not met on the 8 yes/no files**;
+3. the mean rate of false alarms is at most 5.0% up to n = 1000 and at most 1.0% at n = 5000: met on both sets;
+4. each of two changes in the shape of the scores is found at most 5 points less often at any size: met on both sets.
+
+**The check as a whole failed.** The limits were adopted knowing that: on the 43 files no errors rate falls, and on
+the 8 files 17.9 points at n = 1000 stand against 2.8 and 5.0 points lost at 100 and 300.
+
+| 43 files, other models: alert %, n = 100 / 300 / 1000 / 5000 | 0.26.0 | now | KS at p < 0.05, no floor |
+|---|---|---|---|
+| no shift | 5.24 / 5.12 / 0.60 / 0.00 | 2.98 / 3.36 / 3.29 / 0.00 | 2.17 / 2.53 / 3.29 / 3.02 |
+| low-conf shift | 68.91 / 95.49 / 100.00 / 100.00 | 76.91 / 97.34 / 100.00 / 100.00 | 76.30 / 97.22 / 100.00 / 100.00 |
+| errors shift | 10.56 / 22.22 / 46.96 / 63.40 | 10.79 / 28.54 / 58.68 / 63.40 | 9.91 / 27.55 / 58.68 / 85.44 |
+| wrong answers 1.1 times as likely | 4.98 / 5.44 / 0.90 / 0.07 | 3.06 / 4.13 / 4.03 / 0.07 | 2.42 / 3.38 / 4.03 / 10.07 |
+| scores from Q1 to Q3, both included, 3 times as likely | 27.56 / 76.18 / 88.84 / 97.00 | 27.42 / 79.94 / 92.06 / 97.00 | 24.01 / 78.34 / 92.05 / 100.00 |
+| the other scores 3 times as likely | 42.48 / 91.17 / 100.00 / 100.00 | 48.74 / 95.80 / 100.00 / 100.00 | 46.22 / 95.35 / 100.00 / 100.00 |
+
+| 8 files, a third dataset, yes/no: alert %, n = 100 / 300 / 1000 / 5000 | 0.26.0 | now | KS at p < 0.05, no floor |
+|---|---|---|---|
+| no shift | 4.40 / 4.72 / 0.90 / 0.00 | 3.35 / 4.40 / 3.75 / 0.00 | 2.55 / 3.50 / 3.75 / 2.50 |
+| low-conf shift | 68.50 / 99.77 / 100.00 / 100.00 | 77.08 / 99.95 / 100.00 / 100.00 | 76.15 / 99.80 / 100.00 / 100.00 |
+| errors shift | 10.35 / 23.28 / 25.98 / 41.75 | 7.53 / 18.25 / 43.85 / 41.75 | 5.95 / 13.30 / 43.77 / 81.88 |
+| wrong answers 1.1 times as likely | 4.68 / 5.10 / 0.78 / 0.00 | 3.93 / 4.88 / 3.48 / 0.00 | 3.25 / 4.20 / 3.48 / 7.50 |
+| scores from Q1 to Q3, both included, 3 times as likely | 26.95 / 82.17 / 100.00 / 100.00 | 29.60 / 92.15 / 100.00 / 100.00 | 26.40 / 91.40 / 100.00 / 100.00 |
+| the other scores 3 times as likely | 43.05 / 94.22 / 100.00 / 100.00 | 49.68 / 98.27 / 100.00 / 100.00 | 47.13 / 97.73 / 100.00 / 100.00 |
+
+- 500 repeats a file up to n = 1000 and 100 at n = 5000; means over files. The last column stands for
+  Evidently's default up to n = 1000: the same test computed here, at p under 0.05 where Evidently alerts at 0.05 or less.
+- Single files go higher than the means: at n = 1000 the most false alarms of one file are 6.8% now, 1.6% on 0.26.0.
+- The floor on D matters at n = 5000. Without it (the last column) the errors shift is found in 85.44 and 81.88% of
+  repeats instead of 63.40 and 41.75%, and wrong answers only 1.1 times as likely warn in 10.07 and 7.50% instead of
+  0.07 and 0.00%.
+- The shifts are simulated, by drawing recorded answers with other weights. The 43 files share their datasets and
+  items with the ten, and 40 of them were served under one name.
+- Neither set was unseen: the rates of 0.26.0 and of Evidently in the section above come from the same files, so the first
+  criterion could be expected to hold.
+
+Part D on the ten files the limits were chosen on, by `bench.run drift` before and after the change (Evidently's verdicts
+are the same in every repeat). These rows show what the rule does there, not that it generalizes:
+
+| Part D, n = 100 / 300 / 1000 | 0.26.0 | now | Evidently | Verdict |
+|---|---|---|---|---|
+| false alarms | 5.9 / 6.0 / 1.0% | 4.5 / 4.8 / 4.5% | 3.3 / 3.8 / 4.5% | Evidently at 100 and 300, a tie at 1000 |
+| detects low-conf shift | 79.5 / 99.9 / 100.0% | 88.9 / 100.0 / 100.0% | 88.7 / 100.0 / 100.0% | s1ops by 0.2 points at 100, with its false alarms above; a tie at 300 and 1000 |
+| detects errors shift | 11.3 / 25.4 / 64.7% | 14.0 / 36.0 / 80.9% | 12.9 / 35.3 / 80.9% | s1ops by 1.1 and 0.7 points at 100 and 300, with its false alarms above; a tie at 1000 |
+
 ## What this harness reproduces
 
 Parts A, C and D, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on

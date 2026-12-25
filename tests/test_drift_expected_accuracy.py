@@ -136,7 +136,7 @@ def test_a_fall_changes_no_status_alert_or_note() -> None:
     q = _question(ref, cur, use_calib=True)
     assert _expected(q) == (0.97, 0.93)
     assert (q["status"], q["alerts"], q["notes"]) == ("OK", [], [])
-    assert (q["psi"], q["ks_statistic"]) == (0.0, 1.0) and q["ks_p_value"] > 0.01
+    assert (q["psi"], q["ks_statistic"]) == (0.0, 1.0) and q["ks_p_value"] >= 0.05
 
 
 def _labeled(rows: list[dict], labels: list) -> list[dict]:

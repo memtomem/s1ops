@@ -35,8 +35,9 @@ PSI_WARN = 0.10
 PSI_CRITICAL = 0.25
 # A PSI over a threshold raises the status only when a permutation test of PSI puts it outside
 # sampling noise: PSI of two samples from one distribution grows like (bins - 1)(1/n_ref + 1/n_cur),
-# about 0.33 at 54 records per side.
-PSI_ALPHA_WARN = 0.05
+# about 0.33 at 54 records per side. Both limits are 0.01: the KS test below finds more of the shifts that
+# matter for its false alarms, so it has the larger share of them.
+PSI_ALPHA_WARN = 0.01
 PSI_ALPHA_CRITICAL = 0.01
 PSI_RESAMPLES = 1000
 PSI_MIN_RESAMPLES = 1000
@@ -45,7 +46,7 @@ PSI_SEED = 0
 # the Kolmogorov-Smirnov test warns too: at p under KS_ALPHA_WARN, and only for a D of KS_WARN or more,
 # since with enough records any difference at all is significant.
 KS_WARN = 0.05
-KS_ALPHA_WARN = 0.01
+KS_ALPHA_WARN = 0.05
 
 
 class DriftInputError(PicklableError, ValueError):
@@ -453,7 +454,7 @@ def audit_drift(
 
     PSI over `PSI_WARN` / `PSI_CRITICAL` raises the status only when its permutation p-value
     (`psi_test`, `psi_resamples` draws) is under `PSI_ALPHA_WARN` / `PSI_ALPHA_CRITICAL`; a PSI over
-    a threshold that reaches neither is reported in `notes`. `psi_resamples=0` turns the test off
+    a threshold whose p-value is not under its limit is reported in `notes`. `psi_resamples=0` turns the test off
     (PSI thresholds alone); otherwise it must be at least `PSI_MIN_RESAMPLES`.
 
     A Kolmogorov-Smirnov D of `KS_WARN` or more with p under `KS_ALPHA_WARN` (`ks_test`, same scores, no
@@ -529,28 +530,23 @@ def audit_drift(
             )
             if status == "OK":
                 status = "WARN"
-        tested = "" if psi_p is None else f" (p={psi_p:.3f}, n_ref={len(r_ok)}, n_cur={len(c_ok)})"
-        critical_ok = psi_p is None or psi_p < PSI_ALPHA_CRITICAL
-        warn_ok = psi_p is None or psi_p < PSI_ALPHA_WARN
-        psi_alerted = psi_val >= PSI_WARN and warn_ok
-        if psi_val >= PSI_CRITICAL and critical_ok:
-            alerts.append(f"severe probability distribution shift: PSI={psi_val:.3f} >= {PSI_CRITICAL}{tested}")
-            status = "CRITICAL"
-        elif psi_val >= PSI_WARN and warn_ok:
-            if psi_val >= PSI_CRITICAL:
-                alerts.append(
-                    f"moderate probability distribution shift: PSI={psi_val:.3f} >= {PSI_CRITICAL}, "
-                    f"significant at {PSI_ALPHA_WARN} but not at {PSI_ALPHA_CRITICAL}{tested}"
-                )
-            else:
-                alerts.append(f"moderate probability distribution shift: PSI={psi_val:.3f} >= {PSI_WARN}{tested}")
-            if status == "OK":
+        # The threshold reached and its limit on p. The two limits are equal: with a looser one for WARN, a PSI over
+        # PSI_CRITICAL that misses only the stricter limit would have to warn.
+        severe = psi_val >= PSI_CRITICAL
+        reached, alpha = (PSI_CRITICAL, PSI_ALPHA_CRITICAL) if severe else (PSI_WARN, PSI_ALPHA_WARN)
+        psi_alerted = psi_val >= PSI_WARN and (psi_p is None or psi_p < alpha)
+        if psi_alerted:
+            # The limit, not p: rounded, a p just under the limit reads as the limit.
+            tested = "" if psi_p is None else f" (p < {alpha}, n_ref={len(r_ok)}, n_cur={len(c_ok)})"
+            alerts.append(f"{'severe' if severe else 'moderate'} probability distribution shift: PSI={psi_val:.3f} >= {reached}{tested}")
+            if severe:
+                status = "CRITICAL"
+            elif status == "OK":
                 status = "WARN"
         elif psi_val >= PSI_WARN:
-            reached = PSI_CRITICAL if psi_val >= PSI_CRITICAL else PSI_WARN
             notes.append(
-                f"PSI={psi_val:.3f} >= {reached}, but the PSI test did not reach significance at "
-                f"n_ref={len(r_ok)}, n_cur={len(c_ok)} (p={psi_p:.3f}); not alerted"
+                f"PSI={psi_val:.3f} >= {reached}, but the PSI test did not reach significance at p < {alpha} "
+                f"(p={psi_p:.3f}, n_ref={len(r_ok)}, n_cur={len(c_ok)}); not alerted"
             )
         if psi_resamples and not psi_alerted and ks_val is not None and ks_val >= KS_WARN and ks_p < KS_ALPHA_WARN:
             alerts.append(

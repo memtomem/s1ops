@@ -186,7 +186,8 @@ def test_a_card_shows_the_ks_test_and_no_badge_on_a_single_alert(payloads) -> No
     for alert in q["alerts"]:
         assert f'<div style="margin:4px 0;">{alert.replace(">", "&gt;")}</div>' in card
     assert card.count(">CRITICAL</span>") == 1
-    assert "Where PSI does not alert, a KS D ≥ 0.05 with p &lt; 0.01 is a WARN." in html
+    assert "WARN needs PSI ≥ 0.10 and p &lt; 0.01, CRITICAL PSI ≥ 0.25 and p &lt; 0.01." in html
+    assert "Where PSI does not alert, a KS D ≥ 0.05 with p &lt; 0.05 is a WARN." in html
     d["report"]["ks_test"]["alerts"] = False
     assert "The KS test is shown and does not alert." in _render(d)
 
@@ -205,9 +206,9 @@ def test_the_questions_table_and_its_exports_carry_the_ks_test(payloads) -> None
 @needs_node
 def test_ks_numbers_by_their_limits_do_not_read_as_the_limits(payloads) -> None:
     d = json.loads(json.dumps(payloads["noul"]))
-    d["report"]["questions"][0].update(ks_statistic=0.049988, ks_p_value=2 / 201)
+    d["report"]["questions"][0].update(ks_statistic=0.049988, ks_p_value=0.04998)
     html = _render(d)
-    assert "KS D = 0.049988 · p = 0.009950" in html and ">0.049988</td>" in html and ">0.009950</td>" in html
+    assert "KS D = 0.049988 · p = 0.049980" in html and ">0.049988</td>" in html and ">0.049980</td>" in html
 
 
 @needs_node

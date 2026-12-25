@@ -25,7 +25,7 @@ CLI도 이미지에 포함됩니다. Python SDK만 사용할 때는 Docker 없�
 가상 환경에서 아래 pip 명령만 실행하세요.
 
 ```bash
-docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.25.0
+docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.26.0
 ```
 
 Open `http://127.0.0.1:28765/?lang=en` on the same computer. Stop with Ctrl+C.
@@ -33,20 +33,20 @@ Open `http://127.0.0.1:28765/?lang=en` on the same computer. Stop with Ctrl+C.
 종료하려면 Ctrl+C를 누르세요. 임시 데모의 데이터는 저장되지 않습니다.
 
 ```bash
-python -m pip install --upgrade s1ops==0.25.0
+python -m pip install --upgrade s1ops==0.26.0
 ```
 
-**Upgrading from 0.22.0, 0.23.0 or 0.24.0** · Stop the monitor and all writers, then make a
+**Upgrading from 0.22.0, 0.23.0, 0.24.0 or 0.25.0** · Stop the monitor and all writers, then make a
 [verified backup](MONITOR.md#back-up-and-restore). Keep the original directory and test on a copy.
 Start the new image with the same mount paths, user and bridge key. Compare
 dataset counts and a report before resuming writes. To roll back, stop the new
-container and use your previous image with the untouched original. None of 0.23.0, 0.24.0
-and 0.25.0 changes the monitor's store. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
+container and use your previous image with the untouched original. None of 0.23.0, 0.24.0,
+0.25.0 and 0.26.0 changes the monitor's store. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
 
-**0.22.0, 0.23.0 또는 0.24.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md#back-up-and-restore)하세요.
+**0.22.0, 0.23.0, 0.24.0 또는 0.25.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md#back-up-and-restore)하세요.
 원본은 보관하고 복사본을 기존 경로에 마운트하세요. 같은 사용자와 인증 키로 새 이미지를 실행한 뒤
 데이터셋별 건수와 리포트를 비교하세요. 복구 시 새 컨테이너를 중지하고 원본과 이전에 쓰던 이미지를 사용하세요.
-0.23.0, 0.24.0, 0.25.0은 모니터 저장소를 바꾸지 않습니다. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
+0.23.0, 0.24.0, 0.25.0, 0.26.0은 모니터 저장소를 바꾸지 않습니다. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
 
 ## Try the browser demo
 
@@ -120,9 +120,7 @@ CSV and JSONL imports, automatic checks, and downloadable quality reports.
 and [compare periods](MONITOR.md#compare-periods-in-workbench) without exporting a snapshot.
 
 Follow [From SDK to first analysis](../README.md#from-sdk-to-first-analysis). The commands
-run on your host in the same directory, and need no source checkout. (The Overview of the
-0.25.0 image lists similar commands under **Connect a local SDK workspace**, which do need
-one.) The last command opens a separate read-only
+run on your host in the same directory, and need no source checkout. The last command opens a separate read-only
 workspace at `http://127.0.0.1:8775/`. Mount the containing directory so new snapshots
 are visible. Press **Refresh** after each [SDK batch](PYTHON.md#sync-a-batch-and-add-labels-later).
 
@@ -138,8 +136,8 @@ held-out sample for fitting. **Advanced CLI steps** lists optional artifacts.
 Use [Keep a workspace](../README.md#keep-a-workspace) to mount a dedicated directory
 read-only. Open `http://127.0.0.1:28765/` on the same machine. If the port is busy, use
 `-p 127.0.0.1:28767:8765` and visit port 28767. Check that Docker is running and the
-terminal still shows the server running. A browser on another machine has a different localhost, and after
-0.25.0 the Workbench answers only `127.0.0.1` and `localhost`: a request that names another
+terminal still shows the server running. A browser on another machine has a different localhost, and since
+0.26.0 the Workbench answers only `127.0.0.1` and `localhost`: a request that names another
 host or address, or carries a header proxies add (`Forwarded`, `Via`, `X-Real-IP`,
 `X-Forwarded-*`), gets a 403 that says so.
 
@@ -176,7 +174,7 @@ Linux, run from the folder that holds `s1-data`, in one shell.
 mkdir -p s1-data s1-state
 secrets_dir=$(mktemp -d)
 (umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
-image=ghcr.io/memtomem/s1ops-community:0.25.0
+image=ghcr.io/memtomem/s1ops-community:0.26.0
 owner="$(id -u):$(id -g)"
 echo "Password file at $secrets_dir/password"
 ```
@@ -196,7 +194,7 @@ The default server, registry and temporary demo have no sharing endpoint.
 
 Use an existing blind sheet, or make one from the sample in [Keep a workspace](../README.md#keep-a-workspace):
 
-Give `s1 labelaudit sheet` new `-o` and `-k` file names each time, also when you run this example again. Up to 0.25.0 it replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
+Give `s1 labelaudit sheet` new `-o` and `-k` file names each time, also when you run this example again. Up to 0.25.0 it replaces existing files, a finished sheet and its key included. Since 0.26.0 it refuses with exit 1, and only your own user can read the two files it writes.
 
 ```bash
 docker run --rm --network none --user "$owner" -v "$PWD/s1-data:/data" "$image" \
@@ -304,11 +302,11 @@ For every primitive, when any record of the group can be accepted: the threshold
 
 For a noul group also: the live System 1 Auto vs System 2 Escalation split, the active band's confusion table and cost, the recommended band, and the 0.10 band sweep with its Pareto frontier as a chart and a table.
 
-Beside the simulation, the policy the workbench reads (`policy.json`, or `--policy`) for the same `(question_id, model_served, primitive)` group: for a band, its numbers counted as the active band's are, with the change between the two, and a button that sets the sliders to it when they can show it (inside their ranges, on their 0.05 step); a threshold policy's threshold and budget beside the simulator's; when `policy.json` holds no policy for the group and no `--policy` was given, the one the command below writes (after 0.25.0), once you have run it and pressed **Refresh**; nothing compared when the policy routes another distribution than the simulated one (raw against calibrated, or another fit), only named.
+Beside the simulation, the policy the workbench reads (`policy.json`, or `--policy`) for the same `(question_id, model_served, primitive)` group: for a band, its numbers counted as the active band's are, with the change between the two, and a button that sets the sliders to it when they can show it (inside their ranges, on their 0.05 step); a threshold policy's threshold and budget beside the simulator's; when `policy.json` holds no policy for the group and no `--policy` was given, the one the command below writes (since 0.26.0), once you have run it and pressed **Refresh**; nothing compared when the policy routes another distribution than the simulated one (raw against calibrated, or another fit), only named.
 
-A malformed policy file is now an HTTP 400 naming it here too, as in the Drift and Checkpoints views. Under it, the `s1 policy tune` command that writes the simulation as a policy (the active band with `--band` for a noul group, the error-budget threshold for choice and score; the same distribution, budget and costs, but for a band at the starting budget of 0.10, whose policy then records no budget (after 0.25.0)), with a Copy button: it is written for a POSIX shell, changes into the workspace, names the records file relative to it when it is inside, and writes `policy.<question_id>.<model>.json` there, never `policy.json`, where a name with other characters than ASCII letters, digits, `.`, `_` and `-`, or a long one, is shortened and `+` and a hash are added before `.json`, as they are for a question id with a dot, a model name with `..` and a group that shares its question id and model with one of another primitive (the command then also names `--primitive`, after 0.25.0), so two groups never share a file (only the Simulator reads that name: to use the policy in Drift and Checkpoints too, save it as `policy.json` or start the Workbench with `--policy`); every value is quoted, and `--question=` / `--model=` keep a name that starts with `-` from being read as an option. When the Workbench itself runs in a container with its workspace and records file at or under `/data`, the command shown is that one wrapped in a `docker run` line for the host (not in 0.22.0, which shows the plain command): run it from the host folder mounted at `/data`. It mounts the folder writable, with no network, and names the public image of the Workbench's version. No command is served (`tune_command` is null, and the page draws no command section) when it would hold a character that is not printable, as a model name may: quoting protects the shell that parses the line, not the terminal it is pasted into.
+A malformed policy file is now an HTTP 400 naming it here too, as in the Drift and Checkpoints views. Under it, the `s1 policy tune` command that writes the simulation as a policy (the active band with `--band` for a noul group, the error-budget threshold for choice and score; the same distribution, budget and costs, but for a band at the starting budget of 0.10, whose policy then records no budget (since 0.26.0)), with a Copy button: it is written for a POSIX shell, changes into the workspace, names the records file relative to it when it is inside, and writes `policy.<question_id>.<model>.json` there, never `policy.json`, where a name with other characters than ASCII letters, digits, `.`, `_` and `-`, or a long one, is shortened and `+` and a hash are added before `.json`, as they are for a question id with a dot, a model name with `..` and a group that shares its question id and model with one of another primitive (the command then also names `--primitive`, since 0.26.0), so two groups never share a file (only the Simulator reads that name: to use the policy in Drift and Checkpoints too, save it as `policy.json` or start the Workbench with `--policy`); every value is quoted, and `--question=` / `--model=` keep a name that starts with `-` from being read as an option. When the Workbench itself runs in a container with its workspace and records file at or under `/data`, the command shown is that one wrapped in a `docker run` line for the host (not in 0.22.0, which shows the plain command): run it from the host folder mounted at `/data`. It mounts the folder writable, with no network, and names the public image of the Workbench's version. No command is served (`tune_command` is null, and the page draws no command section) when it would hold a character that is not printable, as a model name may: quoting protects the shell that parses the line, not the terminal it is pasted into.
 
-After 0.25.0, **Reproduce in Python** under the command holds the same policy as code for the pip package, which has no `s1` command: it writes the same file with the same contents but for `created_at`. It needs the `s1ops` package of the Workbench's version. Its paths are absolute; for a Workbench in a container they are relative to the folder mounted at `/data`, with links followed, so run it on your computer from that folder. No code is shown where no command is, nor for a container whose workspace or records file is not under `/data`, or whose written file is a link. Nor is any shown when the written file is the records file itself, which the command refuses. Copy the code again after changing a link. Both act on the records as they are when you run them: if a group of another primitive with the same question id and model was added since, a command without `--primitive` tunes that one too, or refuses the band, and the code does not. Like the command, the code replaces a file of that name, or the file a link of that name leads to.
+Since 0.26.0, **Reproduce in Python** under the command holds the same policy as code for the pip package, which has no `s1` command: it writes the same file with the same contents but for `created_at`. It needs the `s1ops` package of the Workbench's version. Its paths are absolute; for a Workbench in a container they are relative to the folder mounted at `/data`, with links followed, so run it on your computer from that folder. No code is shown where no command is, nor for a container whose workspace or records file is not under `/data`, or whose written file is a link. Nor is any shown when the written file is the records file itself, which the command refuses. Copy the code again after changing a link. Both act on the records as they are when you run them: if a group of another primitive with the same question id and model was added since, a command without `--primitive` tunes that one too, or refuses the band, and the code does not. Like the command, the code replaces a file of that name, or the file a link of that name leads to.
 
 The curve and band tables sort, filter and export as CSV or JSON.
 

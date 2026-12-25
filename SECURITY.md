@@ -39,12 +39,12 @@ Who can read what depends on how it was started:
 
 | Mode | Sign-in | Answers | Can write |
 | --- | --- | --- | --- |
-| `s1 web`, `s1 web --demo` | none | after 0.25.0, requests addressed to `127.0.0.1` or `localhost`; up to 0.25.0, any request that reaches the port, but for the review sheet (below) | nothing |
+| `s1 web`, `s1 web --demo` | none | since 0.26.0, requests addressed to `127.0.0.1` or `localhost`; up to 0.25.0, any request that reaches the port, but for the review sheet (below) | nothing |
 | `s1 web --db` | none | in 0.25.0 and after, requests addressed to `127.0.0.1` or `localhost` from a loopback client | the project registry |
 | `--bridge-key-file` | the bridge password | requests addressed to `127.0.0.1` or `localhost` that carry it | what the served app can: the registry with `--db`, and approved reports with `--sharing-config` |
 | `--monitor` (needs the bridge) | the bridge password | the same | imports into the decision store |
 
-- The default mode has no authentication. After 0.25.0 it answers only a request whose one `Host` is `127.0.0.1` or
+- The default mode has no authentication. Since 0.26.0 it answers only a request whose one `Host` is `127.0.0.1` or
   `localhost` and that carries no proxy header, so a web page whose name was rebound to this computer
   cannot read a workspace. Another program on this computer, or a container that can reach the port,
   can still name `127.0.0.1` itself: keep Docker port mappings on 127.0.0.1, and use the authenticated

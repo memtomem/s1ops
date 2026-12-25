@@ -8,7 +8,7 @@ for the walkthrough. Files created under `/data` persist in that directory.
 
 ```bash
 mkdir -p s1-scratch
-docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" ghcr.io/memtomem/s1ops-community:0.25.0 sh
+docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" ghcr.io/memtomem/s1ops-community:0.26.0 sh
 ```
 
 Run the examples in order in a scratch directory. The demo generates synthetic data and the
@@ -16,7 +16,7 @@ probe uses the built-in mock. Several commands replace demo fits and policies.
 Use a fresh workspace for the [Python walkthrough](PYTHON.md).
 
 If a command exits early, check the [exit code](REFERENCE.md#cli-exit-codes).
-After 0.25.0, a command whose `--output` is one of its own inputs, by the same name or a link, exits 1 before reading anything (`s1 probe` reads its inputs before it refuses its ledger). It does not notice a path through a folder that does not exist yet, such as `new/../records.jsonl`, or a link made while it runs. Give the output another name (`s1 apply` onto its own records too, which worked before and removed every `state`).
+Since 0.26.0, a command whose `--output` is one of its own inputs, by the same name or a link, exits 1 before reading anything (`s1 probe` reads its inputs before it refuses its ledger). It does not notice a path through a folder that does not exist yet, such as `new/../records.jsonl`, or a link made while it runs. Give the output another name (`s1 apply` onto its own records too, which worked before and removed every `state`).
 
 For an existing live monitor, see [back up, verify and restore](MONITOR.md#back-up-and-restore) with `s1 store`.
 
@@ -133,7 +133,7 @@ s1 slice answerable s1-demo/records.jsonl --features s1-demo/features.jsonl --us
 
 Keep `blind_key.json` private. Give reviewers only the sheet, which can contain raw input text.
 
-Give `s1 labelaudit sheet` new `-o` and `-k` file names each time, also when you run this example again. Up to 0.25.0 it replaces existing files, a finished sheet and its key included. After 0.25.0 it refuses with exit 1, and only your own user can read the two files it writes.
+Give `s1 labelaudit sheet` new `-o` and `-k` file names each time, also when you run this example again. Up to 0.25.0 it replaces existing files, a finished sheet and its key included. Since 0.26.0 it refuses with exit 1, and only your own user can read the two files it writes.
 
 ```bash
 s1 labelaudit rank s1-demo/records.jsonl --fit s1-demo/fits.json --top 10

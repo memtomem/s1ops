@@ -42,7 +42,7 @@ t-3,0.64,,130
 변환 스크립트 [from_csv.py](../examples/from_csv.py)를 내려받아 실행합니다.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.25.0/examples/from_csv.py
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.26.0/examples/from_csv.py
 python from_csv.py predictions.csv s1-data/mine \
   --question "Does the customer ask for a refund?" --model refund-v1
 ```
@@ -103,7 +103,7 @@ print(s1.sync_records("s1-data/mine/records.jsonl", rows))
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/mine:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.25.0 \
+  ghcr.io/memtomem/s1ops-community:0.26.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -134,12 +134,10 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
 
 Workbench에서 기준을 정했다면 프로그램이 그 기준대로 움직이게 할 수 있습니다. 정답이 있는 기록이
 필요한 단계입니다. **자동 분류 시뮬레이터**에서 하한과 상한을 고른 뒤, 아래 두 방법 중 하나로 정책
-파일을 만듭니다. 0.25.0 다음 버전부터는 시뮬레이터의 오류 예산이 기본값 0.10이면 어느 쪽이든 같은
-정책이 나옵니다. 예산을 바꿨다면 Python 쪽에 `error_budget=`도 적습니다. 0.25.0 이미지가 보여 주는
-명령에는 항상 예산이 들어 있으므로, 그 명령과 같은 정책을 만들려면 화면에 보이는 예산을 적습니다
-(바꾸지 않았다면 `error_budget=0.10`).
+파일을 만듭니다. 0.26.0부터는 시뮬레이터의 오류 예산이 기본값 0.10이면 어느 쪽이든 같은
+정책이 나옵니다. 예산을 바꿨다면 Python 쪽에 `error_budget=`도 적습니다.
 
-**Python으로** (0.25.0 다음 버전부터), 변환 명령을 실행한 폴더에서 실행합니다. 고른 하한과 상한을
+**Python으로** (0.26.0부터), 변환 명령을 실행한 폴더에서 실행합니다. 고른 하한과 상한을
 `band`에 적습니다. 직접 적는 대신 **Python으로 재현**의 **코드 복사**를 눌러 값이 채워진 코드를
 `s1-data/mine`에서 실행하고 `cd -`로 돌아와도 됩니다. 이 코드는 아무것도 출력하지 않고 마지막 줄의
 파일 이름으로 저장하므로, 아래에서 `policy.json` 대신 그 이름을 씁니다.
@@ -176,7 +174,7 @@ print(policy.n, "건 중", counts["accepted"], "건을 검토 없이 처리, 그
    ```bash
    docker run --rm -it --user "$(id -u):$(id -g)" \
      -v "$PWD/s1-data/mine:/data" \
-     ghcr.io/memtomem/s1ops-community:0.25.0 sh
+     ghcr.io/memtomem/s1ops-community:0.26.0 sh
    ```
 3. 정책 파일이 `s1-data/mine`에 생깁니다. 파일 이름은 명령의 `-o` 뒤에 적힌 그대로입니다(모델
    이름에 `:`, `/`, `@`, `+`가 있으면 `_`로 바뀌고 뒤에 짧은 해시가 붙습니다). 아래 예제의 `policy.json` 자리에 그 이름을 씁니다.
@@ -247,7 +245,6 @@ print("오류율의 상한:", row["accepted_error_upper"])
   눈에 보이는 오류율보다 훨씬 높게 나올 수 있습니다. 검토 없이 처리한 건이 없으면 `None`입니다.
 - `row["meets_budget"]`은 이 상한을 정책의 `error_budget`과 비교합니다. 직접 고른 밴드에는 예산을 따로
   정하지 않으면 예산이 없고, 이 값은 `None`입니다. 판정이 필요하면 위에서 정책을 만들 때 `error_budget=`을 적습니다.
-  0.25.0 이미지가 보여 주는 명령은 예산을 넣으며, 화면에서 바꾸지 않았다면 0.10입니다.
 - `s1-data/mine/records.jsonl`은 정책을 만들 때 그대로여야 합니다. 그 뒤에 정답을 채웠다면 정책을 다시
   만드세요. 식별자는 새것을 쓰세요. 정책을 만드는 데 쓴 식별자가 정답과 함께
   다시 나오면 거부합니다.

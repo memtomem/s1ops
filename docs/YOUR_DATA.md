@@ -42,7 +42,7 @@ Write `label` as `true`/`false`, `yes`/`no` or `1`/`0`, and leave it empty while
 Download [from_csv.py](../examples/from_csv.py) and run it:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.25.0/examples/from_csv.py
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.26.0/examples/from_csv.py
 python from_csv.py predictions.csv s1-data/mine \
   --question "Does the customer ask for a refund?" --model refund-v1
 ```
@@ -101,7 +101,7 @@ Run this in the **same folder** as the import, not inside `s1-data/mine`:
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/mine:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.25.0 \
+  ghcr.io/memtomem/s1ops-community:0.26.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -132,12 +132,10 @@ under **a new question**. If the Overview shows two groups, compare the wordings
 
 Once you have chosen a band in the Workbench, your program can follow it. This step needs records
 with known answers. In the **Threshold & Escalation Simulator**, set the lower and upper bounds, then
-write the policy either way below. After 0.25.0 both write the same policy while the simulator's error
-budget is at its 0.10; if you moved it, pass `error_budget=` too. The command the 0.25.0 image shows
-always names the budget, so to write the policy it writes, pass the budget the simulator shows
-(`error_budget=0.10` if you did not move it).
+write the policy either way below. Since 0.26.0 both write the same policy while the simulator's error
+budget is at its 0.10; if you moved it, pass `error_budget=` too.
 
-**With Python** (after 0.25.0), in the folder of the import. Put your two bounds in `band`, or press **Copy
+**With Python** (since 0.26.0), in the folder of the import. Put your two bounds in `band`, or press **Copy
 code** under **Reproduce in Python** and run that from `s1-data/mine`, then `cd -` back: it is filled in, prints
 nothing, and writes the file name in its last line, to use in place of `policy.json` below:
 
@@ -169,7 +167,7 @@ last line names is in `s1-data/mine`.
    ```bash
    docker run --rm -it --user "$(id -u):$(id -g)" \
      -v "$PWD/s1-data/mine:/data" \
-     ghcr.io/memtomem/s1ops-community:0.25.0 sh
+     ghcr.io/memtomem/s1ops-community:0.26.0 sh
    ```
 3. It wrote the policy into `s1-data/mine`, under the name after `-o` in the command. Use that name
    in place of `policy.json` below.
@@ -238,8 +236,7 @@ print("upper bound on the error rate:", row["accepted_error_upper"])
   picked predictions only ([what the bound assumes](REFERENCE.md#held-out-policy-check-s1-policy-check)).
   With few of them it can be far above the rate you see. It is `None` when none was decided without review.
 - `row["meets_budget"]` compares that bound with the policy's `error_budget`. A band you chose has none
-  unless you set one, and the value is then `None`: pass `error_budget=` above to have it judged. The
-  command the 0.25.0 image shows sets one, 0.10 unless you moved it.
+  unless you set one, and the value is then `None`: pass `error_budget=` above to have it judged.
 - `s1-data/mine/records.jsonl` must be as it was when you made the policy. If you filled in answers there
   since, make the policy again. Use new
   identifiers: a labeled prediction whose identifier was among those the policy was made from is refused.

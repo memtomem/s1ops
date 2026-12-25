@@ -46,8 +46,9 @@ pulled. `tests/test_documentation.py` holds them to one version, at or below the
    in `container.yml`. Merge it and run the workflow on `main`.
 7. **Guides.** When its verify jobs pass, change the version in the README and the guides, and the
    digest in the README to the one in the workflow's summary, in one pull request. The changelog and
-   notes on earlier versions keep theirs. The README's link to the tagged guide ends in
-   `#install-and-upgrade` from the version after 0.25.0 on.
+   notes on earlier versions keep theirs. The README's link to the installation and upgrade guide is
+   to `main`, as its other links to the guides are: the guide of the tagged commit names the
+   version before.
 
    `test_guides_name_one_published_version` holds four spellings in the README and `docs/` to one
    version (`s1ops-community:X.Y.Z`, `s1ops==X.Y.Z`, a `/s1ops/` link to `vX.Y.Z` and `` `s1 X.Y.Z` ``),
@@ -61,8 +62,9 @@ pulled. `tests/test_documentation.py` holds them to one version, at or below the
      is written for.
    - `WORKBENCH.md`, "Upgrading from" and its Korean paragraph: add the version the guides leave to
      the versions upgraded from, and say whether the new one changes the monitor's store.
-   - "Since 0.26.0" (in Korean, "0.26.0부터"), "New in 0.26.0", "Up to 0.25.0", "0.25.0 and earlier"
-     (or "or earlier") and "in 0.25.0 and after" say what a version did, and stay.
+   - "Since 0.26.0" (in Korean, "0.26.0부터"), "New in 0.26.0", "Up to 0.26.0", "Up to 0.25.0",
+     "0.25.0 and earlier" (or "or earlier") and "in 0.25.0 and after" say what a version did, and
+     stay.
    - A sentence added since about what comes after 0.26.0 ("After 0.26.0") names the new version
      instead ("Since X.Y.Z"), and a note on what the 0.26.0 image shows or lists goes.
 

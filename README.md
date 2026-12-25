@@ -43,7 +43,7 @@ Start a temporary workspace with Docker. The public [Community 0.26.0 release](h
 docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.26.0
 ```
 
-[What's new in 0.26.0](https://github.com/memtomem/s1ops/blob/main/CHANGELOG.md) · [한국어 설치 및 업그레이드](https://github.com/memtomem/s1ops/blob/v0.26.0/docs/WORKBENCH.md#install-and-upgrade)
+[What's new in 0.26.0](https://github.com/memtomem/s1ops/blob/main/CHANGELOG.md) · [한국어 설치 및 업그레이드](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#install-and-upgrade)
 
 Once the server starts, open `http://127.0.0.1:28765/` on the same computer.
 The container logs show its internal port 8765. If the host port is busy, change 28765 in both the command and the URL.

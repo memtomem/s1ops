@@ -107,7 +107,7 @@ and `score_split` (default `test`) to score on.
 - The model is the one that answered (`model_served`). A row that requested another name is read, as
   the CLI reads it, and part D does not count the drift report's warning about that name as an alert.
 - A file is refused when a split holds another number of groups than one, when the two splits
-  differ in group or classes, or when an item is in both.
+  differ in group or classes, when an item is in both, or when one split holds an item twice.
 - For part C, the fit split needs labels of at least two classes, and the scored split enough
   records for the smaller rate to replace a label: 10 records round to none and are refused.
 - For part D, the scored split needs a right and a wrong answer, and a record under its median top

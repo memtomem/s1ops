@@ -35,8 +35,6 @@ INSPECTED = [
     ("records", "/api/overview"),
     ("records", "/api/groups"),
     ("records", "/api/audit?n_boot=20"),
-    ("fits", "/api/overview"),
-    ("fits", "/api/labelaudit"),
     ("policy", "/api/drift"),
     ("records_canary", "/api/drift"),
     ("features", "/api/slices"),

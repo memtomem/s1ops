@@ -137,9 +137,6 @@ def test_lint_check_reports_non_utf8_questions_as_jl000(tmp_path: Path, capsys) 
 UNREADABLE = [
     ("records", "/api/overview"),
     ("records", "/api/groups"),
-    ("fits", "/api/overview"),
-    ("fits", "/api/audit?n_boot=20"),
-    ("fits", "/api/labelaudit"),
     ("policy", "/api/drift"),
     ("records_canary", "/api/drift"),
     ("features", "/api/slices"),
@@ -160,7 +157,7 @@ def test_web_directory_in_place_of_a_file_is_400_naming_it(ws, key: str, url: st
 
 
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads a mode-000 file")
-@pytest.mark.parametrize("key, url", [("records", "/api/overview"), ("fits", "/api/audit?n_boot=20"), ("policy", "/api/drift")])
+@pytest.mark.parametrize("key, url", [("records", "/api/overview"), ("records", "/api/audit?n_boot=20"), ("policy", "/api/drift")])
 def test_web_file_without_read_permission_is_400_naming_it(ws, key: str, url: str) -> None:
     path = Path(ws[key])
     os.chmod(path, 0)
@@ -176,10 +173,10 @@ def test_web_permission_error_from_a_loader_is_400(ws, monkeypatch) -> None:
     def denied(path, *args, **kwargs):
         raise PermissionError(13, "Permission denied", str(path))
 
-    monkeypatch.setattr(web_app, "load_fits", denied)
+    monkeypatch.setattr(web_app, "read_records", denied)
     r = _client(ws).get("/api/overview")
     assert r.status_code == 400
-    assert r.json()["detail"] == f"{ws['fits']}: cannot read: Permission denied"
+    assert r.json()["detail"] == f"{ws['records']}: cannot read: Permission denied"
 
 
 def test_web_os_error_inside_a_computation_stays_500(ws, monkeypatch) -> None:
@@ -198,7 +195,7 @@ def test_web_names_a_loader_message_path_once(ws) -> None:
     Path(ws["fits"]).write_bytes(b"{")
     client = _client(ws)
     assert client.get("/api/drift").json()["detail"] == f"{ws['policy']}: not a s1-policy/1 file"
-    assert client.get("/api/overview").json()["detail"] == f"{ws['fits']}: not valid JSON: {JSON_ERROR}"
+    assert client.get("/api/overview").json()["unread_files"][0]["detail"] == f"{ws['fits']}: not valid JSON: {JSON_ERROR}"
 
 
 def test_web_names_the_path_once_for_a_relative_workspace(ws, monkeypatch) -> None:
@@ -206,7 +203,7 @@ def test_web_names_the_path_once_for_a_relative_workspace(ws, monkeypatch) -> No
     monkeypatch.chdir(root.parent)
     Path(ws["fits"]).write_bytes(b"{")
     client = TestClient(create_app(workspace_dir=Path(root.name)), raise_server_exceptions=False)
-    assert client.get("/api/overview").json()["detail"] == f"{Path(root.name) / 'fits.json'}: not valid JSON: {JSON_ERROR}"
+    assert client.get("/api/overview").json()["unread_files"][0]["detail"] == f"{Path(root.name) / 'fits.json'}: not valid JSON: {JSON_ERROR}"
 
 
 def test_web_names_an_explicit_fits_path_once(ws, tmp_path: Path) -> None:
@@ -214,7 +211,7 @@ def test_web_names_an_explicit_fits_path_once(ws, tmp_path: Path) -> None:
     override.parent.mkdir()
     override.write_bytes(b"\xff{")
     r = _client(ws, fits_path=override).get("/api/overview")
-    assert r.json()["detail"] == f"{override}: not valid UTF-8: {UTF8_ERROR}"
+    assert r.json()["unread_files"][0]["detail"] == f"{override}: not valid UTF-8: {UTF8_ERROR}"
 
 
 def test_web_record_errors_keep_their_single_prefix(ws) -> None:

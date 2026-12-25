@@ -34,8 +34,12 @@
       const failures = [[uiText("Slices", "구간 분석"), d.slicesError], [uiText("Label audit", "정답 감사"), d.labelsError]].filter(([, err]) => err);
       if (failures.length) {
         const details = failures.map(([name, err]) => name + ": " + err.message.split(/\r?\n/)[0]).join(". ");
-        return failures.length === 2 ? {failure: details} : {partial: uiText("Partially loaded Slices. Failed to load ", "구간 분석 일부만 표시합니다. 로드 실패 ") + details};
+        if (failures.length === 2) return {failure: details};
+        const names = unreadNames(d.labels);
+        return {partial: uiText("Partially loaded Slices. Failed to load ", "구간 분석 일부만 표시합니다. 로드 실패 ") + details +
+          (names ? uiText(". Not read: ", ". 읽지 못한 파일 ") + names : "")};
       }
+      return unreadOutcome(d.labels, uiText("Slices", "구간 분석"));
     }
 
     // What a rejected request leaves for its card: the message and the status `errorKind` reads,
@@ -241,8 +245,11 @@
       };
     }
 
-    // The ranking's rows as served.
+    // The ranking's rows as served; with an unread fit file each exported row says so, since its
+    // score is then from raw probabilities.
     function flagsTable(labels) {
+      const unread = unreadFiles(labels, "fits");
+      const flags = labels && Array.isArray(labels.top_flags) ? labels.top_flags : [];
       return {
         spec: {id: "slices:flags", caption: uiText("Disagreement candidates", "불일치 후보"), file: "label-audit-candidates", columns: [
           {key: "rank", name: uiText("Rank", "순위"), kind: "num", digits: 0},
@@ -253,8 +260,9 @@
           {key: "predicted", name: uiText("Model answer", "모델 응답"), kind: "text"},
           {key: "score", name: uiText("Score", "점수"), kind: "num", digits: 4},
           {key: "score_rule", name: "score_rule", kind: "text", exportOnly: true},
+          ...fitUnreadColumn(unread),
         ]},
-        rows: labels && Array.isArray(labels.top_flags) ? labels.top_flags : [],
+        rows: unread.length ? flags.map(f => ({...f, fit_file: "not read"})) : flags,
       };
     }
 
@@ -345,12 +353,15 @@
       const sk = l.skipped || {};
       let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(distributionName(l.distribution)));
       if (l.distribution === "calibrated") from = uiText("Scores from calibrated probabilities (the fit file's fits).", "보정한 확률을 사용합니다.");
-      if (l.distribution === "raw") from = uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
+      const unread = unreadFiles(l, "fits");
+      if (l.distribution === "raw") from = unread.length ? uiText("Scores from raw probabilities (the fit file could not be read).", "보정 파일을 읽지 못해 원래 확률을 사용합니다.")
+        : uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
       const topk = typeof d.topk === "number" ? "top_k " + d.topk : uiText("the server's default top_k", "서버 기본 top_k");
       const left = d.grouped
         ? uiText("Left out: {0} unlabeled. Records without a response have no served model, so they belong to no group and are not counted here.", "정답 없는 {0}건을 제외했습니다. 응답이 없으면 모델과 그룹이 없어 집계하지 않습니다.", fmtNum(sk.unlabeled, 0))
         : `${uiText("Left out: {0} without a response, {1} unlabeled. Every group's records are ranked together, as ", "응답 없는 {0}건과 정답 없는 {1}건을 제외했습니다. 모든 그룹을 함께 정렬합니다. ", fmtNum(sk.no_response, 0), fmtNum(sk.unlabeled, 0))}<code>s1 labelaudit rank</code>${uiText(" without ", " 명령에서 다음 옵션을 뺀 것과 같습니다: ")}<code>--question</code>${uiText("; choose a group to rank one.", ". 그룹을 선택하면 따로 정렬합니다.")}`;
-      return `
+      // Above the ranking, not the view: the slices report does not read the fit file.
+      return unreadFilesHtml(unread, uiText("The label ranking below uses raw probabilities: its scores and order can differ from the calibrated ones.", "아래 정답 순위는 원래 확률로 계산합니다. 보정한 확률로 계산할 때와 점수와 순서가 다를 수 있습니다.")) + `
         <div class="card">
           ${head}
           <div class="sub">${uiText("{0} Showing {1} of {2} labeled, answered records ({3}). {4}", "{0} 정답이 있는 응답 {2}건 중 {1}건 표시 ({3}). {4}", from, t.rows.length, fmtNum(l.n_total_candidates, 0), topk, left)}</div>

@@ -242,7 +242,14 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     shutil.copytree(root / "w", root / "unread")
     (root / "unread" / "policy.json").write_text("{not json", encoding="utf-8")
     unread = TestClient(create_app(workspace_dir=root / "unread"))
+    # A fit file that cannot be read, for the three views that read it.
+    shutil.copytree(root / "w", root / "unread-fits")
+    (root / "unread-fits" / "fits.json").write_text("{not json", encoding="utf-8")
+    no_fits = TestClient(create_app(workspace_dir=root / "unread-fits"))
     return {
+        "overview-unread": {"/api/overview": get(no_fits, "/api/overview")},
+        "audit-unread": {"/api/audit": get(no_fits, "/api/audit")},
+        "slices-unread": {"/api/slices": get(no_fits, "/api/slices"), "/api/labelaudit": get(no_fits, "/api/labelaudit")},
         "policy-unread": {"/api/simulate-policy": get(unread, "/api/simulate-policy")},
         "drift-unread": {"/api/drift/histograms": get(unread, "/api/drift/histograms")},
         "checkpoints-unread": {"/api/checkpoints": get(unread, "/api/checkpoints")},
@@ -287,6 +294,9 @@ def _categorical_compare() -> dict:
 
 
 LOADERS = {
+    "overview-unread": "loadOverview",
+    "audit-unread": "loadAudit",
+    "slices-unread": "loadSlicesAndLabels",
     "policy-unread": "loadPolicy",
     "drift-unread": "loadDrift",
     "checkpoints-unread": "loadCheckpoints",

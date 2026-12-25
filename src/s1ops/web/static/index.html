@@ -2038,14 +2038,22 @@
       return list.map(x => `<div class="card"><div><span class="badge badge-warn">${uiText("FILE NOT READ", "파일을 읽지 못함")}</span> ${esc(x.detail)}</div><div class="sub">${without} ${uiText("Fix the file named above, then Refresh.", "위 파일을 고친 다음 새로고침하세요.")}</div></div>`).join("");
     }
 
+    // The export-only column of a table whose rows an unread fit file would have changed; none otherwise.
+    function fitUnreadColumn(unread) {
+      return unread.length ? [{key: "fit_file", name: "fit_file", kind: "text", exportOnly: true}] : [];
+    }
+
+    // The unread files' own names, for a line of text; "" when every file was read.
+    function unreadNames(d) {
+      return unreadFiles(d).map(x => (typeof x.file === "string" && x.file.split(/[\\/]/).pop()) || String(x.role)).join(", ");
+    }
+
     // A loader's outcome for an answer computed without a file, so the status line says so; nothing
     // when every file was read. `name` is the page's own name of the view. The line names each file
     // and no more: the reason is in the card, and a policy file's can be a sentence per row.
     function unreadOutcome(d, name) {
-      const list = unreadFiles(d);
-      if (!list.length) return undefined;
-      const names = list.map(x => (typeof x.file === "string" && x.file.split(/[\\/]/).pop()) || String(x.role));
-      return {partial: uiText("Partially loaded {0}. Not read: ", "{0} 일부만 표시합니다. 읽지 못한 파일 ", name) + names.join(", ")};
+      const names = unreadNames(d);
+      return names ? {partial: uiText("Partially loaded {0}. Not read: ", "{0} 일부만 표시합니다. 읽지 못한 파일 ", name) + names} : undefined;
     }
 
     // A failed request's card. `heading` is the page's own words naming what failed, for a view
@@ -3099,14 +3107,16 @@
 
     // New workspaces show collection progress. The file inventory stays in Overview.
     function overviewMetaText(data) {
+      const names = unreadNames(data);
+      const notRead = names ? uiText(" | Not read: ", " · 읽지 못함 ") + names : "";
       if (!data.temporary_demo && data.files && !data.files.fits && !data.files.policy) {
-        if (!data.n_records) return uiText("No records yet · Connect a local SDK workspace in Overview", "기록이 없습니다 · 개요에서 로컬 SDK 작업 공간 연결");
+        if (!data.n_records) return uiText("No records yet · Connect a local SDK workspace in Overview", "기록이 없습니다 · 개요에서 로컬 SDK 작업 공간 연결") + notRead;
         const labeled = (data.groups || []).reduce((n, g) => n + g.labeled, 0);
-        return uiText("Records: {0} | Groups: {1} | Labeled answers: {2}", "기록 {0} · 그룹 {1} · 정답이 있는 응답 {2}", data.n_records, data.n_groups, labeled);
+        return uiText("Records: {0} | Groups: {1} | Labeled answers: {2}", "기록 {0} · 그룹 {1} · 정답이 있는 응답 {2}", data.n_records, data.n_groups, labeled) + notRead;
       }
       const missing = data.missing_files || [];
       return (data.temporary_demo ? uiText("Demo · ", "데모 · ") : "") + uiText("Records: {0} | Groups: {1}", "기록 {0} · 그룹 {1}", data.n_records, data.n_groups) +
-        (missing.length ? uiText(" | Missing: {0}", " · 누락 {0}", missing.join(", ")) : "");
+        (missing.length ? uiText(" | Missing: {0}", " · 누락 {0}", missing.join(", ")) : "") + notRead;
     }
 
     // The package version beside the name: the served string, or nothing when the answer has none.
@@ -3201,6 +3211,15 @@
       // `files` names each path, null when nothing is there; the file shown is the path's own name.
       const isMissing = k => files[k] === null || files[k] === undefined;
       const absent = overviewAbsent(data);
+      // There, but not read: neither present nor missing, and a fit file's fits are unknown.
+      const isUnread = k => !isMissing(k) && unreadFiles(data, k).length > 0;
+      const nUnread = keys.filter(isUnread).length;
+      const fileNote = [
+        nUnread ? uiText("{0} not read", "{0}개 읽지 못함", nUnread) : "",
+        absent.includes("records") ? uiText("{0} missing; the views they feed show what is absent", "{0}개 누락. 관련 화면에서 확인하세요", absent.length)
+          : absent.length ? uiText("{0} optional not added; each feeds one view", "선택 파일 {0}개 없음. 파일마다 화면 하나에 쓰입니다", absent.length)
+          : nUnread ? "" : uiText("all present", "모두 있음"),
+      ].filter(Boolean).join(" · ");
       const groups = data.groups || [];
       const groupRows = groups.map(g => `
             <tr>
@@ -3208,13 +3227,13 @@
               <td class="mono">${esc(g.model_served)}</td>
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
-              <td>${g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit CALIBRATION.jsonl -o fits.json</code> ${uiText("(labeled items not in these records)", "(이 기록에 없는, 정답이 있는 항목)")}</span>`}</td>
+              <td>${isUnread("fits") ? `<span class="badge badge-warn">${uiText("fit file not read", "보정 파일을 읽지 못함")}</span>` : g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit CALIBRATION.jsonl -o fits.json</code> ${uiText("(labeled items not in these records)", "(이 기록에 없는, 정답이 있는 항목)")}</span>`}</td>
               <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
             <tr>
               <td class="mono">${isMissing(k) ? info[k].file : esc(String(files[k]).split(/[\\/]/).pop())}</td>
-              <td>${isMissing(k) ? (k === "records" ? `<span class="badge badge-warn">${uiText("missing", "누락")}</span>` : `<span class="badge badge-none">${uiText("missing (optional)", "없음 (선택)")}</span>`) : `<span class="badge badge-ok">${uiText("present", "있음")}</span>`}</td>
+              <td>${isMissing(k) ? (k === "records" ? `<span class="badge badge-warn">${uiText("missing", "누락")}</span>` : `<span class="badge badge-none">${uiText("missing (optional)", "없음 (선택)")}</span>`) : isUnread(k) ? `<span class="badge badge-warn">${uiText("not read", "읽지 못함")}</span>` : `<span class="badge badge-ok">${uiText("present", "있음")}</span>`}</td>
               <td class="sub">${info[k].views}</td>
               <td class="sub">${isMissing(k) ? `<code>${info[k].producer}</code>` : ''}</td>
             </tr>`).join("");
@@ -3224,8 +3243,8 @@
             <div class="sub">${uiText("{0} carry a calibrated distribution", "{0}건에 보정된 분포 포함", Number(data.n_calibrated_records))}</div></div>
           <div class="card"><div class="sub">${uiText("Groups (question · model · primitive)", "그룹 (질문 · 모델 · 방식)")}</div><div class="kpi">${Number(data.n_groups)}</div>
             <div class="sub">${uiText("metrics are never pooled across groups", "그룹별로 따로 계산합니다")}</div></div>
-          <div class="card"><div class="sub">${uiText("Workspace files", "작업 공간 파일")}</div><div class="kpi">${keys.length - absent.length} / ${keys.length}</div>
-            <div class="sub">${absent.includes("records") ? uiText("{0} missing; the views they feed show what is absent", "{0}개 누락. 관련 화면에서 확인하세요", absent.length) : absent.length ? uiText("{0} optional not added; each feeds one view", "선택 파일 {0}개 없음. 파일마다 화면 하나에 쓰입니다", absent.length) : uiText("all present", "모두 있음")}</div></div>
+          <div class="card"><div class="sub">${uiText("Workspace files", "작업 공간 파일")}</div><div class="kpi">${keys.length - absent.length - nUnread} / ${keys.length}</div>
+            <div class="sub">${fileNote}</div></div>
         </div>
         <div class="card">
           <h3>${uiText("Groups", "그룹")}</h3>
@@ -3360,6 +3379,14 @@
       </div>`;
     }
 
+    // The overview's cards for files it could not read: a fit file's fits are unknown here, while
+    // any other file is only inspected, for the views it feeds.
+    function overviewUnreadHtml(data) {
+      return unreadFiles(data).map(x => unreadFilesHtml([x], x.role === "fits"
+        ? uiText("Which groups have a fit is unknown.", "어느 그룹에 보정 함수가 있는지 알 수 없습니다.")
+        : uiText("The rest of the workspace is shown.", "나머지 작업 공간은 그대로 표시합니다."))).join("");
+    }
+
     async function loadOverview(ctx = {}) {
       let data;
       try {
@@ -3372,7 +3399,8 @@
       if (isStale(ctx)) return;
       document.getElementById("overview-container").innerHTML = renderOverview(data);
       // Above the checks, so it is the first thing a new workspace shows.
-      document.getElementById("overview-next").innerHTML = overviewGuide(data);
+      document.getElementById("overview-next").innerHTML = overviewUnreadHtml(data) + overviewGuide(data);
+      return unreadOutcome(data, uiText("Overview", "개요"));
     }
 
     // --- overview: each view's status -------------------------------------------------------------
@@ -3762,6 +3790,7 @@
       // the error card for a later re-render or table action to read.
       el.innerHTML = renderCalib(data, ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(data);
+      return unreadOutcome(data, uiText("Calibration", "신뢰도 보정"));
     }
 
     // A Korean reading of a served audit warning (eval/audit.py), shown after the original, which
@@ -3865,7 +3894,9 @@
 
     // The group's tables for one strategy: its bins and its metrics, keyed by table id (the
     // view, the table and the group key, so a sort or filter survives a refetch of the group).
-    function auditTables(g, strategy, index = 0) {
+    // `unread` is the fit file when it could not be read: the metrics' export says so on every row,
+    // since an empty `after` is also what a group without a fit has.
+    function auditTables(g, strategy, index = 0, unread = []) {
       const context = tableGroupContext(g, index);
       const key = JSON.stringify([g.question_id, g.model_served, g.primitive]);
       const groupCols = [
@@ -3882,7 +3913,7 @@
       const before = g.before || {}, after = g.after || null;
       const pair = (section, k) => section && Array.isArray(section[k]) ? section[k] : null;
       const metrics = Object.keys(before).map(k => ({
-        ...ident, metric: k, before: before[k], before_ci: pair(g.before_ci, k),
+        ...ident, ...(unread.length ? {fit_file: "not read"} : {}), metric: k, before: before[k], before_ci: pair(g.before_ci, k),
         after: after ? after[k] : null, after_ci: pair(g.after_ci, k), delta_ci: pair(g.delta_ci, k),
       }));
       return {
@@ -3914,6 +3945,7 @@
             {key: "after", name: uiText("After", "보정 후"), kind: "num", digits: 4},
             {key: "after_ci", name: uiText("After 95% CI", "보정 후 95% 신뢰구간"), kind: "range", digits: 4},
             {key: "delta_ci", name: uiText("Δ (after − before) 95% CI", "Δ (후 − 전) 95% 신뢰구간"), kind: "range", digits: 4},
+            ...fitUnreadColumn(unread),
           ]},
           rows: metrics,
         },
@@ -3958,7 +3990,7 @@
       const strategy = opts && opts.cbins === "width" ? "width" : "mass";
       const out = {};
       ((d && d.groups) || []).forEach((g, index) => {
-        Object.values(auditTables(g, strategy, index)).forEach(t => { out[t.spec.id] = t; });
+        Object.values(auditTables(g, strategy, index, unreadFiles(d, "fits"))).forEach(t => { out[t.spec.id] = t; });
       });
       return out;
     }
@@ -3975,19 +4007,21 @@
           </div>`;
       }
       const groups = d.groups || [];
-      if (!groups.length) return noLabeledHtml(uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다."));
+      const unread = unreadFiles(d, "fits");
+      const notRead = unreadFilesHtml(unread, uiText("The figures are computed without a fit: whether this file has one for a group is unknown.", "보정 함수 없이 계산한 값입니다. 이 파일에 그룹별 보정 함수가 있는지 알 수 없습니다."));
+      if (!groups.length) return notRead + noLabeledHtml(uiText("No labeled records found in workspace.", "작업 공간에 정답이 있는 기록이 없습니다."));
       const strategy = opts && opts.cbins === "width" ? "width" : "mass";
-      return groups.map((g, i) => auditCardHtml(g, strategy, tstate, i)).join("");
+      return notRead + groups.map((g, i) => auditCardHtml(g, strategy, tstate, i, unread)).join("");
     }
 
     // `index` makes the DOM ids of the card unique within the view.
-    function auditCardHtml(g, strategy, tstate, index) {
+    function auditCardHtml(g, strategy, tstate, index, unread = []) {
         const bef = g.before;
         const aft = g.after || null;
         const {floor, above: aboveFloor} = rawFloorVerdict(g);
         const tie = g.tie_mass || {max_tie_share: 0, max_tie_value: 0};
         const series = reliabilitySeries(g, strategy);
-        const tables = auditTables(g, strategy, index);
+        const tables = auditTables(g, strategy, index, unread);
         const binsDomId = "calib-bins-table-" + Number(index || 0);
         const legend = svgLegend([
           ...series.map(s => ({name: s.name, cls: s.cls, shape: s.shape, dashed: s.dashed})),
@@ -4993,8 +5027,12 @@
       const failures = [[uiText("Slices", "구간 분석"), d.slicesError], [uiText("Label audit", "정답 감사"), d.labelsError]].filter(([, err]) => err);
       if (failures.length) {
         const details = failures.map(([name, err]) => name + ": " + err.message.split(/\r?\n/)[0]).join(". ");
-        return failures.length === 2 ? {failure: details} : {partial: uiText("Partially loaded Slices. Failed to load ", "구간 분석 일부만 표시합니다. 로드 실패 ") + details};
+        if (failures.length === 2) return {failure: details};
+        const names = unreadNames(d.labels);
+        return {partial: uiText("Partially loaded Slices. Failed to load ", "구간 분석 일부만 표시합니다. 로드 실패 ") + details +
+          (names ? uiText(". Not read: ", ". 읽지 못한 파일 ") + names : "")};
       }
+      return unreadOutcome(d.labels, uiText("Slices", "구간 분석"));
     }
 
     // What a rejected request leaves for its card: the message and the status `errorKind` reads,
@@ -5200,8 +5238,11 @@
       };
     }
 
-    // The ranking's rows as served.
+    // The ranking's rows as served; with an unread fit file each exported row says so, since its
+    // score is then from raw probabilities.
     function flagsTable(labels) {
+      const unread = unreadFiles(labels, "fits");
+      const flags = labels && Array.isArray(labels.top_flags) ? labels.top_flags : [];
       return {
         spec: {id: "slices:flags", caption: uiText("Disagreement candidates", "불일치 후보"), file: "label-audit-candidates", columns: [
           {key: "rank", name: uiText("Rank", "순위"), kind: "num", digits: 0},
@@ -5212,8 +5253,9 @@
           {key: "predicted", name: uiText("Model answer", "모델 응답"), kind: "text"},
           {key: "score", name: uiText("Score", "점수"), kind: "num", digits: 4},
           {key: "score_rule", name: "score_rule", kind: "text", exportOnly: true},
+          ...fitUnreadColumn(unread),
         ]},
-        rows: labels && Array.isArray(labels.top_flags) ? labels.top_flags : [],
+        rows: unread.length ? flags.map(f => ({...f, fit_file: "not read"})) : flags,
       };
     }
 
@@ -5304,12 +5346,15 @@
       const sk = l.skipped || {};
       let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(distributionName(l.distribution)));
       if (l.distribution === "calibrated") from = uiText("Scores from calibrated probabilities (the fit file's fits).", "보정한 확률을 사용합니다.");
-      if (l.distribution === "raw") from = uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
+      const unread = unreadFiles(l, "fits");
+      if (l.distribution === "raw") from = unread.length ? uiText("Scores from raw probabilities (the fit file could not be read).", "보정 파일을 읽지 못해 원래 확률을 사용합니다.")
+        : uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
       const topk = typeof d.topk === "number" ? "top_k " + d.topk : uiText("the server's default top_k", "서버 기본 top_k");
       const left = d.grouped
         ? uiText("Left out: {0} unlabeled. Records without a response have no served model, so they belong to no group and are not counted here.", "정답 없는 {0}건을 제외했습니다. 응답이 없으면 모델과 그룹이 없어 집계하지 않습니다.", fmtNum(sk.unlabeled, 0))
         : `${uiText("Left out: {0} without a response, {1} unlabeled. Every group's records are ranked together, as ", "응답 없는 {0}건과 정답 없는 {1}건을 제외했습니다. 모든 그룹을 함께 정렬합니다. ", fmtNum(sk.no_response, 0), fmtNum(sk.unlabeled, 0))}<code>s1 labelaudit rank</code>${uiText(" without ", " 명령에서 다음 옵션을 뺀 것과 같습니다: ")}<code>--question</code>${uiText("; choose a group to rank one.", ". 그룹을 선택하면 따로 정렬합니다.")}`;
-      return `
+      // Above the ranking, not the view: the slices report does not read the fit file.
+      return unreadFilesHtml(unread, uiText("The label ranking below uses raw probabilities: its scores and order can differ from the calibrated ones.", "아래 정답 순위는 원래 확률로 계산합니다. 보정한 확률로 계산할 때와 점수와 순서가 다를 수 있습니다.")) + `
         <div class="card">
           ${head}
           <div class="sub">${uiText("{0} Showing {1} of {2} labeled, answered records ({3}). {4}", "{0} 정답이 있는 응답 {2}건 중 {1}건 표시 ({3}). {4}", from, t.rows.length, fmtNum(l.n_total_candidates, 0), topk, left)}</div>

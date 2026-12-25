@@ -135,7 +135,7 @@ def test_a_bad_fits_file_does_not_empty_the_picker(ws) -> None:
     Path(ws["fits"]).write_text("{}")
     client = TestClient(create_app(workspace_dir=workspace))
     r = client.get("/api/overview")
-    assert r.status_code == 400 and "fits.json" in r.json()["detail"]
+    assert r.status_code == 200 and "fits.json" in r.json()["unread_files"][0]["detail"]
     assert len(client.get("/api/groups").json()["groups"]) == 3
 
 

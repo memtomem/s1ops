@@ -111,7 +111,7 @@ rows out; they were read as copies with `model_requested` set to the served name
 | 8 files, a third dataset, yes/no | 0.25.0 | 0.26.0 | Rival | Criterion |
 |---|---|---|---|---|
 | A. `certify_threshold` at 0.95, 64 settings: worst over budget, coverage | 5.1%, 71.40% | 5.2%, 74.04% | MAPIE default 0.2%, 37.85%; `fixed_sequence` 4.8%, 60.35% | not met: both versions are over 5% in 1 of the 64 settings, and both of MAPIE's lines keep their promise |
-| C. label flips, precision in top k (with two classes both kinds of flip are the same) | 75.8% (`balance=False` 70.2%) | 75.8% (`balance=False` 70.2%) | cleanlab self_confidence 70.2% | not met: the same to one decimal |
+| C. label flips, precision in top k (with two classes both kinds of flip are the same) | 75.8% (`balance=False` 70.2%) | 75.8% (`balance=False` 70.2%) | cleanlab self_confidence 70.2% | not met: the printed `mean` lines, which the criterion was to be read from, are equal; unrounded, 75.808% and 75.837% |
 | D. false alarms, n = 100 / 300 / 1000 | 3.9 / 4.2 / 0.0% | 4.4 / 4.7 / 0.9% | Evidently 2.5 / 3.5 / 3.8% | met; more false alarms than Evidently at 100 and 300, fewer at 1000 |
 | D. detects low-conf shift | 32.7 / 80.6 / 83.6% | 68.5 / 99.8 / 100.0% | Evidently 76.2 / 99.8 / 100.0% | not a criterion; loss at 100 |
 | D. detects errors shift | 8.8 / 21.3 / 6.0% | 10.3 / 23.3 / 26.0% | Evidently 6.0 / 13.3 / 43.8% | met; loss at 1000, 17.8 points |
@@ -122,7 +122,8 @@ rows out; they were read as copies with `model_requested` set to the served name
 - C on the yes/no files: the two versions found the same number of flipped labels in every repeat on 7 of
   the 8 files. On the eighth, for each kind of flip, the default order's count differed in 1 of 50 repeats
   at 5% flips and in 5 of 50 at 10%, and its mean precision rose by 0.13 and 0.33 points; with
-  `balance=False` the counts were the same in every repeat.
+  `balance=False` the counts were the same in every repeat. Over the 8 files that is 0.029 points for each
+  kind of flip, which the `mean` line, printed to one decimal, does not show.
 - Part A draws its samples of 800 and 1600 with replacement from the 300 scored records of a yes/no file, so
   records recur within a sample.
 - Part C measures simulated label flips only, as above: a label that was wrong before is unknown to the

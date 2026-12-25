@@ -10,9 +10,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: 0.25.0
-  RELEASE_TAG: e1669438e6a5dd1769702ababc65aa96d19288a1
-  RELEASE_COMMIT: 6d8267842ba40b9c50da9cedd22c9ca7b13a2d07
+  VERSION: 0.26.0
+  RELEASE_TAG: ba515833eee71ca0b2d2acb9fcbcb56b8e6482e4
+  RELEASE_COMMIT: af20fee84511abf8624847399b4f1c5b720a3652
   IMAGE: ghcr.io/memtomem/s1ops-community
 
 jobs:
@@ -60,8 +60,8 @@ jobs:
             gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$file"
           done
           sha256sum --check --strict <<'SUMS'
-          ff9127cb991bd1cfaecd8bc9a0bc8dde0628cd0328eeb2fac8d3415f21e5ac00  s1ops-community-0.25.0-linux-amd64.tar.gz
-          037795e082a34cb480d120afc1176c526edfb4740ded33d61f95d35269841686  s1ops-community-0.25.0-linux-arm64.tar.gz
+          43ea4c2d5cbdb528436ec879988782d6f054539fdec6d08dc58a556cfc4d3dad  s1ops-community-0.26.0-linux-amd64.tar.gz
+          58626de0b479fa7134b4b2b8f4a7c184ae4fa41b2f78d6bfe8518b719255cf93  s1ops-community-0.26.0-linux-arm64.tar.gz
           SUMS
       - name: Verify platforms without running image code
         if: steps.published.outputs.code == '404'

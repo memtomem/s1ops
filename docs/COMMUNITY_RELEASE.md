@@ -46,27 +46,27 @@ pulled. `tests/test_documentation.py` holds them to one version, at or below the
    in `container.yml`. Merge it and run the workflow on `main`.
 7. **Guides.** When its verify jobs pass, change the version in the README and the guides, and the
    digest in the README to the one in the workflow's summary, in one pull request. The changelog and
-   notes on earlier versions keep theirs. The README's link to the tagged guide ends in
-   `#install-and-upgrade` from the version after 0.25.0 on.
+   notes on earlier versions keep theirs. The README's link to the installation and upgrade guide is
+   to `main`, as its other links to the guides are: the guide of the tagged commit names the
+   version before.
 
    `test_guides_name_one_published_version` holds four spellings in the README and `docs/` to one
    version (`s1ops-community:X.Y.Z`, `s1ops==X.Y.Z`, a `/s1ops/` link to `vX.Y.Z` and `` `s1 X.Y.Z` ``),
    and no test reads the rest. So read every line that
-   `git grep -nF 0.25.0 -- README.md SECURITY.md docs ':!docs/COMMUNITY_RELEASE.md'` finds, with the
-   sentence around it and in both languages, instead of replacing the number. 0.25.0 is the version
+   `git grep -nF 0.26.0 -- README.md SECURITY.md docs ':!docs/COMMUNITY_RELEASE.md'` finds, with the
+   sentence around it and in both languages, instead of replacing the number. 0.26.0 is the version
    the guides leave: at a later release, search for that one and rewrite this list for it.
    - A label of the current release takes the new number: the README's release link and
-     "What's new", the archive file names of its offline commands, and the version
-     `GETTING_STARTED_KO.md` says it is written for.
+     "What's new", the archive file names of its offline commands, the tag in the links to
+     `examples/` on `raw.githubusercontent.com`, and the version `GETTING_STARTED_KO.md` says it
+     is written for.
    - `WORKBENCH.md`, "Upgrading from" and its Korean paragraph: add the version the guides leave to
      the versions upgraded from, and say whether the new one changes the monitor's store.
-   - "After 0.25.0" and "only after 0.25.0" name the new version instead ("Since X.Y.Z"): `nearest`
-     in `PYTHON.md` and `REFERENCE.md`, the hosts the Workbench answers in `WORKBENCH.md` and
-     `SECURITY.md`, and the exceptions marked * in `REFERENCE.md`, whose "up to it" becomes
-     "up to 0.25.0".
-   - The notes on what the Overview of the 0.25.0 image lists (`WORKBENCH.md`, `MONITOR.md`) go.
-   - "Up to 0.25.0", "0.25.0 and earlier" (or "or earlier") and "in 0.25.0 and after" say what a
-     version did, and stay.
+   - "Since 0.26.0" (in Korean, "0.26.0부터"), "New in 0.26.0", "Up to 0.26.0", "Up to 0.25.0",
+     "0.25.0 and earlier" (or "or earlier") and "in 0.25.0 and after" say what a version did, and
+     stay.
+   - A sentence added since about what comes after 0.26.0 ("After 0.26.0") names the new version
+     instead ("Since X.Y.Z"), and a note on what the 0.26.0 image shows or lists goes.
 
 PyPI shows the README of the tagged commit. Its install command names no version, and its Docker
 commands name the previous image, which stays available.

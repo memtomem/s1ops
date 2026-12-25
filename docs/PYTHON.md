@@ -11,7 +11,7 @@
 | --- | --- |
 | Write records, audit and calibrate them, compare models, [check drift](#check-later-records-for-drift) | yes: [start with your own records](#bring-your-own-records), also for [choice and score questions](#choice-and-score-questions) |
 | Route live answers with a compiled policy | yes: [`DecisionGate`](#evaluate-a-policy) |
-| Tune a policy on your records and write `policy.json` | yes, after 0.25.0: [`tune_policy`](#tune-a-policy), which runs the code `s1 policy tune` runs. Up to 0.25.0 only the command in the image does it |
+| Tune a policy on your records and write `policy.json` | yes, since 0.26.0: [`tune_policy`](#tune-a-policy), which runs the code `s1 policy tune` runs. Up to 0.25.0 only the command in the image does it |
 | Ask a live model | yes, with an extra: `s1ops[typesafe]` for `HttpSystemOneBackend`, `s1ops[openai]` for `OpenAIDecisionsBackend` |
 | Send an export to Langfuse yourself | yes: `s1ops[langfuse]` installs their client; s1ops itself only writes the file |
 
@@ -116,10 +116,10 @@ application does with these; sending the item to review is the safe default.
 | `ModelServedMismatchError` | the policies for this question and primitive are for another `model_served` |
 | `KeyError` | no policy for this question. Changing the wording or the option order makes it another question |
 | `PolicyIntegrityError` | the policy is not the one named by `expected_policy_sha256`, or the policy records the fit it was tuned through (`fit_sha256`) and the fits file holds another. A policy with `fit_sha256: null` skips this comparison |
-| `ValueError` | a probability outside 0 to 1, a distribution that does not sum to 1 ± 0.02, options that differ from the fit's, a policy for another primitive, or a calibrated policy without its fits file. After 0.25.0 also when the gate is made: a `PolicyEntry` built in memory whose routing fields no tuned policy has, such as a band whose bounds are the wrong way round, a threshold outside 0 to 1, or a mode that is neither of the two |
+| `ValueError` | a probability outside 0 to 1, a distribution that does not sum to 1 ± 0.02, options that differ from the fit's, a policy for another primitive, or a calibrated policy without its fits file. Since 0.26.0 also when the gate is made: a `PolicyEntry` built in memory whose routing fields no tuned policy has, such as a band whose bounds are the wrong way round, a threshold outside 0 to 1, or a mode that is neither of the two |
 
 `load_policies` and `load_fits`, and so `DecisionGate.from_files`, raise a `ValueError` naming the file
-for a malformed one. After 0.25.0 `save_policies` refuses to write a policy the gate would refuse (also two policies for one
+for a malformed one. Since 0.26.0 `save_policies` refuses to write a policy the gate would refuse (also two policies for one
 group, or metrics JSON cannot hold, such as a `NaN` or a set) and leaves an existing file as it was, and `check_policies`,
 `sample_accepted`, `audit_drift` and both exporters refuse such a policy as the gate does. The check
 is of the fields that route (`s1ops.contracts.schemas.policy_problem`), not of the whole row:
@@ -143,7 +143,7 @@ print(result.threshold, result.accepted, result.errors)
 print(result.min_accepted)  # the fewest accepted answers, all right, that could certify one
 ```
 
-After 0.25.0, when `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. The size of a new sample is estimated at `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included. Label that many when `accepted_needed` is at most 10,000. More is rarely practical: if `result.nearest.accepted` is small, the estimate is rough and a larger new sample may show that far fewer are enough; if not, raise the budget or improve the model. `tune_policy` and `s1 policy tune` say so in `certificate.nearest.note`.
+Since 0.26.0, when `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. The size of a new sample is estimated at `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included. Label that many when `accepted_needed` is at most 10,000. More is rarely practical: if `result.nearest.accepted` is small, the estimate is rough and a larger new sample may show that far fewer are enough; if not, raise the budget or improve the model. `tune_policy` and `s1 policy tune` say so in `certificate.nearest.note`.
 
 `budget` is from 0.000001 to under 1, and `n_classes` is the number of options the question has (2 for Noul). Leave out a choice or score answer with a tie at the top, since `DecisionGate` escalates it at any threshold.
 
@@ -152,7 +152,7 @@ After 0.25.0, when `threshold` is `None`, `result.nearest` is the threshold esti
 For large files and ongoing ingestion use [DecisionStore](MONITOR.md#feed-the-monitor).
 It indexes records on disk and updates only affected decisions.
 
-Install the SDK with `python -m pip install s1ops==0.25.0` on macOS or Linux.
+Install the SDK with `python -m pip install s1ops==0.26.0` on macOS or Linux.
 Use a trusted local directory dedicated to SDK records. Each call validates the
 batch and replaces the file atomically under a directory lock. New files use mode
 0600. Only use this writer for the file. Keep exports from other tools separate.
@@ -266,7 +266,7 @@ Anything a reader would refuse is refused here (`s1ops.contracts.records.RecordB
 
 `model_served` is held to the model-name rule the shipped backends apply to a server's answer, which is stricter than the reader's. Records keep only the answer, so a fit or policy compiled from them applies to the same question wording and model.
 
-After 0.25.0 the rows also work without a file: `select`, `apply_fits`, `check_policies`, `sample_accepted`,
+Since 0.26.0 the rows also work without a file: `select`, `apply_fits`, `check_policies`, `sample_accepted`,
 `audit_drift`, `build_manifest` and both exporters take a list of them in place of the records `read_records` gives. An error about one row then gives its position,
 from 1, as the line. Up to 0.25.0, turn them
 into records first for these functions: `[s1.parse_record(row, i) for i, row in enumerate(rows, 1)]`. To
@@ -347,7 +347,7 @@ None of this says whether the answers got worse: for that,
 
 ## Tune a policy
 
-After 0.25.0, `tune_policy` makes the policy `s1 policy tune` writes for a group, with the command's
+Since 0.26.0, `tune_policy` makes the policy `s1 policy tune` writes for a group, with the command's
 options under the same names, and `save_policies` writes it. Continue with `my_records.jsonl` from above:
 
 ```python

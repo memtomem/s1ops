@@ -10,7 +10,7 @@ time. Start in a new folder: the README's example also writes to `s1-data/refund
 example itself uses no network or external model.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.25.0/examples/collect.py
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.26.0/examples/collect.py
 python collect.py s1-data/refunds
 python collect.py s1-data/refunds
 ```

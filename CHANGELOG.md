@@ -14,11 +14,11 @@ This release prepares s1ops for a public beta: setup works from PyPI and the pub
 - **Score records with padded levels (`"01"`) need `s1 apply` again.** Their calibrated output could not be read back. Run it on the original file.
 - **`s1 labelaudit sheet` never replaces a file.** Give `-o` and `-k` new names each time; before, a second run wrote over a finished review. Only their owner can read the two files.
 - **`s1 promote` refuses a promotion that leaves a question out.** It exits 1 when a question in `--current` or `--eval` was not compared, or has no labeled answer in `--eval`; before, it could report `replaceable: true` without it. It also refuses an output directory that already holds one of its files, so give each run a new one.
-- **A band given by hand records no error budget unless you give one.** `s1 policy tune --band` used to record 0.10. Without a budget, `threshold` is null too and `s1 policy check` gives no budget verdict. Tuning again changes such a policy's `policy_sha256`; files you already have do not change.
+- **A band given by hand records no error budget unless you give one.** `s1 policy tune --band` used to record 0.10. The command the Simulator shows for a band leaves the budget out at 0.10 too: add `--error-budget 0.10` to keep the verdict. Without a budget, `threshold` is null too and `s1 policy check` gives no budget verdict. Tuning again changes such a policy's `policy_sha256`; files you already have do not change.
 - **A policy made in Python is checked before it is used.** `DecisionGate`, `save_policies`, `check_policies`, `sample_accepted`, `audit_drift` and both exporters raise `ValueError` for a `PolicyEntry` that cannot be routed with, such as a band with its bounds the wrong way round. `audit_drift` and the exporters also refuse two policies for one group. Policy files that load today still do.
 - `save_policies` also refuses two policies for one group and a `NaN`, neither of which could be read back. A refusal leaves an existing file as it was.
 - A ledger must be a regular file. A pipe or a device is refused at once; before, a pipe could wait forever.
-- Some errors have another type. `question_id` raises `ValueError` for plain text, where it raised `AttributeError`. `compare_records` raises `CompareInputError`, a `ValueError`, for a record without an `item_id` or `question_id`, where it raised `KeyError`.
+- Some errors have another type. `question_id` raises `ValueError` for plain text, where it raised `AttributeError`. `compare_records` raises `CompareInputError`, a `ValueError`, for a record without an `item_id` or `question_id`, where it raised `KeyError`. `sync_records` raises `RecordError`, with the row's number, where it could raise the narrower `RecordBuildError`.
 - `/api/simulate-policy` without a filter answers `{"group": null}` instead of a 404 when no answered record has a label.
 - Quality report sharing (`s1 share`, `Sharing`) is now marked beta.
 
@@ -26,8 +26,8 @@ This release prepares s1ops for a public beta: setup works from PyPI and the pub
 
 - **`tune_policy` compiles a policy from Python,** by the same code as `s1 policy tune`, so a pip install can go from labeled records to a routed decision without the CLI. `read_records_hashed` and `NoCutoffError` are exported with it. [Tune a policy](docs/PYTHON.md#tune-a-policy)
 - The SDK functions that take records also take the rows `build_record` returns, with no file in between.
-- The Simulator shows its policy as Python code as well as a command, and after Refresh compares with the policy file that command wrote. Its command now works for a folder reached through a symbolic link and `..`, and `s1 policy tune` takes `--primitive`.
-- When `--certify` finds no threshold but one came near, `certificate.nearest` estimates how many labeled records a new sample needs. A `note` says so when that is too many to be practical.
+- The Simulator can show its policy as Python code as well as a command. When `policy.json` holds no policy for the group and you did not start the Workbench with `--policy`, Refresh compares with the file that command wrote. That file's name can now end in a hash, so read it from the command's `-o`. The command also works for a folder reached through a symbolic link and `..`, and `s1 policy tune` takes `--primitive`.
+- When `--certify` finds no threshold but one came near, `certificate.nearest` estimates how many labeled records a new sample needs. A `note` says so when it takes over 10,000 accepted answers, too many to be practical.
 - `import s1` and every export of the SDK load on Windows. Using the ledger, `DecisionStore` or `sync_records` still needs macOS, Linux or WSL2, and says so.
 - `build_record` takes NumPy numbers. The SDK exports `Ledger` and seven more error types, and its exceptions keep their message and attributes when raised in a worker process. Type checkers now read the types of `import s1`.
 - The Korean Workbench translates labels that were still in English, and an empty view says which files it reads.
@@ -50,11 +50,11 @@ The monitor's store does not change. On Docker Desktop, write to one store from 
 - **`"01"`처럼 0을 채운 등급의 기록은 `s1 apply`를 다시 실행해야 합니다.** 이전 버전이 쓴 보정 결과는 읽을 수 없었습니다. 원본 파일로 실행하세요.
 - **`s1 labelaudit sheet`는 기존 파일을 덮어쓰지 않습니다.** `-o`와 `-k`에 매번 새 이름을 주세요. 이전에는 다시 실행하면 검토를 마친 시트를 덮어썼습니다. 두 파일은 소유자만 읽을 수 있습니다.
 - **`s1 promote`는 빠진 질문이 있으면 거부합니다.** `--current`나 `--eval`에 있는 질문이 비교되지 않았거나 `--eval`에 정답이 있는 답변이 없으면 종료 코드 1로 끝납니다. 이전에는 그 질문을 빼고 `replaceable: true`를 보고할 수 있었습니다. 출력 폴더에 이 명령이 쓰는 파일이 이미 있어도 거부하므로, 실행할 때마다 새 폴더를 주세요.
-- **직접 지정한 구간에는 따로 주지 않는 한 오류 예산을 기록하지 않습니다.** 이전에는 `s1 policy tune --band`가 0.10을 기록했습니다. 예산이 없으면 `threshold`도 null이고, `s1 policy check`는 예산 충족 여부를 판정하지 않습니다. 다시 튜닝하면 이런 정책의 `policy_sha256`이 바뀝니다. 이미 만든 파일은 바뀌지 않습니다.
+- **직접 지정한 구간에는 따로 주지 않는 한 오류 예산을 기록하지 않습니다.** 이전에는 `s1 policy tune --band`가 0.10을 기록했습니다. 시뮬레이터가 구간에 대해 보여 주는 명령도 예산이 0.10이면 생략하므로, 판정을 계속 받으려면 `--error-budget 0.10`을 붙이세요. 예산이 없으면 `threshold`도 null이고, `s1 policy check`는 예산 충족 여부를 판정하지 않습니다. 다시 튜닝하면 이런 정책의 `policy_sha256`이 바뀝니다. 이미 만든 파일은 바뀌지 않습니다.
 - **Python에서 만든 정책을 쓰기 전에 검사합니다.** 구간의 상한과 하한이 뒤바뀐 것처럼 판정에 쓸 수 없는 `PolicyEntry`를 넘기면 `DecisionGate`, `save_policies`, `check_policies`, `sample_accepted`, `audit_drift`와 두 내보내기 함수가 `ValueError`를 냅니다. `audit_drift`와 내보내기는 한 그룹에 정책이 두 개 있어도 거부합니다. 지금 읽히는 정책 파일은 그대로 읽힙니다.
 - `save_policies`는 한 그룹의 정책 두 개와 `NaN`도 거부합니다. 둘 다 써도 다시 읽을 수 없던 파일입니다. 거부할 때는 기존 파일을 그대로 둡니다.
 - 예산 원장은 일반 파일이어야 합니다. 파이프나 장치는 바로 거부합니다. 이전에는 파이프를 주면 끝없이 기다릴 수 있었습니다.
-- 일부 오류의 타입이 바뀝니다. `question_id`에 일반 문자열을 넘기면 `AttributeError` 대신 `ValueError`가 납니다. `compare_records`는 `item_id`나 `question_id`가 없는 기록에 `KeyError` 대신 `ValueError`의 하위 타입인 `CompareInputError`를 냅니다.
+- 일부 오류의 타입이 바뀝니다. `question_id`에 일반 문자열을 넘기면 `AttributeError` 대신 `ValueError`가 납니다. `compare_records`는 `item_id`나 `question_id`가 없는 기록에 `KeyError` 대신 `ValueError`의 하위 타입인 `CompareInputError`를 냅니다. `sync_records`는 더 좁은 타입인 `RecordBuildError`를 내던 경우에도 행 번호와 함께 `RecordError`를 냅니다.
 - 모델이 답했고 정답도 있는 기록이 없으면 필터 없는 `/api/simulate-policy`가 404 대신 `{"group": null}`을 답합니다.
 - 품질 보고서 공유(`s1 share`, `Sharing`)는 이제 베타로 표시합니다.
 
@@ -62,8 +62,8 @@ The monitor's store does not change. On Docker Desktop, write to one store from 
 
 - **`tune_policy`로 Python에서 정책을 튜닝할 수 있습니다.** `s1 policy tune`과 같은 코드를 쓰므로, pip 설치만으로 정답이 있는 기록에서 실제 판정까지 CLI 없이 갈 수 있습니다. `read_records_hashed`와 `NoCutoffError`도 함께 내보냅니다. [정책 튜닝](docs/PYTHON.md#tune-a-policy)
 - 기록을 받는 SDK 함수가 `build_record`의 결과도 바로 받습니다. 중간에 파일로 저장할 필요가 없습니다.
-- 시뮬레이터가 정책을 명령뿐 아니라 Python 코드로도 보여 주고, 새로고침하면 그 명령이 쓴 정책 파일과 비교합니다. 심볼릭 링크와 `..`를 거친 폴더에서도 명령이 동작하고, `s1 policy tune`에 `--primitive`가 생겼습니다.
-- `--certify`가 기준을 찾지 못했지만 가까운 기준이 있으면 `certificate.nearest`가 새 표본에 정답이 있는 기록이 몇 건 필요한지 추정합니다. 현실적이지 않을 만큼 많으면 `note`로 알려 줍니다.
+- 시뮬레이터가 정책을 명령뿐 아니라 Python 코드로도 보여 줄 수 있습니다. `policy.json`에 그 그룹의 정책이 없고 Workbench를 `--policy` 없이 시작했다면, 새로고침할 때 그 명령이 쓴 파일과 비교합니다. 이 파일 이름 끝에 해시가 붙을 수 있으니 명령의 `-o`에서 확인하세요. 심볼릭 링크와 `..`를 거친 폴더에서도 명령이 동작하고, `s1 policy tune`에 `--primitive`가 생겼습니다.
+- `--certify`가 기준을 찾지 못했지만 가까운 기준이 있으면 `certificate.nearest`가 새 표본에 정답이 있는 기록이 몇 건 필요한지 추정합니다. 자동 처리된 답이 10,000건 넘게 필요해 현실적이지 않으면 `note`로 알려 줍니다.
 - Windows에서 `import s1`과 SDK의 모든 내보내기를 불러올 수 있습니다. 예산 원장, `DecisionStore`, `sync_records`는 여전히 macOS, Linux, WSL2가 필요하며 그 사실을 알려 줍니다.
 - `build_record`가 NumPy 숫자를 받습니다. SDK가 `Ledger`와 오류 타입 7개를 더 내보내고, 작업 프로세스에서 난 예외도 메시지와 속성을 유지합니다. 타입 검사기가 `import s1`의 타입을 읽습니다.
 - 한국어 Workbench에 섞여 있던 영어 문구를 정리했고, 빈 화면은 어떤 파일을 읽는지 알려 줍니다.

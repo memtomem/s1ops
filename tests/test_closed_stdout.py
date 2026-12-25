@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import io
 import json
 import os
@@ -22,6 +23,9 @@ from s1ops.cli import main as cli_main
 from s1ops.demo import generate_workspace
 
 _REPO = Path(__file__).resolve().parents[1]
+
+# Asked of argparse itself, not of `s1ops.cli`: 3.14's formatter takes `color`, 3.15's does not.
+_FORMATTER_TAKES_COLOR = "color" in inspect.signature(argparse.HelpFormatter.__init__).parameters
 
 
 @pytest.fixture(scope="module")
@@ -258,7 +262,7 @@ class _Watching(io.StringIO):
 
 def _watch_library_streams(monkeypatch) -> tuple[_Watching, _Watching]:
     """Bind both `sys.stdout` and `sys.__stdout__` to watching streams in an environment where
-    argparse would otherwise probe them for color (3.14) and terminal width (all versions)."""
+    argparse would otherwise probe them for color (3.14 and later) and terminal width (all versions)."""
     monkeypatch.setenv("TERM", "xterm-256color")
     for name in ("NO_COLOR", "FORCE_COLOR", "PYTHON_COLORS", "COLUMNS", "LINES"):
         monkeypatch.delenv(name, raising=False)
@@ -271,7 +275,7 @@ def _watch_library_streams(monkeypatch) -> tuple[_Watching, _Watching]:
 
 def test_main_as_a_library_leaves_stdout_alone(ws, monkeypatch) -> None:
     """An embedding process keeps both `sys.stdout` and `sys.__stdout__`: no flush, no touching
-    either descriptor, no color probe on Python 3.14, and no terminal-width probe even when
+    either descriptor, no color probe on Python 3.14 and later, and no terminal-width probe even when
     `COLUMNS` and `LINES` are unset."""
     stdout, real_stdout = _watch_library_streams(monkeypatch)
     assert cli_main(["audit", ws["records"]]) == 0
@@ -339,12 +343,12 @@ def test_help_formatter_width_and_arguments(monkeypatch) -> None:
         monkeypatch.setenv("COLUMNS", bad)
         assert _HelpFormatter("s1")._width == 78
 
-    if sys.version_info < (3, 14):
+    if not _FORMATTER_TAKES_COLOR:
         with pytest.raises(TypeError):
             _HelpFormatter("s1", color=True)
 
 
-@pytest.mark.skipif(sys.version_info < (3, 14), reason="argparse HelpFormatter color parameter was added in 3.14")
+@pytest.mark.skipif(not _FORMATTER_TAKES_COLOR, reason="argparse's HelpFormatter takes color in Python 3.14 only")
 def test_help_formatter_color_arguments_on_314(monkeypatch) -> None:
     _watch_library_streams(monkeypatch)
     monkeypatch.setenv("FORCE_COLOR", "1")
@@ -352,6 +356,41 @@ def test_help_formatter_color_arguments_on_314(monkeypatch) -> None:
     assert _HelpFormatter("s1", color=True)._theme.prog != ""
     pos = _HelpFormatter("s1", 2, 24, None, True)
     assert pos._width == 78 and pos._theme.prog != ""
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="argparse colors help from Python 3.14 on")
+def test_no_parser_colors_its_help_where_argparse_would(monkeypatch) -> None:
+    """Every parser's help and usage stay plain in an environment where argparse colors. The test
+    sets that whole environment itself: an inherited `NO_COLOR` or `PYTHON_COLORS=0` would turn
+    the control off, and the plain parser measures its own width unless both sizes are given."""
+    for name in ("NO_COLOR", "PYTHON_COLORS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("LINES", "24")
+
+    control = argparse.ArgumentParser(prog="control")
+    control.add_argument("--flag", help="a flag")
+    assert "\x1b" in control.format_help(), "nothing colors here, so the checks below would show nothing"
+    assert "\x1b" in control.format_usage()
+
+    colored: list[str] = []
+    seen = 0
+
+    def walk(p: argparse.ArgumentParser, path: str) -> None:
+        nonlocal seen
+        seen += 1
+        if "\x1b" in p.format_help() or "\x1b" in p.format_usage():
+            colored.append(path)
+        for action in p._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, sp in action.choices.items():
+                    walk(sp, f"{path} {name}")
+
+    walk(build_parser(), "s1")
+    assert seen > 30
+    assert colored == []
 
 
 @pytest.mark.parametrize(

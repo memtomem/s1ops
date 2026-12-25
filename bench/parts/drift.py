@@ -106,11 +106,17 @@ def rival_alerts(rival: str) -> dict[str, Callable[[np.ndarray, np.ndarray], boo
 def records_of(case: Case) -> list[Record]:
     """The scored rows as records. `audit_drift` checks a stored `calib` even when it compares raw
     probabilities, so one it would refuse is refused here, by its line in the file and as an error
-    a worker process can hand back (a `RecordError` of s1ops 0.25.0 or earlier does not survive pickling)."""
+    a worker process can hand back (a `RecordError` of s1ops 0.25.0 or earlier does not survive pickling).
+
+    Each record is given the model that answered as the one requested: `audit_drift` warns of any other
+    name whatever the scores are, and that warning would count as an alert in every repeat."""
     try:
         for row, line in zip(case.rows, case.score.lines, strict=True):
             parse_record(row, line, use_calib=True)
-        return [parse_record(row, line) for row, line in zip(case.rows, case.score.lines, strict=True)]
+        return [
+            parse_record({**row, "model_requested": row["model_served"]}, line)
+            for row, line in zip(case.rows, case.score.lines, strict=True)
+        ]
     except RecordError as error:
         raise BenchInputError(f"{case.name}: {error}") from None
 

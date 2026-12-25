@@ -103,8 +103,9 @@ A relative `path` is read from that file's folder. Each records file holds one g
 question answered by one model, in two splits: `fit_split` (default `val`) to fit a temperature on
 and `score_split` (default `test`) to score on.
 
-- Rows without an answer, without a label, or answered by another model than the one requested are
-  left out, as `s1ops.select` leaves them out.
+- Rows without an answer or without a label are left out, as `s1ops.select` leaves them out.
+- The model is the one that answered (`model_served`). A row that requested another name is read, as
+  the CLI reads it, and part D does not count the drift report's warning about that name as an alert.
 - A file is refused when a split holds another number of groups than one, when the two splits
   differ in group or classes, or when an item is in both.
 - For part C, the fit split needs labels of at least two classes, and the scored split enough

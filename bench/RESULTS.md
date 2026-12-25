@@ -96,8 +96,8 @@ Two sets of files. The first is 43 files of answers requested from other models 
 the same items, as the ten: held out from the development of the rules, not by dataset. Forty of them were
 served under one name, so the records alone do not show how far those models differ. The second is 8 files of
 a yes/no question on a third dataset, 500 records each, of which the 300 of the larger split are scored.
-Forty-one of the 51 files were served under another name than the one requested, and the harness leaves such
-rows out; they were read as copies with `model_requested` set to the served name and nothing else changed.
+Forty-one of the 51 files were served under another name than the one requested, and the harness then left
+such rows out; they were read as copies with `model_requested` set to the served name and nothing else changed.
 
 | 43 files, other models | 0.25.0 | 0.26.0 | Rival | Criterion |
 |---|---|---|---|---|

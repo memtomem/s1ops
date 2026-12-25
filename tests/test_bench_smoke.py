@@ -646,15 +646,19 @@ def test_the_scored_rows_keep_their_own_class_order(tmp_path):
 
 
 def test_the_scored_rows_are_the_selected_lines_not_a_later_row_of_that_item(tmp_path):
-    """A row the selection leaves out, one without an answer, can carry a selected item's dataset, id
-    and label. The rows a part relabels are still the ones the group's probabilities came from."""
+    """A row the selection leaves out can carry a selected item's dataset and id: one of another split,
+    one without a label, or one without an answer. The rows a part relabels are still the ones the
+    group's probabilities came from."""
     good = _sure_rows("val", 40) + _sure_rows("test", 80)
     first = good[40]
+    unsure = {"probabilities": {c: 0.25 for c in CLASSES}, "confidence": 0.25}
+    other_split = {**first, **unsure, "split": "other"}
+    unlabeled = {**good[42], **unsure, "label": None}
     unanswered = {k: v for k, v in good[41].items() if k not in ("probabilities", "choice", "confidence")}
     unanswered.update(model_served=None, error_code="timeout")
-    case = load_case(_source(_write(tmp_path / "r.jsonl", good + [unanswered])))
+    case = load_case(_source(_write(tmp_path / "r.jsonl", good + [other_split, unlabeled, unanswered])))
     assert case.score.n == 80 and len(case.rows) == 80
-    assert case.rows[0] == first and case.rows[1] == good[41]
+    assert list(case.rows) == good[40:]
     for row, probs in zip(case.rows, case.score.P):
         assert [row["probabilities"][c] for c in case.score.classes] == probs.tolist()
 
@@ -679,8 +683,9 @@ def test_a_file_served_under_another_name_measures_as_one_requested_by_that_name
         )
 
     expected = measured(plain)
-    unshifted = next(r for r in expected[2] if r["shift"] == drift.SHIFTS[0])
-    assert 0 in unshifted["alerts"]  # else a warning in every repeat would not show
+    alerts = {r["shift"]: r["alerts"] for r in expected[2]}
+    # Else a warning in every repeat, or a report that never warns, would not show.
+    assert 0 in alerts[drift.SHIFTS[0]] and 1 in alerts["low-conf"]
     for case in others:
         assert (case.fit.n, case.score.n) == (40, 80)
         assert measured(case) == expected

@@ -109,7 +109,7 @@ def records_of(case: Case) -> list[Record]:
     a worker process can hand back (a `RecordError` of s1ops 0.25.0 or earlier does not survive pickling).
 
     Each record is given the model that answered as the one requested: `audit_drift` warns of any other
-    name whatever the scores are, and that warning would count as an alert in every repeat."""
+    name on the current side whatever the scores are, and a repeat that drew one would count as an alert."""
     try:
         for row, line in zip(case.rows, case.score.lines, strict=True):
             parse_record(row, line, use_calib=True)

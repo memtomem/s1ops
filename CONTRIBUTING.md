@@ -24,7 +24,7 @@ uv run scripts/s1 web --workspace examples/data --host 127.0.0.1 --port 8765
 ```
 
 The suite needs macOS, Linux or WSL2. No linter or type checker is configured. On a pull request CI
-runs the source check described below, the locked suite on Python 3.11–3.14, the browser tests, the
+runs the source check described below, the locked suite on Python 3.11–3.15, the browser tests, the
 Docker image on AMD64 and ARM64, and `scripts/release_check.py` on the built wheel and sdist. A first
 pull request may wait for a maintainer to approve its CI run.
 

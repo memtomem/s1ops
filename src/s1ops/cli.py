@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import json
 import math
 import os
@@ -141,13 +142,19 @@ def _fail(message: str, code: int = EXIT_ERROR) -> int:
     return code
 
 
-# Python 3.14's argparse colors help by default and decides by asking `sys.stdout` (`fileno()`,
-# `isatty()`), both when a parser is made and when a help formatter is; on every version,
-# `HelpFormatter.__init__` also calls `shutil.get_terminal_size()`, which queries
-# `sys.__stdout__.fileno()` unless `COLUMNS` and `LINES` are set. `main` is also a library call,
-# so color is off and `_HelpFormatter` derives width from `COLUMNS` or 80 without probing either
-# stream; `console_main` measures the terminal once per invocation via `_HELP_COLUMNS`.
+# From Python 3.14 on argparse colors help by default and decides by asking a stream (`fileno()`,
+# `isatty()`): `sys.stdout` in 3.14, the stream it writes to in 3.15, which is `sys.stdout` unless
+# given; on every version, `HelpFormatter.__init__` also calls `shutil.get_terminal_size()`, which
+# queries `sys.__stdout__.fileno()` unless `COLUMNS` and `LINES` are both positive integers. `main` is also a
+# library call, so color is off and `_HelpFormatter` derives width from `COLUMNS` or 80 without
+# probing either stream; `console_main` measures the terminal once per invocation via `_HELP_COLUMNS`.
 _NO_COLOR: dict[str, bool] = {"color": False} if sys.version_info >= (3, 14) else {}
+# A parser takes `color` from 3.14 on. A formatter took it in 3.14 only, where it is made colored
+# before its parser's setting reaches it; in 3.15 it starts uncolored and has no such argument.
+# The signature is asked, not the version, since the argument came and went within two releases.
+_FORMATTER_NO_COLOR: dict[str, bool] = (
+    _NO_COLOR if "color" in inspect.signature(argparse.HelpFormatter.__init__).parameters else {}
+)
 _HELP_COLUMNS: ContextVar[int | None] = ContextVar("_HELP_COLUMNS", default=None)
 
 
@@ -2079,8 +2086,9 @@ class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
         *args: Any,
         **kwargs: Any,
     ) -> None:
-        # Made before the parser's own color setting is applied to it (3.14): uncolored from the start,
-        # unless a caller gives `color`, by keyword or as the fifth positional argument.
+        # Made before the parser's own color setting is applied to it: uncolored from the start, and
+        # where the standard formatter takes `color` (3.14), unless a caller gives it, by keyword or
+        # as the fifth positional argument.
         if width is None:
             width = _help_width()
         super().__init__(
@@ -2089,7 +2097,7 @@ class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
             max_help_position,
             width,
             *args,
-            **({**_NO_COLOR, **kwargs} if not args else kwargs),
+            **({**_FORMATTER_NO_COLOR, **kwargs} if not args else kwargs),
         )
 
     def _get_help_string(self, action: argparse.Action) -> str | None:

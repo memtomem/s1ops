@@ -119,7 +119,8 @@ Part B (calibration) was run once by a script that is not here yet; its row in t
 ]}
 ```
 
-A relative `path` is read from that file's folder. Each records file holds one group, which is one
+A `name` heads a row of the tables, so one with a line break or another control character, or a lone
+surrogate, is refused. A relative `path` is read from that file's folder. Each records file holds one group, which is one
 question answered by one model, in two splits: `fit_split` (default `val`) to fit a temperature on
 and `score_split` (default `test`) to score on.
 

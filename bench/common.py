@@ -14,11 +14,17 @@ from __future__ import annotations
 
 import json
 import os
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
 import s1ops as s1
 from s1ops.contracts.records import Group, Record, RecordError
+
+
+# Control characters, lone surrogates, line and paragraph separators. Not `str.isprintable`: it refuses a
+# no-break space and an emoji's joiner, and a new emoji on an older Python.
+NOT_IN_A_NAME = {"Cc", "Cs", "Zl", "Zp"}
 
 
 class BenchInputError(ValueError):
@@ -65,6 +71,10 @@ def load_sources(path: Path) -> list[Source]:
     for number, entry in enumerate(listed, start=1):
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str) or not isinstance(entry.get("path"), str):
             raise BenchInputError(f"{path}: source {number} needs a name and a path")
+        if any(unicodedata.category(c) in NOT_IN_A_NAME for c in entry["name"]):
+            # The name heads a row of every table: a line break would make two rows of it, and a lone
+            # surrogate cannot be printed, which would be found out after everything was measured.
+            raise BenchInputError(f"{path}: source {number} has a name with a line break or another control character, or a lone surrogate: {entry['name']!a}")
         unknown = sorted(set(entry) - {"name", "path", "fit_split", "score_split"})
         if unknown:
             raise BenchInputError(f"{path}: source {number} has unknown keys {unknown}")

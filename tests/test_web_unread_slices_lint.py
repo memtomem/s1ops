@@ -88,6 +88,33 @@ def test_a_workspace_whose_files_are_read_has_no_such_key(root: Path, url: str, 
             (root / name).unlink(missing_ok=True)
 
 
+def _second(rows: list[dict], role: str) -> dict:
+    return [r for r in rows if r.get("probe_role") == role][1]
+
+
+@pytest.mark.parametrize("change, sentence", [
+    (lambda rows: _second(rows, "twin").update(probe_role="sibling"), "'probe_role' must be one of noul, twin, inverse"),
+    (lambda rows: _second(rows, "noul").update(probe_inverse="generated"), "'probe_inverse'"),
+    (lambda rows: _second(rows, "noul").update(question_id="q-0123456789abcdef"), "is worded differently from line"),
+    (lambda rows: rows.append(dict(rows[0])), "a second '"),
+], ids=["role", "inverse-tag", "wording", "repeated"])
+def test_probes_that_cannot_be_paired_are_an_unread_file(root: Path, change, sentence: str) -> None:
+    path = root / "probe_records.jsonl"
+    rows = _rows(path)
+    path.unlink()
+    client = _client(root)
+    absent = client.get(LINT).json()
+    change(rows)
+    _write(path, rows)
+    r = client.get(LINT)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    (entry,) = got.pop("unread_files")
+    assert entry.keys() == {"role", "file", "detail"} and (entry["role"], entry["file"]) == ("probe_records", str(path))
+    assert entry["detail"].startswith(f"{path}: line ") and sentence in entry["detail"]
+    assert got == absent and got["findings"]
+
+
 def test_features_are_named_without_any_record_too(root: Path) -> None:
     (root / "records.jsonl").unlink()
     _not_json(root / "features.jsonl")
@@ -100,13 +127,18 @@ def test_the_refusals_of_the_records_stay_beside_an_unread_features_file(root: P
     records = root / "records.jsonl"
     rows = _rows(records)
     _not_json(root / "features.jsonl")
-    # What use_calib refuses: a record without a calib, or one from another fit. Then an item given
+    # What use_calib refuses: a record without a calib, one from another fit, a fit hash that is no
+    # string. Then an item given
     # twice, which is refused whatever group is asked for; then a file that is not records.
     assert client.get(SLICES, params={"use_calib": "true"}).status_code == 200
-    for changed in ({k: v for k, v in rows[0].items() if k != "calib"}, {**rows[0], "calib": {**rows[0]["calib"], "fit_sha256": "0" * 64}}):
+    for changed, sentence in (
+        ({k: v for k, v in rows[0].items() if k != "calib"}, "has no calibrated probabilities"),
+        ({**rows[0], "calib": {**rows[0]["calib"], "fit_sha256": "0" * 64}}, "calibrated through different fits"),
+        ({**rows[0], "calib": {**rows[0]["calib"], "fit_sha256": 7}}, "calib.fit_sha256 must be a string"),
+    ):
         _write(records, [changed, *rows[1:]])
         r = client.get(SLICES, params={"use_calib": "true"})
-        assert r.status_code == 400 and r.json()["detail"].startswith("records.jsonl: "), r.text
+        assert r.status_code == 400 and r.json()["detail"].startswith("records.jsonl: ") and sentence in r.json()["detail"], r.text
     _write(records, [*rows, rows[0]])
     for params in ({}, {"question_id": rows[0]["question_id"]}, {"question_id": "q-another"}):
         r = client.get(SLICES, params=params)
@@ -190,14 +222,16 @@ def _run(d: dict, code: str):
 
 
 @needs_node
-@pytest.mark.parametrize("language, reason, rule", [
-    ("en", "The features file could not be read: these records are not split into slices", "A feature is tested when"),
-    ("ko", "특성 파일을 읽지 못해 구간을 나누지 않았고", "그룹에서 특성이 있는 항목이"),
+@pytest.mark.parametrize("language, without, reason, rule", [
+    ("en", "records are in one slice named default, and no feature was tested.",
+     "The features file could not be read: these records are not split into slices", "A feature is tested when"),
+    ("ko", "기록을 default 구간 하나로 묶었고 특성은 검사하지 않았습니다.", "특성 파일을 읽지 못해 구간을 나누지 않았고", "그룹에서 특성이 있는 항목이"),
 ])
-def test_the_slices_view_draws_only_the_table_and_the_reason(served, language: str, reason: str, rule: str) -> None:
+def test_the_slices_view_draws_only_the_table_and_the_reason(served, language: str, without: str, reason: str, rule: str) -> None:
     got, plain = (_load("loadSlicesAndLabels", served[k], language) for k in ("unread", "absent"))
     assert got["html"].lstrip().startswith(_card(language)) and got["html"].count(_card(language)) == 1
     assert _card(language) not in plain["html"]
+    assert got["html"].count(without) == 1 and without not in plain["html"]
     assert got["html"].count(reason) == len(served["unread"][SLICES]["groups"]) == 1 and reason not in plain["html"]
     # No chart to download and no five-item rule, which is not why nothing was tested.
     assert "<figure" not in got["html"] and rule not in got["html"]
@@ -253,13 +287,14 @@ def test_listed_groups_keep_the_rankings_unread_fit_file(served) -> None:
 
 
 @needs_node
-@pytest.mark.parametrize("language, unknown, missing", [
-    ("en", "whether it holds a probe group is unknown", "is missing or holds no answered record"),
-    ("ko", "검사 그룹이 있는지 알 수 없습니다", "검사 기록 파일이 없거나"),
+@pytest.mark.parametrize("language, without, unknown, missing", [
+    ("en", "The question findings do not depend on it.", "whether it holds a probe group is unknown", "is missing or holds no answered record"),
+    ("ko", "질문 정적 검사 결과에는 영향이 없습니다.", "검사 그룹이 있는지 알 수 없습니다", "검사 기록 파일이 없거나"),
 ])
-def test_the_lint_view_keeps_its_findings_and_says_the_probes_are_unknown(served, language: str, unknown: str, missing: str) -> None:
+def test_the_lint_view_keeps_its_findings_and_says_the_probes_are_unknown(served, language: str, without: str, unknown: str, missing: str) -> None:
     got, plain = (_load("loadLint", served[k], language) for k in ("unread", "absent"))
     assert got["html"].count(_card(language)) == 1 and _card(language) not in plain["html"]
+    assert got["html"].count(without) == 1 and without not in plain["html"]
     assert unknown in got["html"] and missing not in got["html"]
     assert unknown not in plain["html"] and missing in plain["html"]
     # The card is above the probes; the findings before it are the ones of any workspace.

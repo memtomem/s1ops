@@ -1,6 +1,6 @@
 """The web workbench inspects workspace files without a 500 or a false "missing": a file it cannot
-inspect, a dangling or looping link, and a FIFO are each a 400 naming the file; a file that is
-really absent is still optional."""
+inspect, a dangling or looping link, and a FIFO are each a 400 naming the file, or, for a file the view works
+without, named under `unread_files`; a file that is really absent is still optional."""
 
 from __future__ import annotations
 

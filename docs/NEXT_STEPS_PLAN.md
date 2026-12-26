@@ -205,6 +205,8 @@
 
 ### 후보: 행 단위 입력 스키마 (features · probe · calibrated 분포)
 
+(2026-12-26 이후: 읽을 수 없는 features·probe 파일은 웹에서 400이 아니라 200이며 `unread_files`에 적힙니다. 아래의 "웹 400"은 당시 동작입니다.)
+
 파일 단위 손상(깨진 JSON, 객체가 아닌 행, 필드 누락·타입 오류)은 CLI exit 1 / 웹 400으로 보고되지만, 아래 세 경우는 형식상 유효한 행이 계산 단계에서 터져 CLI 트레이스백 또는 웹 500이 됩니다(2026-10-25 리뷰에서 재현, 브랜치 이전부터 존재). 리뷰 라운드마다 새 모양의 잘못된 입력이 발견되므로, 개별 가드 추가보다 features 행과 probe 레코드의 스키마를 정의하는 쪽이 맞습니다.
 
 - [x] **calibrated 분포 키 불일치** (`contracts/records.py:185`) — `6c1489a`에서 해결: `use_calib=True`로 읽을 때 `RecordError: calib.probabilities keys [...] differ from probabilities keys [...]` (2026-10-31 재확인). 원래 기록: `calib.probabilities` 키를 원본 `probabilities`의 클래스와 대조하지 않음. 원본 `{"yes","no"}` + calib `{"other","no"}` → `/api/slices`에서 `KeyError('yes')`. `parse_record`에서 `RecordError`로 거부해야 함

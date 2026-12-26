@@ -2556,7 +2556,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pro.set_defaults(func=_cmd_promote)
 
     # trainset
-    _h = "(beta) Training sets for an external trainer (s1ops starts no training)"
+    _h = "(beta) Training sets for an external trainer, which these commands never start"
     p_ts = sub.add_parser("trainset", help=_h, description=_h, **_FMT)
     sub_ts = p_ts.add_subparsers(dest="trainset_cmd", required=True)
     p_tse = sub_ts.add_parser("export", help="Write the items and labels a checkpoint will train on (ids only, no state or wording)", **_FMT)

@@ -277,6 +277,7 @@ What is listed as beta below is not covered, whichever row it belongs to. Open t
 These are **beta**: their commands, output and files can still change without such a note.
 
 - **Project registry**: `s1 project`, its SQLite file, and `s1 web --db`, which serves every registered project from one workbench and adds, renames and removes projects from its list.
+- **Compiled models**: [`s1 compile`](COMPILE.md), its options, summary and file (`s1-compiled/1`), `s1 probe --backend compiled` and the `traffic` it prints, and in the SDK `compile_question`, `CompileResult`, `load_compiled`, `CompiledModel`, `CompiledDecision`, `CompiledBackend` and `TrafficMonitor`. An upgrade can ask you to compile again.
 - **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field.
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
@@ -299,6 +300,8 @@ These are **beta**: their commands, output and files can still change without su
 | `RoutingInputError`* (`s1ops.runtime.routing`) | `ValueError` | `audit_drift` and both exporters, for a record a policy cannot route |
 | `HeldOutItemError`, `SampleKeyError` | `ValueError` | `check_policies` / `estimate_accepted` |
 | `NoCutoffError` | `ValueError` | `tune_policy` with `max_false_pass`, when no cutoff keeps the false-pass rate, or with `use_cp_upper` its upper bound, within it. New in 0.26.0, as the function is |
+| `CompileError` | `ValueError` | `compile_question`, for a question, rows or options it cannot use. New after 0.27.0, as compiled models are |
+| `CompiledModelError`, `UnfamiliarInputError` | `ValueError` | `load_compiled`, for a file that is damaged or no compiled model / `CompiledModel.answer`, for a text unlike the training texts |
 | `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions |
 | `TrainedItemError` | `ValueError` | `compare_records` with a manifest, for an item the checkpoint trained on |
 | `TrainingDataError` | `ValueError` | `build_trainrun`, for a data item the manifest does not list |

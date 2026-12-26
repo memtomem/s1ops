@@ -1,6 +1,6 @@
 """Training-set manifests: what an external trainer gets, and what a checkpoint must not be judged on.
 
-s1ops starts no training. `build_manifest` turns labeled records into a manifest that names the
+These functions start no training (`improve/compiler.py` is the one place that does). `build_manifest` turns labeled records into a manifest that names the
 checkpoint to be trained and its items, and `check_not_trained` refuses to fit or evaluate that
 checkpoint on them. A manifest holds ids, question ids and labels, which records already hold; never
 `state` text or question wording, which the trainer joins from its own local files.

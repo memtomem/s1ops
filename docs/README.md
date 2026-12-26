@@ -36,6 +36,7 @@ when to trust a prediction and when to ask System 2 for a second look.
 | Write records, calibrate predictions and decide when to escalate | [Python SDK](PYTHON.md) |
 | Check wording or compare live backends | [Probes and costs](PROBES.md) |
 | Review disagreements and export results | [Review and export](CLI.md#review-and-export) |
+| Turn one question and its labels into a small offline model | [Compile a question](COMPILE.md) |
 | Evaluate an externally trained checkpoint | [Training and promotion](TRAINING.md) |
 | Interpret exit codes or check which APIs can change | [Reference](REFERENCE.md) |
 

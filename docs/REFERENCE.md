@@ -277,7 +277,7 @@ What is listed as beta below is not covered, whichever row it belongs to. Open t
 These are **beta**: their commands, output and files can still change without such a note.
 
 - **Project registry**: `s1 project`, its SQLite file, and `s1 web --db`, which serves every registered project from one workbench and adds, renames and removes projects from its list.
-- **Compiled models**: [`s1 compile`](COMPILE.md), its options, summary and file (`s1-compiled/1`), `s1 probe --backend compiled` and the `traffic` it prints, and in the SDK `compile_question`, `CompileResult`, `load_compiled`, `CompiledModel`, `CompiledDecision`, `CompiledBackend` and `TrafficMonitor`. An upgrade can ask you to compile again.
+- **Compiled models**: [`s1 compile`](COMPILE.md), its options, summary and file (`s1-compiled/1`), `s1 probe --backend compiled` and the `traffic` it prints, and in the SDK `compile_question` with its `helper`, `CompileResult`, `load_compiled`, `CompiledModel`, `CompiledDecision`, `CompiledBackend` and `TrafficMonitor`. An upgrade can ask you to compile again.
 - **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field.
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.

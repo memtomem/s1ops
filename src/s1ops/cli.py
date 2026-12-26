@@ -207,6 +207,7 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
     "eval": ("candidate evaluation records file", None),
     "compiled_model": ("compiled model", "s1 compile"),
     "unlabeled": ("unlabeled states file", None),
+    "certify_states": ("states file to certify on", None),
     "teacher": ("teacher's records file", "s1 probe"),
     "tuned_on": ("records file the policy was tuned on", None),
     "db": ("project registry", "s1 project init"),
@@ -1415,7 +1416,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             check_option(option, getattr(args, option))
         except CompileError as e:
             raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
-    _refuse_shared_outputs(given, [args.questions, args.states, *(p for p in (args.unlabeled, args.teacher) if p)])
+    _refuse_shared_outputs(given, [args.questions, args.states, *(p for p in (args.certify_states, args.unlabeled, args.teacher) if p)])
     try:
         tasks = probe_tasks(_question_entries(args.questions), probe_mode=False)
     except ValueError as e:
@@ -1432,10 +1433,13 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     taught = [r for r in read_records(args.teacher) if r.question_id == question_id(named[name])] if args.teacher else []
     if args.teacher and not taught:
         raise CliError(f"{args.teacher}: no record is of the question {name!r}")
-    for path, rows in ((args.states, states), (args.unlabeled, unlabeled)):
+    live = _load_jsonl_dicts(Path(args.certify_states), reject_duplicate_keys=True) if args.certify_states else []
+    if args.certify_states and not live:
+        raise CliError(f"{args.certify_states}: holds no state rows to certify on")
+    for path, rows, labeled in ((args.states, states, True), (args.certify_states, live, True), (args.unlabeled, unlabeled, False)):
         try:
             check_states(rows)
-            if rows is states:
+            if labeled:
                 check_labels(rows, tasks)
         except ValueError as e:
             raise CliError(f"{path}: {e}") from None
@@ -1443,13 +1447,14 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     if args.split is not None and not rows:
         raise CliError(f"{args.states}: no row has split {args.split!r}")
     # A row that leaves this question out was not labeled for it, and one of --unlabeled is not read for a label.
-    rows = [r for r in rows if r.get("questions") is None or name in r["questions"]]
+    rows, live = ([r for r in some if r.get("questions") is None or name in r["questions"]] for some in (rows, live))
     try:
         made = compile_question(
             named[name],
             [_compile_row(r, name) for r in rows],
             unlabeled=[{k: r[k] for k in ("dataset", "item_id", "state") if k in r} for r in unlabeled],
             teacher=taught,
+            certify_rows=[_compile_row(r, name) for r in live],
             error_budget=args.error_budget,
             certify=args.certify,
             certify_share=args.certify_share,
@@ -1460,7 +1465,9 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     except ValueError as e:
         if os.environ.get("S1_DEBUG"):
             raise
-        raise CliError(f"{args.states}: {e}") from None
+        where = {"unlabeled": args.unlabeled, "certify_rows": args.certify_states, "teacher": args.teacher}
+        source, _, rest = str(e).partition(": ")
+        raise CliError(f"{where[source]}: {rest}" if where.get(source) else f"{args.states}: {e}") from None
     made.save(args.output)
     if args.policy_output:
         save_policies([made.policy], args.policy_output)
@@ -2613,12 +2620,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--states", required=True, help=f"local-only labeled states JSONL, as `s1 probe` reads it (`item_id`, `state`, `label` or `labels`), at least {MIN_LABELS} labeled rows; no state is written to any output")
     p_cmp.add_argument("-o", "--output", required=True, help="compiled model to write (.s1c); it holds the policy too")
     p_cmp.add_argument("--question", default=None, help="which question to compile, by its name in the questions file or its question_id; needed when the file holds several")
-    p_cmp.add_argument("--split", default=None, help="use only the states rows with this split")
+    p_cmp.add_argument("--split", default=None, help="use only the --states rows with this split")
+    p_cmp.add_argument("--certify-states", default=None, help="labeled states JSONL drawn at random from live traffic, every row labeled: the policy is certified on them, and none is trained on. Without it, part of --states is kept for that, and the certificate holds only for texts drawn as those were")
     p_cmp.add_argument("--unlabeled", default=None, help="more states JSONL, whose labels are not read: they help to weigh features and to know a familiar text")
     p_cmp.add_argument("--teacher", default=None, help="another model's records of this question (from `s1 probe`) on rows without a label: the new model learns from its probabilities too, and is still judged on your labels alone. Check that the other model's terms allow training on its answers")
     p_cmp.add_argument("--error-budget", type=float, default=0.05, help="largest share of accepted answers that may be wrong")
-    p_cmp.add_argument("--certify", type=float, default=0.95, metavar="LEVEL", help="confidence level, from 0.5 to under 1, at which the kept labels must show the error budget holds; when they cannot, the policy escalates every answer and labels_needed says how many labels to plan for")
-    p_cmp.add_argument("--certify-share", type=float, default=0.4, help="share of the labeled rows kept out of training for the certificate")
+    p_cmp.add_argument("--certify", type=float, default=0.95, metavar="LEVEL", help="confidence level, from 0.5 to under 1, at which the kept labels must show the error budget holds; when they cannot, the policy escalates every answer and labels_needed says how many labels to plan for in --certify-states")
+    p_cmp.add_argument("--certify-share", type=float, default=0.4, help="without --certify-states, share of the labeled --states rows kept out of training for the certificate, up to 150 / --error-budget rows (at least 2,000)")
     p_cmp.add_argument("--refuse-share", type=float, default=0.01, help="about this share of ordinary texts is refused as unfamiliar rather than answered; 0 refuses only a text with nothing to read, or far longer than any seen")
     p_cmp.add_argument("--seed", type=int, default=0, help="seed of the split; the same inputs, seed and library versions give the same file")
     p_cmp.add_argument("--policy-output", default=None, help="also write the policy as policy.json, for `s1 gate`, `s1 policy check` and `s1 export`")

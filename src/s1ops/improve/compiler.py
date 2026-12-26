@@ -7,12 +7,14 @@ The one place where s1ops trains a model. `compile_question` takes a question an
 
 What it does, in order:
 
-1. Splits the labeled rows in two. Texts that are near copies of each other stay on one side.
+1. Keeps labels aside for the certificate: the `certify_rows` given for it, best drawn from live
+   traffic, or else a part of the labeled rows. Texts that are near copies of each other stay on one side.
 2. Trains on the larger part (`improve/recipe.py`, the one place that decides how a model is trained), with each
    answer's own description as one more example, the unlabeled texts, and another model's answers to
    them when they are given (`teacher`).
 3. Calibrates on the answers that models trained without a row gave to it (cross-fitting), so no
-   label is spent on calibration alone. The same answers choose the penalty. It also learns what an ordinary text looks like.
+   label is spent on calibration alone. The same answers choose the penalty. A quarter of
+   `certify_rows` then corrects the calibration for the mix of answers they show. It also learns what an ordinary text looks like.
 4. Writes the model, reads it back and lets it answer the other part, whose labels nothing before
    this step has used: `tune_policy(certify=...)` picks the threshold on those answers. If no
    threshold can be certified, the policy escalates everything and `summary["labels_needed"]` says
@@ -76,6 +78,7 @@ MAX_BYTES = 10_000_000
 MIN_LABELS = 20
 FOLDS = 5
 _MANY_LABELS = 5000
+_CORRECT_SHARE = 0.25
 _TABLE_BITS = 18
 _SURPRISE_BITS = 18
 _LENGTH_BINS = 8
@@ -241,6 +244,18 @@ def _held_out(families: np.ndarray, share: float, rng: np.random.Generator) -> n
     return np.isin(families, chosen)
 
 
+def _targets(y: np.ndarray, classes: int, primitive: str) -> np.ndarray:
+    """Targets of 0 and 1: a column for each answer, and for a noul the one of `true`."""
+    Y = np.eye(classes)[y]
+    return Y[:, 1:] if primitive == "noul" else Y
+
+
+def kept_at_most(error_budget: float) -> int:
+    """The most labels worth keeping for the certificate. With this many, accepted answers at the budget hold
+    about 150 errors, so chance moves their error rate by about an eighth of the budget; the rest train."""
+    return max(2000, math.ceil(150 / error_budget))
+
+
 def _folds(families: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
     """A fold for each row, whole families together, the largest families placed first."""
     names, sizes = np.unique(families, return_counts=True)
@@ -362,6 +377,7 @@ def compile_question(
     unlabeled: Iterable[Mapping[str, Any]] = (),
     teacher: Iterable[Record | Mapping[str, Any]] = (),
     helper: Callable[[list[str]], np.ndarray] | None = None,
+    certify_rows: Iterable[Mapping[str, Any]] = (),
     name: str | None = None,
     error_budget: float = 0.05,
     certify: float = 0.95,
@@ -384,16 +400,20 @@ def compile_question(
     a language package you have. It is asked while compiling only, with up to `DIRECTION_LABELS` labels, and
     is worth the most when labels are fewest; the file neither holds nor needs it.
 
+    - `certify_rows`: labeled rows, every one with a label, drawn at random from the texts the model will
+      see. Three quarters of them give the certificate and the rest correct the calibration; none is
+      trained on, and neither is a near copy of one. Then all of `rows` is for training.
     - `error_budget`: at most this share of accepted answers may be wrong, shown at the confidence
       level `certify` on labels kept aside for it (`certify_threshold`).
-    - `certify_share`: the share of the labels kept aside.
+    - `certify_share`: without `certify_rows`, the share of the labels kept aside for the certificate, up
+      to `kept_at_most(error_budget)` labels.
     - `refuse_share`: about this share of ordinary texts is refused as unfamiliar; with N texts to learn
       from, at least 1 in N + 1. 0 refuses only a text with nothing to read, or far longer than any seen.
     - `seed` decides the splits. `max_bytes` bounds the file. `features` is what is read from a text.
     - `source_sha256`: the hash of the file the rows came from, for the manifest; computed from the
       rows when it is not given.
 
-    The certificate holds for texts drawn as these rows were, labeled as these were, and for one try:
+    The certificate holds for texts drawn as the rows it was given on, labeled as those were, and for one try:
     compiling again with other options or seeds until one passes is a choice it does not count.
     """
     if isinstance(question, Mapping):
@@ -423,10 +443,24 @@ def compile_question(
     for i, r in enumerate(extra, start=1):
         if (r.get("dataset", "default"), str(r["item_id"])) in both:
             raise CompileError(f"unlabeled: row {i} is the same item as one of rows")
+    live = list(certify_rows)
+    try:
+        check_states(live)
+        live_labels = [_label(row, i, name, task) for i, row in enumerate(live, start=1)]
+    except ValueError as e:
+        raise CompileError(f"certify_rows: {e}") from None
+    both |= {(r.get("dataset", "default"), str(r["item_id"])) for r in extra}
+    for i, (r, label) in enumerate(zip(live, live_labels), start=1):
+        if label is None:
+            raise CompileError(f"certify_rows: row {i} has no label; leaving some out would make the rest no random draw")
+        if (r.get("dataset", "default"), str(r["item_id"])) in both:
+            raise CompileError(f"certify_rows: row {i} is the same item as one of the other rows")
     labels = [_label(row, i, name, task) for i, row in enumerate(given, start=1)]
     # In item order, so the order of the file changes nothing.
     keyed = [((r.get("dataset", "default"), str(r["item_id"])), r["state"], y) for r, y in zip(given, labels)]
     keyed += [((r.get("dataset", "default"), str(r["item_id"])), r["state"], None) for r in extra]
+    is_live = {(r.get("dataset", "default"), str(r["item_id"])) for r in live}
+    keyed += [((r.get("dataset", "default"), str(r["item_id"])), r["state"], label) for r, label in zip(live, live_labels)]
     keyed.sort(key=lambda row: _item_order(row[0]))
     labeled, blank = [row for row in keyed if row[2] is not None], [row for row in keyed if row[2] is None]
     n = len(labeled)
@@ -443,8 +477,17 @@ def compile_question(
     fields = _pair_fields([row[1] for row in rows_all])
 
     families = near_copies(hashes, seed=seed)
-    held = _held_out(families[:n], certify_share, np.random.default_rng([seed, 2]))
-    fit, kept = np.flatnonzero(~held), np.flatnonzero(held)
+    draw = np.random.default_rng([seed, 2])
+    corrects = np.zeros(0, dtype=np.int64)
+    if live:
+        held = np.array([row[0] in is_live for row in labeled])
+        kept = np.flatnonzero(held)
+        few = _held_out(families[kept], _CORRECT_SHARE, draw)
+        corrects, kept = kept[few], kept[~few]
+        fit = np.flatnonzero(~np.isin(families[:n], families[:n][held]))
+    else:
+        held = _held_out(families[:n], min(certify_share, kept_at_most(error_budget) / n), draw)
+        fit, kept = np.flatnonzero(~held), np.flatnonzero(held)
     if len(kept) == 0 or len(fit) == 0:
         raise CompileError("the labeled rows are near copies of each other, so none can be kept apart to check the model on")
     if len(np.unique(y[fit])) < 2:
@@ -467,16 +510,17 @@ def compile_question(
     if fields is not None:
         places = {name: i for i, name in enumerate(fields)}
         empty = [0.0] * (PAIR_VALUES * len(fields) + PAIR_OVERALL)
-        pairs = {int(i): pair_values(pair_sides(rows_all[i][1]), places, features) or empty for i in [*fit, *more]}
+        pairs = {int(i): pair_values(pair_sides(rows_all[i][1]), places, features) or empty for i in [*fit, *more, *corrects]}
 
     def columns(texts: Sequence[np.ndarray], rows: Iterable[int]):
         X = table.matrix(texts)
         return X if pairs is None else _beside(X, [pairs[int(i)] for i in rows])
 
     X = columns(learn, [*fit, *asked])
-    one_hot = np.eye(len(classes))
-    Y = np.concatenate((one_hot[y[fit]], one_hot[: len(options)], np.array([taught[rows_all[i][0]] for i in asked]).reshape(-1, len(classes))))
-    Y = Y[:, 1:] if primitive == "noul" else Y
+    Y = _targets(np.concatenate((y[fit], np.arange(len(options)))), len(classes), primitive)
+    if len(asked):
+        told = np.array([taught[rows_all[i][0]] for i in asked])
+        Y = np.concatenate((Y, told[:, 1:] if primitive == "noul" else told))
     weight = np.repeat([1.0, OPTION_WEIGHT, TEACHER_WEIGHT], [len(fit), len(options), len(asked)])
 
     # The labels are not read here, so every fold can share what this finds.
@@ -507,6 +551,10 @@ def compile_question(
     best = min(range(len(fits)), key=lambda i: fits[i][2])
     temperature, shift, _ = fits[best]
     trained = train(X, Y, weight=weight, penalties=penalties[: best + 1], **options_for)[-1]  # by the same path as the folds'
+    if len(corrects):
+        Z = columns([hashes[i] for i in corrects], corrects)
+        again, moved, _ = _calibrate(_apply(trained, Z) / temperature + shift, _targets(y[corrects], len(classes), primitive), primitive)
+        temperature, shift = min(max(temperature * again, 1e-3), 1e3), shift / again + moved
     items = tuple(TrainingItem(row[0][0], row[0][1], qid, row[2]) for row in labeled)
     others = tuple(row[0] for row in blank)
     training = {
@@ -515,6 +563,7 @@ def compile_question(
         "labeled": n,
         "trained_on": len(fit),
         "certified_on": len(kept),
+        "certify_rows": len(live),
         "unlabeled": len(others),
         "labels": {_key(c): int((y == i).sum()) for i, c in enumerate(classes)},
         "near_copy_families": int(len(np.unique(families[:n]))),
@@ -589,6 +638,7 @@ def compile_question(
         "labeled": n,
         "trained_on": len(fit),
         "certified_on": len(kept),
+        "certify_rows": len(live),
         "unlabeled": len(others),
         "unfamiliar": refused,
         "accuracy": correct / group.n,
@@ -608,7 +658,7 @@ def compile_question(
     if missing:
         summary["answers_never_trained"] = missing
     if policy.threshold is None:
-        summary |= _labels_needed(metrics["certificate"], n, len(kept))
+        summary |= _labels_needed(metrics["certificate"])
     return CompileResult(data, model, policy, manifest, records, summary)
 
 
@@ -676,19 +726,15 @@ def _key(value: bool | int | str) -> str:
     return json.dumps(value) if isinstance(value, bool) else str(value)
 
 
-def _labels_needed(certificate: Mapping[str, Any], n: int, kept: int) -> dict[str, Any]:
-    """How many labels to plan for in all, at the same split: `None` when no threshold came near the
-    budget, since more labels alone may never be enough then."""
-    nearest = certificate["nearest"]
-    if nearest is None:
-        least = max(math.ceil(certificate["min_accepted"] * n / kept), n + 1)
-        return {
-            "labels_needed": None,
-            "note": f"No threshold came near the error budget, so more labels alone may not be enough. The least that can ever do is {least}, with no error among the accepted ones. A larger error budget or a clearer question may help.",
-        }
-    labels = max(math.ceil(nearest["records_needed"] * n / kept), n + 1)
-    step = 10 ** max(0, len(str(labels)) - 2)
-    return {"labels_needed": -(-labels // step) * step}
+def _labels_needed(certificate: Mapping[str, Any]) -> dict[str, Any]:
+    """How many labels the certificate needs, to plan for: `None` when no threshold came near the budget,
+    since more labels alone may never be enough then."""
+    if certificate["nearest"] is not None:
+        return {"labels_needed": certificate["nearest"]["records_needed"]}
+    return {
+        "labels_needed": None,
+        "note": f"No threshold came near the error budget, so more labels alone may not be enough. The least that can ever do is {certificate['min_accepted']} accepted answers, all of them right. A larger error budget, more training labels or a clearer question may help.",
+    }
 
 
 def _apply(part: Trained, X) -> np.ndarray:

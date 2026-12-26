@@ -132,6 +132,25 @@ ADDITIONS = {
     "tests/test_drift_expected_accuracy.py",
     # Isotonic fits and quadratic kappa without scikit-learn.
     "tests/test_isotonic_fit.py",
+    # Modular web design system and multi-surface page sources (Workbench, Monitor, Demo).
+    "web/page/css/tokens.css",
+    "web/page/css/components.css",
+    "web/monitor/parts.txt",
+    "web/monitor/head.html",
+    "web/monitor/css/tokens.css",
+    "web/monitor/css/monitor.css",
+    "web/monitor/body.html",
+    "web/monitor/js/i18n.js",
+    "web/monitor/js/monitor.js",
+    "web/monitor/tail.html",
+    "web/demo/parts.txt",
+    "web/demo/head.html",
+    "web/demo/css/tokens.css",
+    "web/demo/css/demo.css",
+    "web/demo/body.html",
+    "web/demo/js/i18n.js",
+    "web/demo/js/demo.js",
+    "web/demo/tail.html",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

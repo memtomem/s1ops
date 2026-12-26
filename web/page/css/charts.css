@@ -1,30 +1,40 @@
     /* Chart kit: marks take the series tokens, chrome the grid and axis tokens. */
     figure.viz {
       margin: 0;
-      background: var(--panel);
+      background: var(--viz-bg);
       border: 1px solid var(--border-subtle);
-      border-radius: 8px;
+      border-radius: var(--radius-md);
       padding: 14px 16px;
+      box-shadow: var(--inset-top);
     }
-    figure.viz figcaption { margin-top: 10px; line-height: 1.5; }
+    figure.viz figcaption { margin-top: 10px; line-height: 1.52; }
     figure.viz svg.chart { display: block; width: 100%; max-width: 540px; height: auto; }
     .viz .grid { stroke: var(--grid); stroke-width: 1; }
     .viz .axis { stroke: var(--axis); stroke-width: 1; }
     .viz text { fill: var(--muted); font-family: var(--mono); font-size: 10px; }
     .viz text.axis-name { font-size: var(--fs-xs); font-weight: 500; }
     .viz .ref { stroke: var(--muted); stroke-width: 1.1; stroke-dasharray: 4 4; fill: none; }
-    .viz .line { fill: none; stroke-width: 2.1; stroke-linejoin: round; stroke-linecap: round; }
+    .viz .line { fill: none; stroke-width: 2.15; stroke-linejoin: round; stroke-linecap: round; }
     .viz .line.dashed { stroke-dasharray: 6 4; }
-    .viz .whisker { stroke-width: 1.5; fill: none; opacity: 0.78; }
-    .viz .dot { stroke: var(--panel); stroke-width: 2; }
-    .viz .bar { opacity: 0.62; transition: opacity 120ms ease; }
-    .viz .bar:hover { opacity: 0.9; }
+    .viz .whisker { stroke-width: 1.5; fill: none; opacity: 0.8; }
+    .viz .dot { stroke: var(--viz-bg); stroke-width: 2; }
+    .viz .bar { opacity: 0.68; transition: opacity 120ms ease; }
+    .viz .bar:hover { opacity: 0.94; }
     .viz .hit { fill: transparent; stroke: none; pointer-events: all; cursor: crosshair; }
     .viz .ser-1 { stroke: var(--series-1); }
     .viz .ser-2 { stroke: var(--series-2); }
     .viz .dot.ser-1, .viz .bar.ser-1, .legend .ser-1.fill { fill: var(--series-1); }
     .viz .dot.ser-2, .viz .bar.ser-2, .legend .ser-2.fill { fill: var(--series-2); }
-    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); color: var(--muted); margin: 0 0 10px; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: var(--fs-sm);
+      color: var(--muted);
+      margin: 0 0 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
     .legend-item { display: inline-flex; align-items: center; gap: 6px; }
     .legend svg { overflow: visible; }
     .legend .key { fill: none; stroke-width: 2; }
@@ -37,22 +47,19 @@
     .viz .dot.ser-3, .legend .ser-3.fill { fill: var(--series-3); }
     .legend .ser-3 { stroke: var(--series-3); }
     .legend .key.dotted { stroke-dasharray: 2 3; }
-    /* The area between two bounds, the neutral mark of an annotation, a scatter's context marks,
-       and a line chart's hover crosshair. */
-    .viz .area, .legend .area { stroke: none; fill-opacity: 0.17; }
+    .viz .area, .legend .area { stroke: none; fill-opacity: 0.16; }
     .viz .area.ser-1, .legend .area.ser-1 { fill: var(--series-1); }
-    .viz .dot.mark, .legend .mark.fill { fill: var(--text); stroke: var(--panel); }
-    .viz .dot.ctx, .legend .ctx.fill { fill: var(--muted); stroke: none; fill-opacity: 0.58; }
-    .viz .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.8; pointer-events: none; }
-    /* The neutral connector between a lane's two marks. */
+    .viz .dot.mark, .legend .mark.fill { fill: var(--text); stroke: var(--viz-bg); }
+    .viz .dot.ctx, .legend .ctx.fill { fill: var(--muted); stroke: none; fill-opacity: 0.56; }
+    .viz .cross { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.82; pointer-events: none; }
     .viz .link { stroke: var(--axis); stroke-width: 2; }
     #chart-tip {
       position: fixed;
       z-index: 20;
       pointer-events: none;
       max-width: 340px;
-      padding: 8px 11px;
-      border-radius: 8px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
       background: var(--text);
       color: var(--bg);
       font-family: var(--mono);
@@ -60,8 +67,19 @@
       line-height: 1.5;
       white-space: pre-line;
       box-shadow: var(--shadow-md);
-      border: 1px solid color-mix(in srgb, var(--bg) 15%, transparent);
-      /* A name without a space to break at still stays inside the box. */
+      border: 1px solid color-mix(in srgb, var(--bg) 16%, transparent);
       overflow-wrap: anywhere;
     }
     .chart-tools { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 8px; }
+    .chart-tools button.tool { min-height: 27px; padding: 3px 9px; font-size: var(--fs-xs); }
+    .chart-tools button.tool::before {
+      content: "";
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      flex: none;
+      background-color: currentColor;
+      -webkit-mask: var(--ico-download) no-repeat center / contain;
+      mask: var(--ico-download) no-repeat center / contain;
+      opacity: 0.78;
+    }

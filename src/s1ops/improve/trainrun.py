@@ -1,6 +1,6 @@
 """Training-run records: how a checkpoint was trained, next to the manifest of what it trained on.
 
-s1ops starts no training. After an external trainer has trained the checkpoint a manifest names,
+This module starts no training. After an external trainer has trained the checkpoint a manifest names,
 `build_trainrun` writes what the run did as one `s1-trainrun/1` record: the manifest's digest, a check
 that the trainer's data file holds exactly the manifest's items, the weights' digests, and the
 trainer's settings, summary metrics and per-step metrics as the caller passes them. Like a manifest,

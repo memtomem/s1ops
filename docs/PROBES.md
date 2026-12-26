@@ -24,6 +24,7 @@ pip install "s1ops[openai]"      # optional: Python OpenAI client
 
 - **TypeSafe `/v1/systemone`**: `jev-1.13.0`, `kev-1.0`, `laya`, `von` (`noul`, `choice`, `score`)
 - **OpenAI `/v1/decisions`**: `gpt-6-luna` (`predicate`, `choice`, `score`)
+- **Compiled model**: a file from [`s1 compile`](COMPILE.md), answered on this computer at no cost: `--backend compiled --compiled-model FILE`
 - **Local / Custom Heads**: DeBERTa, ModernBERT, BGE rerankers, and constrained logprob classifiers emitting normalized probability distributions.
 
 ## Live probes

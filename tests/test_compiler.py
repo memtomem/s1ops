@@ -137,7 +137,7 @@ def test_nothing_but_the_question_is_readable_in_the_file(made) -> None:
     states = {r["state"] for r in rows(made.model.primitive)}
     assert not any(s in made.records_jsonl for s in states)
     assert set(made.model.training) == {
-        "recipe", "seed", "labeled", "trained_on", "certified_on", "unlabeled", "labels", "near_copy_families", "answer_descriptions", "teacher", "helper", "penalty",
+        "recipe", "seed", "labeled", "trained_on", "certified_on", "certify_rows", "unlabeled", "labels", "near_copy_families", "answer_descriptions", "teacher", "helper", "penalty",
         "error_budget", "certify", "certify_share", "refuse_share", "items_sha256", "versions",
     }
 
@@ -202,6 +202,70 @@ def test_no_family_is_split_between_folds() -> None:
     assert all(len(set(folds[families == f])) == 1 for f in set(families)) and set(folds) == {0, 1, 2, 3}
 
 
+def test_only_so_many_labels_are_kept() -> None:
+    assert [compiler.kept_at_most(b) for b in (0.5, 0.075, 0.05, 0.01)] == [2000, 2000, 3000, 15000]
+
+
+def test_the_rest_trains(monkeypatch) -> None:
+    monkeypatch.setattr(compiler, "kept_at_most", lambda budget: 100)
+    result = compile_question(QUESTIONS["noul"], rows(), error_budget=0.1)
+    assert result.summary["certified_on"] == 100 and result.summary["trained_on"] == 220
+
+
+# --- certified on live texts -------------------------------------------------------------------------------------
+
+
+def _live(kind: str = "noul", n: int = 160) -> list[dict]:
+    return rows(kind, n, start=8000)
+
+
+@pytest.mark.parametrize("kind", ["noul", "choice"])
+def test_the_certificate_is_given_on_the_live_rows_alone(kind, monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr(compiler, "train", lambda X, Y, **kw: seen.append(len(Y)) or train(X, Y, **kw))
+    given, live = rows(kind, 200), _live(kind)
+    result = compile_question(QUESTIONS[kind], given, certify_rows=live, error_budget=0.1)
+    assert result.summary["trained_on"] == 200 and max(seen) == 200 + (3 if kind == "choice" else 0)
+    kept = {r["item_id"] for r in result.records}
+    assert kept < {r["item_id"] for r in live} and len(kept) == result.summary["certified_on"] == 120
+    assert result.summary["certify_rows"] == 160 and result.summary["certified"]
+    assert result.manifest.trained == {("default", r["item_id"]) for r in given + live}
+    assert compile_question(QUESTIONS[kind], given[::-1], certify_rows=live[::-1], error_budget=0.1).data == result.data
+
+
+def test_a_training_row_like_a_live_one_is_left_out() -> None:
+    given, live = rows(n=200), _live()
+    copies = [{**r, "item_id": f"copy-{i}", "state": r["state"].upper()} for i, r in enumerate(live[:30])]
+    with_copies = compile_question(QUESTIONS["noul"], given + copies, certify_rows=live)
+    assert with_copies.summary["trained_on"] == 200 and with_copies.summary["labeled"] == 390
+    without = compile_question(QUESTIONS["noul"], given, certify_rows=live)
+    assert with_copies.model.scores(live[0]["state"]) == pytest.approx(without.model.scores(live[0]["state"]))
+
+
+def test_live_rows_correct_the_mix_of_answers() -> None:
+    """Trained on as many of each, and live texts are mostly of one: the calibration follows the live ones."""
+    r = random.Random(0)
+    given = [{**row, "label": r.random() < 0.5} for row in rows(n=300)]  # the words say nothing
+    live = [{**row, "label": r.random() < 0.9} for row in _live(n=400)]
+    text = rows(n=1, start=9900)[0]["state"]
+    assert abs(compile_question(QUESTIONS["noul"], given).model.answer(text)["p"] - 0.5) < 0.15
+    assert compile_question(QUESTIONS["noul"], given, certify_rows=live).model.answer(text)["p"] == pytest.approx(0.9, abs=0.07)
+
+
+@pytest.mark.parametrize(
+    ("live", "message"),
+    [
+        (lambda: [{**_live()[0], "label": None}], "row 1 has no label; leaving some out"),
+        (lambda: [_live()[0], rows()[0]], "row 2 is the same item as one of the other rows"),
+        (lambda: [{**_live()[0], "label": "yes"}], "row 1: "),
+        (lambda: [{"item_id": "x"}], "row 1 is missing"),
+    ],
+)
+def test_live_rows_it_cannot_use_are_refused(live, message) -> None:
+    with pytest.raises(CompileError, match="certify_rows: .*" + message):
+        compile_question(QUESTIONS["noul"], rows(n=40), certify_rows=live())
+
+
 # --- a certificate that cannot be given ------------------------------------------------------------------------
 
 
@@ -209,7 +273,7 @@ def test_what_cannot_be_certified_escalates_everything() -> None:
     result = compile_question(QUESTIONS["noul"], rows(n=60), error_budget=0.02)
     assert result.policy.threshold is None and result.summary["certified"] is False and result.summary["accepted"] == 0
     needed = result.summary["labels_needed"]
-    assert "The least that can ever do" in result.summary["note"] if needed is None else needed > 60
+    assert "The least that can ever do" in result.summary["note"] if needed is None else needed > 24
     d = result.model.decide(rows(n=1)[0]["state"])
     assert (d.action, d.reason) == ("ESCALATE", "unsure") and d.answer is not None
 

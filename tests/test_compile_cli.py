@@ -237,3 +237,20 @@ def test_a_teachers_records(ws, tmp_path, capsys) -> None:
     assert "which no row holds" in _refused(capsys, *base)
     other = _jsonl(tmp_path / "other.jsonl", [r for r in map(json.loads, (tmp_path / "t.jsonl").read_text().splitlines()) if r["primitive"] == "choice"])
     assert _refused(capsys, *base[:-1], other) == f"{other}: no record is of the question 'refund'"
+
+
+def test_certified_on_live_states(ws, tmp_path, capsys) -> None:
+    live = _jsonl(tmp_path / "live.jsonl", [*rows(n=160, start=8000), {"item_id": "other", "state": "x", "questions": ["team"], "label": "pay"}])
+    base = ["compile", ws / "two.json", "--question", "refund", "--states", ws / "states.jsonl", "-o", tmp_path / "m.s1c", "--error-budget", "0.1"]
+    code, out, err = _run(capsys, *base, "--certify-states", live)
+    assert code == 1 and "row 1" in err  # the states file labels both questions with one answer
+    live = _jsonl(tmp_path / "live.jsonl", rows(n=160, start=8000))
+    base[1] = ws / "q.json"
+    code, out, _ = _run(capsys, *base, "--certify-states", live)
+    shown = json.loads(out)
+    assert code == 0 and shown["trained_on"] == 320 and shown["certify_rows"] == 160 and shown["certified"]
+    unlabeled = _jsonl(tmp_path / "u.jsonl", [{k: r[k] for k in ("item_id", "state")} for r in rows(n=3, start=8000)])
+    assert _refused(capsys, *base, "--certify-states", unlabeled).startswith(f"{unlabeled}: row 1 has no label")
+    assert _refused(capsys, *base, "--certify-states", ws / "states.jsonl") == f"{ws / 'states.jsonl'}: row 1 is the same item as one of the other rows"
+    empty = _jsonl(tmp_path / "empty.jsonl", [])
+    assert _refused(capsys, *base, "--certify-states", empty) == f"{empty}: holds no state rows to certify on"

@@ -21,19 +21,37 @@ and that is the result to act on.
 
 ## Compile
 
-You need a questions file and a states file with labels, the two files
-[`s1 probe`](PROBES.md) reads. Each states row has an `item_id`, a `state` and a `label`:
+You need a questions file and two states files with labels, in the form [`s1 probe`](PROBES.md) reads:
+
+- `labeled.jsonl`, to train on. Any labels you have will do: old ones, balanced ones, ones picked
+  because they were hard.
+- `live.jsonl`, to certify on: a **random draw from the texts the model will see**, every one labeled. This
+  is what the promise about errors rests on, so spend your care here. 300 is a start, and 2,000 gives a
+  policy that accepts about as much as it can.
+
+Each row has an `item_id`, a `state` and a `label`:
 
 ```json
 {"item_id": "t1", "state": "I was charged twice, please send my money back", "label": true}
 ```
 
 ```bash
-s1 compile questions.json --states labeled.jsonl -o refund.s1c \
+s1 compile questions.json --states labeled.jsonl --certify-states live.jsonl -o refund.s1c \
   --policy-output policy.json --manifest-output manifest.json --records-output kept.jsonl
 ```
 
-At least 20 labels are needed, and a few hundred before a policy can usually be certified. When the
+Nothing in `live.jsonl` is trained on, and a training text that is a near copy of one is left out. A
+quarter of it corrects the calibration for the mix of answers it shows, and the rest gives the
+certificate.
+
+**Without `--certify-states`,** up to 40% of `labeled.jsonl` is kept out of training for the certificate. It
+then holds only for texts drawn as that file was. On a set of Korean news titles whose training part had
+another mix than its test part, that went wrong: 47% of the accepted answers were wrong where 15% had been
+certified. With labels drawn like the test part it was 15%.
+
+At least 20 labels are needed to train. Give a
+choice's options real descriptions in the questions file: each one is read as an example of its answer,
+which helps most while labels are few. When the
 questions file holds several questions, name one with `--question`. `--split train` uses only the rows
 with that `split`.
 
@@ -41,26 +59,28 @@ The summary says what you got:
 
 | Field | Meaning |
 | --- | --- |
-| `accuracy` | The share of right answers on labels kept out of training, before the policy |
+| `accuracy` | The share of right answers on the labels of the certificate, before the policy |
 | `certified`, `threshold` | Whether a threshold could be certified, and which |
 | `accepted_share`, `accepted_error` | How many of the kept texts the policy accepts, and the error among those |
 | `unfamiliar` | Kept texts the model refused to answer. They count as escalated |
-| `labels_needed` | Only when nothing was certified: how many labels to plan for in all, or `null` when none came near |
+| `labels_needed` | Only when nothing was certified: how many labels to plan for in `--certify-states`, or `null` when no threshold came near |
 | `answers_never_trained` | Answers without a label to train on. The model hardly ever gives them |
 
 When nothing can be certified, the file is written all the same and its policy escalates every answer.
 
 ### Options that help
 
-- `--unlabeled more.jsonl`: texts without labels, drawn like your live ones. They help to weigh words
-  and to know what an ordinary text looks like.
+- `--unlabeled more.jsonl`: texts without labels, drawn like your live ones. They show which words go
+  together, so a label also counts for words it does not hold. That matters up to about 3,000 labels.
+  They also show what an ordinary text looks like.
 - `--teacher answers.jsonl`: another model's records of the same question on those texts, from
   `s1 probe`. The new model learns from its probabilities as well, and is still judged on your labels
   alone. **Check that the other model's terms allow training on its answers.** Many hosted services
-  forbid it.
+  forbid it, TypeSafe's among them, and s1ops does not check.
 - `--error-budget`, `--certify`: the share of accepted answers that may be wrong (0.05), and how sure
   the kept labels must make you of it (0.95).
-- `--certify-share`: how much of the labels is kept out of training for that (0.4).
+- `--certify-share`: without `--certify-states`, how much of the labels is kept out of training for that
+  (0.4, and never more than 150 divided by the error budget, or 2,000 if that is more).
 - `--refuse-share`: about how many ordinary texts may be refused as unfamiliar (0.01).
 
 ## Use it
@@ -137,8 +157,8 @@ One decision on one core of a cloud server, NumPy on one thread, by the length o
 
 These are medians for models of about 1,100 training texts. A file is at most 10 MB. Of a text over 4,096
 characters, the first 3,072 and the last 1,024 are read. Running a model needs none of the training
-code. Compiling 2,000 labels takes seconds to a few minutes. If it is slow on a busy machine, set
-`OPENBLAS_NUM_THREADS=1`.
+code. Compiling took 2 seconds for 2,000 labels of a yes/no question, 25 seconds for 50,000 labels with 4 answers,
+and one minute for 8,300 labels with 77 answers, on 4 shared cores.
 
 ## What is in the file
 
@@ -158,10 +178,16 @@ a few arrays of numbers. Loading executes nothing and refuses a file that was da
 ```python
 from s1ops import compile_question
 
-made = compile_question(question, rows, unlabeled=more, error_budget=0.05)
+made = compile_question(question, rows, certify_rows=live, unlabeled=more, error_budget=0.05)
 made.save("refund.s1c")
 made.summary, made.policy, made.manifest, made.records
 ```
 
-`rows` are dictionaries like the lines of the states file. The model is trained by one function,
-`s1ops.improve.compiler.train`; its docstring says what it is given and must return.
+`rows` are dictionaries like the lines of the states file. With few labels, `helper=` can add what
+you already know about words: a function that takes a list of texts and returns one vector of numbers for
+each, such as the mean of its word vectors from a language package you have installed. It is called once
+while compiling. The file neither holds it nor needs it. The function sees your texts, so use one that
+runs on your machine.
+
+The model is trained by one function, `s1ops.improve.recipe.train`; its docstring says what it is given
+and must return.

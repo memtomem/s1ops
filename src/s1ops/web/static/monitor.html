@@ -451,7 +451,7 @@ const samples=[];
 const scope = () => el("dataset").value;
 const suffix = () => scope() ? "?dataset_id="+scope() : "";
 let generation=0, catalogOffset=0, logSeq=0, traceSeq=0, snapshot=null;
-let logQuery=null, selectedCall=null, catalogSeq=0;
+let logQuery=null, selectedCall=null, catalogSeq=0, catalogBusy=false, catalogPending=false;
 async function getPage(path){
   const response=await fetch("/api/monitor/"+path,{cache:"no-store",signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error();
@@ -462,6 +462,7 @@ function unnamedLabel(id){
 }
 async function catalog(offset=0){
   const seq=++catalogSeq;
+  catalogBusy=true;
   try{
     const data=await getPage("datasets?offset="+offset);
     if(seq!==catalogSeq)return;
@@ -482,7 +483,16 @@ async function catalog(offset=0){
     el("ds-more").hidden=!data.more;
   }catch{
     if(seq===catalogSeq)setCopy("scope-note",()=>tr("Dataset list unavailable. Press Refresh to retry."));
+  }finally{
+    if(seq===catalogSeq){
+      catalogBusy=false;
+      if(catalogPending){catalogPending=false;catalog(catalogOffset);}
+    }
   }
+}
+// A refresh waits for a list request that is out, so it never replaces the page someone asked for.
+function refreshCatalog(){
+  if(catalogBusy)catalogPending=true;else catalog(catalogOffset);
 }
 el("ds-back").onclick=()=>catalog(Math.max(0,catalogOffset-100));
 el("ds-more").onclick=()=>catalog(catalogOffset+100);
@@ -877,7 +887,7 @@ async function check(target=page,force=false){
     if(response.status!==204){
       page=target;draw(data);
       el("overview").hidden=false;
-      if(!scope() || force)catalog(catalogOffset);
+      if(!scope() || force)refreshCatalog();
     }
     plot(data);
     current=data;

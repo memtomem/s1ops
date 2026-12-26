@@ -212,6 +212,168 @@ def test_delayed_requests_cannot_restore_old_selection(browser, tmp_path):
             assert page.locator(".call").count() == 2
 
 
+LIST_GATE = """
+    const send=window.fetch.bind(window);
+    window.lists=[];window.holdLists=false;window.holdSummary=false;window.summary=null;
+    window.fetch=async (url,opts)=>{
+        const u=new URL(url,location.href);
+        if(u.pathname==='/api/monitor'&&window.holdSummary){
+            const response=await send(url,opts);
+            await new Promise(go=>{window.summary=go;});
+            return response;
+        }
+        if(u.pathname!=='/api/monitor/datasets')return send(url,opts);
+        const list={offset:u.searchParams.get('offset'),held:false,done:false,go:null};
+        window.lists.push(list);
+        const response=await send(url,opts);
+        // A timer runs after the page has handled the answer, in the promise jobs before it.
+        const settled=()=>setTimeout(()=>{list.done=true;});
+        if(window.holdLists&&await new Promise(go=>{list.go=go;list.held=true;})==='fail'){
+            settled();
+            throw Error();
+        }
+        const read=response.json.bind(response);
+        response.json=async ()=>{const data=await read();settled();return data;};
+        return response;
+    };
+"""
+
+
+class _Lists:
+    """The monitor's requests for the dataset list, each held until the test lets it go."""
+
+    def __init__(self, page, store):
+        self.page, self.store = page, store
+
+    def asked(self):
+        return self.page.evaluate("()=>window.lists.map(l=>l.offset)")
+
+    def hold(self):
+        self.page.evaluate("()=>{window.lists=[];window.holdLists=true;}")
+
+    def wait_held(self, i):
+        self.page.wait_for_function("i=>window.lists[i]?.held", arg=i)
+
+    def release(self, i, how="answer"):
+        self.wait_held(i)
+        self.page.evaluate("([i,how])=>window.lists[i].go(how)", [i, how])
+        self.page.wait_for_function("i=>window.lists[i].done", arg=i)
+
+    def refresh(self):
+        self.page.click("#refresh")  # disables #next until the summary has been handled
+        self.page.wait_for_selector("#next:enabled")
+
+    def shows(self, first):
+        return self.page.locator("#dataset option").nth(1).get_attribute("value") == str(first)
+
+
+@pytest.fixture
+def lists(browser, tmp_path):
+    """A paused monitor of 251 datasets, on the first of three pages of the list."""
+    from tests.test_monitor_datasets import make
+
+    store = DecisionStore(tmp_path)
+    store.sync([make(f"ds-{i}", i) for i in range(1, 252)])
+    key = secrets.token_hex(32)
+    app = SecurityHeaders(BridgeAuth(create_monitor(tmp_path), key.encode()))
+    with closing(_serve(app)) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin}) as ctx:
+            page = ctx.new_page()
+            page.set_default_timeout(8000)
+            page.add_init_script(LIST_GATE)
+            page.goto(origin)
+            page.wait_for_function("()=>window.lists[0]?.done")
+            page.click("#pause")
+            yield _Lists(page, store)
+
+
+def test_a_summary_does_not_drop_the_page_of_datasets_asked_for(lists):
+    page = lists.page
+    lists.hold()
+    page.evaluate("()=>{window.holdSummary=true;}")
+    page.select_option("#dataset", "1")
+    page.wait_for_function("()=>window.summary")
+    page.click("#ds-more")
+    lists.wait_held(0)
+    page.evaluate("()=>window.summary()")
+    page.locator("#overview").wait_for()
+    assert lists.asked() == ["100"]
+    lists.release(0)
+    assert lists.shows(101)
+    lists.release(1)  # the refresh, which waited
+    assert lists.asked() == ["100", "100"]
+    assert page.locator('#dataset option[value="101"]').count() == 1
+    assert page.input_value("#dataset") == "1"
+
+
+def test_two_quick_clicks_move_one_page_and_the_newer_one_holds_the_refresh(lists):
+    lists.hold()
+    lists.page.click("#ds-more")
+    lists.page.click("#ds-more")
+    lists.wait_held(1)
+    lists.release(0)  # outdated: it neither changes the list nor lets a refresh start
+    assert lists.shows(1)
+    lists.refresh()
+    assert lists.asked() == ["100", "100"]
+    lists.release(1)
+    assert lists.shows(101)
+    lists.release(2)
+    assert lists.asked() == ["100", "100", "100"] and lists.shows(101)
+
+
+def test_refreshes_during_a_slow_list_ask_for_it_once_more(lists):
+    lists.hold()
+    lists.page.click("#ds-more")
+    lists.wait_held(0)
+    for _ in range(3):
+        lists.refresh()
+    assert lists.asked() == ["100"]
+    lists.release(0)
+    assert lists.shows(101)
+    lists.release(1)
+    assert lists.asked() == ["100", "100"] and lists.shows(101)
+
+
+def test_a_dataset_added_during_a_slow_list_is_shown(lists):
+    from tests.test_monitor_datasets import make
+
+    page = lists.page
+    page.click("#ds-more")
+    page.wait_for_selector('#dataset option[value="101"]', state="attached")
+    lists.hold()
+    page.click("#ds-more")
+    lists.wait_held(0)  # answered, so without the dataset added now
+    lists.store.sync([make("late", 252)])
+    lists.refresh()
+    lists.release(0)
+    assert lists.shows(201) and page.locator('#dataset option[value="252"]').count() == 0
+    lists.release(1)
+    assert lists.asked() == ["200", "200"]
+    assert page.locator('#dataset option[value="252"]').count() == 1
+
+
+@pytest.mark.parametrize("waiting", [False, True])
+def test_a_refresh_after_a_failed_list_loads_the_page_shown(lists, waiting):
+    lists.page.click("#ds-more")
+    lists.page.wait_for_selector('#dataset option[value="101"]', state="attached")
+    lists.hold()
+    lists.page.click("#ds-more")
+    lists.wait_held(0)
+    if waiting:
+        lists.refresh()
+    lists.release(0, "fail")
+    lists.page.locator("#scope-note").filter(has_text="Press Refresh to retry").wait_for()
+    if not waiting:
+        assert lists.asked() == ["200"]
+        lists.refresh()
+    lists.release(1)
+    assert lists.asked() == ["200", "100"] and lists.shows(101)
+    lists.page.click("#ds-more")
+    lists.release(2)
+    assert lists.asked() == ["200", "100", "200"] and lists.shows(201)
+
+
 @pytest.mark.parametrize("width,theme", [(320, "dark"), (1360, "light")])
 def test_analysis_guide_and_drilldown(browser, tmp_path, width, theme, axe_source):
     from tests.test_monitor_datasets import make

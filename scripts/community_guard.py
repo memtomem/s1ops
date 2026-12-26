@@ -12,6 +12,7 @@ BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 ADDITIONS = {
     "src/s1ops/runtime/compiled.py",
     "src/s1ops/improve/compiler.py",
+    "src/s1ops/improve/recipe.py",
     "tests/test_compiled.py",
     "tests/test_compiler.py",
     "tests/test_compile_cli.py",

@@ -8,11 +8,11 @@ The one place where s1ops trains a model. `compile_question` takes a question an
 What it does, in order:
 
 1. Splits the labeled rows in two. Texts that are near copies of each other stay on one side.
-2. Trains on the larger part (`train`, the one function that decides how a model is trained), with each
+2. Trains on the larger part (`improve/recipe.py`, the one place that decides how a model is trained), with each
    answer's own description as one more example, the unlabeled texts, and another model's answers to
    them when they are given (`teacher`).
 3. Calibrates on the answers that models trained without a row gave to it (cross-fitting), so no
-   label is spent on calibration alone, and learns what an ordinary text looks like.
+   label is spent on calibration alone. The same answers choose the penalty. It also learns what an ordinary text looks like.
 4. Writes the model, reads it back and lets it answer the other part, whose labels nothing before
    this step has used: `tune_policy(certify=...)` picks the threshold on those answers. If no
    threshold can be certified, the policy escalates everything and `summary["labels_needed"]` says
@@ -29,7 +29,7 @@ import hashlib
 import json
 import math
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +41,7 @@ from s1ops.contracts.questions import QuestionModel, question_id
 from s1ops.contracts.records import Record, as_records, build_record, canonical_state, label_problem, select, short_repr
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.policy import CERTIFY_MIN_BUDGET
+from s1ops.improve.recipe import DIRECTION_LABELS, FEW_LABELS, OPTION_WEIGHT, PENALTIES, RECIPE, TEACHER_WEIGHT, Trained, learn_directions, train
 from s1ops.improve.trainset import TrainingItem, TrainingManifest, _item_order
 from s1ops.improve.tune import tune_policy
 from s1ops.monitor.runner import check_questions, check_states, probe_tasks
@@ -70,14 +71,11 @@ from s1ops.runtime.compiled import (
     traffic_bins,
 )
 
-RECIPE = "linear/1"
-"""Names `train` and the features it is given. A change to either that changes a model is a new name."""
 MAX_BYTES = 10_000_000
 """The largest file `compile_question` writes unless told otherwise."""
 MIN_LABELS = 20
 FOLDS = 5
-OPTION_WEIGHT = 3.0
-TEACHER_WEIGHT = 0.3
+_MANY_LABELS = 5000
 _TABLE_BITS = 18
 _SURPRISE_BITS = 18
 _LENGTH_BINS = 8
@@ -86,89 +84,6 @@ _TAIL, _QUANTILES = 256, 64
 
 class CompileError(ValueError):
     """The question or the rows cannot be compiled into a model. The message never shows a state."""
-
-
-# --- the recipe ------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Trained:
-    """What `train` returns, in floating point; the compiler rounds `table` to 8-bit integers.
-
-    A text `x` (one row of `X`) is scored as `x @ table`, whose first `linear` columns are added to the
-    outputs as they are and whose others are the input of `layers`, dense layers `(weights, bias)` with
-    a ReLU between them. `bias` is added at the end."""
-
-    table: np.ndarray
-    """`features x (linear + embedding)`."""
-    linear: int
-    bias: np.ndarray
-    """One number for each output."""
-    layers: tuple[tuple[np.ndarray, np.ndarray], ...] = ()
-
-
-def train(X, Y: np.ndarray, *, primitive: str, weight: np.ndarray, unlabeled=None, seed: int = 0, strength: float = 10.0, steps: int = 200) -> Trained:
-    """Train on `X`, a SciPy CSR matrix with one row for each example and one column for each feature,
-    and `Y`, the target probabilities (`n x outputs`). A noul has one output, the score of `true`, and a
-    choice or score one for each answer.
-
-    The rows are the labeled examples (`weight` 1, a target of 0 and 1), then the descriptions of a
-    choice's answers (`OPTION_WEIGHT`), then the texts a teacher answered (`TEACHER_WEIGHT`, its
-    probabilities). `unlabeled` holds the rows of texts without a label in the same columns, or is `None`.
-    A row's hashed features have length 1 together; a pair of records has its comparisons
-    (`pair_values`) in the last columns beside them.
-
-    This is the function to replace for another recipe: nothing else knows how it works. Here: logistic
-    regression with an L2 penalty of `1 / strength`, which has one best answer, so `seed` is not used,
-    and neither is `unlabeled`."""
-    n, d = X.shape
-    if n >= d or n > _GRAM_ROWS:
-        table, bias = _logistic(X, Y, weight, primitive, strength, steps)
-        return Trained(table=table, linear=Y.shape[1], bias=bias)
-    # Fewer texts than features: the best table is a sum of the texts, so it is found among those. With
-    # `L @ L.T` the texts' inner products, the same problem on the n columns of L has the same answer.
-    from scipy.linalg import cholesky, solve_triangular
-
-    gram = (X @ X.T).toarray()
-    gram[np.diag_indices(n)] += 1e-8  # two equal texts would leave it singular
-    L = cholesky(gram, lower=True, overwrite_a=True)
-    V, bias = _logistic(L, Y, weight, primitive, strength, steps)
-    return Trained(table=np.asarray(X.T @ solve_triangular(L, V, lower=True, trans="T")), linear=Y.shape[1], bias=bias)
-
-
-_GRAM_ROWS = 5000
-"""The most texts whose inner products are held at once (200 MB)."""
-
-
-def _logistic(X, Y: np.ndarray, weight: np.ndarray, primitive: str, strength: float, steps: int) -> tuple[np.ndarray, np.ndarray]:
-    """L2-penalized logistic regression on dense or sparse `X`; the bias carries no penalty."""
-    from scipy.optimize import minimize
-
-    d, k = X.shape[1], Y.shape[1]
-    XT = X.T if isinstance(X, np.ndarray) else X.T.tocsr()
-
-    def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
-        W = v[: d * k].reshape(d, k)
-        value, P = _log_loss(X @ W + v[d * k :], Y, weight, primitive)
-        R = (P - Y) * weight[:, None]
-        return value + 0.5 * float((W * W).sum()) / strength, np.concatenate(((XT @ R + W / strength).ravel(), R.sum(axis=0)))
-
-    share = np.clip(weight @ Y / weight.sum(), 1e-3, 1 - 1e-3)
-    start = np.zeros(d * k + k)
-    start[d * k :] = np.log(share / (1 - share)) if primitive == "noul" else np.log(share)
-    # Few remembered steps: each is as large as the model.
-    v = minimize(loss, start, jac=True, method="L-BFGS-B", options={"maxiter": steps, "maxcor": 5, "ftol": 1e-9}).x
-    return v[: d * k].reshape(d, k), v[d * k :]
-
-
-def _log_loss(z: np.ndarray, Y: np.ndarray, weight: np.ndarray, primitive: str) -> tuple[float, np.ndarray]:
-    """The summed log loss of the outputs `z` against `Y`, and the probabilities they give."""
-    if primitive == "noul":
-        return float(weight @ (np.logaddexp(0.0, z) - Y * z)[:, 0]), 0.5 * (1.0 + np.tanh(0.5 * z))
-    top = z.max(axis=1, keepdims=True)
-    e = np.exp(z - top)
-    total = e.sum(axis=1, keepdims=True)
-    return float(weight @ ((np.log(total) + top)[:, 0] - (Y * z).sum(axis=1))), e / total
 
 
 # --- features of a set of texts ----------------------------------------------------------------------
@@ -342,20 +257,31 @@ def _folds(families: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray
 # --- calibration -------------------------------------------------------------------------------------
 
 
-def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.ndarray]:
-    """The temperature and shifts that make `Z / T + shift` fit `Y` best, the shifts held near 0."""
+def _log_loss(z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.ndarray]:
+    """The summed log loss of the outputs `z` against `Y`, and the probabilities they give."""
+    if primitive == "noul":
+        return float((np.logaddexp(0.0, z) - Y * z).sum()), 0.5 * (1.0 + np.tanh(0.5 * z))
+    top = z.max(axis=1, keepdims=True)
+    e = np.exp(z - top)
+    total = e.sum(axis=1, keepdims=True)
+    return float((np.log(total) + top).sum() - (Y * z).sum()), e / total
+
+
+def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.ndarray, float]:
+    """The temperature and shifts that make `Z / T + shift` fit `Y` best, the shifts held near 0, and how
+    badly it then fits (the mean log loss)."""
     from scipy.optimize import minimize
 
     k = Z.shape[1]
 
     def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
         scale = math.exp(v[0])
-        value, P = _log_loss(scale * Z + v[1:], Y, np.ones(len(Y)), primitive)
+        value, P = _log_loss(scale * Z + v[1:], Y, primitive)
         R = P - Y
         return value + float(0.5 * (v[1:] ** 2).sum() + 0.05 * v[0] ** 2), np.r_[(R * Z).sum() * scale + 0.1 * v[0], R.sum(axis=0) + v[1:]]
 
     v = minimize(loss, np.zeros(k + 1), jac=True, method="L-BFGS-B", bounds=[(-5.0, 5.0)] + [(-20.0, 20.0)] * k).x
-    return math.exp(-v[0]), v[1:]
+    return math.exp(-v[0]), v[1:], _log_loss(math.exp(v[0]) * Z + v[1:], Y, primitive)[0] / len(Z)
 
 
 # --- the compiler ------------------------------------------------------------------------------------
@@ -435,6 +361,7 @@ def compile_question(
     *,
     unlabeled: Iterable[Mapping[str, Any]] = (),
     teacher: Iterable[Record | Mapping[str, Any]] = (),
+    helper: Callable[[list[str]], np.ndarray] | None = None,
     name: str | None = None,
     error_budget: float = 0.05,
     certify: float = 0.95,
@@ -453,6 +380,9 @@ def compile_question(
     what an ordinary text looks like. `teacher` holds one other model's records of this question
     (`s1 probe` writes them) on rows without a label: the new model learns from its probabilities, at a
     lower weight, and is judged on your labels alone. Whether that model's terms allow it is yours to check.
+    `helper` gives each of a list of texts a vector of numbers, such as the mean of its words' vectors from
+    a language package you have. It is asked while compiling only, with up to `DIRECTION_LABELS` labels, and
+    is worth the most when labels are fewest; the file neither holds nor needs it.
 
     - `error_budget`: at most this share of accepted answers may be wrong, shown at the confidence
       level `certify` on labels kept aside for it (`certify_threshold`).
@@ -544,29 +474,39 @@ def compile_question(
         return X if pairs is None else _beside(X, [pairs[int(i)] for i in rows])
 
     X = columns(learn, [*fit, *asked])
-    pool = columns([hashes[i] for i in more], more) if len(more) else None
     one_hot = np.eye(len(classes))
     Y = np.concatenate((one_hot[y[fit]], one_hot[: len(options)], np.array([taught[rows_all[i][0]] for i in asked]).reshape(-1, len(classes))))
     Y = Y[:, 1:] if primitive == "noul" else Y
     weight = np.repeat([1.0, OPTION_WEIGHT, TEACHER_WEIGHT], [len(fit), len(options), len(asked)])
 
-    # Each labeled row is scored by a model that saw neither it nor a near copy of it.
+    # The labels are not read here, so every fold can share what this finds.
     m = len(fit)
+    directions = None
+    if pairs is None and m <= DIRECTION_LABELS and (len(more) >= 50 or helper is not None):
+        texts = [canonical_state(rows_all[i][1]) for i in [*more, *fit]]
+        directions = learn_directions(table.matrix([hashes[i] for i in [*more, *fit]]), seed, None if helper is None else _vectors(helper, texts))
+
+    # Each labeled row is scored by a model that saw neither it nor a near copy of it. With very many
+    # labels one held-out fold says enough.
+    penalties = PENALTIES if m >= FEW_LABELS else PENALTIES[-1:]
+    options_for = dict(primitive=primitive, directions=directions, seed=seed)
     folds = _folds(families[fit], FOLDS, np.random.default_rng([seed, 3]))
     fold_of = dict(zip(families[fit].tolist(), folds.tolist()))
     group = np.array([*folds, *[-1] * len(options), *(fold_of.get(int(families[i]), -1) for i in asked)])
-    out_of_fold, scored = np.zeros((m, outputs)), np.zeros(m, dtype=bool)
-    for f in range(FOLDS):
+    out_of_fold, scored = np.zeros((len(penalties), m, outputs)), np.zeros(m, dtype=bool)
+    for f in range(1 if m > _MANY_LABELS else FOLDS):
         out, rest = np.flatnonzero(folds == f), np.flatnonzero(group != f)
         if len(out) == 0 or len(np.unique(y[fit][folds != f])) < 2:
             continue
-        part = train(X[rest], Y[rest], primitive=primitive, weight=weight[rest], unlabeled=pool, seed=seed)
-        out_of_fold[out] = _apply(part, X[out])
+        for i, part in enumerate(train(X[rest], Y[rest], weight=weight[rest], penalties=penalties, **options_for)):
+            out_of_fold[i, out] = _apply(part, X[out])
         scored[out] = True
     if not scored.any():
         raise CompileError("too few different texts to calibrate the model; add labeled rows")
-    temperature, shift = _calibrate(out_of_fold[scored], Y[:m][scored], primitive)
-    trained = train(X, Y, primitive=primitive, weight=weight, unlabeled=pool, seed=seed)
+    fits = [_calibrate(Z[scored], Y[:m][scored], primitive) for Z in out_of_fold]
+    best = min(range(len(fits)), key=lambda i: fits[i][2])
+    temperature, shift, _ = fits[best]
+    trained = train(X, Y, weight=weight, penalties=penalties[: best + 1], **options_for)[-1]  # by the same path as the folds'
     items = tuple(TrainingItem(row[0][0], row[0][1], qid, row[2]) for row in labeled)
     others = tuple(row[0] for row in blank)
     training = {
@@ -580,6 +520,8 @@ def compile_question(
         "near_copy_families": int(len(np.unique(families[:n]))),
         "answer_descriptions": len(options),
         "teacher": {"model": taught_by, "rows": len(asked)} if len(asked) else None,
+        "helper": directions is not None and helper is not None,
+        "penalty": penalties[best],
         "error_budget": error_budget,
         "certify": certify,
         "certify_share": certify_share,
@@ -711,6 +653,16 @@ def _taught(teacher, qid: str, primitive: str, classes: tuple, blank: set, label
         by_class = dict(zip(r.classes, r.probs))
         out[r.item] = [by_class[c] for c in classes]
     return model, out
+
+
+def _vectors(helper: Callable[[list[str]], np.ndarray], texts: list[str]) -> np.ndarray:
+    """The helper's vector of each text, made one long. A text it has nothing for may be all zeros."""
+    V = np.asarray(helper(texts))
+    if V.ndim != 2 or len(V) != len(texts) or V.shape[1] < 1 or V.dtype.kind not in "fiu" or not np.isfinite(V).all():
+        raise CompileError(f"helper must return one row of finite numbers for each of the {len(texts)} texts, got {V.dtype} of the shape {V.shape}")
+    V = V.astype(np.float32)
+    length = np.linalg.norm(V, axis=1, keepdims=True)
+    return V / np.where(length == 0, 1, length)
 
 
 def _beside(X, pairs: list[list[float]]):

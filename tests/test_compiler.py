@@ -11,9 +11,10 @@ import pytest
 
 from s1ops.contracts.questions import NoulQuestion, question_id
 from s1ops.contracts.records import build_record, parse_record, select, state_sha256
-from s1ops.improve import compiler
-from s1ops.improve.compiler import CompileError, FeatureTable, Trained, compile_question, near_copies, train
+from s1ops.improve import compiler, recipe
+from s1ops.improve.compiler import CompileError, FeatureTable, compile_question, near_copies
 from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
+from s1ops.improve.recipe import Trained, train
 from s1ops.improve.trainset import TrainedItemError, check_not_trained, load_manifest, save_manifest
 from s1ops.ledger.journal import Ledger
 from s1ops.ledger.journal import read as journal_read
@@ -136,7 +137,7 @@ def test_nothing_but_the_question_is_readable_in_the_file(made) -> None:
     states = {r["state"] for r in rows(made.model.primitive)}
     assert not any(s in made.records_jsonl for s in states)
     assert set(made.model.training) == {
-        "recipe", "seed", "labeled", "trained_on", "certified_on", "unlabeled", "labels", "near_copy_families", "answer_descriptions", "teacher",
+        "recipe", "seed", "labeled", "trained_on", "certified_on", "unlabeled", "labels", "near_copy_families", "answer_descriptions", "teacher", "helper", "penalty",
         "error_budget", "certify", "certify_share", "refuse_share", "items_sha256", "versions",
     }
 
@@ -327,17 +328,99 @@ def test_a_question_it_cannot_compile_is_refused(question) -> None:
 # --- the recipe -----------------------------------------------------------------------------------------------------
 
 
-def test_fewer_texts_than_features_or_more_is_one_problem(monkeypatch) -> None:
-    given = rows("choice", 60)
+def _problem(n: int = 60):
+    given = rows("choice", n)
     hashes = [text_hashes(r["state"]) for r in given]
-    X = FeatureTable.of(hashes, 14).matrix(hashes)
-    weight = np.linspace(0.5, 2, 60)
     Y = np.eye(3)[[["pay", "app", "배송"].index(r["label"]) for r in given]]
-    quick = train(X, Y, primitive="choice", weight=weight)
-    monkeypatch.setattr(compiler, "_GRAM_ROWS", 0)
-    slow = train(X, Y, primitive="choice", weight=weight, steps=2000)
-    assert X.shape[0] < X.shape[1] and quick.table.shape == (X.shape[1], 3)
-    assert compiler._apply(quick, X) == pytest.approx(compiler._apply(slow, X), abs=0.02)
+    return FeatureTable.of(hashes, 14).matrix(hashes), Y, np.linspace(0.5, 2, n)
+
+
+def _objective(X, Y, weight, trained, penalty: float) -> float:
+    S = X @ trained.table + trained.bias
+    loss = Y * np.maximum(0, 1 - S) ** 2 + (1 - Y) * np.maximum(0, 1 + S) ** 2
+    return float((weight[:, None] * loss).sum() + 0.5 * penalty * (trained.table**2).sum())
+
+
+def test_the_solver_is_near_the_best_table(monkeypatch) -> None:
+    X, Y, weight = _problem()
+    Y[-20:] = 0.7 * Y[-20:] + 0.1  # a teacher's
+    kw = dict(primitive="choice", weight=weight, directions=None, seed=0)
+    quick = train(X, Y, penalties=(3.0, 0.3), **kw)
+    monkeypatch.setattr(recipe, "_NEWTON", 100)
+    monkeypatch.setattr(recipe, "_CONJUGATE", 100)
+    exact = train(X, Y, penalties=(3.0, 0.3), **kw)
+    for a, b, penalty in zip(quick, exact, (3.0, 0.3)):
+        best = _objective(X, Y, weight, b, penalty)
+        assert best <= _objective(X, Y, weight, a, penalty) < 1.02 * best
+        nudged = Trained(b.table * 1.01, 3, b.bias)
+        assert _objective(X, Y, weight, nudged, penalty) > best
+
+
+def test_an_answer_against_the_rest_is_a_problem_of_its_own(monkeypatch) -> None:
+    X, Y, weight = _problem()
+    kw = dict(primitive="choice", weight=weight, directions=None, seed=0, penalties=(0.3,))
+    (together,) = train(X, Y, **kw)
+    monkeypatch.setattr(recipe, "_TOGETHER", 1)
+    (alone,) = train(X, Y, **kw)
+    assert compiler._apply(alone, X) == pytest.approx(compiler._apply(together, X), abs=0.05)
+
+
+def test_directions_come_from_texts_alone() -> None:
+    X, *_ = _problem(80)
+    V = recipe.learn_directions(X, 0)
+    assert V.shape == (X.shape[1], 79) or V.shape[1] <= 150
+    assert float(((X @ V) ** 2).sum(axis=1).mean()) == pytest.approx(1, rel=1e-3)
+    assert recipe.learn_directions(X[:49], 0) is None
+    known = np.random.default_rng(0).normal(size=(80, 4))
+    both = recipe.learn_directions(X, 0, known)
+    assert both.shape[1] == V.shape[1] + 4 and (both[:, :-4] == V).all()
+    told = X @ both[:, -4:]
+    assert min(np.corrcoef(told[:, i], known[:, i])[0, 1] for i in range(4)) > 0.7
+
+
+def _topics(texts: list[str]) -> np.ndarray:
+    """A helper that knows what the words are about."""
+    return np.array([[sum(w in t for w in topic) for topic in TOPICS] for t in texts], dtype=float)
+
+
+def _accuracy(result, fresh: list[dict]) -> float:
+    return float(np.mean([(result.model.scores(r["state"])[0] > 0) == r["label"] for r in fresh]))
+
+
+def test_a_helper_is_asked_once_and_helps() -> None:
+    given, fresh = rows(n=24), rows(n=300, start=5000)
+    pool = [{k: r[k] for k in ("item_id", "state")} for r in rows(n=300, start=900)]
+    asked = []
+
+    def helper(texts):
+        asked.append(texts)
+        return _topics(texts)
+
+    helped = compile_question(QUESTIONS["noul"], given, unlabeled=pool, helper=helper)
+    alone = compile_question(QUESTIONS["noul"], given)
+    assert len(asked) == 1 and len(asked[0]) == 300 + helped.summary["trained_on"]
+    assert not {given[int(r["item_id"].split("-")[1])]["state"] for r in helped.records} & set(asked[0])  # none kept for the certificate
+    assert helped.model.training["helper"] is True and alone.model.training["helper"] is False
+    assert _accuracy(helped, fresh) > max(0.9, _accuracy(alone, fresh))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [lambda t: None, lambda t: np.ones(len(t)), lambda t: np.ones((len(t) - 1, 3)), lambda t: np.full((len(t), 3), np.nan), lambda t: [["a"]] * len(t), lambda t: np.ones((len(t), 0))],
+)
+def test_a_helper_that_gives_no_vectors_is_refused(answer) -> None:
+    with pytest.raises(CompileError, match="helper must return one row of finite numbers"):
+        compile_question(QUESTIONS["noul"], rows(n=100), helper=answer)
+
+
+def test_with_many_labels_the_penalty_is_chosen(monkeypatch) -> None:
+    monkeypatch.setattr(compiler, "FEW_LABELS", 50)
+    r = random.Random(0)
+    noisy = [{**row, "label": row["label"] if r.random() < 0.6 else not row["label"]} for row in rows(n=300)]
+    chosen = compile_question(QUESTIONS["noul"], noisy).model.training["penalty"]
+    assert chosen == 3.0 and compile_question(QUESTIONS["noul"], rows(n=300)).model.training["penalty"] < 3.0
+    monkeypatch.setattr(compiler, "_MANY_LABELS", 100)  # one fold held out
+    assert compile_question(QUESTIONS["noul"], rows(n=300), error_budget=0.1).summary["certified"]
 
 
 def test_the_matrix_is_what_the_runtime_sums(noul) -> None:
@@ -345,9 +428,9 @@ def test_the_matrix_is_what_the_runtime_sums(noul) -> None:
     seen = {}
 
     def spy(X, Y, **kw):
-        seen["trained"] = train(X, Y, **kw)
-        seen["X"] = X
-        return seen["trained"]
+        made = train(X, Y, **kw)
+        seen["trained"], seen["X"] = made[-1], X
+        return made
 
     mp = pytest.MonkeyPatch()
     with mp.context() as m:
@@ -361,12 +444,12 @@ def test_the_matrix_is_what_the_runtime_sums(noul) -> None:
 
 
 def test_a_recipe_with_an_embedding_and_dense_layers_fits_the_file(monkeypatch) -> None:
-    def mixed(X, Y, *, primitive, weight, unlabeled, seed):
-        base = train(X, Y, primitive=primitive, weight=weight)
+    def mixed(X, Y, *, seed, **kw):
+        base = train(X, Y, seed=seed, **kw)[-1]
         rng = np.random.default_rng(seed)
         extra = rng.normal(size=(X.shape[1], 4)) * 0.1
         layers = ((rng.normal(size=(4, 6)), np.zeros(6)), (rng.normal(size=(6, Y.shape[1])) * 0.01, np.zeros(Y.shape[1])))
-        return Trained(np.hstack([base.table, extra]), base.linear, base.bias, layers)
+        return [Trained(np.hstack([base.table, extra]), base.linear, base.bias, layers)]
 
     monkeypatch.setattr(compiler, "train", mixed)
     result = compile_question(QUESTIONS["choice"], rows("choice"), error_budget=0.1)
@@ -400,8 +483,8 @@ def test_what_the_recipe_is_given(kind, monkeypatch) -> None:
     X, Y, kw = calls[-1]
     n, options = result.summary["trained_on"], 3 if kind == "choice" else 0
     assert len(calls) == 6 and X.shape[0] == len(Y) == n + options + 30
-    assert kw["weight"].tolist() == [1.0] * n + [compiler.OPTION_WEIGHT] * options + [compiler.TEACHER_WEIGHT] * 30
-    assert kw["unlabeled"].shape == (40, X.shape[1])  # the copy of a kept row is left out
+    assert kw["weight"].tolist() == [1.0] * n + [recipe.OPTION_WEIGHT] * options + [recipe.TEACHER_WEIGHT] * 30
+    assert kw["directions"] is None and kw["penalties"] == (0.3,)
     assert np.asarray(X.multiply(X).sum(axis=1)).ravel() == pytest.approx(1)
     assert set(np.unique(Y[: n + options])) <= {0.0, 1.0} and 0 < Y[-1].min() < 1
     assert sum(c[0].shape[0] < X.shape[0] for c in calls[:-1]) == 5
@@ -427,11 +510,8 @@ def test_a_teacher_adds_what_the_labels_lack() -> None:
     pool = [{k: r[k] for k in ("item_id", "state")} for r in pool]
     fresh = rows(n=200, start=5000)
 
-    def accuracy(result) -> float:
-        return float(np.mean([result.model.scores(r["state"])[0] > 0 if r["label"] else result.model.scores(r["state"])[0] <= 0 for r in fresh]))
-
     alone, helped = (compile_question(QUESTIONS["noul"], given, unlabeled=pool, teacher=t) for t in ((), taught))
-    assert accuracy(helped) > 0.95 and accuracy(helped) >= accuracy(alone)
+    assert _accuracy(helped, fresh) > 0.95 and _accuracy(helped, fresh) >= _accuracy(alone, fresh)
 
 
 @pytest.mark.parametrize(

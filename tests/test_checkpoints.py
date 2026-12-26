@@ -91,6 +91,15 @@ def _refused(root: Path) -> TestClient:
     return TestClient(create_app(workspace_dir=root), raise_server_exceptions=False)
 
 
+def _not_read(root: Path) -> str:
+    """Why the one file that could not be read was not; the view is there without it."""
+    r = _refused(root).get("/api/checkpoints")
+    assert r.status_code == 200, r.text
+    (entry,) = r.json()["unread_files"]
+    assert r.json()["checkpoints"] and entry["detail"].count(entry["file"]) == 1
+    return entry["detail"]
+
+
 # --- what is listed ----------------------------------------------------------------------------
 
 
@@ -383,11 +392,10 @@ def test_the_report_is_the_librarys(ws: Path) -> None:
 # --- refusals ----------------------------------------------------------------------------------
 
 
-def test_a_malformed_manifest_is_400_naming_the_file_once(ws: Path) -> None:
+def test_a_malformed_manifest_is_named_once(ws: Path) -> None:
     (ws / "training_manifest-r2.json").write_text('{"schema": "s1-training-manifest/1", "checkpoint": 7}')
-    r = _refused(ws).get("/api/checkpoints")
-    detail = r.json()["detail"]
-    assert r.status_code == 400 and detail.count("training_manifest-r2.json") == 1 and "checkpoint" in detail
+    detail = _not_read(ws)
+    assert detail.count("training_manifest-r2.json") == 1 and "checkpoint" in detail
 
 
 def _with_surrogate(doc: dict, field: str) -> None:
@@ -400,15 +408,13 @@ def _with_surrogate(doc: dict, field: str) -> None:
 
 
 @pytest.mark.parametrize("field", ["created_at", "split", "checkpoint", "question_id", "item_id", "dataset", "inherited_items"])
-def test_an_escaped_lone_surrogate_in_a_manifest_is_400_by_code_point(ws: Path, field: str) -> None:
+def test_an_escaped_lone_surrogate_in_a_manifest_is_named_by_code_point(ws: Path, field: str) -> None:
     # `created_at` has no constraint, so the row model let it through and the response failed to encode (a 500).
     path = ws / "training_manifest-r2.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
     _with_surrogate(doc, field)
     path.write_text(json.dumps(doc), encoding="ascii")  # the surrogate as a JSON escape
-    r = _refused(ws).get("/api/checkpoints")
-    assert r.status_code == 400
-    assert r.json()["detail"] == f"{path}: a string holds a lone surrogate (U+D800), which is not a character"
+    assert _not_read(ws) == f"{path}: a string holds a lone surrogate (U+D800), which is not a character"
     with pytest.raises(ManifestError, match=r"lone surrogate \(U\+D800\)"):
         load_manifest(path)
 
@@ -428,19 +434,17 @@ def test_a_matching_file_name_that_is_not_utf8_is_400(ws: Path) -> None:
     assert _refused(ws).get("/api/checkpoints").status_code == 200
 
 
-def test_a_manifest_under_a_records_name_is_400(ws: Path) -> None:
+def test_a_manifest_under_a_records_name_is_not_read_as_one(ws: Path) -> None:
     (ws / "trainrun-wrong.json").write_bytes((ws / "training_manifest.json").read_bytes())
-    r = _refused(ws).get("/api/checkpoints")
-    assert r.status_code == 400 and r.json()["detail"].endswith("trainrun-wrong.json: not a s1-trainrun/1 file")
+    assert _not_read(ws).endswith("trainrun-wrong.json: not a s1-trainrun/1 file")
 
 
-def test_an_edited_record_is_400(ws: Path) -> None:
+def test_an_edited_record_is_not_read(ws: Path) -> None:
     doc = json.loads((ws / "trainrun.json").read_text())
     doc["summary"]["final_loss"] = 0.01
     (ws / "trainrun.json").write_text(json.dumps(doc))
-    r = _refused(ws).get("/api/checkpoints")
-    assert r.status_code == 400 and "does not match the record's contents" in r.json()["detail"]
-    assert r.json()["detail"].count("trainrun.json") == 1
+    detail = _not_read(ws)
+    assert "does not match the record's contents" in detail and detail.count("trainrun.json") == 1
 
 
 def test_two_runs_for_one_checkpoint_are_400_naming_the_second(ws: Path, capsys) -> None:
@@ -458,22 +462,20 @@ def test_one_run_under_two_names_is_one_run(ws: Path) -> None:
 
 
 @pytest.mark.parametrize("name", ["training_manifest.json", "trainrun.json"])
-def test_a_directory_under_a_name_is_400(ws: Path, name: str) -> None:
+def test_a_directory_under_a_name_is_named(ws: Path, name: str) -> None:
     (ws / name).unlink()
     (ws / name).mkdir()
-    r = _refused(ws).get("/api/checkpoints")
-    assert r.status_code == 400 and name in r.json()["detail"] and "cannot read" in r.json()["detail"]
+    detail = _not_read(ws)
+    assert name in detail and "cannot read" in detail
 
 
 @pytest.mark.parametrize("name", ["training_manifest-x.json", "trainrun-x.json"])
-def test_a_dangling_link_is_400_and_a_fifo_is_400(ws: Path, name: str) -> None:
+def test_a_dangling_link_and_a_fifo_are_named(ws: Path, name: str) -> None:
     (ws / name).symlink_to(ws / "nowhere.json")
-    r = _refused(ws).get("/api/checkpoints")
-    assert r.status_code == 400 and r.json()["detail"] == f"{ws / name}: cannot read: dangling symbolic link"
+    assert _not_read(ws) == f"{ws / name}: cannot read: dangling symbolic link"
     (ws / name).unlink()
     os.mkfifo(ws / name)
-    r = _refused(ws).get("/api/checkpoints")
-    assert r.status_code == 400 and r.json()["detail"] == f"{ws / name}: not a regular file"
+    assert _not_read(ws) == f"{ws / name}: not a regular file"
 
 
 def test_a_malformed_records_file_is_400_naming_it_and_a_malformed_policy_is_listed_unread(ws: Path) -> None:

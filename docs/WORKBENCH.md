@@ -348,7 +348,7 @@ Per name: the size of its training set (inherited items included), its answered 
 
 It says when a run was recorded against another manifest file than the one here, when its parent's record is missing, and when a checkpoint answered no record; a model without a manifest has an unknown training set, never a count of zero.
 
-Two different run records for one checkpoint, or a malformed file under any of these names, is a 400 naming the file. Nothing is written and no training is started. See [Fine-Tuning](TRAINING.md).
+A manifest, run record or promotion report that cannot be read does not stop the view: a `FILE NOT READ` card names it, and the status line says the view is partial. Such a file may be about any checkpoint, so what it could change is unknown. While a manifest is unread, no checkpoint is called held out: one with records on items it is known to have trained on shows them as "at least", and any other with an answered record has an unknown training set, also when a manifest of its own was read. While a run record is unread, each card says that it may be a second run for that name, or that there may be one. While a promotion report is unread, the number of reports is unknown. The exports these change gain a `files_not_read` column, and `/api/checkpoints` lists the files under `unread_files`. Records of two different runs (`trainrun_id`) for one checkpoint, or a records file that cannot be read, is a 400 naming the file. Nothing is written and no training is started. See [Fine-Tuning](TRAINING.md).
 
 ### Blind Sheet Review
 

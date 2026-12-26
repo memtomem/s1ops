@@ -109,13 +109,14 @@ def test_paths_given_to_create_app_replace_the_search(tmp_path: Path) -> None:
         (json.dumps(promotion_doc("r1")).replace("60", "NaN", 1), "NaN"),
     ],
 )
-def test_a_malformed_report_is_a_400_naming_it(tmp_path: Path, content, said) -> None:
+def test_a_malformed_report_is_refused_and_named_by_the_view(tmp_path: Path, content, said) -> None:
     path = _write(tmp_path / "promotion.json", content)
     with pytest.raises(PromotionError, match="^" + str(path).replace("\\", "\\\\")):
         load_promotion(path)
     r = TestClient(create_app(tmp_path)).get("/api/checkpoints")
-    assert r.status_code == 400
-    assert r.json()["detail"].startswith(str(path)) and said in r.json()["detail"]
+    assert r.status_code == 200, r.text
+    (entry,) = r.json()["unread_files"]
+    assert entry["role"] == "promotion" and entry["detail"].startswith(str(path)) and said in entry["detail"]
 
 
 def test_run_matches_is_whether_the_report_names_the_recorded_run(tmp_path: Path) -> None:

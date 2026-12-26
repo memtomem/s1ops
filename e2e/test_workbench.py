@@ -137,6 +137,9 @@ def test_a_view_over_an_unread_fit_file_is_drawn_and_says_so(page, own_workbench
     ("lint", "probe_records.jsonl", "#lint-container > .card:nth-child(2)"),  # below the findings, above the probes
     ("compare", "records_kev.jsonl", "#compare-container > .card:first-child"),
     ("compare", "judge_grades.jsonl", "#compare-container > .card:last-child"),
+    ("checkpoints", "training_manifest-x.json", "#checkpoints-container > .card:first-child"),
+    ("checkpoints", "trainrun-x.json", "#checkpoints-container > .card:first-child"),
+    ("checkpoints", "promotion-x.json", "#checkpoints-container > .card:first-child"),
 ])
 def test_a_view_over_an_unread_input_is_drawn_and_says_so(page, own_workbench, axe_source: str, view: str, name: str, card: str, scheme: str) -> None:
     url, root = own_workbench
@@ -147,7 +150,7 @@ def test_a_view_over_an_unread_input_is_drawn_and_says_so(page, own_workbench, a
     line = page.text_content("#loaded-at")
     assert line.startswith("Partially loaded ") and name in line, line
     shown = page.text_content(card)
-    assert "FILE NOT READ" in shown and f"{name}: line 1: not valid JSON" in shown
+    assert "FILE NOT READ" in shown and f"{name}: {'line 1: ' if name.endswith('.jsonl') else ''}not valid JSON" in shown
     assert page.failed_responses == [] and _js_errors(page) == []
     violations = _axe(page, axe_source)
     assert violations == [], _describe(violations)

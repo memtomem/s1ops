@@ -282,12 +282,14 @@ def test_the_python_guide_calibrates_with_pip_alone(tmp_path):
 
 def test_the_reference_lists_every_exported_exception():
     """An inventory: each exported name once, with its base class. It does not check who raises it."""
+    import sqlite3
+
     import s1ops
 
     section = (ROOT / "docs/REFERENCE.md").read_text(encoding="utf-8").split("### Exceptions\n", 1)[1]
     exported = {n: getattr(s1ops, n) for n in s1ops.__all__ if isinstance(getattr(s1ops, n), type) and issubclass(getattr(s1ops, n), Exception)}
     listed = {}
-    for names, base in re.findall(r"^\| (`[^|]*) \| `(\w+)` \|", section, re.M):
+    for names, base in re.findall(r"^\| (`[^|]*) \| `([\w.]+)` \|", section, re.M):
         listed.update({name: base for name in re.findall(r"`(\w+)`", names)})
     assert set(listed) == set(exported)
-    assert all(issubclass(exported[name], {"ValueError": ValueError, "RuntimeError": RuntimeError}[base]) for name, base in listed.items())
+    assert all(issubclass(exported[name], {"ValueError": ValueError, "RuntimeError": RuntimeError, "sqlite3.OperationalError": sqlite3.OperationalError}[base]) for name, base in listed.items())

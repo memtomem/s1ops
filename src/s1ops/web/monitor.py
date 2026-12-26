@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import sqlite3
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -13,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from s1ops import __version__
+from s1ops.contracts.snapshots import StoreError
 from s1ops.contracts.store import DecisionStore
 from s1ops.web.bridge import authenticated
 from s1ops.web.page import page_response
@@ -31,7 +31,7 @@ def create_monitor(directory: Path) -> FastAPI:
                   dependencies=[Depends(_require_bridge)])
     importing = asyncio.Lock()
 
-    @app.exception_handler(sqlite3.Error)
+    @app.exception_handler(StoreError)
     @app.exception_handler(OSError)
     async def unavailable(request: Request, exc: Exception):
         return JSONResponse({"detail": "Store unavailable. Check disk space and retry."}, 503)

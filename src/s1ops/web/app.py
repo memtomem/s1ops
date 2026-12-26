@@ -1142,28 +1142,42 @@ def create_app(
 
     @app.get("/api/compare")
     def api_compare() -> dict[str, Any]:
+        """The shadow comparison and the judge audit, two reports over different files: one whose file
+        cannot be read is answered as without the file, which `unread_files` names, and the other as
+        ever. A pair of record files that cannot be compared is a 400, since either can be the cause."""
+        unread: list[dict[str, str]] = []
         shadow_out: dict[str, Any] = {"questions": []}
-        if _present(rec_file) and _present(cmp_file):
-            primary = [r.raw for r in _get_records()]
-            shadow = [r.raw for r in _load_or_400(cmp_file, read_records, cmp_file)]
-            try:
-                shadow_out = compare_records(primary, shadow)
-            except CompareInputError as e:
-                raise HTTPException(status_code=400, detail=f"{rec_file.name} vs {cmp_file.name}: {e}") from None
+        if _present(rec_file):
+            shadow, problem = _optional(cmp_file, read_records, "compare_records")
+            if shadow is not None or problem is not None:
+                # Read beside a refused shadow too: a broken records file is a 400 whatever the other is.
+                primary = [r.raw for r in _get_records()]
+            if problem is not None:
+                unread.append(problem)
+            elif shadow is not None:
+                try:
+                    shadow_out = compare_records(primary, [r.raw for r in shadow])
+                except CompareInputError as e:
+                    raise HTTPException(status_code=400, detail=f"{rec_file.name} vs {cmp_file.name}: {e}") from None
 
         # The judge file is optional: missing or empty means "judge": null, not an error.
-        judge_rows = _load_or_400(judge_file, _load_json_or_jsonl, judge_file)
+        judge_rows, problem = _optional(judge_file, _load_json_or_jsonl, "judge_grades")
         judge_out: dict[str, Any] | None = None
         if judge_rows:
-            for i, r in enumerate(judge_rows, start=1):
-                problem = grade_row_problem(r)
-                if problem is not None:
-                    raise HTTPException(status_code=400, detail=f"{judge_file}: row {i}: {problem}")
-            j_vals = [r["judge"] for r in judge_rows]
-            h_vals = [r["human"] for r in judge_rows]
-            levels = max(max(j_vals), max(h_vals)) + 1
-            if levels < 2:
-                raise HTTPException(status_code=400, detail=f"{judge_file}: {_ONE_LEVEL}")
+            # Outside the read: a reason these checks give is the file's, an exception out of them a bug.
+            reasons = ((i, grade_row_problem(r)) for i, r in enumerate(judge_rows, start=1))
+            reason = next((f"row {i}: {why}" for i, why in reasons if why is not None), None)
+            if reason is None:
+                j_vals = [r["judge"] for r in judge_rows]
+                h_vals = [r["human"] for r in judge_rows]
+                levels = max(max(j_vals), max(h_vals)) + 1
+                if levels < 2:
+                    reason = _ONE_LEVEL
+            if reason is not None:
+                problem = {"role": "judge_grades", "file": str(judge_file), "detail": f"{judge_file}: {reason}"}
+        if problem is not None:
+            unread.append(problem)
+        elif judge_rows:
             crit_tuples = [
                 (r.get("criterion", "default"), r["judge"], r["human"])
                 for r in judge_rows
@@ -1178,6 +1192,7 @@ def create_app(
         return {
             "shadow": shadow_out,
             "judge": judge_out,
+            **({"unread_files": unread} if unread else {}),
         }
 
     def _drift_inputs(unread: list[dict[str, str]] | None = None) -> tuple[list[Record], list[Record], Any, Path] | None:

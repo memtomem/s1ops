@@ -118,13 +118,14 @@
     }
 
     // Each route: the rows it fills, its URL and the view setting it is computed under (kept with
-    // the answer and printed from there), and the summaries by row.
+    // the answer and printed from there), and the summaries by row. `rowOf` names the one row a file
+    // feeds, by the file's role, where a route's rows are reports over different files.
     function overviewRoutes() {
       return {
         audit: {rows: ["calib"], url: st => apiUrl("/api/audit", {n_boot: st.nboot}), setting: st => st.nboot, summarize: d => ({calib: calibSummary(d)})},
         lint: {rows: ["lint"], url: () => "/api/lint", setting: () => null, summarize: d => ({lint: lintSummary(d)})},
         slices: {rows: ["slices"], url: st => apiUrl("/api/slices", {fdr_q: st.fdrq}), setting: st => st.fdrq, summarize: d => ({slices: slicesSummary(d)})},
-        compare: {rows: ["compare", "judge"], url: () => "/api/compare", setting: () => null, summarize: compareSummaries},
+        compare: {rows: ["compare", "judge"], url: () => "/api/compare", setting: () => null, summarize: compareSummaries, rowOf: {compare_records: "compare", judge_grades: "judge"}},
         drift: {rows: ["drift"], url: () => "/api/drift", setting: () => null, summarize: d => ({drift: driftSummary(d)})},
         checkpoints: {rows: ["checkpoints"], url: () => "/api/checkpoints", setting: () => null, summarize: d => ({checkpoints: checkpointsSummary(d)})},
       };
@@ -157,9 +158,12 @@
       try {
         const data = await fetchJson(def.url(STATE));
         // A report computed without a file it could not read is this row's error, as the refused
-        // request was: counted, it would read as a clean result.
+        // request was: counted, it would read as a clean result. It is every row's where the route
+        // does not say which row the file feeds.
         const unread = unreadFiles(data);
-        if (unread.length) throw Object.assign(new Error(unread[0].detail), {status: 400});
+        const unreadRow = x => Object.entries(def.rowOf || {}).find(([role]) => role === x.role)?.[1];
+        const whole = unread.find(x => !unreadRow(x));
+        if (whole) throw Object.assign(new Error(whole.detail), {status: 400});
         out = def.summarize(data);
         // Keep just the two short summaries, not the report. A language change
         // must not re-run a check or discard its original result and timestamp.
@@ -175,6 +179,8 @@
         } finally {
           uiText.language = language;
         }
+        // The whole summary, since the one replaced words the file as missing in both languages.
+        unread.forEach(x => { out[unreadRow(x)] = {state: "error", detail: x.detail, kind: errorKind({status: 400})}; });
       } catch (err) {
         out = Object.fromEntries(def.rows.map(r => [r, {state: "error", detail: err.message, kind: errorKind(err)}]));
       }

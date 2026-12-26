@@ -135,6 +135,8 @@ def test_a_view_over_an_unread_fit_file_is_drawn_and_says_so(page, own_workbench
 @pytest.mark.parametrize("view, name, card", [
     ("slices", "features.jsonl", "#slices-container > .card:first-child"),
     ("lint", "probe_records.jsonl", "#lint-container > .card:nth-child(2)"),  # below the findings, above the probes
+    ("compare", "records_kev.jsonl", "#compare-container > .card:first-child"),
+    ("compare", "judge_grades.jsonl", "#compare-container > .card:last-child"),
 ])
 def test_a_view_over_an_unread_input_is_drawn_and_says_so(page, own_workbench, axe_source: str, view: str, name: str, card: str, scheme: str) -> None:
     url, root = own_workbench

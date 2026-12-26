@@ -246,14 +246,15 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     shutil.copytree(root / "w", root / "unread-fits")
     (root / "unread-fits" / "fits.json").write_text("{not json", encoding="utf-8")
     no_fits = TestClient(create_app(workspace_dir=root / "unread-fits"))
-    # A features file and a probe records file that cannot be read.
+    # A features file, a probe records file, shadow records and judge grades that cannot be read.
     shutil.copytree(root / "w", root / "unread-inputs")
-    for name in ("features.jsonl", "probe_records.jsonl"):
+    for name in ("features.jsonl", "probe_records.jsonl", "records_kev.jsonl", "judge_grades.jsonl"):
         (root / "unread-inputs" / name).write_text("{not json", encoding="utf-8")
     no_inputs = TestClient(create_app(workspace_dir=root / "unread-inputs"))
     return {
         "slices-unread-features": {"/api/slices": get(no_inputs, "/api/slices"), "/api/labelaudit": get(no_inputs, "/api/labelaudit")},
         "lint-unread": {"/api/lint": get(no_inputs, "/api/lint")},
+        "compare-unread": {"/api/compare": get(no_inputs, "/api/compare")},
         "overview-unread": {"/api/overview": get(no_fits, "/api/overview")},
         "audit-unread": {"/api/audit": get(no_fits, "/api/audit")},
         "slices-unread": {"/api/slices": get(no_fits, "/api/slices"), "/api/labelaudit": get(no_fits, "/api/labelaudit")},
@@ -303,6 +304,7 @@ def _categorical_compare() -> dict:
 LOADERS = {
     "slices-unread-features": "loadSlicesAndLabels",
     "lint-unread": "loadLint",
+    "compare-unread": "loadCompare",
     "overview-unread": "loadOverview",
     "audit-unread": "loadAudit",
     "slices-unread": "loadSlicesAndLabels",
@@ -336,7 +338,13 @@ LOADERS = {
 
 
 def _hostile_routes(routes: dict[str, dict]) -> dict[str, dict]:
-    return {path: _hostile(body) for path, body in routes.items()}
+    """The payloads made hostile. An unread file keeps its role, the server's own word, by which a view
+    finds the card to draw."""
+    out = {path: _hostile(body) for path, body in routes.items()}
+    for path, body in routes.items():
+        for got, plain in zip(out[path].get("unread_files", []), body.get("unread_files", [])):
+            got["role"] = plain["role"]
+    return out
 
 
 @needs_node

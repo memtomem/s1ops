@@ -139,8 +139,6 @@ UNREADABLE = [
     ("records", "/api/groups"),
     ("policy", "/api/drift"),
     ("records_canary", "/api/drift"),
-    ("records_kev", "/api/compare"),
-    ("judge_grades", "/api/compare"),
 ]
 
 
@@ -154,7 +152,9 @@ def test_web_directory_in_place_of_a_file_is_400_naming_it(ws, key: str, url: st
     assert r.json()["detail"] == f"{path}: cannot read: Is a directory"
 
 
-@pytest.mark.parametrize("key, url", [("features", "/api/slices"), ("probe_records", "/api/lint")])
+@pytest.mark.parametrize("key, url", [
+    ("features", "/api/slices"), ("probe_records", "/api/lint"), ("records_kev", "/api/compare"), ("judge_grades", "/api/compare"),
+])
 def test_web_directory_in_place_of_a_file_the_view_does_without_is_named_beside_it(ws, key: str, url: str) -> None:
     path = Path(ws[key])
     path.unlink()

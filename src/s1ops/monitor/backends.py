@@ -1,8 +1,9 @@
-"""Live System 1 backends implementing the `Backend` protocol.
+"""System 1 backends implementing the `Backend` protocol: two live APIs and a local file.
 
 `HttpSystemOneBackend` calls `POST /v1/systemone` through `typesafe-sdk` (the `typesafe` extra), and
 `OpenAIDecisionsBackend` calls `POST /v1/decisions` through `openai` (the `openai` extra). SDK
 retries are off: `run_batch` retries, so that every attempt gets its own ledger reservation.
+`CompiledBackend` runs a model that `s1 compile` wrote, in this process: nothing is sent.
 
 safe-v1: errors carry only an error code (`BackendError`), never server text, because a server may
 echo the request and the request carries the raw `state`. The SDKs' and their transport's logs carry
@@ -21,12 +22,14 @@ import logging
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
-from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, ScoreQuestion, to_openai_decision
+from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, ScoreQuestion, question_id, to_openai_decision
 from s1ops.contracts.records import MODEL_NAME, RecordError, StateValue, canonical_state, parse_record
 from s1ops.ledger.journal import token_bound
 from s1ops.monitor.runner import BackendError, BackendResponse, FanOutResult
+from s1ops.runtime.compiled import UNFAMILIAR, CompiledModel, UnfamiliarInputError, load_compiled
 
 RETRY_STATUSES = frozenset({408, 429, *range(500, 600)})
 _NAME = "q"
@@ -673,3 +676,38 @@ class OpenAIDecisionsBackend:
         finally:
             _IN_INFER.reset(quiet)
         return body, round((time.perf_counter() - started) * 1000, 2)
+
+
+class CompiledBackend:
+    """A model file from `s1 compile`, as a backend: in this process, offline, at no cost.
+
+    It answers the one question it was compiled for, whatever `model_requested` says, and reports its
+    own name (`compiled-` and 12 hex digits of the file's hash) as `model_served`. A state unlike its
+    training texts is a `BackendError` with the code `unfamiliar_input`, which `run_batch` records as an
+    item without an answer.
+    """
+
+    accepts_json_state = True
+    reserve_overhead_tokens = 0.0
+
+    def __init__(self, model: CompiledModel | str | Path) -> None:
+        self.model = model if isinstance(model, CompiledModel) else load_compiled(model)
+
+    def check_question(self, question: QuestionModel) -> None:
+        asked = question_id(question)
+        if asked != self.model.question_id:
+            raise ValueError(f"the compiled model answers only the question {self.model.question_id}, as it was worded then, and this is {asked}")
+
+    def state_token_bound(self, state: StateValue) -> float:
+        """No tokens are billed, so a long state reserves nothing."""
+        return 0.0
+
+    def infer(self, state: StateValue, question: QuestionModel, *, model_requested: str) -> BackendResponse:
+        self.check_question(question)
+        start = time.perf_counter()
+        try:
+            answer = self.model.answer(state)
+        except UnfamiliarInputError:
+            raise BackendError(UNFAMILIAR, sent=False) from None
+        latency = (time.perf_counter() - start) * 1000.0
+        return BackendResponse(model_served=self.model.name, answer=answer, cost_usd=0.0, latency_ms=round(latency, 3))

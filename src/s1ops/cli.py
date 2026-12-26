@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import inspect
+import io
 import json
 import math
 import os
@@ -26,6 +27,7 @@ from s1ops import __version__
 from s1ops.bridges.langfuse import export_langfuse_file
 from s1ops.bridges.openinference import export_openinference_jsonl
 from s1ops.contracts._validation import UNDECODABLE
+from s1ops.contracts.questions import question_id
 from s1ops.contracts.records import MODEL_NAME, PRIMITIVES, Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, load_policies, save_policies
 from s1ops.eval.audit import audit_group
@@ -59,6 +61,7 @@ from s1ops.improve.labelaudit import (
     patch_labels,
     pull_labels,
 )
+from s1ops.improve.compiler import MIN_LABELS, compile_question
 from s1ops.improve.livecheck import MAX_REVIEWED, MIN_ALPHA, SampleKeyError, estimate_accepted, plan, sample_accepted
 from s1ops.improve.policy import (
     CERTIFY_MIN_BUDGET,
@@ -101,7 +104,7 @@ from s1ops.lint.lint import KNOWN_RULES, ProbeInputError, audit_probe_records, f
 from s1ops.lint.loader import parse_question, read_question_entries
 from s1ops.lint.rules import RULES
 from s1ops.monitor.drift import audit_drift
-from s1ops.monitor.backends import HttpSystemOneBackend, OpenAIDecisionsBackend
+from s1ops.monitor.backends import CompiledBackend, HttpSystemOneBackend, OpenAIDecisionsBackend
 from s1ops.monitor.runner import (
     DeterministicMockBackend,
     check_backend_states,
@@ -202,6 +205,8 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
     "training_run": ("training-run record", "s1 trainset record"),
     "cal": ("candidate calibration records file", None),
     "eval": ("candidate evaluation records file", None),
+    "compiled_model": ("compiled model", "s1 compile"),
+    "unlabeled": ("unlabeled states file", None),
     "tuned_on": ("records file the policy was tuned on", None),
     "db": ("project registry", "s1 project init"),
 }
@@ -384,7 +389,17 @@ def _read_json(path: Path) -> Any:
 
 def _load_jsonl_dicts(path: Path, *, reject_duplicate_keys: bool = False) -> list[dict[str, Any]]:
     """Read a JSONL file, or a JSON array of objects; every row must be an object."""
-    text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    return _jsonl_dicts(path.read_text(encoding="utf-8", errors="surrogateescape"), path, reject_duplicate_keys=reject_duplicate_keys)
+
+
+def _load_jsonl_dicts_hashed(path: Path, *, reject_duplicate_keys: bool = False) -> tuple[list[dict[str, Any]], str]:
+    """`_load_jsonl_dicts`, plus the SHA-256 of the bytes it parsed, from one read: a FIFO has only one."""
+    data = path.read_bytes()
+    text = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors="surrogateescape").read()  # its newlines, as `read_text`
+    return _jsonl_dicts(text, path, reject_duplicate_keys=reject_duplicate_keys), hashlib.sha256(data).hexdigest()
+
+
+def _jsonl_dicts(text: str, path: Path, *, reject_duplicate_keys: bool) -> list[dict[str, Any]]:
     if not text.strip():
         return []
     if text.lstrip().startswith("["):
@@ -1391,6 +1406,88 @@ def _cmd_trainset_record(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compile(args: argparse.Namespace) -> int:
+    outputs = {"--output": args.output, "--policy-output": args.policy_output, "--manifest-output": args.manifest_output, "--records-output": args.records_output}
+    given = {flag: path for flag, path in outputs.items() if path is not None}
+    _refuse_shared_outputs(given, [args.questions, args.states, *([args.unlabeled] if args.unlabeled else [])])
+    try:
+        tasks = probe_tasks(_question_entries(args.questions), probe_mode=False)
+    except ValueError as e:
+        raise CliError(f"{args.questions}: {e}") from None
+    named = {t.name: t.question for t in tasks}
+    chosen = [name for name, q in named.items() if args.question in (None, name, question_id(q))]
+    if not chosen:
+        raise CliError(f"{args.questions}: no question has the name or question_id {args.question!r}")
+    if len(chosen) > 1:
+        raise CliError(f"{args.questions} holds {len(named)} questions, and a model answers one: pass --question with one of {', '.join(chosen[:5])}{', ...' if len(chosen) > 5 else ''}")
+    name = chosen[0]
+    states, source_sha = _load_jsonl_dicts_hashed(Path(args.states), reject_duplicate_keys=True)
+    unlabeled = _load_jsonl_dicts(Path(args.unlabeled), reject_duplicate_keys=True) if args.unlabeled else []
+    for path, rows in ((args.states, states), (args.unlabeled, unlabeled)):
+        try:
+            check_states(rows)
+            if rows is states:
+                check_labels(rows, tasks)
+        except ValueError as e:
+            raise CliError(f"{path}: {e}") from None
+    rows = [r for r in states if args.split is None or r.get("split") == args.split]
+    if args.split is not None and not rows:
+        raise CliError(f"{args.states}: no row has split {args.split!r}")
+    # A row that leaves this question out was not labeled for it, and one of --unlabeled is not read for a label.
+    rows = [r for r in rows if r.get("questions") is None or name in r["questions"]]
+    try:
+        made = compile_question(
+            named[name],
+            [_compile_row(r, name) for r in rows],
+            unlabeled=[{k: r[k] for k in ("dataset", "item_id", "state") if k in r} for r in unlabeled],
+            error_budget=args.error_budget,
+            certify=args.certify,
+            certify_share=args.certify_share,
+            refuse_share=args.refuse_share,
+            seed=args.seed,
+            source_sha256=source_sha,
+        )
+    except ValueError as e:
+        if os.environ.get("S1_DEBUG"):
+            raise
+        raise CliError(f"{args.states}: {e}") from None
+    made.save(args.output)
+    if args.policy_output:
+        save_policies([made.policy], args.policy_output)
+    if args.manifest_output:
+        save_manifest(made.manifest, args.manifest_output)
+    if args.records_output:
+        with open(args.records_output, "w", encoding="utf-8") as f:
+            f.write(made.records_jsonl)
+    print(json.dumps({"written": {flag[2:]: path for flag, path in given.items()}, "question": name, **made.summary}, indent=2, sort_keys=True))
+    return 0
+
+
+def _compile_row(row: dict[str, Any], name: str) -> dict[str, Any]:
+    """A states row with the one label of the question `name`, by the rule `s1 probe` labels records with."""
+    out = {k: row[k] for k in ("dataset", "item_id", "state") if k in row}
+    out["label"] = row["label"] if "label" in row else (row.get("labels") or {}).get(name)
+    return out
+
+
+def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
+    """Refuse, before anything is read, two outputs that are one file and an output that is an input."""
+    def same(a: str, b: str) -> bool:
+        try:
+            return os.path.samefile(a, b)
+        except OSError:
+            return os.path.realpath(a) == os.path.realpath(b)
+
+    flags = list(outputs)
+    for i, flag in enumerate(flags):
+        for other in inputs:
+            if os.path.isfile(other) and same(outputs[flag], other):
+                raise CliError(f"{flag} {outputs[flag]} is the same file as {other}")
+        for before in flags[:i]:
+            if same(outputs[flag], outputs[before]) and not (os.path.exists(outputs[flag]) and not os.path.isfile(outputs[flag])):
+                raise CliError(f"{flag} {outputs[flag]} is the same file as {before}")
+
+
 def _cmd_judge(args: argparse.Namespace) -> int:
     rows = _load_jsonl_dicts(Path(args.grades))
     if not rows:
@@ -1577,6 +1674,18 @@ def _probe_backend(args: argparse.Namespace):
         return DeterministicMockBackend(served_model=served)
     if args.served_model is not None:
         raise CliError("--served-model applies only to --backend mock")
+    if args.backend == "compiled":
+        if args.compiled_model is None:
+            raise CliError("--backend compiled needs --compiled-model, a file from `s1 compile`")
+        for flag, value in (("--usd-per-input-token", args.usd_per_input_token), ("--base-url", args.base_url), ("--timeout", args.timeout)):
+            if value is not None:
+                raise CliError(f"{flag} is for a live backend, and --backend compiled sends nothing")
+        backend = CompiledBackend(args.compiled_model)
+        if args.model is None:
+            args.model = backend.model.name
+        elif args.model != backend.model.name:
+            raise CliError(f"--model {args.model} is not the model in {args.compiled_model}, which is {backend.model.name}")
+        return backend
     if not args.model:
         raise CliError(f"--backend {args.backend} needs --model: there is no default, since a server that echoes the request would report it as the model that answered")
     if args.usd_per_input_token is None:
@@ -1640,6 +1749,10 @@ def _os_error_message(e: OSError) -> str:
 
 
 def _cmd_probe(args: argparse.Namespace) -> int:
+    if args.compiled_model is not None and args.backend != "compiled":
+        raise CliError("--compiled-model needs --backend compiled")
+    if args.fan_out and args.backend == "compiled":
+        raise CliError("--fan-out asks several questions in one request, and a compiled model answers one question")
     if args.fan_out and not args.no_expand_probes:
         raise CliError("--fan-out asks each question as written: add --no-expand-probes")
     # Before the states are read: one FIFO given as both would leave the ledger waiting for a writer.
@@ -1681,7 +1794,9 @@ def _cmd_probe(args: argparse.Namespace) -> int:
         try:  # inside the `finally` that closes the backend, before the ledger or output is opened
             check_questions(tasks, backend)
         except ValueError as e:
-            raise CliError(f"{args.questions}: {e}") from None
+            expanded = args.backend == "compiled" and any(t.role in ("twin", "inverse") for t in tasks)
+            hint = "; add --no-expand-probes, since a compiled model answers no twin or inverse" if expanded else ""
+            raise CliError(f"{args.questions}: {e}{hint}") from None
         try:
             check_backend_states(states, backend)
         except ValueError as e:
@@ -1693,6 +1808,7 @@ def _cmd_probe(args: argparse.Namespace) -> int:
                 raise CliError(f"--fan-out: {args.states}: {e}") from None
         with Ledger(ledger_path, cap_usd=args.cap_usd) as ledger:
             others = [ledger_path, lock_path(ledger_path), Path(args.states), Path(args.questions)]
+            others += [Path(args.compiled_model)] if args.compiled_model else []
             with _open_output_apart(out_path, others) as fh:
 
                 def write(rec: dict[str, Any]) -> None:
@@ -2466,6 +2582,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_drf.add_argument("--fail-on-critical", action="store_true", help="exit 4 if any question is CRITICAL")
     p_drf.set_defaults(func=_cmd_drift)
 
+    # compile
+    p_cmp = sub.add_parser("compile", help="Train one question into a small model file that runs offline on a CPU (beta)", **_FMT)
+    p_cmp.add_argument("questions", help="questions JSON file, as `s1 probe` reads it")
+    p_cmp.add_argument("--states", required=True, help=f"local-only labeled states JSONL, as `s1 probe` reads it (`item_id`, `state`, `label` or `labels`), at least {MIN_LABELS} labeled rows; no state is written to any output")
+    p_cmp.add_argument("-o", "--output", required=True, help="compiled model to write (.s1c); it holds the policy too")
+    p_cmp.add_argument("--question", default=None, help="which question to compile, by its name in the questions file or its question_id; needed when the file holds several")
+    p_cmp.add_argument("--split", default=None, help="use only the states rows with this split")
+    p_cmp.add_argument("--unlabeled", default=None, help="more states JSONL, whose labels are not read: they help to weigh features and to know a familiar text")
+    p_cmp.add_argument("--error-budget", type=float, default=0.05, help="largest share of accepted answers that may be wrong")
+    p_cmp.add_argument("--certify", type=float, default=0.95, metavar="LEVEL", help="confidence level, from 0.5 to under 1, at which the kept labels must show the error budget holds; when they cannot, the policy escalates every answer and labels_needed says how many labels to plan for")
+    p_cmp.add_argument("--certify-share", type=float, default=0.4, help="share of the labeled rows kept out of training for the certificate")
+    p_cmp.add_argument("--refuse-share", type=float, default=0.01, help="about this share of ordinary texts is refused as unfamiliar rather than answered; 0 refuses only a text with nothing to read")
+    p_cmp.add_argument("--seed", type=int, default=0, help="seed of the split; the same inputs, seed and library versions give the same file")
+    p_cmp.add_argument("--policy-output", default=None, help="also write the policy as policy.json, for `s1 gate`, `s1 policy check` and `s1 export`")
+    p_cmp.add_argument("--manifest-output", default=None, help="also write the training manifest of every item used, for --training-manifest")
+    p_cmp.add_argument("--records-output", default=None, help="also write the model's records of the rows kept for the certificate, for `s1 policy check --tuned-on`")
+    p_cmp.set_defaults(func=_cmd_compile)
+
     # probe
     p_prb = sub.add_parser("probe", help="Budget-guarded System 1 probe & batch runner", **_FMT)
     p_prb.add_argument("questions", help="questions JSON file")
@@ -2473,8 +2607,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_prb.add_argument("-o", "--output", required=True, help="probe records JSONL to write")
     p_prb.add_argument("--ledger", required=True, help="budget journal; created if absent")
     p_prb.add_argument("--cap-usd", type=float, default=1.00, help="hard spend cap; the run stops before a call whose worst-case cost would exceed it")
-    p_prb.add_argument("--model", default=None, help="model_requested sent to the backend; required for a live backend (the mock defaults to jev-1.13.0)")
-    p_prb.add_argument("--backend", choices=["mock", "systemone", "openai"], default="mock", help="mock: offline deterministic answers; systemone: live POST /v1/systemone (typesafe extra, TYPESAFE_API_KEY); openai: live POST /v1/decisions (openai extra, OPENAI_API_KEY)")
+    p_prb.add_argument("--model", default=None, help="model_requested sent to the backend; required for a live backend (the mock defaults to jev-1.13.0, a compiled model to its own name)")
+    p_prb.add_argument("--backend", choices=["mock", "systemone", "openai", "compiled"], default="mock", help="mock: offline deterministic answers; compiled: a model file from `s1 compile`, offline and free (needs --compiled-model); systemone: live POST /v1/systemone (typesafe extra, TYPESAFE_API_KEY); openai: live POST /v1/decisions (openai extra, OPENAI_API_KEY)")
+    p_prb.add_argument("--compiled-model", default=None, help="with --backend compiled, the model file from `s1 compile`; it answers only the question it was compiled for, so add --no-expand-probes for a noul. A text unlike its training texts is a failed item with the error code unfamiliar_input")
     p_prb.add_argument("--served-model", default=None, help="model_served the mock backend reports (defaults to --model); set it differently to simulate a silent upgrade")
     p_prb.add_argument("--usd-per-input-token", type=float, default=None, help="price per billable input token; required for a live backend, which reports tokens, not dollars")
     p_prb.add_argument("--base-url", default=None, help="live API root (defaults to TYPESAFE_BASE_URL or OPENAI_BASE_URL, then the SDK default)")

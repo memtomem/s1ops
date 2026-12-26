@@ -52,6 +52,7 @@ if TYPE_CHECKING:
         save_fits,
         transform,
     )
+    from s1ops.improve.compiler import CompileError, CompileResult, compile_question
     from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
     from s1ops.improve.livecheck import AcceptedSample, SampleKeyError, estimate_accepted, sample_accepted
     from s1ops.improve.policy import CertifiedThreshold, NearestThreshold, certify_threshold, select_threshold
@@ -81,7 +82,7 @@ if TYPE_CHECKING:
         jensen_shannon,
         psi,
     )
-    from s1ops.monitor.backends import HttpSystemOneBackend, OpenAIDecisionsBackend
+    from s1ops.monitor.backends import CompiledBackend, HttpSystemOneBackend, OpenAIDecisionsBackend
     from s1ops.monitor.runner import (
         Backend,
         BackendError,
@@ -89,6 +90,13 @@ if TYPE_CHECKING:
         DeterministicMockBackend,
         expand_probes,
         run_batch,
+    )
+    from s1ops.runtime.compiled import (
+        CompiledDecision,
+        CompiledModel,
+        CompiledModelError,
+        UnfamiliarInputError,
+        load_compiled,
     )
     from s1ops.runtime.gate import (
         DecisionGate,
@@ -175,6 +183,15 @@ _LAZY = {
     "DeterministicMockBackend": "s1ops.monitor.runner",
     "expand_probes": "s1ops.monitor.runner",
     "run_batch": "s1ops.monitor.runner",
+    "CompileError": "s1ops.improve.compiler",
+    "CompileResult": "s1ops.improve.compiler",
+    "compile_question": "s1ops.improve.compiler",
+    "CompiledBackend": "s1ops.monitor.backends",
+    "CompiledDecision": "s1ops.runtime.compiled",
+    "CompiledModel": "s1ops.runtime.compiled",
+    "CompiledModelError": "s1ops.runtime.compiled",
+    "UnfamiliarInputError": "s1ops.runtime.compiled",
+    "load_compiled": "s1ops.runtime.compiled",
     "DecisionGate": "s1ops.runtime.gate",
     "GateDecision": "s1ops.runtime.gate",
     "ModelServedMismatchError": "s1ops.runtime.gate",
@@ -265,6 +282,15 @@ __all__ = [
     "OpenAIDecisionsBackend",
     "expand_probes",
     "run_batch",
+    "CompileError",
+    "CompileResult",
+    "compile_question",
+    "CompiledBackend",
+    "CompiledDecision",
+    "CompiledModel",
+    "CompiledModelError",
+    "UnfamiliarInputError",
+    "load_compiled",
     "DecisionGate",
     "GateDecision",
     "ModelServedMismatchError",

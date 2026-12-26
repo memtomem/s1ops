@@ -42,6 +42,8 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_HEADER_BYTES = 4 * 1024 * 1024
 MIN_BITS, MAX_BITS = 8, 22
 MAX_COLUMNS = 1024
+UNFAMILIAR = "unfamiliar_input"
+"""The `error_code` of the record of a state the model did not answer."""
 _DECIMALS = 6
 
 

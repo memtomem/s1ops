@@ -35,15 +35,15 @@ Neither local walkthrough requires a repository checkout or an API key.
 
 ### Workbench and CLI in Docker
 
-Start a temporary workspace with Docker. The public [Community 0.26.0 release](https://github.com/memtomem/s1ops/releases/tag/v0.26.0) runs on Linux AMD64 and ARM64. Docker selects the matching image automatically. No sign-in is required.
+Start a temporary workspace with Docker. The public [Community 0.27.0 release](https://github.com/memtomem/s1ops/releases/tag/v0.27.0) runs on Linux AMD64 and ARM64. Docker selects the matching image automatically. No sign-in is required.
 
 아래 명령으로 로그인 없이 Workbench를 실행하세요. Docker가 AMD64 또는 ARM64 이미지를 자동으로 선택합니다. 같은 컴퓨터에서 `http://127.0.0.1:28765/?lang=ko`를 열면 한국어로 시작합니다.
 
 ```bash
-docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.26.0
+docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.27.0
 ```
 
-[What's new in 0.26.0](https://github.com/memtomem/s1ops/blob/main/CHANGELOG.md) · [한국어 설치 및 업그레이드](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#install-and-upgrade)
+[What's new in 0.27.0](https://github.com/memtomem/s1ops/blob/main/CHANGELOG.md) · [한국어 설치 및 업그레이드](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#install-and-upgrade)
 
 Once the server starts, open `http://127.0.0.1:28765/` on the same computer.
 The container logs show its internal port 8765. If the host port is busy, change 28765 in both the command and the URL.
@@ -52,19 +52,19 @@ synthetic data. Practice answers reset on reload. Press Ctrl+C to stop.
 Keep the port bound to loopback because this demo has no sign-in.
 
 To check the CLI version, run
-`docker run --rm ghcr.io/memtomem/s1ops-community:0.26.0 s1 --version`.
-It should print `s1 0.26.0`.
+`docker run --rm ghcr.io/memtomem/s1ops-community:0.27.0 s1 --version`.
+It should print `s1 0.27.0`.
 
 For a reproducible deployment on either platform, replace the tagged image in the command above with
-`ghcr.io/memtomem/s1ops-community@sha256:f5aafc1bc03aa1e717e1fa7f02cdcea9695e6e7f1d45b5687c8946fbdab7300c`.
+`ghcr.io/memtomem/s1ops-community@sha256:87bea6cc0d0e34832b18131c022703eb85902c567889f142a517d33a780860aa`.
 
-For offline use, download the [AMD64 or ARM64 archive and SHA256SUMS](https://github.com/memtomem/s1ops/releases/tag/v0.26.0)
+For offline use, download the [AMD64 or ARM64 archive and SHA256SUMS](https://github.com/memtomem/s1ops/releases/tag/v0.27.0)
 into one folder. Check the archive, load it and give it the name the guides use. On an ARM64 computer such as an Apple silicon Mac:
 
 ```bash
 grep arm64 SHA256SUMS | shasum -a 256 -c - &&
-  docker load -i s1ops-community-0.26.0-linux-arm64.tar.gz &&
-  docker tag s1ops-community:0.26.0-arm64 ghcr.io/memtomem/s1ops-community:0.26.0
+  docker load -i s1ops-community-0.27.0-linux-arm64.tar.gz &&
+  docker tag s1ops-community:0.27.0-arm64 ghcr.io/memtomem/s1ops-community:0.27.0
 ```
 
 On an AMD64 computer, write `amd64` in place of `arm64`.
@@ -124,7 +124,7 @@ when the outcome becomes known.
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/refunds:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.26.0 \
+  ghcr.io/memtomem/s1ops-community:0.27.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -153,8 +153,8 @@ want the process to read. The CLI creates a new sample and the Workbench reads i
 
 ```bash
 mkdir -p s1-data
-docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-data:/data" ghcr.io/memtomem/s1ops-community:0.26.0 s1 demo s1-demo
-docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:28765:8765 -v "$PWD/s1-data:/data:ro" ghcr.io/memtomem/s1ops-community:0.26.0 s1 web --workspace /data/s1-demo --host 0.0.0.0 --port 8765
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-data:/data" ghcr.io/memtomem/s1ops-community:0.27.0 s1 demo s1-demo
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:28765:8765 -v "$PWD/s1-data:/data:ro" ghcr.io/memtomem/s1ops-community:0.27.0 s1 web --workspace /data/s1-demo --host 0.0.0.0 --port 8765
 ```
 
 Open `http://127.0.0.1:28765/`. The server listens on the container interface. Docker publishes the port only on the

@@ -42,7 +42,7 @@ t-3,0.64,,130
 변환 스크립트 [from_csv.py](../examples/from_csv.py)를 내려받아 실행합니다.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.26.0/examples/from_csv.py
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.27.0/examples/from_csv.py
 python from_csv.py predictions.csv s1-data/mine \
   --question "Does the customer ask for a refund?" --model refund-v1
 ```
@@ -103,7 +103,7 @@ print(s1.sync_records("s1-data/mine/records.jsonl", rows))
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/mine:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.26.0 \
+  ghcr.io/memtomem/s1ops-community:0.27.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -174,7 +174,7 @@ print(policy.n, "건 중", counts["accepted"], "건을 검토 없이 처리, 그
    ```bash
    docker run --rm -it --user "$(id -u):$(id -g)" \
      -v "$PWD/s1-data/mine:/data" \
-     ghcr.io/memtomem/s1ops-community:0.26.0 sh
+     ghcr.io/memtomem/s1ops-community:0.27.0 sh
    ```
 3. 정책 파일이 `s1-data/mine`에 생깁니다. 파일 이름은 명령의 `-o` 뒤에 적힌 그대로입니다(모델
    이름에 `:`, `/`, `@`, `+`가 있으면 `_`로 바뀌고 뒤에 짧은 해시가 붙습니다). 아래 예제의 `policy.json` 자리에 그 이름을 씁니다.

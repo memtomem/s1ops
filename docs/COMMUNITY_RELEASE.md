@@ -53,8 +53,8 @@ pulled. `tests/test_documentation.py` holds them to one version, at or below the
    `test_guides_name_one_published_version` holds four spellings in the README and `docs/` to one
    version (`s1ops-community:X.Y.Z`, `s1ops==X.Y.Z`, a `/s1ops/` link to `vX.Y.Z` and `` `s1 X.Y.Z` ``),
    and no test reads the rest. So read every line that
-   `git grep -nF 0.26.0 -- README.md SECURITY.md docs ':!docs/COMMUNITY_RELEASE.md'` finds, with the
-   sentence around it and in both languages, instead of replacing the number. 0.26.0 is the version
+   `git grep -nF 0.27.0 -- README.md SECURITY.md docs ':!docs/COMMUNITY_RELEASE.md'` finds, with the
+   sentence around it and in both languages, instead of replacing the number. 0.27.0 is the version
    the guides leave: at a later release, search for that one and rewrite this list for it.
    - A label of the current release takes the new number: the README's release link and
      "What's new", the archive file names of its offline commands, the tag in the links to
@@ -62,11 +62,11 @@ pulled. `tests/test_documentation.py` holds them to one version, at or below the
      is written for.
    - `WORKBENCH.md`, "Upgrading from" and its Korean paragraph: add the version the guides leave to
      the versions upgraded from, and say whether the new one changes the monitor's store.
-   - "Since 0.26.0" (in Korean, "0.26.0부터"), "New in 0.26.0", "Up to 0.26.0", "Up to 0.25.0",
+   - "Since 0.27.0" (in Korean, "0.27.0부터"), "New in 0.27.0", "Up to 0.27.0", "Up to 0.26.0",
      "0.25.0 and earlier" (or "or earlier") and "in 0.25.0 and after" say what a version did, and
-     stay.
-   - A sentence added since about what comes after 0.26.0 ("After 0.26.0") names the new version
-     instead ("Since X.Y.Z"), and a note on what the 0.26.0 image shows or lists goes.
+     stay. So do both versions of a measured comparison ("0.26.0 → 0.27.0" in `REFERENCE.md`).
+   - A sentence added since about what comes after 0.27.0 ("After 0.27.0") names the new version
+     instead ("Since X.Y.Z"), and a note on what the 0.27.0 image shows or lists goes.
 
 PyPI shows the README of the tagged commit. Its install command names no version, and its Docker
 commands name the previous image, which stays available.

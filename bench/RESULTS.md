@@ -194,19 +194,20 @@ out. One half was used to choose the order, the other was read once, on 2026-12-
 
 Four criteria were written down before the code: over the four models, precision in the top k (k = the labels that differ from
 AG News') at least 10 points higher; no model lower there; precision in the top 100 at least 10 points higher; on two
-synthetic label sets of the same texts a fall of at most 3 points. **All four were met.**
+synthetic label sets of the same texts, precision in the top k at most 3 points lower. **All four were met.**
 
 | Half read once, 1,946 texts, means over four models | 0.26.0's order | now | cleanlab self_confidence |
 |---|---|---|---|
 | majority of three people (383 wrong), top k | 47.7% | 68.3% | 68.3% |
 | the same, top 100 | 66.0% | 92.5% | 92.5% |
-| synthetic, any other class with equal chance (410 wrong), top k | 85.6% | 85.1% | 85.1% |
+| synthetic, any other class with equal chance (410 wrong), top k | 85.5% | 85.1% | 85.1% |
 | synthetic, `sameNTM` (373 wrong), top k | 60.2% | 78.2% | 78.2% |
+| the same, top 100 (not a criterion) | 93.8% | 89.5% | 89.5% |
 
 - By model, top k on people's errors: 50.7 -> 74.4, 50.7 -> 77.8, 51.2 -> 76.8 and, for Kanana, 38.4 -> 44.1%. Kanana falls on the
   first synthetic set, 83.9 -> 77.3%, and on the set where a label is wrong only if all three people were (30.6 -> 25.3%).
-- With three or more options the order now is cleanlab's in these runs: it is level with it, not better.
-- The three Kev models had trained on a few hundred to a thousand AG News texts, which ones is not known. AG News' own labels are
+- With three or more options the order now finds as many errors as cleanlab's in every row of these runs: level with it, not better.
+- The three Kev models had trained on about 1,000 of AG News' 120,000 training texts; which ones is not known. AG News' own labels are
   taken as the truth; on 4% of the 50,000 texts three people and three language models agree against them.
 
 Part C by `bench.run labels` before and after, `mean` lines, precision in the top k; cleanlab's lines did not change:

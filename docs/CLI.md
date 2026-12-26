@@ -158,7 +158,7 @@ Records of other questions, unlabeled records and items that were not on the she
 
 Nothing is written then. Two sheets of one question cannot be told apart this way, so keep each sheet with its own key. A second run over the patched file changes nothing more (`records_already`). The summary lists each correction by id with its old and new label.
 
-One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
+One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: agreements follow when `--top` is larger than the number of disagreements, and sooner where the labels take turns, since a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
 
 Labels are checked for the reviewed items only: each of their labeled rows must hold the label the review was of or the reviewer's answer, and any other label is refused, not overwritten. Up to 0.26.0 a label that two models' rows disagreed on was refused for any item of the question.
 

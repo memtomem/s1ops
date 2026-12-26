@@ -10,5 +10,5 @@
 
 - [ ] `uv run pytest` passes, and new behavior has a test that fails without the change
 - [ ] New files are listed in `scripts/community_guard.py` ([why](https://github.com/memtomem/s1ops/blob/main/CONTRIBUTING.md#adding-a-file))
-- [ ] Edited `web/page/`? Ran `python scripts/build_page.py` and committed the page
+- [ ] Edited `web/page/`, `web/monitor/` or `web/demo/`? Ran `python scripts/build_page.py`, committed the assembled page (and for `web/demo/`, reviewed `demo/index.html` and updated `REVIEWED_HTML` in `scripts/pages_artifact.py`), and checked `python scripts/build_page.py --check`
 - [ ] First pull request here? Reply with the sentence the CLA bot gives you

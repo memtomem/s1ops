@@ -116,9 +116,29 @@ def test_demo_accessibility(page, axe_source, lang):
     page.goto(HTML.as_uri() + "?lang=" + lang)
     # Playwright evaluation allows axe to run without weakening script-src for visitors.
     page.evaluate("() => {" + axe_source + "\n}")
+    _style = "el => { const s = getComputedStyle(el); return [s.backgroundColor, s.borderColor, s.color, s.boxShadow]; }"
     for mode in ("light", "dark"):
         if mode == "dark":
             page.locator("#theme").click()
+        page.locator('[data-view="calibration"]').hover()
+        off_nav = page.eval_on_selector('[data-view="calibration"]', _style)
+        page.locator('[data-view="routing"]').hover()
+        on_nav = page.eval_on_selector('[data-view="routing"]', _style)
+        assert on_nav[3] != "none" and all(a != b for a, b in zip(on_nav[:3], off_nav[:3])), (mode, on_nav, off_nav)
+
+        page.locator('[data-cut="95"]').hover()
+        off_cut = page.eval_on_selector('[data-cut="95"]', _style)
+        page.locator('[data-cut="80"]').hover()
+        on_cut = page.eval_on_selector('[data-cut="80"]', _style)
+        assert on_cut[3] != "none" and all(a != b for a, b in zip(on_cut[:3], off_cut[:3])), (mode, on_cut, off_cut)
+
+        page.locator("#density").click()
+        page.locator("#reset").hover()
+        off_btn = page.eval_on_selector("#reset", _style)
+        page.locator("#density").hover()
+        on_btn = page.eval_on_selector("#density", _style)
+        assert all(a != b for a, b in zip(on_btn[:3], off_btn[:3])), (mode, on_btn, off_btn)
+        page.locator("#density").click()
         for compare in (False, True):
             if compare:
                 page.locator(".ticket-link").first.click()

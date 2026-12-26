@@ -1,0 +1,322 @@
+    /* Reusable UI components: cards, grids, KPI tiles, status badges, tables, controls, and sliders. */
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+      gap: 18px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px 22px;
+      margin-bottom: 18px;
+      overflow-x: auto;
+      box-shadow: var(--inset-top), var(--shadow-xs);
+    }
+    .card h2, .card h3 {
+      margin: 0 0 12px 0;
+      font-size: var(--fs-lg);
+      font-weight: 650;
+      letter-spacing: -0.018em;
+      color: var(--text);
+    }
+    .card .grid-3 > div,
+    .card .grid-4 > div {
+      background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 46%, var(--panel-alt)), var(--panel-alt));
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 5px;
+      min-width: 0;
+      box-shadow: var(--inset-top);
+      transition: border-color 150ms var(--ease-out);
+    }
+    .card .grid-3 > div:hover,
+    .card .grid-4 > div:hover {
+      border-color: var(--border);
+    }
+    .kpi {
+      font-family: var(--font);
+      font-size: clamp(18px, 1.6vw, 23px);
+      font-weight: 700;
+      line-height: 1.22;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+      margin-top: 2px;
+      color: var(--text);
+    }
+    .kpi .sub {
+      font-family: var(--font);
+      font-weight: 500;
+      font-size: var(--fs-sm);
+      letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .sub {
+      font-size: var(--fs-ui);
+      color: var(--muted);
+      line-height: 1.52;
+    }
+
+    /* Status and identifier badges. */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-family: var(--font);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      line-height: 1.45;
+      border: 1px solid transparent;
+      vertical-align: middle;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge-id { font-family: var(--mono); }
+    .badge-ok {
+      background: color-mix(in srgb, var(--ok) 12%, transparent);
+      border-color: color-mix(in srgb, var(--ok) 28%, transparent);
+      color: var(--ok-text);
+    }
+    .badge-warn {
+      background: color-mix(in srgb, var(--warn) 13%, transparent);
+      border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+      color: var(--warn-text);
+    }
+    .badge-err {
+      background: color-mix(in srgb, var(--err) 12%, transparent);
+      border-color: color-mix(in srgb, var(--err) 28%, transparent);
+      color: var(--err-text);
+    }
+    .badge-info {
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+      color: var(--info-text);
+    }
+    .badge-none {
+      background: var(--panel-alt);
+      border-color: var(--border);
+      color: var(--muted);
+    }
+
+    /* Base data tables & density toggle. */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--fs-ui);
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: middle;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr { transition: background-color 110ms ease; }
+    tbody tr:hover { background: color-mix(in srgb, var(--accent) 4.5%, transparent); }
+    th {
+      background: var(--panel-alt);
+      color: var(--muted);
+      font-weight: 600;
+      font-size: var(--fs-sm);
+      border-bottom: 1px solid var(--border);
+    }
+    td.mono { font-family: var(--mono); font-size: var(--fs-ui); }
+    :root[data-density="compact"] th,
+    :root[data-density="compact"] td { padding: 4px 10px; }
+    :root[data-density="compact"] td button.tool { min-height: 26px; padding: 2px 10px; }
+    span.mono { font-family: var(--mono); }
+
+    /* Parameter controls bar, custom selects, numeric inputs, and range sliders. */
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+      gap: 14px 16px;
+      align-items: end;
+      margin-bottom: 18px;
+      background: var(--panel);
+      padding: 16px 18px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      box-shadow: var(--inset-top), var(--shadow-xs);
+    }
+    .controls:has(> .control-group:only-child) {
+      grid-template-columns: minmax(min(260px, 100%), 420px);
+    }
+    .controls:has(> .control-group:nth-child(2):last-child) {
+      grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 340px));
+    }
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .control-group label {
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--muted);
+      font-family: var(--font);
+      line-height: 1.3;
+      font-variant-numeric: tabular-nums;
+    }
+    .control-group label span {
+      color: var(--accent);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      min-width: 140px;
+      height: 34px;
+      background: transparent;
+      cursor: pointer;
+      margin: 0;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--panel);
+      box-shadow: 0 1px 4px rgba(11, 18, 32, 0.28), 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+      margin-top: -6px;
+      transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      background: var(--accent-hover);
+      transform: scale(1.12);
+    }
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--panel);
+      box-shadow: 0 1px 4px rgba(11, 18, 32, 0.28);
+      transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
+    }
+    select, input[type="number"] {
+      background-color: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      min-height: 34px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font);
+      font-size: var(--fs-ui);
+      max-width: 100%;
+      box-shadow: var(--inset-top), var(--shadow-xs);
+      transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+      font-variant-numeric: tabular-nums;
+    }
+    select {
+      -webkit-appearance: none;
+      appearance: none;
+      background-image: var(--ico-chevron);
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      background-size: 13px 13px;
+      padding-right: 28px;
+    }
+    select:hover:not(:disabled), input[type="number"]:hover:not(:disabled) {
+      border-color: var(--border-strong);
+    }
+    select:focus, input[type="number"]:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+
+    /* Hybrid routing split visualization bar. */
+    .band-bar {
+      display: flex;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      margin: 14px 0 16px;
+      font-family: var(--font);
+      font-size: var(--fs-sm);
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    .band-seg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      padding: 0 10px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: width 180ms var(--ease-out);
+    }
+    .band-auto { background: linear-gradient(180deg, color-mix(in srgb, var(--ok) 92%, #fff), var(--ok)); }
+    .band-escalate { background: linear-gradient(180deg, color-mix(in srgb, var(--warn) 92%, #fff), var(--warn)); }
+    :root[data-theme="dark"] .band-seg { color: #04101d; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .band-seg { color: #04101d; }
+    }
+
+    .kbd-glyph { font-weight: 700; min-width: 10px; text-align: center; color: var(--muted); }
+    #btn-shortcuts .kbd-glyph + .btn-text { margin-left: -2px; }
+    dialog.shortcuts-dialog { width: min(620px, calc(100vw - 32px)); }
+    .shortcuts-dialog table { margin: 0 0 14px; }
+    .shortcuts-dialog th, .shortcuts-dialog td { padding: 7px 10px; }
+    kbd {
+      display: inline-block;
+      min-width: 1.6em;
+      padding: 1px 6px;
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      background: var(--panel-alt);
+      font-family: var(--mono);
+      font-size: var(--fs-sm);
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
+    #language { width: auto; min-height: 32px; padding: 5px 26px 5px 9px; font: inherit; font-size: var(--fs-ui); }
+    @media (max-width: 560px) {
+      #language { order: 1; }
+      .meta-bar { flex: 1 1 150px; }
+    }

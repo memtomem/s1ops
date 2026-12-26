@@ -222,8 +222,8 @@
 
     // The chart a figure holds as a standalone SVG document: `{text, w, h, title}`. The page's
     // colors are CSS tokens that do not leave the page, so every element of a copy is given its
-    // computed style and loses its class; the legend is drawn above the chart, a background of the
-    // panel's color goes under both, and the hover targets are left out. The svg on the page is
+    // computed style and loses its class; the legend is drawn above the chart, the figure's
+    // background goes under both, and the hover targets are left out. The svg on the page is
     // not changed.
     function chartDocument(fig) {
       const props = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity",

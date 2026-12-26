@@ -119,12 +119,15 @@ visibility change still fails the job.
 
 ### Changing the demo
 
-1. Review all HTML, comments, styles and scripts for public use. Keep synthetic data in the page.
-   Do not add external resources, network calls or additional files to `demo/`.
-2. If JavaScript changes, update the CSP script hash using the exact UTF-8 bytes between the
-   script tags, including line breaks. After reviewing the complete file, run
-   `shasum -a 256 demo/index.html` and update `REVIEWED_HTML` in
-   [the packager](../scripts/pages_artifact.py) in the same PR.
+1. Edit the modular sources in `web/demo/` (never `demo/index.html` directly, which the build
+   overwrites) and run `python scripts/build_page.py`. Review all assembled HTML, comments, styles
+   and scripts in `demo/index.html` for public use. Keep synthetic data in the page. Do not add
+   external resources, network calls or additional files to `demo/`.
+2. `python scripts/build_page.py` updates `web/demo/head.html`'s CSP script hash from the exact
+   UTF-8 bytes between the script tags, including line breaks, and leaves `REVIEWED_HTML` untouched.
+   After reviewing the complete `demo/index.html`, run `shasum -a 256 demo/index.html`, update
+   `REVIEWED_HTML` in [the packager](../scripts/pages_artifact.py) in the same PR, and verify with
+   `python scripts/build_page.py --check`.
 3. Run `uv run --locked --group e2e pytest e2e/test_pages_artifact.py e2e/test_browser_demo.py`
    with the browser dependencies installed. Confirm the deployed digest in the workflow log.
 

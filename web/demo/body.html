@@ -1,0 +1,171 @@
+</style>
+</head>
+<body>
+<header class="row">
+  <div class="brand">
+    <span class="logo">s1ops</span><span class="product">Workbench</span>
+    <span class="tag">Community demo</span>
+  </div>
+  <div class="row tools">
+    <select id="language" aria-label="Language">
+      <option value="en" lang="en">English</option>
+      <option value="ko" lang="ko">한국어</option>
+    </select>
+    <button id="help" data-icon="help" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><span>Shortcuts</span></button>
+    <button id="density" data-icon="rows" aria-pressed="false" title="Compact rows"><span>Compact rows</span></button>
+    <button id="theme" data-icon="moon" aria-pressed="false" title="Dark mode"><span>Dark mode</span></button>
+    <button id="reset" data-icon="reset" title="Reset demo"><span>Reset</span></button>
+  </div>
+</header>
+<dialog id="keys" aria-labelledby="keysTitle">
+  <div class="row"><h2 id="keysTitle">Keyboard shortcuts</h2><button id="close" autofocus>Close</button></div>
+  <p>View shortcuts pause while you adjust a control or use a dialog.</p>
+  <div class="row key">Show shortcuts <kbd>?</kbd></div>
+  <div class="row key">Previous or next view <span><kbd>[</kbd> <kbd>]</kbd></span></div>
+  <div class="row key">Focus ticket filter <kbd>/</kbd></div>
+  <div class="row key">Move in the views list <span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+  <div class="row key">First or last view <span><kbd>Home</kbd> <kbd>End</kbd></span></div>
+  <div class="row key">Browse ticket comparisons <span><kbd>←</kbd> <kbd>→</kbd></span></div>
+  <div class="row key">Close menu or dialog <kbd>Esc</kbd></div>
+</dialog>
+<dialog id="ticket" aria-labelledby="ticketTitle" aria-describedby="ticketContext">
+  <div class="row">
+    <h2 id="ticketTitle"></h2>
+    <button id="dismissTicket" autofocus>Close</button>
+  </div>
+  <p id="ticketContext" class="context">Actual category <strong id="actual"></strong></p>
+  <div class="comparison" id="comparison"></div>
+  <div class="preview">
+    <div class="row">
+      <label for="previewCut">Preview threshold</label>
+      <output id="previewValue" for="previewCut"></output>
+    </div>
+    <input id="previewCut" type="range" min="50" max="100" step="1" aria-describedby="previewHelp">
+    <small id="previewHelp">Tickets at or above this score route automatically. Only the preview changes.</small>
+  </div>
+  <div class="row paging">
+    <small id="position" role="status"></small>
+    <div class="row">
+      <button id="previousTicket" aria-keyshortcuts="ArrowLeft">← Previous</button>
+      <button id="nextTicket" aria-keyshortcuts="ArrowRight">Next →</button>
+    </div>
+  </div>
+</dialog>
+<noscript>Enable JavaScript to run this demo locally in your browser. <span lang="ko">데모를 실행하려면 자바스크립트를 켜세요.</span></noscript>
+<div class="shell">
+<aside aria-label="Workbench tools">
+  <button id="menu" aria-controls="drawer" aria-expanded="false">Views <span id="current">Routing</span></button>
+  <div id="drawer">
+    <nav aria-label="Workbench views">
+      <button data-view="routing" data-icon="route">Routing</button>
+      <button data-view="calibration" data-icon="chart">Calibration</button>
+      <button data-view="drift" data-icon="pulse">Drift</button>
+    </nav>
+    <details id="guide" open>
+      <summary>Quick start <span id="progress">0 / 3</span></summary>
+      <button id="tryCut"><span class="step">1</span>Try a stricter policy</button>
+      <button id="tryErrors"><span class="step">2</span>Inspect routing errors</button>
+      <button id="tryDrift"><span class="step">3</span>Compare after drift</button>
+    </details>
+  </div>
+</aside>
+<main>
+  <div class="row intro">
+    <div><h1 id="title"></h1><p id="subtitle"></p></div>
+    <div class="dataset">
+      <span class="label" data-icon="data">Synthetic data</span>
+      <select id="sample" aria-label="Active dataset">
+        <option value="0">Baseline</option>
+        <option value="1">After drift</option>
+      </select>
+    </div>
+  </div>
+  <div id="cards" class="cards" aria-live="polite" aria-atomic="true"></div>
+  <div class="analysis">
+    <section class="panel figure" aria-labelledby="chartTitle">
+      <div class="row">
+        <h2 id="chartTitle"></h2>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div id="plot" role="img"></div>
+      <p id="hint"></p>
+      <details id="details">
+        <summary>Explore tickets by confidence</summary>
+        <p>Choose a score to filter the active dataset. The decision filter still applies.</p>
+        <div class="tablewrap" tabindex="0" role="region" aria-label="Chart values">
+          <table id="bands" aria-labelledby="chartTitle"></table>
+        </div>
+      </details>
+    </section>
+    <section class="panel" id="policy" aria-labelledby="policyTitle">
+      <h2 id="policyTitle" data-icon="tune">Routing policy</h2>
+      <div>
+        <div class="row">
+          <label for="threshold">Confidence threshold</label>
+          <output id="thresholdValue" for="threshold"></output>
+        </div>
+        <input id="threshold" type="range" min="50" max="100" step="1" value="80">
+        <div class="row"><small>50%</small><small>100%</small></div>
+      </div>
+      <div class="presets" role="group" aria-label="Threshold presets">
+        <button data-cut="65">Relaxed</button>
+        <button data-cut="80">Balanced</button>
+        <button data-cut="95">Strict</button>
+      </div>
+      <div>
+        <div class="split"><div id="autoPart"></div></div>
+        <div id="splitLabel" class="row"></div>
+      </div>
+      <div class="note"><strong id="noteTitle"></strong><p id="note"></p><button id="inspectChanges" hidden>Inspect changed tickets ↓</button></div>
+    </section>
+  </div>
+  <section class="panel records" aria-labelledby="tableTitle">
+    <div class="row bar">
+      <div class="row"><h2 id="tableTitle" tabindex="-1">Support tickets</h2><span class="tag" id="ticketSample"></span></div>
+      <div class="row">
+        <button id="band" hidden></button>
+        <select id="filter" aria-label="Filter tickets">
+          <option value="all">All decisions</option>
+          <option value="auto">Auto-routed</option>
+          <option value="review">Needs review</option>
+          <option value="error">Auto-routing errors</option>
+        </select>
+      </div>
+    </div>
+    <div id="changes" hidden>
+      <h3 id="changeTitle">Impact of drift</h3>
+      <div id="changeOptions" role="group" aria-labelledby="changeTitle" aria-describedby="changeHelp">
+        <button data-change="all">All matches <strong></strong></button>
+        <button data-change="error">New errors <strong></strong></button>
+        <button data-change="review">Moved to review <strong></strong></button>
+        <button data-change="both">Both changes <strong></strong></button>
+      </div>
+      <p id="changeHelp"></p>
+    </div>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Ticket results">
+      <table role="table" aria-labelledby="tableTitle">
+        <thead><tr><th>Ticket</th><th>Prediction</th><th>True label</th><th>Confidence</th><th>Decision</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="row pages">
+      <p id="summary" role="status"></p>
+      <div class="row">
+        <label>Rows <select id="size" aria-label="Rows per page"><option>6</option><option>12</option><option>50</option></select></label>
+        <button id="prev">Previous</button><button id="next">Next</button>
+      </div>
+    </div>
+  </section>
+  <details class="panel" id="local-guide">
+    <summary>Try this with your own decisions</summary>
+    <p>This demo only uses synthetic tickets. Keep your records on your machine.</p>
+    <ol>
+      <li>On macOS or Linux, in a Python 3.11+ virtual environment, run <code>python -m pip install s1ops</code></li>
+      <li>Follow <strong>From SDK to first analysis</strong> in the README at <code>github.com/memtomem/s1ops</code> to test 300 sample decisions.</li>
+      <li>Use a separate directory for your own data. Collect predictions with <code>build_record</code> and <code>sync_records</code>. Add known labels to compare accuracy and confidence in Calibration.</li>
+    </ol>
+  </details>
+  <footer data-icon="lock">Synthetic tickets only. All calculations run in this tab. Refresh to reset.</footer>
+</main>
+</div>
+<script>

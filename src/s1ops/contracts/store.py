@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
 from ._validation import require_posix
-from .snapshots import backup, check_file, restore, verify_backup
+from .snapshots import backup, check_file, connection, restore, store_errors, verify_backup
 from .collection import SyncResult, _check, _fills_label, _unique_fields
 from .records import ANSWER_KEYS, Record, RecordError, build_record, parse_record
 
@@ -103,6 +103,35 @@ def _csv_row(header: list[str], values: list[str]) -> dict:
     if served is not None:
         data["answer"] = {key: data.pop(key) for key in ANSWER_KEYS[primitive]}
     return build_record(**data)
+
+
+def _given(rows: Iterable, theirs: list[BaseException]) -> Iterator:
+    """The caller's rows. Taking the next one runs the caller's code, which may read a SQLite database
+    of its own: an error of that one is noted in `theirs`, so it is not taken for the store's."""
+    rows = iter(rows)
+    while True:
+        try:
+            row = next(rows)
+        except StopIteration:
+            return
+        except sqlite3.Error as error:
+            theirs.append(error)
+            raise
+        yield row
+
+
+class _Output:
+    """The caller's stream, for `write` alone, with its errors noted as in `_given`."""
+
+    def __init__(self, stream: TextIO, theirs: list[BaseException]) -> None:
+        self._write, self._theirs = stream.write, theirs
+
+    def write(self, text: str) -> int:
+        try:
+            return self._write(text)
+        except sqlite3.Error as error:
+            self._theirs.append(error)
+            raise
 
 
 def _rows(source: BinaryIO, format: str) -> Iterator[tuple[int, dict]]:
@@ -303,7 +332,9 @@ def _groups(db: sqlite3.Connection, offset: int, limit: int, dataset_id: int | N
 
 
 class DecisionStore:
-    """One trusted local directory per dataset collection. Open a connection per operation."""
+    """One trusted local directory per dataset collection. Open a connection per operation.
+
+    A database that is busy or cannot be used raises `StoreError`."""
 
     backup = staticmethod(backup)
     verify_backup = staticmethod(verify_backup)
@@ -325,10 +356,9 @@ class DecisionStore:
             pass
 
     @contextmanager
-    def _transaction(self, *, write=False, initialize=False):
+    def _transaction(self, *, write=False, initialize=False, theirs: list[BaseException] | None = None):
         check_file(self.path)
-        db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=10)
-        try:
+        with store_errors(self.path, () if theirs is None else theirs), connection(self.path.as_uri() + "?mode=rw", uri=True, timeout=10) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA cache_size=-4096")
@@ -347,8 +377,6 @@ class DecisionStore:
                 _prepare_analysis(db)
             yield db
             db.commit()
-        finally:
-            db.close()
 
     def sync(self, rows: Iterable[dict]) -> SyncResult:
         """Write a batch in one transaction. Replays and late labels follow sync_records."""
@@ -363,11 +391,12 @@ class DecisionStore:
         return self._sync(_rows(source, format), dataset_id)
 
     def _sync(self, rows: Iterable[tuple[int, dict]], dataset_id: int | None = None) -> SyncResult:
-        with self._transaction(write=True) as db:
+        theirs: list[BaseException] = []
+        with self._transaction(write=True, theirs=theirs) as db:
             total = _summary(db)
             received = int(time.time())
             inserted = failed = labeled = groups = filled = unchanged = 0
-            for line, row in rows:
+            for line, row in _given(rows, theirs):
                 try:
                     changes = _put(db, _check(parse_record(row, line)), total["revision"] + 1, dataset_id, received)
                 except (ValueError, TypeError, OverflowError, KeyError, RecursionError):
@@ -402,7 +431,9 @@ class DecisionStore:
 
     def export_records(self, output: TextIO, *, dataset_id: int | None = None) -> None:
         """Stream a canonical snapshot for the original Workbench. Contains individual decisions."""
-        with self._transaction() as db:
+        theirs: list[BaseException] = []
+        output = _Output(output, theirs)
+        with self._transaction(theirs=theirs) as db:
             if dataset_id is not None:
                 _dataset(db, dataset_id)
                 rows = db.execute("SELECT payload FROM decisions WHERE dataset_id=? ORDER BY id", (dataset_id,))
@@ -413,7 +444,9 @@ class DecisionStore:
 
     def export_report(self, output: TextIO, format: str = "json", *, dataset_id: int | None = None) -> None:
         """Stream all groups at one revision without including individual decisions."""
-        with self._transaction() as db:
+        theirs: list[BaseException] = []
+        output = _Output(output, theirs)
+        with self._transaction(theirs=theirs) as db:
             summary = _summary(db, dataset_id)
             groups = _groups(db, 0, -1, dataset_id)
             if format == "json":

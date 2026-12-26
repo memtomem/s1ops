@@ -1931,7 +1931,7 @@ def _cmd_share(args: argparse.Namespace) -> int:
 
 
 def _cmd_store(args: argparse.Namespace) -> int:
-    import sqlite3
+    from .contracts.snapshots import StoreError
     from .contracts.store import DecisionStore
 
     try:
@@ -1941,7 +1941,7 @@ def _cmd_store(args: argparse.Namespace) -> int:
             print(json.dumps(DecisionStore.verify_backup(args.store_source)))
         else:
             print(DecisionStore.restore(args.store_source, args.store_destination))
-    except sqlite3.Error as exc:
+    except StoreError as exc:
         raise CliError("Cannot read or copy the monitor database. Check integrity, locks and disk space.") from exc
     return EXIT_OK
 
@@ -2027,12 +2027,12 @@ def _cmd_web(args: argparse.Namespace) -> int:
         raise CliError(f"workspace directory not found: {workspace}")
 
     if args.monitor:
+        from s1ops.contracts.snapshots import StoreError
         from s1ops.web.monitor import create_monitor
-        import sqlite3
 
         try:
             app = create_monitor(Path(workspace))
-        except sqlite3.Error:
+        except StoreError:
             raise CliError("Cannot open the local decision store") from None
         serve(app)
         return 0

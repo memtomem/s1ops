@@ -385,7 +385,8 @@ def test_analysis_guide_and_drilldown(browser, tmp_path, width, theme, axe_sourc
     with closing(_serve(app)) as server:
         origin = next(server)
         with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin},
-                                 color_scheme=theme, viewport={"width": width, "height": 860}) as ctx:
+                                 color_scheme=theme, reduced_motion="reduce",
+                                 viewport={"width": width, "height": 860}) as ctx:
             page = ctx.new_page()
             page.set_default_timeout(9000)
             errors = []
@@ -393,6 +394,16 @@ def test_analysis_guide_and_drilldown(browser, tmp_path, width, theme, axe_sourc
             page.goto(origin)
             page.click("#connect")
             page.click("#via-sdk")
+            _settled_btn = """async el => {
+              await Promise.all(el.getAnimations().map(a => a.finished.catch(() => {})));
+              const s = getComputedStyle(el);
+              return [s.backgroundColor, s.borderColor, s.color];
+            }"""
+            page.hover("#via-file")
+            off_hover = page.eval_on_selector("#via-file", _settled_btn)
+            page.hover("#via-sdk")
+            on_hover = page.eval_on_selector("#via-sdk", _settled_btn)
+            assert all(a != b for a, b in zip(on_hover, off_hover)), (on_hover, off_hover)
             assert page.is_visible("#guide-sdk") and page.is_hidden("#guide-file")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.click("#via-file")
@@ -433,4 +444,35 @@ def test_analysis_guide_and_drilldown(browser, tmp_path, width, theme, axe_sourc
             page.locator("#comparison").filter(has_text="32/32").wait_for(timeout=15000)
             page.locator(".bin").last.click()
             assert page.get_attribute("#follow", "aria-pressed") == "false"
+            # Walking focus upward in a short viewport never leaves a control obscured behind the header (WCAG 2.4.11).
+            page.set_viewport_size({"width": width, "height": 500})
+            page.click("#connect")
+            obscured = page.evaluate("""() => {
+              const controls = Array.from(document.querySelectorAll("button, a[href], input, select"))
+                .filter(el => el.offsetParent !== null && !el.disabled);
+              window.scrollTo(0, document.documentElement.scrollHeight);
+              const bad = [];
+              for (const el of controls.reverse()) {
+                el.focus();
+                const r = el.getBoundingClientRect();
+                const hdr = document.querySelector("header").getBoundingClientRect();
+                const cx = Math.max(0, Math.min(window.innerWidth - 1, r.left + r.width / 2));
+                const cy = Math.max(0, Math.min(window.innerHeight - 1, r.top + r.height / 2));
+                const hit = document.elementFromPoint(cx, cy);
+                if (r.bottom <= 0 || r.top >= window.innerHeight || (hdr.bottom > 0 && hit && document.querySelector("header").contains(hit) && !document.querySelector("header").contains(el))) {
+                  bad.push(el.id || el.tagName);
+                }
+              }
+              return bad;
+            }""")
+            assert obscured == [], obscured
+            # In forced-colors mode, focused select/filter inputs keep an outline and histogram bars render visibly.
+            page.emulate_media(forced_colors="active")
+            for sel in ("#language", "#dataset", "#search", "#min-ms"):
+                page.focus(sel)
+                assert page.eval_on_selector(sel, "el => getComputedStyle(el).outlineStyle") != "none", sel
+            filled_bar = page.locator('.bin progress:not([value="0"])').first
+            assert filled_bar.evaluate("el => getComputedStyle(el).appearance") != "none"
+            assert filled_bar.evaluate("el => getComputedStyle(el).borderTopStyle") == "solid"
+            page.emulate_media(forced_colors="none")
             assert not errors

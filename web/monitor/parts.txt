@@ -1,0 +1,7 @@
+head.html
+css/tokens.css
+css/monitor.css
+body.html
+js/i18n.js
+js/monitor.js
+tail.html

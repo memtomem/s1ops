@@ -1,7 +1,7 @@
-    /* Loading, empty and error states. */
+    /* Loading skeletons, Overview workspace checks, onboarding guide, and failure toast. */
     .state-card {
       border-style: dashed;
-      background: color-mix(in srgb, var(--panel) 65%, var(--panel-alt));
+      background: color-mix(in srgb, var(--panel) 70%, var(--panel-alt));
       color: var(--muted);
     }
     .state-card strong { color: var(--text); }
@@ -10,14 +10,14 @@
       font-size: var(--fs-sm);
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
-      border-radius: 4px;
-      padding: 1px 5px;
+      border-radius: 5px;
+      padding: 1px 6px;
       color: var(--text);
     }
     .skeleton {
       height: 14px;
       margin: 10px 0;
-      border-radius: 4px;
+      border-radius: 5px;
       background: linear-gradient(90deg, var(--panel-alt), var(--border), var(--panel-alt));
       background-size: 200% 100%;
       animation: shimmer 1.4s ease-in-out infinite;
@@ -28,6 +28,7 @@
       .skeleton { animation: none; }
       *, *::before, *::after { transition-duration: 0.01ms !important; }
     }
+
     .overview-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
@@ -38,27 +39,38 @@
       margin-bottom: 0;
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 16px 18px;
+      gap: 5px;
+      padding: 18px 20px;
+      transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
     }
-    .overview-grid .kpi { font-size: 26px; }
+    .overview-grid .card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--inset-top), var(--shadow-sm);
+    }
+    .overview-grid .kpi {
+      font-size: 28px;
+      letter-spacing: -0.035em;
+    }
+
     .check-panel {
       padding: clamp(18px, 2.2vw, 26px);
-      border-top: 3px solid var(--accent);
-      box-shadow: var(--shadow-sm);
+      background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 4.5%, var(--panel)), var(--panel) 96px);
+      border-top: 2px solid var(--accent);
+      box-shadow: var(--inset-top), var(--shadow-sm);
     }
     .check-head, .issue-row, .issue-actions { display: flex; align-items: center; gap: 12px; }
     .check-head { justify-content: space-between; flex-wrap: wrap; }
-    .check-head h2 { font-size: clamp(19px, 1.9vw, 25px); letter-spacing: -0.025em; margin: 0; }
-    .check-head button {
+    .check-head h2 { font-size: clamp(19px, 1.9vw, 24px); letter-spacing: -0.025em; margin: 0; }
+    .check-head button.tool {
       background: var(--accent);
       color: var(--accent-text);
       border-color: var(--accent);
       font-weight: 600;
       padding: 8px 16px;
       min-height: 36px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), var(--shadow-xs);
     }
-    .check-head button:hover:not(:disabled) {
+    .check-head button.tool:hover:not(:disabled):not([aria-disabled="true"]) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
@@ -70,13 +82,14 @@
       appearance: none;
       display: block;
       width: 100%;
-      height: 8px;
-      margin-bottom: 8px;
+      height: 7px;
+      margin-bottom: 9px;
       border: none;
       border-radius: 999px;
       background: var(--panel-alt);
       overflow: hidden;
       accent-color: var(--accent);
+      box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.06);
     }
     .check-progress progress::-webkit-progress-bar,
     progress.review-progress::-webkit-progress-bar {
@@ -85,9 +98,9 @@
     }
     .check-progress progress::-webkit-progress-value,
     progress.review-progress::-webkit-progress-value {
-      background: var(--accent);
+      background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 80%, #38bdf8));
       border-radius: 999px;
-      transition: width 220ms ease;
+      transition: width 240ms var(--ease-out);
     }
     .check-progress progress::-moz-progress-bar,
     progress.review-progress::-moz-progress-bar {
@@ -103,9 +116,9 @@
       padding: 12px 14px;
       border: 1px solid var(--border-subtle);
       border-left: 3px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background: var(--panel-alt);
-      transition: border-color 140ms ease, background-color 140ms ease;
+      transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
     }
     .issue-row:has(.badge-err) { border-left-color: var(--err); }
     .issue-row:has(.badge-warn) { border-left-color: var(--warn); }
@@ -113,6 +126,7 @@
     .issue-row:hover { background: var(--surface-hover); border-color: var(--border); }
     .issue-row:has(.badge-err):hover { border-left-color: var(--err); }
     .issue-row:has(.badge-warn):hover { border-left-color: var(--warn); }
+    .issue-row:has(.badge-info):hover { border-left-color: var(--accent); }
     .issue-info { flex: 1 1 250px; min-width: 0; overflow-wrap: anywhere; }
     .issue-info strong { margin-right: 8px; font-weight: 650; }
     .issue-info p { margin: 4px 0 0; }
@@ -121,7 +135,7 @@
     .table-scroll {
       overflow-x: auto;
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background:
         linear-gradient(90deg, var(--panel) 30%, transparent),
         linear-gradient(90deg, transparent, var(--panel) 70%) 100% 0,
@@ -134,25 +148,24 @@
     #overview-container .card > .sub { overflow-wrap: anywhere; margin-top: 10px; }
     a.view-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
 
-    /* The overview's Next steps card: the main path's missing steps, each with its command. */
+    /* Overview Next steps onboarding callout and collapsible status details. */
     .next-steps { border-left: 3px solid var(--accent); }
-    .next-steps summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
-    /* The overview's per-view status table: closed until a check has run. */
-    .status-details > summary { cursor: pointer; }
+    .next-steps summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+    .status-details > summary { cursor: pointer; user-select: none; }
     .status-details > summary h3 { display: inline; margin: 0; }
-    .status-details[open] > summary { margin-bottom: 8px; }
+    .status-details[open] > summary { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
     .kpi-gloss { margin-top: 6px; }
     .sdk-guide code.next-cmd { white-space: pre-wrap; margin-bottom: 6px; }
     .next-steps .table-scroll { margin: 12px 0; }
     .next-steps ol { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 12px; }
-    .next-steps li { line-height: 1.5; }
+    .next-steps li { line-height: 1.52; }
     .next-steps li strong { margin-right: 6px; }
     .next-steps code.next-cmd {
       display: block;
       margin-top: 6px;
-      padding: 8px 10px;
-      background: var(--panel-alt);
-      border: 1px solid var(--border-subtle);
+      padding: 9px 12px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       font-family: var(--mono);
       font-size: var(--fs-sm);
@@ -160,7 +173,9 @@
       user-select: all;
     }
 
-    /* A failure no view caught: one banner at the window's lower edge, over everything but the tooltip. */
+    /* A failure no view caught: one banner at the window's lower edge, over everything but the tooltip.
+       Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and
+       never taller than the window: what does not fit is scrolled inside the banner, buttons included. */
     .page-failure:not([hidden]) {
       position: fixed;
       left: 50%;
@@ -177,17 +192,12 @@
       background: var(--panel);
       color: var(--text);
       box-shadow: var(--shadow-lg);
-    }
-    .page-failure-text { margin: 0; flex: 1; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
-    .page-failure-actions { display: flex; gap: 8px; flex: none; }
-    /* A registry's list keeps its result line at the window's lower edge: the banner sits above it. */
-    /* Above a registry's result line where that line sticks (`--page-failure-offset`, base.css), and
-       never taller than the window: what does not fit is scrolled inside the banner, buttons included. */
-    .page-failure:not([hidden]) {
       bottom: calc(var(--page-failure-offset, 0px) + 16px);
       max-height: calc(100vh - var(--page-failure-offset, 0px) - 32px);
       overflow-y: auto;
     }
+    .page-failure-text { margin: 0; flex: 1; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
+    .page-failure-actions { display: flex; gap: 8px; flex: none; }
     @media (max-width: 560px) {
       .page-failure:not([hidden]) { flex-direction: column; align-items: stretch; }
     }

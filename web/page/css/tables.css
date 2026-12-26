@@ -1,29 +1,52 @@
     /* Table kit. */
     .tk { margin-top: 10px; }
     .tk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-    /* A title can hold a question id or a probe group's name: it wraps instead of widening the card. */
-    .tk-toolbar .tk-title { font-size: var(--fs-body); font-weight: 650; margin-right: auto; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+    .tk-toolbar .tk-title { font-size: var(--fs-body); font-weight: 650; letter-spacing: -0.01em; margin-right: auto; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
     .tk-toolbar .tk-count {
       font-family: var(--font);
-      font-size: var(--fs-sm);
+      font-size: var(--fs-xs);
+      font-weight: 600;
       font-variant-numeric: tabular-nums;
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
       padding: 2px 9px;
     }
+    .tk-toolbar button.tool {
+      min-height: 30px;
+      padding: 4px 10px;
+      font-size: var(--fs-xs);
+      font-weight: 600;
+    }
+    .tk-toolbar button.tool::before {
+      content: "";
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      flex: none;
+      background-color: currentColor;
+      -webkit-mask: var(--ico-download) no-repeat center / contain;
+      mask: var(--ico-download) no-repeat center / contain;
+      opacity: 0.75;
+    }
     input.tk-filter {
-      background: var(--panel);
+      background-color: var(--panel);
+      background-image: var(--ico-search);
+      background-repeat: no-repeat;
+      background-position: 9px center;
+      background-size: 13px 13px;
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
-      padding: 5px 10px;
-      min-height: 32px;
+      padding: 5px 10px 5px 28px;
+      min-height: 30px;
       font-size: var(--fs-ui);
       min-width: 0;
-      width: 184px;
-      transition: border-color 140ms ease, box-shadow 140ms ease, width 160ms ease;
+      width: 192px;
+      box-shadow: var(--inset-top), var(--shadow-xs);
+      transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out), width 160ms var(--ease-out);
     }
+    input.tk-filter:hover { border-color: var(--border-strong); }
     input.tk-filter:focus {
       outline: none;
       border-color: var(--accent);
@@ -31,7 +54,7 @@
     }
     input.tk-filter:not(:placeholder-shown) {
       border-color: var(--accent);
-      background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+      background-color: color-mix(in srgb, var(--accent) 5%, var(--panel));
     }
     button.tk-sort {
       display: inline-flex;
@@ -58,7 +81,7 @@
       overflow-x: auto;
       position: relative;
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background:
         linear-gradient(90deg, var(--panel) 30%, transparent),
         linear-gradient(90deg, transparent, var(--panel) 70%) 100% 0,
@@ -89,12 +112,18 @@
       font-family: var(--mono);
       font-size: var(--fs-ui);
     }
-    .warn-row { margin: 0 0 8px; font-size: var(--fs-ui); }
-    .panel-block { margin-top: 16px; }
+    .warn-row {
+      margin: 0 0 10px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--warn) 7%, var(--panel-alt));
+      border: 1px solid color-mix(in srgb, var(--warn) 22%, var(--border-subtle));
+      font-size: var(--fs-ui);
+    }
+    .panel-block { margin-top: 18px; }
     .calib-note { font-size: var(--fs-sm); color: var(--muted); margin-top: 8px; line-height: 1.55; }
     .calib-top { align-items: start; }
     .kpi-stack { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 0; }
-    /* A table longer than one page: which rows are shown, the page size and the page buttons. */
     .tk-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
     .tk-pager:not(:empty) { margin-top: 10px; }
     .tk-pager .tk-range { margin-right: auto; font-variant-numeric: tabular-nums; }

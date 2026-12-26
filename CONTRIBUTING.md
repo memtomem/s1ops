@@ -39,7 +39,7 @@ files, so CI fails on any new path until your branch lists it, best in the same 
 | A document | A link in [the documentation index](docs/README.md) |
 | A module in a new package folder | `include` for the sdist in `pyproject.toml`, and `.dockerignore` |
 | A public name of the SDK | `_LAZY`, `__all__` and the `TYPE_CHECKING` block of `src/s1ops/__init__.py` |
-| A part of the Workbench page | `web/page/parts.txt` |
+| A part of a web page (`web/page/`, `web/monitor/`, `web/demo/`) | The surface's `parts.txt` |
 | A dependency | `uv.lock`, and `scripts/community-requirements.txt` as [release checks](docs/COMMUNITY_RELEASE.md#sdk-and-docker-checks) export it |
 
 Run `python3 -I scripts/community_guard.py` after you commit. It also refuses a few words that name
@@ -55,15 +55,18 @@ After adding a document, follow [Adding a file](#adding-a-file).
 
 ## Workbench development
 
-The live monitor (`src/s1ops/web/static/monitor.html`) and the browser demo (`demo/index.html`, whose
-digest [release checks](docs/COMMUNITY_RELEASE.md#changing-the-demo) explain) are single files edited directly.
-The web workbench is one served file too, `src/s1ops/web/static/index.html`, assembled from its parts in `web/page/` (the stylesheets, the markup, the shared script files (core, view state, chart and table kits, shell) and one script file per view, in the order `web/page/parts.txt` lists them). Both interfaces are in English and Korean: text goes through `uiText("English", "한국어")` in the
+The web pages are single self-contained HTML files assembled from their modular parts under `web/`:
+- `web/page/` (`web/page/parts.txt`) → `src/s1ops/web/static/index.html` (the workbench: shared design tokens, shell and component stylesheets, markup, core/view-state/chart/table/shell scripts, and one script file per view)
+- `web/monitor/` (`web/monitor/parts.txt`) → `src/s1ops/web/static/monitor.html` (the local `DecisionStore` monitor)
+- `web/demo/` (`web/demo/parts.txt`) → `demo/index.html` (the standalone Community demo; building updates `web/demo/head.html`'s inline `<script>` SHA-256 CSP hash, while `REVIEWED_HTML` in `scripts/pages_artifact.py` is updated manually after reviewing the assembled `demo/index.html`, as [release checks](docs/COMMUNITY_RELEASE.md#changing-the-demo) explain)
+
+Both interfaces are in English and Korean: text goes through `uiText("English", "한국어")` in the
 Workbench, and through the `korean` dictionary in the monitor and the demo. If you do not
-write Korean, repeat the English and say so in the pull request, and a maintainer translates it. Edit a part, then rebuild the page and commit both; `tests/test_web_page_build.py` fails when the two differ:
+write Korean, repeat the English and say so in the pull request, and a maintainer translates it. Edit the source part under `web/`, rebuild the pages, and commit both; `tests/test_web_page_build.py` fails when any assembled page differs from its sources:
 
 ```bash
-python scripts/build_page.py           # write index.html from web/page/
-python scripts/build_page.py --check   # compare only
+python scripts/build_page.py           # write index.html, monitor.html, and demo/index.html
+python scripts/build_page.py --check   # compare pages, demo CSP hash, and REVIEWED_HTML
 ```
 
 The web workbench also has browser tests in `e2e/` (each view loads without script errors, the nav walks every tab by keyboard, a simulator request a newer one replaced is aborted, a promotion report shows under its checkpoint, and axe-core finds no serious accessibility issue in the light or dark theme). They need Playwright and axe-core, which the offline suite does not install, and run in their own CI workflow (`.github/workflows/e2e.yml`), which a release does not wait for:
@@ -83,7 +86,7 @@ the pictures alone, say in the pull request that the change is visible, and a ma
 - `src/s1ops/` — the package; `src/s1/` only re-exports it so `import s1` works.
 - `src/s1ops/contracts/` — the data contracts every other module reads (questions, records, policies).
 - `src/s1ops/cli.py` — every `s1` subcommand, in one argparse file.
-- `src/s1ops/web/` — the local web workbench (`s1 web`); the page is `web/static/index.html`.
+- `src/s1ops/web/` — the local web workbench and monitor (`s1 web`); served pages are `web/static/index.html` and `web/static/monitor.html`, assembled from `web/page/` and `web/monitor/`.
 - `tests/` — the suite; fixtures build their workspace with `s1ops.demo.generate_workspace` into `tmp_path`.
 - [`docs/`](docs/README.md) — usage guides, release checks and design history.
 

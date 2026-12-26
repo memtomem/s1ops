@@ -827,7 +827,7 @@ def _checked_arrays(body: memoryview, specs: list[tuple[str, str, tuple[int, ...
             raise CompiledModelError(f"{path}: {name} holds a number that is not finite")
         out[name], at = a, at + size
     tail, ranks = out["tail"], out["tail_ranks"]
-    if (np.diff(tail) < 0).any() or ranks[0] < 0 or ranks[-1] >= texts or (np.diff(ranks.astype(np.int64)) <= 0).any():
+    if (tail[1:] < tail[:-1]).any() or ranks[0] < 0 or ranks[-1] >= texts or (np.diff(ranks.astype(np.int64)) <= 0).any():
         raise CompiledModelError(f"{path}: tail and tail_ranks must ascend")
     if "pair_names" in out and len(np.unique(out["pair_names"])) < len(out["pair_names"]):
         raise CompiledModelError(f"{path}: pair_names holds a name twice")

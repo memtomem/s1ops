@@ -40,7 +40,8 @@ s1 compile questions.json --states labeled.jsonl --certify-states live.jsonl -o 
   --policy-output policy.json --manifest-output manifest.json --records-output kept.jsonl
 ```
 
-Nothing in `live.jsonl` is trained on, and a training text that is a near copy of one is left out. A
+Nothing in `live.jsonl` is trained on, and a training text that is a copy of one is left out, as are the near
+copies the search finds (it can miss some). A
 fifth of it, drawn at random, corrects the calibration for the mix of answers it shows, and the rest gives
 the certificate.
 
@@ -49,7 +50,7 @@ then holds only for texts drawn as that file was. On a set of Korean news titles
 another mix than its test part, that went wrong: 47% of the accepted answers were wrong where 15% had been
 certified. With labels drawn like the test part it was 15%.
 
-At least 20 labels are needed to train. Give a choice's options real descriptions in the questions file:
+At least 20 labels are needed in `--states`. Give a choice's options real descriptions in the questions file:
 each one is read as an example of its answer, which helps most while labels are few. When the questions
 file holds several questions, name one with `--question`. `--split train` uses only the `--states` rows with
 that `split`.
@@ -62,7 +63,7 @@ The summary says what you got:
 | `certified`, `threshold` | Whether a threshold could be certified, and which |
 | `accepted_share`, `accepted_error` | How many of the kept texts the policy accepts, and the error among those |
 | `unfamiliar` | Kept texts the model refused to answer. They count as escalated |
-| `labels_needed` | Only when nothing was certified: how many labels to plan for in `--certify-states`, or `null` when no threshold came near |
+| `labels_needed` | Only when nothing was certified: how many labels to plan for in `--certify-states`, the fifth for the calibration included, or `null` when no threshold came near |
 | `answers_never_trained` | Answers without a label to train on. The model hardly ever gives them |
 
 When nothing can be certified, the file is written all the same and its policy escalates every answer.
@@ -170,7 +171,8 @@ a few arrays of numbers. Loading executes nothing and refuses a file that was da
 - It holds the question with its options as you wrote them, the policy, how many labels each answer had,
   and one hash of the items it was compiled from. It holds no item ids; those are in the manifest.
 - The same rows, options, seed and library versions give the same file, whatever the order of the rows.
-  On another machine compiling can give a slightly different file. A file, once written, reads a text the same everywhere; its probabilities are rounded to 6 decimals.
+  On another machine compiling can give a slightly different file. A file, once written, reads a text the same everywhere, except for characters added to Unicode after a Python
+  version's own tables; its probabilities are rounded to 6 decimals.
 
 ## From Python
 

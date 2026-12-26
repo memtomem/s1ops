@@ -252,5 +252,10 @@ def test_certified_on_live_states(ws, tmp_path, capsys) -> None:
     unlabeled = _jsonl(tmp_path / "u.jsonl", [{k: r[k] for k in ("item_id", "state")} for r in rows(n=3, start=8000)])
     assert _refused(capsys, *base, "--certify-states", unlabeled).startswith(f"{unlabeled}: row 1 has no label")
     assert _refused(capsys, *base, "--certify-states", ws / "states.jsonl") == f"{ws / 'states.jsonl'}: row 1 is the same item as one of the other rows"
+    other = {"item_id": "other", "state": "x", "questions": ["team"], "label": "pay"}
+    blank = _jsonl(tmp_path / "blank.jsonl", [other, {"item_id": "b", "state": "x", "questions": ["refund"]}])
+    team = _jsonl(tmp_path / "team.jsonl", [{**r, "questions": ["refund"]} for r in rows()])
+    several = ["compile", ws / "two.json", "--question", "refund", "--states", team, "-o", tmp_path / "m.s1c"]
+    assert _refused(capsys, *several, "--certify-states", blank).startswith(f"{blank}: row 2 has no label")
     empty = _jsonl(tmp_path / "empty.jsonl", [])
     assert _refused(capsys, *base, "--certify-states", empty) == f"{empty}: holds no state rows to certify on"

@@ -181,6 +181,15 @@ def test_near_copies_are_one_family() -> None:
     assert len(set(families[:60])) >= 58
 
 
+def test_two_copies_of_one_text_are_always_found() -> None:
+    """Texts from one template crowd every candidate group, and only neighbours in it are compared."""
+    r = random.Random(1)
+    texts = list(dict.fromkeys(f"{r.randrange(10**6)} {r.choice(FILLER)} card payment" for _ in range(1500)))
+    order = r.sample(range(2 * len(texts)), 2 * len(texts))
+    families = dict(zip(order, near_copies([text_hashes((texts * 2)[i]) for i in order])))
+    assert all(families[i] == families[i + len(texts)] for i in range(len(texts)))
+
+
 def test_near_copies_stay_on_one_side() -> None:
     given = rows(n=160)
     copies = [{**r, "item_id": f"copy-{r['item_id']}", "state": r["state"].upper() + "."} for r in given]
@@ -284,9 +293,22 @@ def test_what_cannot_be_certified_escalates_everything() -> None:
     result = compile_question(QUESTIONS["noul"], rows(n=60), error_budget=0.02)
     assert result.policy.threshold is None and result.summary["certified"] is False and result.summary["accepted"] == 0
     needed = result.summary["labels_needed"]
+    nearest = result.policy.metrics_on_split["certificate"]["nearest"]
+    assert needed == (None if nearest is None else pytest.approx(nearest["records_needed"] / 0.8, abs=1))  # a fifth calibrates
     assert "The least that can ever do" in result.summary["note"] if needed is None else needed > 24
     d = result.model.decide(rows(n=1)[0]["state"])
     assert (d.action, d.reason) == ("ESCALATE", "unsure") and d.answer is not None
+
+
+def test_the_labels_needed_count_the_ones_that_calibrate() -> None:
+    result = compile_question(QUESTIONS["noul"], rows(n=300), certify_rows=_live(n=60), error_budget=0.03)
+    nearest = result.policy.metrics_on_split["certificate"]["nearest"]
+    assert result.summary["labels_needed"] * 0.8 == pytest.approx(nearest["records_needed"], abs=1)
+
+
+def test_the_labels_to_train_on_are_counted_apart_from_the_live_ones() -> None:
+    with pytest.raises(CompileError, match="at least 20 labeled rows .* got 19 beside the ones to certify on"):
+        compile_question(QUESTIONS["noul"], rows(n=19), certify_rows=_live())
 
 
 def test_random_labels_are_not_certified() -> None:
@@ -639,6 +661,20 @@ def test_two_records_are_compared_field_by_field() -> None:
         assert name.encode() not in result.data
     mixed = [*_people(299), {"item_id": "t", "state": "just a text", "label": True}]
     assert "pair_fields" not in compile_question(question, mixed).summary
+
+
+def test_the_rows_of_the_certificate_do_not_choose_the_fields() -> None:
+    question, given, live = {"type": "noul", "instructions": "Are these the same person?"}, _people(120), _people(120, start=5000)
+    before = compile_question(question, given, certify_rows=live)
+    kept = {r["item_id"] for r in before.records}
+    at = next(i for i, r in enumerate(live) if r["item_id"] in kept)
+    sides = live[at]["state"]
+    state = _people(1, start=9000)[0]["state"]
+    for other in ({k: {**v, "extra": "q"} for k, v in sides.items()}, "just a text"):
+        after = compile_question(question, given, certify_rows=[*live[:at], {**live[at], "state": other}, *live[at + 1 :]])
+        assert after.summary["pair_fields"] == 4 and after.model.answer(state) == before.model.answer(state)
+    everything = compile_question(question, given, certify_rows=[*live[:60], *({**r, "state": "just a text"} for r in live[60:])])
+    assert everything.summary["pair_fields"] == 4 and everything.summary["unfamiliar"] > 30
 
 
 # --- as a backend -----------------------------------------------------------------------------------------------------

@@ -14,6 +14,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import sys
@@ -1447,7 +1448,11 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     if args.split is not None and not rows:
         raise CliError(f"{args.states}: no row has split {args.split!r}")
     # A row that leaves this question out was not labeled for it, and one of --unlabeled is not read for a label.
-    rows, live = ([r for r in some if r.get("questions") is None or name in r["questions"]] for some in (rows, live))
+    def asked(r: dict[str, Any]) -> bool:
+        return r.get("questions") is None or name in r["questions"]
+
+    numbers = [i for i, r in enumerate(live, start=1) if asked(r)]
+    rows, live = [r for r in rows if asked(r)], [r for r in live if asked(r)]
     try:
         made = compile_question(
             named[name],
@@ -1467,6 +1472,8 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             raise
         where = {"unlabeled": args.unlabeled, "certify_rows": args.certify_states, "teacher": args.teacher}
         source, _, rest = str(e).partition(": ")
+        if source == "certify_rows":  # its number in the file, not among the rows of this question
+            rest = re.sub(r"^row (\d+)", lambda m: f"row {numbers[int(m[1]) - 1]}", rest)
         raise CliError(f"{where[source]}: {rest}" if where.get(source) else f"{args.states}: {e}") from None
     made.save(args.output)
     if args.policy_output:

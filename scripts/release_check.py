@@ -116,7 +116,7 @@ def _run(cmd: list[str], cwd: Path) -> str:
 
 _PROBE = """
 import importlib.metadata, importlib.resources, importlib.util, s1, s1ops
-for module in ("s1ops.web", "s1ops.cli", "s1ops.demo", "s1ops.registry", "fastapi", "uvicorn"):
+for module in ("sklearn", "s1ops.web", "s1ops.cli", "s1ops.demo", "s1ops.registry", "fastapi", "uvicorn"):
     assert importlib.util.find_spec(module) is None, module
 assert not importlib.metadata.distribution("s1ops").entry_points
 assert s1.question_id(s1.NoulQuestion(instructions="Is this a request?")).startswith("q-")

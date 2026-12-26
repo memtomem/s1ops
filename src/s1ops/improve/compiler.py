@@ -13,8 +13,8 @@ What it does, in order:
    answer's own description as one more example, the unlabeled texts, and another model's answers to
    them when they are given (`teacher`).
 3. Calibrates on the answers that models trained without a row gave to it (cross-fitting), so no
-   label is spent on calibration alone. The same answers choose the penalty. A quarter of
-   `certify_rows` then corrects the calibration for the mix of answers they show. It also learns what an ordinary text looks like.
+   label is spent on calibration alone. The same answers choose the penalty. A fifth of
+   `certify_rows`, drawn at random, then corrects the calibration for the mix of answers it shows. It also learns what an ordinary text looks like.
 4. Writes the model, reads it back and lets it answer the other part, whose labels nothing before
    this step has used: `tune_policy(certify=...)` picks the threshold on those answers. If no
    threshold can be certified, the policy escalates everything and `summary["labels_needed"]` says
@@ -78,7 +78,8 @@ MAX_BYTES = 10_000_000
 MIN_LABELS = 20
 FOLDS = 5
 _MANY_LABELS = 5000
-_CORRECT_SHARE = 0.25
+_CORRECT_SHARE = 0.2
+_MIX_ROWS = 10
 _TABLE_BITS = 18
 _SURPRISE_BITS = 18
 _LENGTH_BINS = 8
@@ -299,6 +300,29 @@ def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.
     return math.exp(-v[0]), v[1:], _log_loss(math.exp(v[0]) * Z + v[1:], Y, primitive)[0] / len(Z)
 
 
+def _mix_shift(trained: np.ndarray, live: np.ndarray, classes: int, primitive: str) -> np.ndarray:
+    """What the calibrated outputs gain when the answers come in another mix than in training:
+    `ln(live share / training share)` of each answer (Bayes' rule), and nothing is fitted. The live rows
+    are few, so their shares lean on the training ones as if by ten more rows an answer.
+
+    Shifts fitted freely on the live rows were worse: with a few rows an answer they follow chance."""
+    before = np.bincount(trained, minlength=classes) + 1.0
+    before /= before.sum()
+    after = np.bincount(live, minlength=classes) + _MIX_ROWS * classes * before
+    moved = np.log(after / after.sum() / before)
+    return np.array([moved[1] - moved[0]]) if primitive == "noul" else moved
+
+
+def _temper(Z: np.ndarray, moved: np.ndarray, Y: np.ndarray, primitive: str) -> float:
+    """The temperature that makes `Z / T + moved` fit `Y` best, held near 1: one number, from few rows."""
+    from scipy.optimize import minimize_scalar
+
+    def loss(v: float) -> float:
+        return _log_loss(Z * math.exp(-v) + moved, Y, primitive)[0] + 2.5 * v * v
+
+    return math.exp(float(minimize_scalar(loss, bounds=(-3.0, 3.0), method="bounded").x))
+
+
 # --- the compiler ------------------------------------------------------------------------------------
 
 
@@ -392,16 +416,16 @@ def compile_question(
 
     `rows` are the states rows `s1 probe` reads: `item_id`, `state` (a string, or a JSON object or
     array), an optional `dataset`, and a `label`, or `labels` by question name with this question's
-    `name`. A row without a label, and every row of `unlabeled`, helps to weigh features and to know
-    what an ordinary text looks like. `teacher` holds one other model's records of this question
-    (`s1 probe` writes them) on rows without a label: the new model learns from its probabilities, at a
-    lower weight, and is judged on your labels alone. Whether that model's terms allow it is yours to check.
+    `name`. A row without a label, and every row of `unlabeled`, shows which words go together (with up to
+    `DIRECTION_LABELS` labels), how rare each is, and what an ordinary text looks like. `teacher` holds
+    one other model's records of this question (`s1 probe` writes them) on rows without a label: the new
+    model learns from its probabilities, and is judged on your labels alone. Whether that model's terms allow it is yours to check.
     `helper` gives each of a list of texts a vector of numbers, such as the mean of its words' vectors from
     a language package you have. It is asked while compiling only, with up to `DIRECTION_LABELS` labels, and
     is worth the most when labels are fewest; the file neither holds nor needs it.
 
     - `certify_rows`: labeled rows, every one with a label, drawn at random from the texts the model will
-      see. Three quarters of them give the certificate and the rest correct the calibration; none is
+      see. Four fifths of them give the certificate and the rest correct the calibration; none is
       trained on, and neither is a near copy of one. Then all of `rows` is for training.
     - `error_budget`: at most this share of accepted answers may be wrong, shown at the confidence
       level `certify` on labels kept aside for it (`certify_threshold`).
@@ -552,8 +576,11 @@ def compile_question(
     temperature, shift, _ = fits[best]
     trained = train(X, Y, weight=weight, penalties=penalties[: best + 1], **options_for)[-1]  # by the same path as the folds'
     if len(corrects):
-        Z = columns([hashes[i] for i in corrects], corrects)
-        again, moved, _ = _calibrate(_apply(trained, Z) / temperature + shift, _targets(y[corrects], len(classes), primitive), primitive)
+        # These rows are apart from the certificate's, and only they: a mix counted on the certificate's own
+        # labels would move the model towards the very labels it is then judged on.
+        Z = _apply(trained, columns([hashes[i] for i in corrects], corrects)) / temperature + shift
+        moved = _mix_shift(y[fit], y[corrects], len(classes), primitive)
+        again = _temper(Z, moved, _targets(y[corrects], len(classes), primitive), primitive)
         temperature, shift = min(max(temperature * again, 1e-3), 1e3), shift / again + moved
     items = tuple(TrainingItem(row[0][0], row[0][1], qid, row[2]) for row in labeled)
     others = tuple(row[0] for row in blank)

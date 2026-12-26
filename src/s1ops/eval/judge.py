@@ -3,9 +3,26 @@
 import math
 import warnings
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 
+MAX_GRADE = 1000
+"""The largest grade taken: kappa is computed from dense levels x levels matrices, about 40 MB at this one."""
+
+
+def grade_row_problem(row: Mapping[str, object]) -> str | None:
+    """Why a row of a grades file cannot be used, without quoting its values; None when it can.
+
+    `judge` and `human` are integers in 0..`MAX_GRADE`; `criterion` is a string or absent.
+    """
+    grades = [row.get(k) for k in ("judge", "human")]
+    if not all(isinstance(g, int) and not isinstance(g, bool) and g >= 0 for g in grades):
+        return "'judge' and 'human' must be non-negative integers"
+    if any(g > MAX_GRADE for g in grades):  # type: ignore[operator]
+        return f"'judge' and 'human' must be at most {MAX_GRADE}"
+    if not isinstance(row.get("criterion", ""), str):
+        return "'criterion' must be a string"
+    return None
 
 
 @dataclass(frozen=True)
@@ -35,10 +52,13 @@ def agreement(
     min_kappa: float = 0.70,
     min_pass_agreement: float = 0.95,
 ) -> Agreement:
+    """How two graders of the same items agree. `levels` is at most `MAX_GRADE` + 1 (ValueError)."""
     if len(jev) != len(reference) or not jev:
         raise ValueError("need two non-empty sequences of the same length")
     if levels < 2 or any(not 0 <= x < levels for x in (*jev, *reference)):
         raise ValueError(f"levels must be >= 2 and every grade in [0, {levels})")
+    if levels > MAX_GRADE + 1:
+        raise ValueError(f"levels must be at most {MAX_GRADE + 1}")
     from sklearn.exceptions import UndefinedMetricWarning
     from sklearn.metrics import cohen_kappa_score
 
@@ -79,6 +99,7 @@ def by_criterion(
     pass_level: int | None = None,
     min_kappa: float = 0.70,
 ) -> dict[str, Agreement]:
+    """`agreement` of each criterion's rows, so more than `MAX_GRADE` + 1 `levels` is a ValueError; no rows is an empty dict."""
     groups: dict[str, tuple[list[int], list[int]]] = defaultdict(lambda: ([], []))
     for criterion, j, r in rows:
         groups[criterion][0].append(j)

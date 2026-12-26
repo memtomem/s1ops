@@ -42,6 +42,7 @@ from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import CompareInputError, compare_records
 from s1ops.eval.judge import agreement as judge_agreement
 from s1ops.eval.judge import by_criterion as judge_by_criterion
+from s1ops.eval.judge import grade_row_problem
 from s1ops.eval.metrics import reliability_counts, reliability_points, routed_confidence
 from s1ops.improve.calibrate import fit_for, fitted_items, load_fits, transform
 from s1ops.improve.checkpoints import checkpoints_report
@@ -460,10 +461,6 @@ def _reliability_ci(primitive: str, P: Any, y: Any, bins: int) -> dict[str, list
 
 
 _ONE_LEVEL = "every grade is 0; agreement needs grades on at least two levels"
-
-
-def _is_grade(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 # UTF-8 text holds a surrogate only as an escape, so rows are walked only where one is possible (looked
@@ -1159,18 +1156,16 @@ def create_app(
         judge_out: dict[str, Any] | None = None
         if judge_rows:
             for i, r in enumerate(judge_rows, start=1):
-                if not all(_is_grade(r.get(k)) for k in ("judge", "human")):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"{judge_file}: row {i}: 'judge' and 'human' must be non-negative integers",
-                    )
+                problem = grade_row_problem(r)
+                if problem is not None:
+                    raise HTTPException(status_code=400, detail=f"{judge_file}: row {i}: {problem}")
             j_vals = [r["judge"] for r in judge_rows]
             h_vals = [r["human"] for r in judge_rows]
             levels = max(max(j_vals), max(h_vals)) + 1
             if levels < 2:
                 raise HTTPException(status_code=400, detail=f"{judge_file}: {_ONE_LEVEL}")
             crit_tuples = [
-                (str(r.get("criterion", "default")), r["judge"], r["human"])
+                (r.get("criterion", "default"), r["judge"], r["human"])
                 for r in judge_rows
             ]
             overall = judge_agreement(j_vals, h_vals, levels=levels, pass_level=JUDGE_PASS_LEVEL)

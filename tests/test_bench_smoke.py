@@ -766,6 +766,29 @@ def test_a_data_file_is_read_strictly(tmp_path, monkeypatch):
     assert load_sources(data) == [Source("a", tmp_path / "sub/x.jsonl", "val", "test"), Source("b", tmp_path / "abs.jsonl", "val", "test")]
 
 
+@pytest.mark.parametrize("name, shown", [
+    ("bad\ud800", r"'bad\ud800'"),  # printing it raised, after the run was measured and written
+    ("a\nmean 1 2", r"'a\nmean 1 2'"),  # its second line read as a row of the table
+    ("a\u2028b", r"'a\u2028b'"),
+    ("a\x1b[2Kb", r"'a\x1b[2Kb'"),
+])
+def test_a_source_name_that_would_break_a_table_is_refused_before_anything_is_read(tmp_path, command_env, capsys, name, shown):
+    data, out = tmp_path / "data.json", tmp_path / "out.json"
+    data.write_text(json.dumps({"sources": [{"name": "fine", "path": "never-read.jsonl"}, {"name": name, "path": "never-read.jsonl"}]}))
+    assert bench_run.main(["drift", "--data", str(data), "--source", "checkout", "--no-rivals", "--out", str(out)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"bench: {data}: source 2 has a name with a line break or another control character, or a lone surrogate: {shown}\n" and not captured.out
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("name", ["클루 ynat – é", "model\u00a07B", "\U0001f469\u200d\U0001f4bb", "\U0001fae9"])
+def test_a_source_name_may_be_any_other_text(tmp_path, name):
+    """The last is an emoji Python 3.11 to 3.13 do not know."""
+    data = tmp_path / "data.json"
+    data.write_text(json.dumps({"sources": [{"name": name, "path": "x.jsonl"}]}))
+    assert load_sources(data)[0].name == name
+
+
 # --- the command ------------------------------------------------------------------------------
 
 

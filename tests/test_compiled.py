@@ -11,6 +11,7 @@ import pickle
 import random
 import subprocess
 import sys
+import warnings
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -654,6 +655,9 @@ def test_arrays_the_header_does_not_describe_are_refused() -> None:
     for name, bad in (("tail", [0.0, -1.0, 0.0, 6.0, 8.0]), ("tail_ranks", [0, 50, 50, 198, 199]), ("tail_ranks", [-1, 50, 100, 198, 199]), ("tail", [0.0, 1, 2, 3, np.nan])):
         with pytest.raises(CompiledModelError, match="tail"):
             CompiledModel(encode_compiled(header, {**arrays, name: np.array(bad, dtype=arrays[name].dtype)}))
+    with warnings.catch_warnings():  # a warning is a second line of stderr
+        warnings.simplefilter("error")
+        CompiledModel(encode_compiled(header, {**arrays, "tail": np.array([-1.7e308, 1, 2, 3, 1.7e308])}))
     with pytest.raises(ValueError, match="shape"):
         encode_compiled(header, {**arrays, "weights": arrays["weights"][:-1]})
 

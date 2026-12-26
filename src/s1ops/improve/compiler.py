@@ -191,7 +191,8 @@ def _pair_fields(states: Sequence[Any]) -> list[int] | None:
 
 def near_copies(texts_hashes: Sequence[np.ndarray], *, alike: float = 0.7, seed: int = 0) -> np.ndarray:
     """A family number for each text: two texts sharing at least `alike` of their hashes (Jaccard) are
-    put in one family, by MinHash candidates that are then checked. A pair can be missed."""
+    put in one family, by MinHash candidates that are then checked. A pair can be missed, but not two texts
+    of the same hashes."""
     n = len(texts_hashes)
     parent = list(range(n))
 
@@ -203,6 +204,11 @@ def near_copies(texts_hashes: Sequence[np.ndarray], *, alike: float = 0.7, seed:
 
     sets = [np.unique(h) for h in texts_hashes]
     full = [i for i in range(n) if len(sets[i])]
+    # Below only neighbours of a candidate group are compared, so many texts made from one template can stand
+    # between a text and its exact copy.
+    first: dict[bytes, int] = {}
+    for i in full:
+        parent[i] = first.setdefault(hashlib.sha256(sets[i].tobytes()).digest(), i)
     if full:
         joined = np.concatenate([sets[i] for i in full]).astype(np.uint64)
         starts = np.cumsum([0] + [len(sets[i]) for i in full])[:-1]
@@ -488,8 +494,9 @@ def compile_question(
     keyed.sort(key=lambda row: _item_order(row[0]))
     labeled, blank = [row for row in keyed if row[2] is not None], [row for row in keyed if row[2] is None]
     n = len(labeled)
-    if n < MIN_LABELS:
-        raise CompileError(f"at least {MIN_LABELS} labeled rows are needed to train and check a model, got {n}")
+    if n - len(live) < MIN_LABELS:
+        beside = " beside the ones to certify on" if live else ""
+        raise CompileError(f"at least {MIN_LABELS} labeled rows are needed to train and check a model, got {n - len(live)}{beside}")
     index = {c: i for i, c in enumerate(classes)}
     y = np.array([index[row[2]] for row in labeled])
     taught_by, taught = _taught(teacher, qid, primitive, classes, {row[0] for row in blank}, {row[0] for row in labeled})
@@ -498,7 +505,6 @@ def compile_question(
     if any(len(h) == 0 for h in hashes[:n]):
         empty = sum(len(h) == 0 for h in hashes[:n])
         raise CompileError(f"{empty} labeled row(s) hold no text once punctuation is taken out; leave them out")
-    fields = _pair_fields([row[1] for row in rows_all])
 
     families = near_copies(hashes, seed=seed)
     draw = np.random.default_rng([seed, 2])
@@ -521,6 +527,8 @@ def compile_question(
     more = np.array([i for i in range(n, len(rows_all)) if len(hashes[i]) and families[i] not in kept_families], dtype=np.int64)
     asked = np.array([i for i in more if rows_all[i][0] in taught], dtype=np.int64)
 
+    # Not from the rows kept for the certificate: one field, or one text among them, would change the model.
+    fields = _pair_fields([rows_all[i][1] for i in [*fit, *more]])
     outputs = 1 if primitive == "noul" else len(classes)
     options = [text_hashes(t, features) for t in _descriptions(task)] if fields is None else []
     options = options if all(len(h) for h in options) else []
@@ -534,7 +542,10 @@ def compile_question(
     if fields is not None:
         places = {name: i for i, name in enumerate(fields)}
         empty = [0.0] * (PAIR_VALUES * len(fields) + PAIR_OVERALL)
-        pairs = {int(i): pair_values(pair_sides(rows_all[i][1]), places, features) or empty for i in [*fit, *more, *corrects]}
+        pairs = {}
+        for i in [*fit, *more, *corrects]:
+            sides = pair_sides(rows_all[i][1])  # None only for one of `corrects`
+            pairs[int(i)] = (None if sides is None else pair_values(sides, places, features)) or empty
 
     def columns(texts: Sequence[np.ndarray], rows: Iterable[int]):
         X = table.matrix(texts)
@@ -754,10 +765,10 @@ def _key(value: bool | int | str) -> str:
 
 
 def _labels_needed(certificate: Mapping[str, Any]) -> dict[str, Any]:
-    """How many labels the certificate needs, to plan for: `None` when no threshold came near the budget,
-    since more labels alone may never be enough then."""
+    """How many `certify_rows` to plan for, with the share of them that corrects the calibration: `None` when no
+    threshold came near the budget, since more labels alone may never be enough then."""
     if certificate["nearest"] is not None:
-        return {"labels_needed": certificate["nearest"]["records_needed"]}
+        return {"labels_needed": math.ceil(round(certificate["nearest"]["records_needed"] / (1 - _CORRECT_SHARE), 6))}
     return {
         "labels_needed": None,
         "note": f"No threshold came near the error budget, so more labels alone may not be enough. The least that can ever do is {certificate['min_accepted']} accepted answers, all of them right. A larger error budget, more training labels or a clearer question may help.",

@@ -1154,12 +1154,20 @@ def test_the_s1ops_column_is_the_public_report_s_field(tmp_path, no_rivals, monk
         asked.append(([r.line for r in current], options))
         return {"questions": [{"expected_accuracy_cur": len(asked) / 10, "expected_accuracy_ref": 9.0, "quantiles_cur": {"mean": 9.0}}]}
 
+    apply_fits = accuracy.s1.apply_fits
+
+    def applied(records, fits):
+        assert all(isinstance(r, accuracy.Record) for r in records)  # 0.25.0 takes nothing else
+        return apply_fits(records, fits)
+
+    monkeypatch.setattr(accuracy.s1, "apply_fits", applied)
     monkeypatch.setattr(accuracy.s1, "audit_drift", audit)
     rows = accuracy.measure(case, shifts=("low-conf",), repeats=3, rivals=False)
     drawn, _ = _drawn(case, "low-conf", 3)
     truth = (case.score.P.argmax(1) == case.score.y)[drawn].mean(1)
     assert rows[0]["errors"] == pytest.approx(100 * (np.array([0.1, 0.2, 0.3]) - truth))
-    assert [len(lines) for lines, _ in asked] == [500] * 3 and all(o["use_calib"] is True for _, o in asked)
+    assert [lines for lines, _ in asked] == [[case.score.lines[i] for i in chunk] for chunk in drawn]
+    assert all(o["use_calib"] is True for _, o in asked)
     monkeypatch.setattr(accuracy.s1, "audit_drift", lambda *a, **k: {"questions": [{"quantiles_cur": {"mean": 0.9}}]})
     with pytest.raises(BenchInputError, match="reports no expected_accuracy_cur: part E needs one that does"):
         accuracy.measure(case, repeats=1, rivals=False)

@@ -19,7 +19,7 @@ from collections.abc import Sequence
 import numpy as np
 
 import s1ops as s1
-from s1ops.contracts.records import Record, RecordError
+from s1ops.contracts.records import Record, RecordError, parse_record
 from s1ops.improve.calibrate import FitError
 
 from bench.common import BenchInputError, Case
@@ -45,7 +45,12 @@ def calibrated_records(case: Case) -> list[Record]:
     `s1 apply` calibrates them."""
     try:
         fit = s1.fit_group(case.fit, method="temperature", split="fit")
-        return s1.apply_fits([{k: v for k, v in row.items() if k != "label"} for row in case.rows], [fit]).records
+        # As records with their line in the file: `apply_fits` takes plain rows from 0.26.0 on only, and numbers them anew.
+        unlabeled = [
+            parse_record({k: v for k, v in row.items() if k != "label"}, line)
+            for row, line in zip(case.rows, case.score.lines, strict=True)
+        ]
+        return s1.apply_fits(unlabeled, [fit]).records
     except (FitError, RecordError) as error:
         raise BenchInputError(f"{case.name}: {error}") from None
 

@@ -1,5 +1,61 @@
 # Community changelog
 
+## 0.27.0
+
+This release changes the order in which `s1 labelaudit` lists suspected label errors and the limits at which `s1 drift` warns. More Workbench views open when an optional file is broken. Read the first list before you upgrade.
+
+**What changes for existing users**
+
+- **`s1 labelaudit` orders a question with three or more options by score alone.** Before, the given labels took turns, which pushes back errors that gather in a few labels. We measured it on 1,946 news texts with four labels, 383 of them labeled wrong by people: 92.5% of the first 100 candidates were real errors, up from 66.0% (mean of four models). In some tests with simulated errors the old order found more. The rule also covers `rank()`, `rank_with_skips()`, `build_sheet()` and the Workbench, so a new review sheet can hold other items. Questions with two options still take turns, unless they are ranked together with a question that has more. `--balance`, or `balance=True` in Python, gives the old order; the Workbench always uses the default. Scores do not change, and finished sheets and their keys still work. [Label ranking](docs/REFERENCE.md#label-ranking-s1-labelaudit)
+- **Where labels do not take turns, equal scores now go by the label's probability,** lowest first, and only then by `item_id`. This includes `--no-balance` and `balance=False`. Candidates the model agrees with can come in another order.
+- **`s1 drift` can say `WARN` where it said `OK`, and `OK` where it said `WARN`.** PSI now warns at p < 0.01 (was 0.05) and the Kolmogorov-Smirnov test at p < 0.05 (was 0.01); how large a shift must be has not changed. `CRITICAL` is raised in the same cases as before, so `--fail-on-critical` is unaffected. We checked the new limits on two sets of files with simulated falls in accuracy, and **they missed one of the four criteria we had set**: on yes/no files with 100 or 300 records a side, falls were found less often than in 0.26.0. With 1,000 records a side they were found more often in both sets, while a question that had not changed got a warning in 3.3% and 3.8% of runs, up from 0.6% and 0.9%. PSI alerts now show the limit instead of the p-value. [Drift alerts](docs/REFERENCE.md#drift-alerts-need-evidence-s1-drift)
+- **`s1 labelaudit patch` and `pull` accept records they refused before.** They compare labels only for the reviewed items, so another model's different label on an item outside the review no longer stops them. `patch` also takes a file that was corrected in part: each labeled row of a reviewed item may hold the reviewed label or the reviewer's answer, and every row that holds the reviewed label gets the answer, whichever model answered it. Any other label is still refused. `pull` still needs the answered records of a reviewed item to agree on its label.
+- **More Workbench views open when an optional file cannot be read.** They are shown without that file, under a card that names it and says why. This covers the policy file (Simulator, Drift, Checkpoints), the fit file (Overview, Calibration, the label ranking, which then uses raw probabilities), the features file (Slices, where each group then shows its answerability only) and the probe records (Lint, which keeps its question findings). Exports of the drift, calibration, label ranking and answerability tables then have an extra column that says `not read`. Other files, such as judge grades and training manifests, still give an error in their own views.
+- **API clients: a broken optional file is no longer always a 400.** When a request reads one of the files above and cannot, `/api/simulate-policy`, `/api/drift/histograms`, `/api/checkpoints`, `/api/overview`, `/api/audit`, `/api/labelaudit`, `/api/slices` and `/api/lint` answer 200 and list the file in `unread_files`. `has_fit` in `/api/overview` can be `null`. `/api/drift` still answers 400 for a policy file it cannot read, and so does `/api/simulate-policy` when it needs the file its `s1 policy tune` command writes and cannot read that. A `records.jsonl` that cannot be read is still a 400.
+- **The Workbench refuses a features or judge grades file that is nested too deeply or holds a lone surrogate** (half of a UTF-16 pair, such as `"\ud800"`). Such a file could end in a server error. Now Slices opens without the features file, and `/api/compare` answers 400 for the judge grades. The whole file is refused, also when the surrogate is in a field the view does not use. The CLI has not changed.
+- **Judge grades have a range, and a criterion is text.** `s1 judge audit` and the Workbench's Compare view now take integer grades from 0 to 1,000 and a `criterion` that is a string or left out. A larger grade, or a `criterion` that is a number, `null` or anything else, is refused with the file's name; before, such a `criterion` was turned into text, so `1` and `"1"` became one criterion. A huge grade could use gigabytes of memory or end in a server error or a traceback. In Python, `agreement`, and `by_criterion` when it is given rows, raise `ValueError` for more than 1,001 `levels`.
+
+**What is new**
+
+- **`s1 drift --calibrated` estimates accuracy without labels.** `expected_accuracy_ref` and `expected_accuracy_cur` are the mean of the highest calibrated probability of each answered record on that side. The estimate can miss a real fall, changes no status and is not the accuracy of a policy's decisions. In Python, use `audit_drift(..., use_calib=True)`. Each question of a drift report has both fields; they are `null` for a raw comparison, the default, and for a side without an answer. [How far it was off](docs/REFERENCE.md#expected-accuracy-without-labels-s1-drift---calibrated)
+- **Python 3.15 is supported and tested.** Before, every `s1` command run from a checkout failed there.
+- `s1 labelaudit rank` and, when there are records to rank, `/api/labelaudit` say in `balance` whether the labels took turns.
+
+**What is fixed**
+
+- The guide for corrected labels now says to run `s1 apply` with the new fit before `s1 policy tune --use-calib`. Without that step the policy is tuned on the old fit's probabilities. The gate refuses such a policy when the fit it names differs from the one you load, but it cannot tell when the records were calibrated by a version that did not yet name the fit in them.
+- When `s1 labelaudit sheet` or `s1 policy sample` cannot write both of its files, it checks that a file is its own before removing it. Before, it could delete another review's key if the output folder was replaced meanwhile. A file it cannot check or remove is left in place.
+- The Docker image is built on a newer `python:3.12-slim`.
+
+The monitor's store does not change. See the [installation and upgrade guide](docs/WORKBENCH.md#install-and-upgrade).
+
+`s1 labelaudit`가 정답 오류 후보를 보여 주는 순서와 `s1 drift`의 경고 기준이 달라지는 릴리스입니다. 선택 파일이 깨져 있어도 열리는 Workbench 화면이 늘었습니다. 업그레이드하기 전에 첫 목록을 읽어 주세요.
+
+**기존 사용자에게 달라지는 점**
+
+- **`s1 labelaudit`는 선택지가 세 개 이상인 질문을 점수순으로만 정렬합니다.** 이전에는 정답 종류마다 번갈아 뽑아서, 몇몇 정답에 몰린 오류가 뒤로 밀렸습니다. 정답이 네 종류인 뉴스 1,946건(사람이 잘못 붙인 정답 383건)에서 재 보니, 상위 후보 100건 중 실제 오류가 66.0%에서 92.5%로 늘었습니다(모델 네 개의 평균). 오류를 인위적으로 넣은 일부 실험에서는 이전 방식이 오류를 더 많이 찾았습니다. 이 규칙은 `rank()`, `rank_with_skips()`, `build_sheet()`와 Workbench에도 적용되므로, 새로 만드는 검토 시트에는 다른 항목이 담길 수 있습니다. 선택지가 두 개인 질문은 선택지가 더 많은 질문과 함께 정렬하지 않는 한 지금처럼 번갈아 뽑습니다. 이전 순서는 `--balance`나 Python의 `balance=True`로 쓸 수 있고, Workbench는 항상 기본값을 씁니다. 점수는 바뀌지 않으며, 검토를 마친 시트와 키도 그대로 쓸 수 있습니다. [정답 순위](docs/REFERENCE.md#label-ranking-s1-labelaudit)
+- **정답 종류를 번갈아 뽑지 않을 때는 점수가 같은 후보를 정답의 확률이 낮은 순으로 정렬하고,** 그다음에 `item_id`로 정렬합니다. `--no-balance`와 `balance=False`를 쓸 때도 마찬가지입니다. 모델의 답과 정답이 같은 후보의 순서가 달라질 수 있습니다.
+- **`s1 drift`에서 `OK`이던 비교가 `WARN`으로, `WARN`이던 비교가 `OK`로 바뀔 수 있습니다.** 이제 PSI는 p < 0.01(이전 0.05), 콜모고로프-스미르노프 검정은 p < 0.05(이전 0.01)에서 경고합니다. 변화가 얼마나 커야 하는지는 그대로입니다. `CRITICAL`이 되는 경우도 이전과 같으므로 `--fail-on-critical`에는 영향이 없습니다. 정확도 하락을 모의한 파일 두 묶음으로 새 기준을 확인했는데, **미리 정한 조건 네 가지 중 하나를 충족하지 못했습니다.** 기록이 100건이나 300건씩인 예/아니요 파일에서는 하락을 감지한 비율이 0.26.0보다 낮았습니다. 1,000건씩일 때는 두 묶음 모두 하락을 더 자주 찾았지만, 변화가 없는 질문에 경고한 비율도 0.6%와 0.9%에서 3.3%와 3.8%로 늘었습니다. PSI 경고는 p 값 대신 기준을 보여 줍니다. [드리프트 경고](docs/REFERENCE.md#drift-alerts-need-evidence-s1-drift)
+- **`s1 labelaudit patch`와 `pull`이 이전에 거부하던 기록을 받습니다.** 검토한 항목의 정답만 비교하므로, 검토하지 않은 항목에 다른 모델의 정답이 다르게 적혀 있어도 멈추지 않습니다. `patch`는 일부만 고친 파일도 받습니다. 검토한 항목에서 정답이 있는 행에는 검토한 정답이나 검토자의 답이 적혀 있으면 되고, 검토한 정답이 적힌 행은 어느 모델이 답했든 검토자의 답으로 바뀝니다. 그 밖의 정답은 여전히 거부합니다. `pull`은 여전히 검토한 항목에 답한 기록끼리 정답이 같아야 합니다.
+- **선택 파일을 읽을 수 없어도 열리는 Workbench 화면이 늘었습니다.** 그 파일 없이 화면을 보여 주고, 파일 이름과 이유를 카드로 알려 줍니다. 정책 파일(자동 분류 시뮬레이터, 드리프트, 체크포인트), 보정 파일(개요, 신뢰도 보정, 정답 순위. 정답 순위는 원래 확률을 씁니다), features 파일(구간 분석. 그룹마다 답변 가능성만 보여 줍니다), probe 기록(질문 검사. 질문에서 찾은 문제는 그대로 보여 줍니다)이 해당합니다. 이때 드리프트, 보정, 정답 순위, 답변 가능성 표를 내보내면 추가된 열에 `not read`가 적힙니다. judge grades나 학습 매니페스트 같은 다른 파일은 여전히 해당 화면에서 오류가 납니다.
+- **API를 직접 호출한다면, 선택 파일이 깨져도 400이 아닐 수 있습니다.** 요청을 처리하면서 위의 파일을 읽으려다 실패하면 `/api/simulate-policy`, `/api/drift/histograms`, `/api/checkpoints`, `/api/overview`, `/api/audit`, `/api/labelaudit`, `/api/slices`, `/api/lint`가 200으로 답하고 그 파일을 `unread_files`에 적습니다. `/api/overview`의 `has_fit`은 `null`일 수 있습니다. 정책 파일을 읽을 수 없을 때 `/api/drift`는 여전히 400으로 답합니다. `/api/simulate-policy`도 화면에 나온 `s1 policy tune` 명령이 쓰는 파일이 필요한데 읽을 수 없으면 400으로 답합니다. `records.jsonl`을 읽을 수 없을 때도 여전히 400입니다.
+- **Workbench는 너무 깊게 중첩되었거나 짝이 없는 서로게이트(`"\ud800"`처럼 UTF-16 쌍의 한쪽만 있는 값)가 든 features와 judge grades 파일을 거부합니다.** 이전에는 이런 파일 때문에 서버 오류가 날 수 있었습니다. 이제 구간 분석은 features 파일 없이 열리고, `/api/compare`는 judge grades에 대해 400으로 답합니다. 화면이 쓰지 않는 필드에만 서로게이트가 있어도 파일 전체를 거부합니다. CLI는 바뀌지 않았습니다.
+- **judge grades의 등급에 범위가 생겼고, `criterion`은 문자열이어야 합니다.** `s1 judge audit`과 Workbench의 비교 화면은 이제 0부터 1,000까지의 정수 등급과, 문자열이거나 생략된 `criterion`만 받습니다. 더 큰 등급이나 숫자, `null` 등 문자열이 아닌 `criterion`이 있으면 파일 이름을 알려 주고 거부합니다. 이전에는 이런 `criterion`을 문자열로 바꿨기 때문에 `1`과 `"1"`이 한 기준으로 합쳐졌습니다. 아주 큰 등급은 메모리를 수 GB까지 쓰거나 서버 오류나 traceback으로 끝날 수 있었습니다. Python에서는 `agreement`와, 행이 있을 때의 `by_criterion`이 `levels`가 1,001을 넘으면 `ValueError`를 냅니다.
+
+**새로운 점**
+
+- **`s1 drift --calibrated`가 정답 없이 정확도를 추정합니다.** `expected_accuracy_ref`와 `expected_accuracy_cur`는 기준 기록과 현재 기록에서 각각, 답변이 있는 기록마다 가장 높은 보정 확률을 골라 평균한 값입니다. 실제 하락을 놓칠 수 있고, 상태를 바꾸지 않으며, 정책이 내린 판정의 정확도가 아닙니다. Python에서는 `audit_drift(..., use_calib=True)`를 쓰세요. 보고서의 질문마다 두 필드가 있으며, 기본값인 원래 확률 비교이거나 그쪽에 답변이 없으면 `null`입니다. [실제와의 차이](docs/REFERENCE.md#expected-accuracy-without-labels-s1-drift---calibrated)
+- **Python 3.15를 지원하고 테스트합니다.** 이전에는 저장소에서 실행하는 모든 `s1` 명령이 3.15에서 실패했습니다.
+- `s1 labelaudit rank`는 정답 종류를 번갈아 뽑았는지 `balance`로 알려 줍니다. `/api/labelaudit`도 정렬할 기록이 있으면 알려 줍니다.
+
+**고친 점**
+
+- 정답을 고친 뒤에는 `s1 policy tune --use-calib` 전에 새 보정으로 `s1 apply`를 실행하도록 안내를 고쳤습니다. 이 단계를 빼면 정책이 이전 보정의 확률로 튜닝됩니다. 정책에 적힌 보정이 함께 불러온 보정과 다르면 게이트가 거부하지만, 어떤 보정을 썼는지 기록에 남기지 않던 버전으로 보정한 기록이라면 알아채지 못합니다.
+- `s1 labelaudit sheet`나 `s1 policy sample`이 두 파일을 모두 쓰지 못하면, 직접 만든 파일인지 확인한 뒤에 지웁니다. 이전에는 그사이 출력 폴더가 바뀌면 다른 검토의 키를 지울 수 있었습니다. 확인하거나 지울 수 없는 파일은 그대로 둡니다.
+- Docker 이미지가 더 새로운 `python:3.12-slim`을 씁니다.
+
+모니터 저장소는 바뀌지 않습니다. [설치 및 업그레이드](docs/WORKBENCH.md#install-and-upgrade)
+
 ## 0.26.0
 
 This release prepares s1ops for a public beta: setup works from PyPI and the published image alone, the Python package can tune a policy itself, and drift, label review and certified thresholds find more. Read the first list before you upgrade.

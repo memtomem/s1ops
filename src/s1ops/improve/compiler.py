@@ -1,0 +1,608 @@
+"""Compile one question and its labeled examples into a small model (`s1 compile`).
+
+The one place where s1ops trains a model. `compile_question` takes a question and the labeled rows
+`s1 probe` reads, and gives the bytes of one file that answers the question on a CPU
+(`runtime/compiled.py`), with the policy that says which of its answers to accept and the
+`s1-training-manifest/1` of every item it has seen.
+
+What it does, in order:
+
+1. Splits the labeled rows in two. Texts that are near copies of each other stay on one side.
+2. Trains on the larger part (`train`, the one function that decides how a model is trained).
+3. Calibrates on the answers that models trained without a row gave to it (cross-fitting), so no
+   label is spent on calibration alone.
+4. Writes the model, reads it back and lets it answer the other part, whose labels nothing before
+   this step has used: `tune_policy(certify=...)` picks the threshold on those answers. If no
+   threshold can be certified, the policy escalates everything and `summary["labels_needed"]` says
+   how many labels to plan for.
+
+The same rows, options, seed and library versions give the same bytes. Training is floating point, so
+another machine or version may give a slightly different file; a file, once written, answers the
+same everywhere.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from s1ops.contracts.questions import QuestionModel, question_id
+from s1ops.contracts.records import build_record, canonical_state, label_problem, select, short_repr
+from s1ops.contracts.schemas import PolicyEntry
+from s1ops.improve.policy import CERTIFY_MIN_BUDGET
+from s1ops.improve.trainset import TrainingItem, TrainingManifest, _item_order
+from s1ops.improve.tune import tune_policy
+from s1ops.monitor.runner import check_questions, check_states, probe_tasks
+from s1ops.runtime.compiled import (
+    FAMILIAR_NGRAM,
+    HASH_RULE,
+    MAX_BITS,
+    MAX_COLUMNS,
+    CompiledModel,
+    FeatureSpec,
+    UnfamiliarInputError,
+    classes_of,
+    count_weights,
+    counted,
+    encode_compiled,
+    familiar_hashes,
+    text_hashes,
+)
+
+RECIPE = "linear/1"
+"""Names `train` and the features it is given. A change to either that changes a model is a new name."""
+MAX_BYTES = 10_000_000
+"""The largest file `compile_question` writes unless told otherwise."""
+MIN_LABELS = 20
+FOLDS = 5
+_TABLE_BITS = 18
+_SEEN_MAX_BITS = 23
+
+
+class CompileError(ValueError):
+    """The question or the rows cannot be compiled into a model. The message never shows a state."""
+
+
+# --- the recipe ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Trained:
+    """What `train` returns, in floating point; the compiler rounds `table` to 8-bit integers.
+
+    A text `x` (one row of `X`) is scored as `x @ table`, whose first `linear` columns are added to the
+    outputs as they are and whose others are the input of `layers`, dense layers `(weights, bias)` with
+    a ReLU between them. `bias` is added at the end."""
+
+    table: np.ndarray
+    """`features x (linear + embedding)`."""
+    linear: int
+    bias: np.ndarray
+    """One number for each output."""
+    layers: tuple[tuple[np.ndarray, np.ndarray], ...] = ()
+
+
+def train(X, Y: np.ndarray, *, primitive: str, seed: int = 0, strength: float = 10.0, steps: int = 200) -> Trained:
+    """Train on `X`, a SciPy CSR matrix of one row of length 1 for each text and one column for each
+    feature some training text has, and `Y`, the target probabilities (`n x outputs`; rows of 0 and 1
+    for plain labels). A noul has one output, the score of `true`, and a choice or score one for each
+    answer. This is the function to replace for another recipe: nothing else knows how it works.
+
+    Here: logistic regression with an L2 penalty of `1 / strength`, which has one best answer, so
+    `seed` is not used."""
+    from scipy.optimize import minimize
+
+    n, d = X.shape
+    k = Y.shape[1]
+    XT = X.T.tocsr()
+
+    def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
+        W, b = v[: d * k].reshape(d, k), v[d * k :]
+        z = X @ W + b
+        if primitive == "noul":
+            value = np.logaddexp(0.0, z).sum() - (Y * z).sum()
+            P = 0.5 * (1.0 + np.tanh(0.5 * z))
+        else:
+            top = z.max(axis=1, keepdims=True)
+            e = np.exp(z - top)
+            total = e.sum(axis=1, keepdims=True)
+            value = (np.log(total) + top).sum() - (Y * z).sum()
+            P = e / total
+        R = P - Y
+        gradient = np.concatenate(((XT @ R + W / strength).ravel(), R.sum(axis=0)))
+        return float(value + 0.5 * (W * W).sum() / strength), gradient
+
+    share = np.clip(Y.mean(axis=0), 1e-3, 1 - 1e-3)
+    start = np.zeros(d * k + k)
+    start[d * k :] = np.log(share / (1 - share)) if primitive == "noul" else np.log(share)
+    # Few remembered steps: each is as large as the model.
+    v = minimize(loss, start, jac=True, method="L-BFGS-B", options={"maxiter": steps, "maxcor": 5, "ftol": 1e-9}).x
+    return Trained(table=v[: d * k].reshape(d, k), linear=k, bias=v[d * k :])
+
+
+# --- features of a set of texts ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FeatureTable:
+    """Which rows of the hashed table the training texts use, and the weight of each (rarer: heavier)."""
+
+    bits: int
+    used: np.ndarray
+    """The rows some text uses, ascending. Column `j` of `matrix` is row `used[j]`."""
+    weights: np.ndarray
+    """1..255 for each used row."""
+    unseen_weight: int
+
+    @classmethod
+    def of(cls, hashes: Sequence[np.ndarray], bits: int) -> FeatureTable:
+        rows = np.concatenate([counted(h, bits)[0] for h in hashes])
+        used, texts = np.unique(rows, return_counts=True)
+        n = len(hashes)
+        most = math.log(1 + n) + 1
+        idf = np.log((1 + n) / (1 + texts)) + 1
+        return cls(bits, used, np.maximum(np.rint(idf * (255 / most)), 1).astype(np.uint8), 255)
+
+    def matrix(self, hashes: Sequence[np.ndarray]):
+        """One row of length 1 for each text, as the runtime weighs it. A feature outside the table is
+        left out but counts towards the length, as it does there."""
+        from scipy.sparse import csr_matrix
+
+        place = np.full(1 << self.bits, -1, dtype=np.int64)
+        place[self.used] = np.arange(len(self.used))
+        table = count_weights(max((len(h) for h in hashes), default=0) + 1)
+        starts, columns, values = [0], [], []
+        for h in hashes:
+            rows, n = counted(h, self.bits)
+            at = place[rows]
+            known = at >= 0
+            w = table[n] * np.where(known, self.weights[np.where(known, at, 0)], self.unseen_weight)
+            columns.append(at[known])
+            values.append(w[known] / (math.sqrt(float(w @ w)) or 1.0))
+            starts.append(starts[-1] + int(known.sum()))
+        return csr_matrix((np.concatenate(values), np.concatenate(columns), np.array(starts)), shape=(len(hashes), len(self.used)))
+
+
+def near_copies(texts_hashes: Sequence[np.ndarray], *, alike: float = 0.7, seed: int = 0) -> np.ndarray:
+    """A family number for each text: two texts sharing at least `alike` of their hashes (Jaccard) are
+    put in one family, by MinHash candidates that are then checked. A pair can be missed."""
+    n = len(texts_hashes)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    sets = [np.unique(h) for h in texts_hashes]
+    full = [i for i in range(n) if len(sets[i])]
+    if full:
+        joined = np.concatenate([sets[i] for i in full]).astype(np.uint64)
+        starts = np.cumsum([0] + [len(sets[i]) for i in full])[:-1]
+        rng = np.random.default_rng([seed, 1])
+        bands, width = 12, 3
+        mult = rng.integers(1, 2**31, size=(bands, width), dtype=np.uint64) * np.uint64(2) + np.uint64(1)
+        add = rng.integers(0, 2**32, size=(bands, width), dtype=np.uint64)
+        for band in range(bands):
+            keys = np.stack([
+                np.minimum.reduceat(((joined * mult[band, j] + add[band, j]) & np.uint64(0xFFFFFFFF)), starts) for j in range(width)
+            ], axis=1)
+            _, group = np.unique(keys, axis=0, return_inverse=True)
+            group = np.asarray(group).reshape(-1)
+            order = np.argsort(group, kind="stable")
+            for a, b in zip(order[:-1], order[1:]):
+                if group[a] != group[b]:
+                    continue
+                i, j = full[a], full[b]
+                if find(i) == find(j):
+                    continue
+                both = len(np.intersect1d(sets[i], sets[j], assume_unique=True))
+                if both >= alike * (len(sets[i]) + len(sets[j]) - both):
+                    parent[max(find(i), find(j))] = min(find(i), find(j))
+    return np.array([find(i) for i in range(n)])
+
+
+def _held_out(families: np.ndarray, share: float, rng: np.random.Generator) -> np.ndarray:
+    """Which rows are kept for the certificate: whole families in a random order, up to `share` of the
+    rows. A family that would overshoot it by more than a tenth goes to training."""
+    n = len(families)
+    names, sizes = np.unique(families, return_counts=True)
+    target = share * n
+    chosen, total = [], 0
+    for i in rng.permutation(len(names)):
+        if total >= target:
+            break
+        if total + sizes[i] <= max(1.1 * target, target + 1):
+            chosen.append(names[i])
+            total += int(sizes[i])
+    return np.isin(families, chosen)
+
+
+def _folds(families: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
+    """A fold for each row, whole families together, the largest families placed first."""
+    names, sizes = np.unique(families, return_counts=True)
+    order = rng.permutation(len(names))
+    order = order[np.argsort(-sizes[order], kind="stable")]
+    load, fold_of = [0] * k, {}
+    for i in order:
+        f = load.index(min(load))
+        fold_of[names[i]] = f
+        load[f] += int(sizes[i])
+    return np.array([fold_of[f] for f in families])
+
+
+# --- calibration -------------------------------------------------------------------------------------
+
+
+def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.ndarray]:
+    """The temperature and shifts that make `Z / T + shift` fit `Y` best, the shifts held near 0."""
+    from scipy.optimize import minimize
+
+    k = Z.shape[1]
+
+    def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
+        scale = math.exp(v[0])
+        z = scale * Z + v[1:]
+        if primitive == "noul":
+            value = np.logaddexp(0.0, z).sum() - (Y * z).sum()
+            P = 0.5 * (1.0 + np.tanh(0.5 * z))
+        else:
+            top = z.max(axis=1, keepdims=True)
+            e = np.exp(z - top)
+            total = e.sum(axis=1, keepdims=True)
+            value = (np.log(total) + top).sum() - (Y * z).sum()
+            P = e / total
+        R = P - Y
+        return float(value + 0.5 * (v[1:] ** 2).sum() + 0.05 * v[0] ** 2), np.r_[(R * Z).sum() * scale + 0.1 * v[0], R.sum(axis=0) + v[1:]]
+
+    v = minimize(loss, np.zeros(k + 1), jac=True, method="L-BFGS-B", bounds=[(-5.0, 5.0)] + [(-20.0, 20.0)] * k).x
+    return math.exp(-v[0]), v[1:]
+
+
+# --- the compiler ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Compiled:
+    """What `compile_question` made. `data` is the file; `model` is that file, already loaded."""
+
+    data: bytes
+    model: CompiledModel
+    policy: PolicyEntry
+    """The policy inside the file, under the model's name: what `save_policies` writes for a gate."""
+    manifest: TrainingManifest
+    """Every item the compiler saw, so `--training-manifest` refuses to judge the model on one. Items
+    without a label are among `inherited_items`."""
+    summary: dict[str, Any]
+
+    def save(self, path: str | Path) -> None:
+        with open(path, "wb") as f:
+            f.write(self.data)
+
+
+def _label(row: Mapping[str, Any], number: int, name: str | None, question: QuestionModel) -> Any:
+    if "label" in row and "labels" in row:
+        raise CompileError(f"row {number}: carry 'label' or 'labels', not both")
+    label = row.get("label")
+    if row.get("labels") is not None:
+        if not isinstance(row["labels"], Mapping):
+            raise CompileError(f"row {number}: 'labels' must be an object, got {type(row['labels']).__name__}")
+        if name is None:
+            raise CompileError(f"row {number}: has 'labels' by question name; pass name, the question's name in them")
+        label = row["labels"].get(name)
+    problem = label_problem(question.type, label, classes_of(question))
+    if problem is not None:
+        raise CompileError(f"row {number}: {problem}")
+    return label
+
+
+def _number(name: str, value: object, low: float, high: float, shown: str) -> float:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value < high
+    if not ok:
+        raise CompileError(f"{name} must be {shown}, got {short_repr(value)}")
+    return float(value)
+
+
+def _bits_for(hashes: Sequence[np.ndarray], columns: int, room: int) -> int:
+    """The largest table, up to 2**`_TABLE_BITS` rows, whose used rows fit in `room` bytes."""
+    every = np.unique(np.concatenate(list(hashes)))
+    for bits in range(_TABLE_BITS, 9, -1):
+        used = len(np.unique(every & np.uint32((1 << bits) - 1)))
+        if used * (columns + 1) + (1 << bits) // 8 <= room:
+            return bits
+    raise CompileError("max_bytes is too small for a model of this question")
+
+
+def compile_question(
+    question: QuestionModel | Mapping[str, Any],
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    unlabeled: Iterable[Mapping[str, Any]] = (),
+    name: str | None = None,
+    error_budget: float = 0.05,
+    certify: float = 0.95,
+    certify_share: float = 0.4,
+    refuse_share: float = 0.01,
+    seed: int = 0,
+    max_bytes: int = MAX_BYTES,
+    features: FeatureSpec = FeatureSpec(),
+    source_sha256: str | None = None,
+) -> Compiled:
+    """Compile `question` into a model that answers it on a CPU, from labeled `rows`.
+
+    `rows` are the states rows `s1 probe` reads: `item_id`, `state` (a string, or a JSON object or
+    array), an optional `dataset`, and a `label`, or `labels` by question name with this question's
+    `name`. A row without a label, and every row of `unlabeled`, only helps to weigh features and to
+    know what a familiar text looks like.
+
+    - `error_budget`: at most this share of accepted answers may be wrong, shown at the confidence
+      level `certify` on labels kept aside for it (`certify_threshold`).
+    - `certify_share`: the share of the labels kept aside.
+    - `refuse_share`: about this share of ordinary texts is refused as unfamiliar.
+    - `seed` decides the splits. `max_bytes` bounds the file.
+    - `source_sha256`: the hash of the file the rows came from, for the manifest; computed from the
+      rows when it is not given.
+
+    The certificate holds for texts drawn as these rows were, labeled as these were, and for one try:
+    compiling again with other options or seeds until one passes is a choice it does not count.
+    """
+    if isinstance(question, Mapping):
+        question = dict(question)
+    task = _question(question)
+    qid, primitive, classes = question_id(task), task.type, classes_of(task)
+    if not 2 <= len(classes) <= MAX_COLUMNS:
+        raise CompileError(f"the question must have from 2 to {MAX_COLUMNS} answers, got {len(classes)}")
+    error_budget = _number("error_budget", error_budget, CERTIFY_MIN_BUDGET, 1.0, f"in [{CERTIFY_MIN_BUDGET:g}, 1)")
+    certify = _number("certify", certify, 0.5, 1.0, "a confidence level in [0.5, 1), such as 0.95")
+    certify_share = _number("certify_share", certify_share, 0.05, 0.9, "in [0.05, 0.9)")
+    refuse_share = _number("refuse_share", refuse_share, 0.0, 0.5, "in [0, 0.5)")
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**63:
+        raise CompileError(f"seed must be an integer from 0 to 2**63 - 1, got {short_repr(seed)}")
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        raise CompileError(f"max_bytes must be a positive integer, got {short_repr(max_bytes)}")
+
+    given, extra = list(rows), list(unlabeled)
+    check_states([*given, *extra])
+    labels = [_label(row, i, name, task) for i, row in enumerate(given, start=1)]
+    # In item order, so the order of the file changes nothing.
+    keyed = [((r.get("dataset", "default"), str(r["item_id"])), r["state"], y) for r, y in zip(given, labels)]
+    keyed += [((r.get("dataset", "default"), str(r["item_id"])), r["state"], None) for r in extra]
+    keyed.sort(key=lambda row: _item_order(row[0]))
+    labeled = [row for row in keyed if row[2] is not None]
+    n = len(labeled)
+    if n < MIN_LABELS:
+        raise CompileError(f"at least {MIN_LABELS} labeled rows are needed to train and check a model, got {n}")
+    index = {c: i for i, c in enumerate(classes)}
+    y = np.array([index[row[2]] for row in labeled])
+    texts = [canonical_state(row[1]) for row in labeled]
+    hashes = [text_hashes(t, features) for t in texts]
+    known = [familiar_hashes(t, features) for t in texts]
+    if any(len(h) == 0 for h in hashes):
+        empty = sum(len(h) == 0 for h in hashes)
+        raise CompileError(f"{empty} labeled row(s) hold no text once punctuation is taken out; leave them out")
+
+    families = near_copies(known, seed=seed)
+    held = _held_out(families, certify_share, np.random.default_rng([seed, 2]))
+    fit = np.flatnonzero(~held)
+    kept = np.flatnonzero(held)
+    if len(kept) == 0 or len(fit) == 0:
+        raise CompileError("the labeled rows are near copies of each other, so none can be kept apart to check the model on")
+    if len(np.unique(y[fit])) < 2:
+        raise CompileError("the rows to train on hold only one label; label examples of the other answers too")
+
+    outputs = 1 if primitive == "noul" else len(classes)
+    Y = (y[:, None] == 1).astype(float) if primitive == "noul" else np.eye(len(classes))[y]
+    fit_hashes = [hashes[i] for i in fit]
+    more = [canonical_state(row[1]) for row in keyed if row[2] is None]
+    background = fit_hashes + [h for h in (text_hashes(t, features) for t in more) if len(h)]
+    spare = 200_000
+    seen_hashes = np.unique(np.concatenate([known[i] for i in fit] + [familiar_hashes(t, features) for t in more]))
+    seen_bits = min(_SEEN_MAX_BITS, max(13, math.ceil(math.log2(8 * max(1, len(seen_hashes))))))
+    bits = _bits_for(background, outputs, max_bytes - spare - (1 << seen_bits) // 8)
+    table = FeatureTable.of(background, bits)
+    X = table.matrix(fit_hashes)
+
+    # Each row is scored by a model that did not see it, or its near copies.
+    folds = _folds(families[fit], FOLDS, np.random.default_rng([seed, 3]))
+    out_of_fold, shares, scored = np.zeros((len(fit), outputs)), np.zeros(len(fit)), np.zeros(len(fit), dtype=bool)
+    for f in range(FOLDS):
+        out, rest = np.flatnonzero(folds == f), np.flatnonzero(folds != f)
+        if len(out) == 0 or len(np.unique(y[fit][rest])) < 2:
+            continue
+        part = train(X[rest], Y[fit][rest], primitive=primitive, seed=seed)
+        out_of_fold[out] = _apply(part, X[out])
+        there = np.unique(np.concatenate([known[fit[i]] for i in rest]))
+        shares[out] = [np.isin(known[fit[i]], there).mean() if len(known[fit[i]]) else 0.0 for i in out]
+        scored[out] = True
+    if not scored.any():
+        raise CompileError("too few different texts to calibrate the model; add labeled rows")
+    temperature, shift = _calibrate(out_of_fold[scored], Y[fit][scored], primitive)
+    least = float(np.quantile(shares[scored], refuse_share, method="lower")) if refuse_share > 0 else 0.0
+
+    trained = train(X, Y[fit], primitive=primitive, seed=seed)
+    items = tuple(TrainingItem(row[0][0], row[0][1], qid, row[2]) for row in labeled)
+    others = tuple(row[0] for row in keyed if row[2] is None)
+    training = {
+        "recipe": RECIPE,
+        "seed": seed,
+        "labeled": n,
+        "trained_on": len(fit),
+        "certified_on": len(kept),
+        "unlabeled": len(others),
+        "labels": {_key(c): int((y == i).sum()) for i, c in enumerate(classes)},
+        "near_copy_families": int(len(np.unique(families))),
+        "error_budget": error_budget,
+        "certify": certify,
+        "certify_share": certify_share,
+        "refuse_share": refuse_share,
+        "items_sha256": _items_sha256(items, others),
+        "versions": _versions(),
+    }
+    header, arrays = _pack(task, qid, features, table, trained, temperature, shift, seen_hashes, seen_bits, least, training)
+
+    def written(policy: PolicyEntry) -> bytes:
+        entry = {k: v for k, v in policy.to_dict().items() if k not in ("model_served", "policy_sha256", "created_at")}
+        return encode_compiled({**header, "policy": entry}, arrays)
+
+    # Certified on what the finished file answers, read back as any caller reads it. Its policy is not
+    # known yet, and no answer depends on it.
+    draft = CompiledModel(written(PolicyEntry(question_id=qid, model_served="-", primitive=primitive, mode="error_budget", split="eval", n=1)))
+    answered, refused = [], 0
+    for i in kept:
+        (dataset, item_id), state, label = labeled[i]
+        try:
+            answer = draft.answer(state)
+        except UnfamiliarInputError:
+            refused += 1
+            continue
+        answered.append(build_record(
+            item_id=item_id, dataset=dataset, question_id=qid, primitive=primitive,
+            model_requested=draft.name, model_served=draft.name, answer=answer, label=label,
+        ))
+    if not answered:
+        raise CompileError("every row kept to check the model is unfamiliar to it; add labeled rows, or set refuse_share to 0")
+    (group,) = select(answered).groups
+    policy = tune_policy(group, error_budget=error_budget, certify=certify, noul_routing="threshold")
+    data = written(policy)
+    model = CompiledModel(data)
+    if len(data) > max_bytes:
+        raise CompileError(f"the model takes {len(data)} bytes, over max_bytes {max_bytes}")
+
+    if source_sha256 is None:
+        source_sha256 = training["items_sha256"]
+    manifest = TrainingManifest(
+        checkpoint=model.name,
+        split="compile",
+        source_sha256=source_sha256,
+        created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        items=items,
+        inherited_items=others,
+    )
+    metrics = policy.metrics_on_split
+    correct = int((group.P.argmax(axis=1) == group.y).sum())
+    summary: dict[str, Any] = {
+        "model": model.name,
+        "question_id": qid,
+        "primitive": primitive,
+        "bytes": len(data),
+        "labeled": n,
+        "trained_on": len(fit),
+        "certified_on": len(kept),
+        "unlabeled": len(others),
+        "unfamiliar": refused,
+        "accuracy": correct / group.n,
+        "threshold": policy.threshold,
+        "certified": policy.threshold is not None,
+        "accepted": metrics["accepted"],
+        "accepted_share": metrics["accepted"] / len(kept),
+        "accepted_error": metrics["accepted_error"],
+        "error_budget": error_budget,
+        "certify": certify,
+    }
+    missing = [_key(c) for i, c in enumerate(classes) if not (y[fit] == i).any()]
+    if missing:
+        summary["answers_never_trained"] = missing
+    if policy.threshold is None:
+        summary["labels_needed"] = _labels_needed(metrics["certificate"], n, len(kept))
+    return Compiled(data, model, model.policy, manifest, summary)
+
+
+def _question(question: QuestionModel | Mapping[str, Any]) -> QuestionModel:
+    """The question as `s1 probe` reads it, so both give it one `question_id`."""
+    try:
+        (task,) = probe_tasks({"question": question}, probe_mode=False)
+        check_questions([task])
+    except ValueError as e:
+        raise CompileError(str(e)) from None
+    return task.question
+
+
+def _key(value: bool | int | str) -> str:
+    return json.dumps(value) if isinstance(value, bool) else str(value)
+
+
+def _labels_needed(certificate: Mapping[str, Any], n: int, kept: int) -> int:
+    """How many labels to plan for in all, at the same split. Without a threshold near the budget it is
+    only the least that could ever do: enough kept answers, all of them right."""
+    nearest = certificate["nearest"]
+    needed = certificate["min_accepted"] if nearest is None else nearest["records_needed"]
+    labels = max(math.ceil(needed * n / kept), n + 1)
+    step = 10 ** max(0, len(str(labels)) - 2)
+    return -(-labels // step) * step
+
+
+def _apply(part: Trained, X) -> np.ndarray:
+    """`Trained` in floating point, as the runtime runs it."""
+    x = np.asarray(X @ part.table)
+    z = np.tile(np.asarray(part.bias, dtype=float), (X.shape[0], 1))
+    if part.linear:
+        z = z + x[:, : part.linear]
+    h = x[:, part.linear :]
+    for i, (weights, bias) in enumerate(part.layers):
+        h = (h if i == 0 else np.maximum(h, 0.0)) @ weights + bias
+    return z + h if part.layers else z
+
+
+def _pack(task, qid, features, table, trained, temperature, shift, seen_hashes, seen_bits, least, training):
+    """The header, all but its policy, and the arrays of a file."""
+    values = np.asarray(trained.table, dtype=np.float64)
+    scales = np.abs(values).max(axis=0) / 127.0
+    scales = np.where(scales == 0, 1.0, scales).astype(np.float32)
+    used = np.zeros(1 << table.bits, dtype=np.uint8)
+    used[table.used] = 1
+    at = seen_hashes & np.uint32((1 << seen_bits) - 1)
+    seen = np.zeros(1 << seen_bits, dtype=np.uint8)
+    seen[at] = 1
+    embedding = values.shape[1] - trained.linear
+    header = {
+        "question_id": qid,
+        "question": task.wire_dict(),
+        "features": {
+            "hash": HASH_RULE, "char_min": features.char_min, "char_max": features.char_max, "words": features.words,
+            "word_pairs": features.word_pairs, "punctuation": features.punctuation,
+            "head_chars": features.head_chars, "tail_chars": features.tail_chars,
+        },
+        "table": {
+            "bits": table.bits, "rows": len(table.used), "linear": trained.linear, "embedding": embedding,
+            "hidden": [int(w.shape[1]) for w, _ in trained.layers[:-1]], "unseen_weight": table.unseen_weight,
+        },
+        "calibration": {"temperature": temperature, "bias": [float(b) for b in shift]},
+        "familiarity": {"ngram": FAMILIAR_NGRAM, "bits": seen_bits, "min_share": least},
+        "training": training,
+    }
+    arrays = {
+        "used": np.packbits(used, bitorder="little"),
+        "weights": table.weights,
+        "table": np.clip(np.rint(values / scales), -127, 127).astype(np.int8),
+        "scales": scales,
+        "bias": np.asarray(trained.bias, dtype=np.float32),
+        "seen": np.packbits(seen, bitorder="little"),
+    }
+    for i, (weights, bias) in enumerate(trained.layers):
+        arrays[f"layer{i}_w"] = np.asarray(weights, dtype=np.float32)
+        arrays[f"layer{i}_b"] = np.asarray(bias, dtype=np.float32)
+    return header, arrays
+
+
+def _items_sha256(items: Sequence[TrainingItem], others: Sequence[tuple[str | None, str]]) -> str:
+    """The items and labels a manifest lists, as one hash: the file names its data without holding an id."""
+    doc = [[[i.dataset, i.item_id, i.label] for i in items], [list(o) for o in others]]
+    return hashlib.sha256(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _versions() -> dict[str, str]:
+    import scipy
+
+    import s1ops
+
+    return {"s1ops": s1ops.__version__, "numpy": np.__version__, "scipy": scipy.__version__}

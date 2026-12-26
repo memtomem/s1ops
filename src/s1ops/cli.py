@@ -50,6 +50,7 @@ from s1ops.improve.labelaudit import (
     SheetInputError,
     build_sheet,
     check_key,
+    default_balance,
     estimate,
     rank_with_skips,
     score_sheet,
@@ -1055,14 +1056,16 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
     # `--fit` given means calibrate, even when the file holds no fits: every record is then refused.
     fits = load_fits(args.fit) if getattr(args, "fit", None) else None
     if args.la_cmd == "rank":
+        balance = default_balance(records) if args.balance is None else args.balance
         try:
-            flags, skipped = rank_with_skips([r.raw for r in records], temperature=fits, balance=args.balance)
+            flags, skipped = rank_with_skips([r.raw for r in records], temperature=fits, balance=balance)
         except LabelAuditInputError as e:
             if os.environ.get("S1_DEBUG"):
                 raise
             raise _fit_refused(args, e) from None
         payload = {
             "n_candidates": len(flags),
+            "balance": balance,
             "skipped": {"no_response": skipped.no_response, "unlabeled": skipped.unlabeled},
             "top": [
                 {
@@ -2124,6 +2127,7 @@ _H_TRAINING_RUN = (
     "that produced each model it names (null when no record names it). A record whose checkpoint answered no input record exits 1"
 )
 _H_USE_CALIB = "use the calibrated probabilities written by `s1 apply` instead of the raw ones"
+_H_BALANCE = "let the given labels take turns, so that no label crowds out the others, or (--no-balance) rank by score alone (default: turns only when no question ranked has more than two options)"
 _H_USE_CALIB_SLICE = (
     "predict from the calibrated probabilities written by `s1 apply` instead of the raw ones; every "
     "labeled record of a reported group must carry them, from one fit"
@@ -2306,11 +2310,11 @@ def build_parser() -> argparse.ArgumentParser:
     # labelaudit
     p_la = sub.add_parser("labelaudit", help="Out-of-fold label disagreement & blind review sheets", **_FMT)
     sub_la = p_la.add_subparsers(dest="la_cmd", required=True)
-    p_lar = sub_la.add_parser("rank", help="Rank candidate label errors: the less likely the model finds the given label, the higher, the labels taking turns", **_FMT)
+    p_lar = sub_la.add_parser("rank", help="Rank candidate label errors: labels the model disagrees with, the less likely it finds them the higher their score", **_FMT)
     p_lar.add_argument("records", help=_H_RECORDS)
     p_lar.add_argument("--fit", default=None, help=f"{_H_FIT_IN}; each record is ranked on its own group's calibrated distribution (temperature, platt or isotonic), and a record whose group has no fit is refused")
     p_lar.add_argument("--top", type=int, default=20, help="candidates to print")
-    p_lar.add_argument("--no-balance", dest="balance", action="store_false", help="rank by score alone instead of letting the given labels take turns; use it when a question has many labels")
+    p_lar.add_argument("--balance", action=argparse.BooleanOptionalAction, default=None, help=_H_BALANCE)
     p_lar.add_argument("--question", default=None, help=_H_QUESTION)
     p_lar.add_argument("--model", default=None, help=_H_MODEL)
     p_las = sub_la.add_parser("sheet", help="Generate blinded markdown review sheet + secret key", **_FMT)
@@ -2321,7 +2325,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_las.add_argument("-k", "--key", required=True, help="secret answer key JSON to write, a new file; keep it away from reviewers")
     p_las.add_argument("--top", type=int, default=10, help="flagged candidates on the sheet")
     p_las.add_argument("--controls", type=int, default=5, help="control items drawn at random from the items not flagged, to measure how often the reviewer disagrees with those labels")
-    p_las.add_argument("--no-balance", dest="balance", action="store_false", help="rank by score alone instead of letting the given labels take turns; use it when a question has many labels")
+    p_las.add_argument("--balance", action=argparse.BooleanOptionalAction, default=None, help=_H_BALANCE)
     p_las.add_argument("--options", default=None, help="comma-separated answer options shown to reviewers, in this order (default: the question's classes, `True,False` for noul); they must be exactly those classes")
     p_las.add_argument("--question", default=None, help=f"{_H_QUESTION}; required when the records hold more than one question, since a sheet asks one")
     p_las.add_argument("--model", default=None, help=_H_MODEL)

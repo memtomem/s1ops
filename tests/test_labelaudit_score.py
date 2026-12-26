@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from s1ops.bridges.langfuse import build_langfuse_events
 from s1ops.cli import main as cli_main
 from s1ops.contracts.records import parse_record, read_records
-from s1ops.improve.labelaudit import SCORE_RULE, build_sheet, disagreement, patch_labels, rank, score_sheet
+from s1ops.improve.labelaudit import SCORE_RULE, build_sheet, default_balance, disagreement, patch_labels, rank, score_sheet
 from s1ops.web.app import create_app
 
 RULE = "self-confidence/1"
@@ -82,18 +82,34 @@ TURNS = ["x0", "y0", "z0", "x1", "y1", "z1", "x2", "z2", "z3"]
 BY_SCORE = ["x0", "x1", "x2", "y0", "y1", "z0", "z1", "z2", "z3"]
 
 
-def test_labels_take_turns_unless_told_otherwise() -> None:
-    assert [f.item_id for f in rank(_many())] == TURNS
+def test_three_or_more_options_are_ranked_by_score_unless_told_otherwise() -> None:
+    assert [f.item_id for f in rank(_many())] == BY_SCORE
+    assert [f.item_id for f in rank(_many(), balance=True)] == TURNS
     assert [f.item_id for f in rank(_many(), balance=False)] == BY_SCORE
 
 
-@pytest.mark.parametrize(("flags", "order", "balance"), [([], TURNS, True), (["--no-balance"], BY_SCORE, False)])
-def test_the_commands_the_sheet_and_the_web_keep_one_order(tmp_path: Path, capsys, flags: list[str], order: list[str], balance: bool) -> None:
+TWO_TURNS, TWO_BY_SCORE = ["f1", "s1", "f2", "s2", "f3", "s3"], ["s1", "s2", "f1", "f3", "f2", "s3"]
+
+
+@pytest.mark.parametrize(
+    ("two", "flags", "order", "balance"),
+    [
+        (False, [], BY_SCORE, False),
+        (False, ["--balance"], TURNS, True),
+        (False, ["--no-balance"], BY_SCORE, False),
+        (True, [], TWO_TURNS, True),
+        (True, ["--balance"], TWO_TURNS, True),
+        (True, ["--no-balance"], TWO_BY_SCORE, False),
+    ],
+)
+def test_the_commands_the_sheet_and_the_web_keep_one_order(tmp_path: Path, capsys, two: bool, flags: list[str], order: list[str], balance: bool) -> None:
     rec, states, key = tmp_path / "records.jsonl", tmp_path / "states.jsonl", tmp_path / "key.json"
-    rec.write_text("".join(json.dumps(r) + "\n" for r in _many()))
+    rec.write_text("".join(json.dumps(r) + "\n" for r in (_two("noul") if two else _many())))
     states.write_text("".join(json.dumps({"dataset": "d", "item_id": i, "state": "t"}) + "\n" for i in order))
     assert cli_main(["labelaudit", "rank", str(rec), *flags]) == 0
-    top = json.loads(capsys.readouterr().out)["top"]
+    out = json.loads(capsys.readouterr().out)
+    top = out["top"]
+    assert out["balance"] is balance
     assert [f["item_id"] for f in top] == order and {f["score_rule"] for f in top} == {RULE}
     argv = ["labelaudit", "sheet", str(rec), "--states", str(states), "-o", str(tmp_path / "s.md"), "-k", str(key), "--top", "4", "--controls", "2"]
     assert cli_main([*argv, *flags]) == 0
@@ -101,9 +117,56 @@ def test_the_commands_the_sheet_and_the_web_keep_one_order(tmp_path: Path, capsy
     assert {i["item_id"] for i in doc["items"] if i["arm"] == "flag"} == set(order[:4])
     assert doc["balance"] is balance and {i["score_rule"] for i in doc["items"]} == {RULE}
     assert "score" not in (tmp_path / "s.md").read_text() and "balance" not in (tmp_path / "s.md").read_text()
-    if balance:
-        web = TestClient(create_app(tmp_path)).get("/api/labelaudit").json()["top_flags"]
-        assert web == top
+    if not flags:
+        web = TestClient(create_app(tmp_path)).get("/api/labelaudit").json()
+        assert (web["top_flags"], web["balance"]) == (top, balance)
+
+
+def _two(kind: str) -> list[dict]:
+    """Two classes; the label `True` / `b` / 1 holds the two most suspect records, and all but one of the rest agree."""
+    def row(item: str, second: bool, p: float) -> dict:
+        if kind == "noul":
+            return _row(item, second, p=p)
+        if kind == "choice":
+            return _choice(item, "b" if second else "a", {"a": 1 - p, "b": p})
+        return _row(item, int(second), score=p, probabilities={"0": 1 - p, "1": p})
+    return [row("s1", True, 0.01), row("s2", True, 0.02), row("f1", False, 0.7), row("f3", False, 0.4), row("f2", False, 0.1), row("s3", True, 0.9)]
+
+
+@pytest.mark.parametrize("kind", ["noul", "choice", "score"])
+def test_two_options_keep_their_turns_and_their_ties_by_item(kind: str) -> None:
+    # f3's label is less believed than f2's; with turns that does not order them.
+    assert [f.item_id for f in rank(_two(kind))] == TWO_TURNS
+    assert rank(_two(kind)) == rank(_two(kind), balance=True)
+    assert [f.item_id for f in rank(_two(kind), balance=False)] == TWO_BY_SCORE
+
+
+def test_agreements_follow_by_how_little_the_label_is_believed() -> None:
+    sure, unsure = _choice("a", "x", {"x": 0.9, "y": 0.1, "z": 0.0}), _choice("b", "x", {"x": 0.4, "y": 0.3, "z": 0.3})
+    wrong = _choice("c", "y", {"x": 0.5, "y": 0.45, "z": 0.05})  # likelier than `b`'s label, and still a disagreement
+    assert [(f.item_id, f.score) for f in rank([sure, unsure, wrong])] == [("c", pytest.approx(0.55)), ("b", 0.0), ("a", 0.0)]
+    assert [f.item_id for f in rank([sure, unsure, wrong], balance=True)] == ["a", "c", "b"]
+
+
+def test_the_belief_that_orders_agreements_is_the_calibrated_one() -> None:
+    # Raw, `z` believes its label more (0.6 against 0.5); its own group's T = 4 leaves it at about 0.40, `a` keeps 0.5.
+    z = _choice("z", "x", {"x": 0.6, "y": 0.2, "z": 0.2})
+    a = _choice("a", "x", {"x": 0.5, "y": 0.25, "z": 0.25}, q="q-fedcba9876543210")
+    fits = {(z["question_id"], "m"): 4.0, (a["question_id"], "m"): 1.0}
+    for rows in ([a, z], [z, a]):  # neither the file's order nor the ids'
+        assert [f.item_id for f in rank(rows)] == ["a", "z"]
+        assert [f.item_id for f in rank(rows, fits)] == ["z", "a"]
+
+
+def test_one_wide_question_ends_the_turns_of_a_pooled_file_and_an_unranked_one_does_not() -> None:
+    wide = _choice("w", "c", {"a": 0.5, "b": 0.3, "c": 0.2}, q="q-fedcba9876543210")
+    by_score = [f.item_id for f in rank([*_two("noul"), wide], balance=False)]
+    assert [f.item_id for f in rank([*_two("noul"), wide])] == by_score
+    assert [f.item_id for f in rank([wide, *_two("noul")])] == by_score  # wherever it stands in the file
+    assert [f.item_id for f in rank([*_two("noul"), {**wide, "label": None}])] == [f.item_id for f in rank(_two("noul"))]
+    # What the commands and the web ask, on records: the same answer.
+    parsed = lambda *extra: [parse_record(r, n) for n, r in enumerate([*_two("noul"), *extra], 1)]
+    assert (default_balance(parsed()), default_balance(parsed(wide)), default_balance(parsed({**wide, "label": None}))) == (True, False, True)
 
 
 def test_without_turns_a_pooled_file_is_ranked_by_score_across_questions() -> None:

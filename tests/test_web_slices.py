@@ -123,7 +123,7 @@ def test_the_ranking_says_which_probabilities_it_used(ws, client, tmp_path) -> N
     assert with_fit["top_flags"][0]["score"] != no_fit["top_flags"][0]["score"]
 
 
-def test_the_web_ranking_is_the_balanced_one(ws, client) -> None:
+def test_the_web_ranking_of_a_yes_no_question_takes_turns(ws, client) -> None:
     rows = [r.raw for r in read_records(ws["records"])]
     fits = load_fits(ws["fits"])
     balanced, _ = rank_with_skips(rows, temperature=fits)
@@ -1105,3 +1105,15 @@ process.stdout.write(JSON.stringify({{committed, focused}}));
         ],
         "focused": ["nav-slices", "nav-calib", "nav-calib", "nav-calib"],
     }
+
+
+@needs_node
+def test_the_note_names_the_order_the_server_used(client) -> None:
+    d = _view(client)
+    assert d["labels"]["balance"] is True
+    turns = _audit(_render(d))
+    assert "the given labels take turns" in turns and "Order: by score" not in turns
+    d["labels"]["balance"] = False  # a wider question: the served fact, not the rows, decides
+    by_score = _audit(_render(d))
+    assert "Order: by score, highest first" in by_score and "take turns" not in by_score
+    assert "Score = 1 − p(given label)" in turns and "Score = 1 − p(given label)" in by_score

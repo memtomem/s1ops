@@ -24,11 +24,11 @@ RATES = (0.05, 0.10)
 REPEATS = 50
 FLIPS = ("random", "confusable")
 
-# column -> (calibrated with the fitted temperature, class-balanced order)
+# column -> (calibrated with the fitted temperature, the order: None is s1ops' own default, False by score alone)
 S1OPS = {
-    "s1ops": (False, True),
+    "s1ops": (False, None),
     "s1ops nobal": (False, False),
-    "s1ops T": (True, True),
+    "s1ops T": (True, None),
     "s1ops T nobal": (True, False),
 }
 # column -> (on the temperature-scaled probabilities, cleanlab's method)
@@ -84,10 +84,11 @@ def relabel(case: Case, y: np.ndarray) -> list[dict]:
     return [{**row, "label": case.score.classes[j]} for row, j in zip(case.rows, y)]
 
 
-def s1ops_hits(relabeled: Sequence[dict], wrong: set, k: int, temperature: float | None, balance: bool) -> int:
+def s1ops_hits(relabeled: Sequence[dict], wrong: set, k: int, temperature: float | None, balance: bool | None) -> int:
     """How many of the first `k` records s1ops ranks are in `wrong`, a set of `(dataset, item_id)`:
     an id alone can name two items."""
-    top = rank(relabeled, temperature, balance=balance)[:k]
+    # Left out, not passed as None, which 0.26.0 and earlier would read as False.
+    top = (rank(relabeled, temperature) if balance is None else rank(relabeled, temperature, balance=balance))[:k]
     return sum((flag.dataset, flag.item_id) in wrong for flag in top)
 
 

@@ -183,6 +183,42 @@ are the same in every repeat). These rows show what the rule does there, not tha
 | detects low-conf shift | 79.5 / 99.9 / 100.0% | 88.9 / 100.0 / 100.0% | 88.7 / 100.0 / 100.0% | s1ops by 0.2 points at 100, with its false alarms above; a tie at 300 and 1000 |
 | detects errors shift | 11.3 / 25.4 / 64.7% | 14.0 / 36.0 / 80.9% | 12.9 / 35.3 / 80.9% | s1ops by 1.1 and 0.7 points at 100 and 300, with its false alarms above; a tie at 1000 |
 
+## Label order chosen after 0.26.0
+
+Up to 0.26.0 the default order let the given labels take turns on every question. It now does so only on questions with two
+options; with three or more it is the order by score alone, equal scores by the label's probability, lowest first. The
+change was chosen on real label errors, which no part above has: NoisyAG-News, English news texts of four classes, each
+labeled by three students beside the label AG News gives. 4,000 of its texts were answered by four local models (Kev 0.8B, 4B and
+9B, Kanana-2-v-decide 3B) and halved by hash; 45 of the 4,000 nearly repeated a text of the other half or of a pilot and were left
+out. One half was used to choose the order, the other was read once, on 2026-12-26, after the code was fixed.
+
+Four criteria were written down before the code: over the four models, precision in the top k (k = the labels that differ from
+AG News') at least 10 points higher; no model lower there; precision in the top 100 at least 10 points higher; on two
+synthetic label sets of the same texts a fall of at most 3 points. **All four were met.**
+
+| Half read once, 1,946 texts, means over four models | 0.26.0's order | now | cleanlab self_confidence |
+|---|---|---|---|
+| majority of three people (383 wrong), top k | 47.7% | 68.3% | 68.3% |
+| the same, top 100 | 66.0% | 92.5% | 92.5% |
+| synthetic, any other class with equal chance (410 wrong), top k | 85.6% | 85.1% | 85.1% |
+| synthetic, `sameNTM` (373 wrong), top k | 60.2% | 78.2% | 78.2% |
+
+- By model, top k on people's errors: 50.7 -> 74.4, 50.7 -> 77.8, 51.2 -> 76.8 and, for Kanana, 38.4 -> 44.1%. Kanana falls on the
+  first synthetic set, 83.9 -> 77.3%, and on the set where a label is wrong only if all three people were (30.6 -> 25.3%).
+- With three or more options the order now is cleanlab's in these runs: it is level with it, not better.
+- The three Kev models had trained on a few hundred to a thousand AG News texts, which ones is not known. AG News' own labels are
+  taken as the truth; on 4% of the 50,000 texts three people and three language models agree against them.
+
+Part C by `bench.run labels` before and after, `mean` lines, precision in the top k; cleanlab's lines did not change:
+
+| Files | flips | 0.26.0's order | now | cleanlab self_confidence |
+|---|---|---|---|---|
+| the ten of the first run | random | 58.9% | 71.2% | 71.2% |
+| | confusable | 46.0% | 53.9% | 53.9% |
+| 43 files, other models | random | 52.0% | 54.1% | 54.1% |
+| | confusable | 41.4% | 42.1% | 42.1% |
+| 8 yes/no files | both the same | 75.8% | 75.8% | 70.2% |
+
 ## What this harness reproduces
 
 Parts A, C and D, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on

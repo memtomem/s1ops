@@ -128,9 +128,8 @@ def _powers(n: int) -> tuple[np.ndarray, np.ndarray]:
     return out[0], out[1]
 
 
-def _mixed(h: np.ndarray, family: int) -> np.ndarray:
-    """MurmurHash3's finalizer over `h` moved by its family, so equal text in two families differs."""
-    h = h + _U32(family * 0x9E3779B9 & 0xFFFFFFFF)
+def _mixed(h: np.ndarray) -> np.ndarray:
+    """MurmurHash3's finalizer, in place."""
     h ^= h >> _U32(16)
     h *= _U32(0x85EBCA6B)
     h ^= h >> _U32(13)
@@ -139,44 +138,54 @@ def _mixed(h: np.ndarray, family: int) -> np.ndarray:
     return h
 
 
-def _blocks(normalized: str, spec: FeatureSpec) -> dict[int, np.ndarray]:
-    """The 32-bit hashes of a normalized text by family, one per occurrence. All arithmetic is modulo
-    2**32 on code points, so it is the same on every machine."""
+def _family(name: int) -> np.uint32:
+    """What moves a family's hashes, so equal text in two families differs."""
+    return _U32(name * 0x9E3779B9 & 0xFFFFFFFF)
+
+
+def _blocks(normalized: str, spec: FeatureSpec) -> tuple[np.ndarray, dict[int, slice]]:
+    """The 32-bit hashes of a normalized text, one per occurrence, and where each family's are. All
+    arithmetic is modulo 2**32 on code points, so it is the same on every machine."""
     if not normalized:
-        return {}
+        return np.zeros(0, dtype=_U32), {}
     points = np.frombuffer(normalized.encode("utf-32-le"), dtype="<u4").astype(_U32)
     n = len(points)
     up, down = _powers(spec.max_chars + 3)
     # sums[j] - sums[i] is the polynomial of characters i..j-1 times _BASE**i, which `down` takes off.
     sums = np.zeros(n + 1, dtype=_U32)
     np.cumsum((points + _U32(1)) * up[:n], dtype=_U32, out=sums[1:])
-    out = {}
+    found = {}
     for k in range(spec.char_min, min(spec.char_max, n) + 1):
-        out[k] = _mixed((sums[k:] - sums[:-k]) * down[: n - k + 1], k)
+        found[k] = (sums[k:] - sums[:-k]) * down[: n - k + 1] + _family(k)
     if spec.words or spec.word_pairs:
-        spaces = np.flatnonzero(points == 32)
+        spaces = (points == 32).nonzero()[0]
         start = spaces[:-1] + 1
         words = (sums[spaces[1:]] - sums[start]) * down[start]
         if spec.words:
-            out[_WORD] = _mixed(words, _WORD)
+            found[_WORD] = words + _family(_WORD)
         if spec.word_pairs and len(words) > 1:
-            out[_PAIR] = _mixed(_mixed(words[:-1], _WORD) * _U32(_BASE) + words[1:], _PAIR)
-    return out
+            found[_PAIR] = words[:-1] * _U32(0xCC9E2D51) + words[1:] + _family(_PAIR)
+    places, at = {}, 0
+    for name, h in found.items():
+        places[name] = slice(at, at + len(h))
+        at += len(h)
+    return _mixed(np.concatenate(list(found.values()))) if found else np.zeros(0, dtype=_U32), places
 
 
 def text_hashes(text: str, spec: FeatureSpec = FeatureSpec()) -> np.ndarray:
     """The 32-bit hash of every feature of `text`, one per occurrence. A table of `2**bits` rows takes
     the low `bits` of each."""
-    blocks = _blocks(normalize(text, spec), spec)
-    return np.concatenate(list(blocks.values())) if blocks else np.zeros(0, dtype=_U32)
+    return _blocks(normalize(text, spec), spec)[0]
 
 
 def counted(hashes: np.ndarray, bits: int) -> tuple[np.ndarray, np.ndarray]:
     """The table rows `hashes` fall on, in order and each once, and how many fall on each."""
     rows = hashes & _U32((1 << bits) - 1)
     rows.sort()
-    first = np.flatnonzero(np.concatenate(([True], rows[1:] != rows[:-1]))) if len(rows) else np.zeros(0, dtype=np.int64)
-    return rows[first], np.diff(first, append=len(rows))
+    new = np.ones(len(rows) + 1, dtype=bool)
+    np.not_equal(rows[1:], rows[:-1], out=new[1:-1])
+    first = new.nonzero()[0]  # the last is the end, not a row
+    return rows[first[:-1]], first[1:] - first[:-1]
 
 
 @lru_cache(maxsize=4)
@@ -191,14 +200,14 @@ def count_weights(n: int) -> np.ndarray:
 FAMILIAR_NGRAM = 4
 
 
-def _familiar(blocks: Mapping[int, np.ndarray], ngram: int) -> np.ndarray:
+def _familiar(hashes: np.ndarray, places: Mapping[int, slice], ngram: int) -> np.ndarray:
     """The hashes familiarity is judged on: character n-grams of one length, and words."""
-    found = [blocks[k] for k in (ngram, _WORD) if k in blocks]
+    found = [hashes[places[k]] for k in (ngram, _WORD) if k in places]
     return np.concatenate(found) if found else np.zeros(0, dtype=_U32)
 
 
 def familiar_hashes(text: str, spec: FeatureSpec = FeatureSpec(), ngram: int = FAMILIAR_NGRAM) -> np.ndarray:
-    return _familiar(_blocks(normalize(text, spec), spec), ngram)
+    return _familiar(*_blocks(normalize(text, spec), spec), ngram)
 
 
 # --- the file --------------------------------------------------------------------------------------
@@ -376,18 +385,18 @@ class CompiledModel:
         self._ngram, self.min_familiarity = header.familiarity.ngram, header.familiarity.min_share
         self._counts = count_weights((self.features.max_chars + 2) * 10)
 
-    def _read(self, state: StateValue) -> tuple[dict[int, np.ndarray], float]:
+    def _read(self, state: StateValue) -> tuple[np.ndarray, float]:
         """A state's hashes, and the share of the ones familiarity is judged on that training had."""
-        blocks = _blocks(normalize(canonical_state(state), self.features), self.features)
-        h = _familiar(blocks, self._ngram) & self._seen_mask
+        hashes, places = _blocks(normalize(canonical_state(state), self.features), self.features)
+        h = _familiar(hashes, places, self._ngram) & self._seen_mask
         if not len(h):
-            return blocks, 0.0
+            return hashes, 0.0
         hits = (self._seen[h >> _U32(3)] >> (h & _U32(7)).astype(np.uint8)) & 1
-        return blocks, int(np.count_nonzero(hits)) / len(h)
+        return hashes, int(np.count_nonzero(hits)) / len(h)
 
-    def _scores(self, blocks: Mapping[int, np.ndarray]) -> np.ndarray:
+    def _scores(self, hashes: np.ndarray) -> np.ndarray:
         """The outputs before calibration."""
-        rows, n = counted(np.concatenate(list(blocks.values())), self._bits)
+        rows, n = counted(hashes, self._bits)
         rows = self._row[rows]
         w = self._counts[n] * self._weights[rows]
         # Whole numbers under 2**53 throughout, so both products are exact in any order of summing.
@@ -405,16 +414,16 @@ class CompiledModel:
 
     def scores(self, state: StateValue) -> np.ndarray:
         """The outputs before calibration, for fitting one; a familiar text or not."""
-        blocks, _ = self._read(state)
-        return self._scores(blocks) if blocks else self._bias.copy()
+        hashes, _ = self._read(state)
+        return self._scores(hashes) if len(hashes) else self._bias.copy()
 
     def familiarity(self, state: StateValue) -> float:
         """The share of the text's 4-character sequences and words that the training texts had. Under
         `min_familiarity` the model does not answer."""
         return self._read(state)[1]
 
-    def _answer(self, blocks: Mapping[int, np.ndarray]) -> dict[str, Any]:
-        z = self._scores(blocks) / self._temperature + self._shift
+    def _answer(self, hashes: np.ndarray) -> dict[str, Any]:
+        z = self._scores(hashes) / self._temperature + self._shift
         if self.primitive == "noul":
             x = float(z[0])
             p = 1.0 / (1.0 + math.exp(-x)) if x >= 0 else math.exp(max(x, -700.0)) / (1.0 + math.exp(max(x, -700.0)))
@@ -432,20 +441,20 @@ class CompiledModel:
     def answer(self, state: StateValue) -> dict[str, Any]:
         """The calibrated answer to `state` (a string, or a JSON object or array), under the keys a
         record of the primitive holds. `UnfamiliarInputError` for a text unlike the training texts."""
-        blocks, share = self._read(state)
-        if share < self.min_familiarity or not blocks:
+        hashes, share = self._read(state)
+        if share < self.min_familiarity or not len(hashes):
             raise UnfamiliarInputError(
                 f"unfamiliar input: {share:.0%} of its text was seen in training, under the {self.min_familiarity:.0%} this model needs to answer"
             )
-        return self._answer(blocks)
+        return self._answer(hashes)
 
     def decide(self, state: StateValue) -> CompiledDecision:
         """The answer and what the policy inside the file does with it. An unfamiliar text is escalated."""
-        blocks, share = self._read(state)
+        hashes, share = self._read(state)
         shown = dict(familiarity=round(share, _DECIMALS), model_served=self.name, policy_sha256=self._policy_sha256)
-        if share < self.min_familiarity or not blocks:
+        if share < self.min_familiarity or not len(hashes):
             return CompiledDecision("ESCALATE", True, "unfamiliar", None, None, **shown)
-        answer = self._answer(blocks)
+        answer = self._answer(hashes)
         if self.primitive == "noul":
             probs = [1.0 - answer["p"], answer["p"]]
         else:

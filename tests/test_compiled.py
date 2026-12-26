@@ -40,7 +40,7 @@ NOUL = {"type": "noul", "instructions": "Does the customer ask for a refund?"}
 CHOICE = {"type": "choice", "instructions": "Which team?", "criteria": {"결제": "Payments", "app": None, "other": "Else"}}
 SCORE = {"type": "score", "instructions": "How urgent?", "criteria": ["can wait", "today", "now"]}
 QUESTIONS = {"noul": NOUL, "choice": CHOICE, "score": SCORE}
-PINNED = ([803224320, 682374840, 4216063410], "3dcc005e597822fc")
+PINNED = ([803224320, 682374840, 4216063410], "f564bb323a24c28e")
 WORDS = ["refund", "money", "login", "crash", "please", "today", "환불", "결제"]
 
 
@@ -67,7 +67,7 @@ def _reference(text: str, spec: FeatureSpec = FeatureSpec()) -> list[int]:
     words = [poly(w) for w in s.split()]
     out += [_mix(w, 101) for w in words] if spec.words else []
     if spec.word_pairs:
-        out += [_mix((_mix(a, 101) * 0x9E3779B1 + b) & 0xFFFFFFFF, 102) for a, b in zip(words, words[1:])]
+        out += [_mix((a * 0xCC9E2D51 + b) & 0xFFFFFFFF, 102) for a, b in zip(words, words[1:])]
     return out
 
 

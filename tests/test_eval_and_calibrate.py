@@ -6,11 +6,12 @@ import math
 import random
 
 import numpy as np
+import pytest
 
 from s1ops.contracts.records import parse_record, select
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import compare_records, holm, mcnemar_exact
-from s1ops.eval.judge import agreement, by_criterion
+from s1ops.eval.judge import MAX_GRADE, agreement, by_criterion
 from s1ops.eval.metrics import brier, ece, ece_floor, log_loss, tie_mass
 from s1ops.improve.calibrate import apply_to_record, fit_group, transform
 
@@ -111,3 +112,15 @@ def test_shadow_compare_mcnemar_holm_and_judge() -> None:
     ]
     by_c = by_criterion(rows, levels=5, pass_level=2)
     assert "faithfulness" in by_c and "tone" in by_c
+
+
+def test_judge_agreement_limits_the_levels() -> None:
+    most = MAX_GRADE + 1
+    assert most == 1001
+    a, b = [0, 1, 2], [0, 1, 1]
+    rows = [("tone", x, y) for x, y in zip(a, b)]
+    assert by_criterion(rows, levels=most) == {"tone": agreement(a, b, levels=most)}
+    for call in (lambda: agreement(a, b, levels=most + 1), lambda: by_criterion(rows, levels=most + 1)):
+        with pytest.raises(ValueError, match="^levels must be at most 1001$"):
+            call()
+    assert by_criterion([], levels=most + 1) == {}

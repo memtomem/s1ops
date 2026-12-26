@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from s1ops.cli import main as cli_main
 from s1ops.demo import generate_workspace
 from s1ops.web.app import STATIC_DIR, create_app
 
@@ -121,6 +122,65 @@ def test_web_judge_grades_nested_too_deeply_or_with_a_lone_surrogate_are_400(ws,
     Path(ws["judge_grades"]).write_text(text, encoding="utf-8")
     r = _client(ws).get("/api/compare")
     assert (r.status_code, r.json()["detail"]) == (400, f"{ws['judge_grades']}: {sentence}")
+
+
+INTEGERS = "'judge' and 'human' must be non-negative integers"
+AT_MOST = "'judge' and 'human' must be at most 1000"
+A_STRING = "'criterion' must be a string"
+
+
+def _grade(judge: object = 2, human: object = 1, **rest: object) -> str:
+    return json.dumps({"judge": judge, "human": human, **rest}) + "\n"
+
+
+@pytest.mark.parametrize("text, reason", [
+    (_grade() + _grade(judge=2**63 - 1), f"row 2: {AT_MOST}"),
+    (_grade() + _grade(human=2**80), f"row 2: {AT_MOST}"),
+    (_grade(judge=1001), f"row 1: {AT_MOST}"),
+    (_grade(human=1001), f"row 1: {AT_MOST}"),
+    (_grade(judge=True), f"row 1: {INTEGERS}"),
+    (_grade(criterion=None), f"row 1: {A_STRING}"),
+    (_grade(criterion=1), f"row 1: {A_STRING}"),
+    (_grade(criterion=False), f"row 1: {A_STRING}"),
+    (_grade(criterion=["tone"]), f"row 1: {A_STRING}"),
+    (_grade(criterion={}), f"row 1: {A_STRING}"),
+    ('{"judge": 2, "human": 1, "criterion": ' + "[" * 100 + "]" * 100 + "}\n", f"row 1: {A_STRING}"),
+    # One row with several problems: integers, then the limit, then the criterion.
+    (_grade(judge=1001, human=False, criterion=[]), f"row 1: {INTEGERS}"),
+    (_grade(judge=1001, human=0, criterion=[]), f"row 1: {AT_MOST}"),
+    # The first bad row is the one named.
+    (_grade(criterion=1) + _grade(judge=-1), f"row 1: {A_STRING}"),
+])
+def test_the_web_and_the_command_refuse_the_same_grade_rows(ws, capsys, text: str, reason: str) -> None:
+    path = ws["judge_grades"]
+    Path(path).write_text(text, encoding="utf-8")
+    r = _client(ws).get("/api/compare")
+    assert (r.status_code, r.json()["detail"]) == (400, f"{path}: {reason}")
+    assert cli_main(["judge", "audit", path]) == 1
+    assert capsys.readouterr() == ("", f"s1: {path}: {reason}\n")
+
+
+@pytest.mark.parametrize("depth", [5_000, 70_000])
+def test_a_deeply_nested_criterion_is_refused_whichever_reader_meets_it(ws, capsys, depth: int) -> None:
+    # Where the decoder gives up depends on the Python version, so either sentence is right.
+    path = ws["judge_grades"]
+    Path(path).write_text('{"judge": 2, "human": 1, "criterion": ' + "[" * depth + "]" * depth + "}\n", encoding="utf-8")
+    either = [f"{path}: row 1: {A_STRING}", f"{path}: line 1: not valid JSON: nested too deeply"]
+    r = _client(ws).get("/api/compare")
+    assert r.status_code == 400 and r.json()["detail"] in either
+    assert cli_main(["judge", "audit", path]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and err in [f"s1: {e}\n" for e in either]
+
+
+def test_the_largest_grade_and_a_missing_or_empty_criterion_are_taken(ws, capsys) -> None:
+    path = ws["judge_grades"]
+    Path(path).write_text(_grade(judge=1000) + _grade(human=1000) + _grade(criterion=""), encoding="utf-8")
+    r = _client(ws).get("/api/compare")
+    assert r.status_code == 200
+    assert {k: v["n"] for k, v in r.json()["judge"]["by_criterion"].items()} == {"default": 2, "": 1}
+    assert cli_main(["judge", "audit", path]) == 0
+    assert json.loads(capsys.readouterr().out) == r.json()["judge"]
 
 
 def test_web_judge_missing_keys_returns_400(ws) -> None:

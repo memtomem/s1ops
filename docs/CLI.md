@@ -176,6 +176,8 @@ s1 compare s1-demo/records.jsonl s1-demo/records_kev.jsonl
 s1 judge audit s1-demo/judge_grades.jsonl
 ```
 
+Each row's `judge` and `human` are integers from 0 to 1000, and its `criterion`, if given, is a string (rows without one are grouped as `default`). Any other row stops the command, which names it.
+
 Compare the baseline with a canary. The default uses raw probabilities. Use `--calibrated` for records with `calib` on every answer; that comparison also reports each side's [expected accuracy](REFERENCE.md#expected-accuracy-without-labels-s1-drift---calibrated), an estimate that reads no label. Avoid mixing fits within a question and model. For a live canary, `--fit s1-demo/fits.json` applies the fit in memory. See [drift and fit checks](REFERENCE.md#safety-and-statistical-guardrails).
 
 ```bash

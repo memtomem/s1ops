@@ -32,6 +32,7 @@ from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import compare_records
 from s1ops.eval.judge import agreement as judge_agreement
 from s1ops.eval.judge import by_criterion as judge_by_criterion
+from s1ops.eval.judge import grade_row_problem
 from s1ops.eval.metrics import routed_confidence
 from s1ops.improve.calibrate import (
     AppliedFits,
@@ -1397,15 +1398,16 @@ def _cmd_judge(args: argparse.Namespace) -> int:
     for i, r in enumerate(rows, start=1):
         if "judge" not in r or "human" not in r:
             raise CliError(f"{args.grades}: row {i} is missing 'judge' or 'human'")
-        if not all(isinstance(r[k], int) and not isinstance(r[k], bool) and r[k] >= 0 for k in ("judge", "human")):
-            raise CliError(f"{args.grades}: row {i}: 'judge' and 'human' must be non-negative integers")
+        problem = grade_row_problem(r)
+        if problem is not None:
+            raise CliError(f"{args.grades}: row {i}: {problem}")
     j_vals = [r["judge"] for r in rows]
     h_vals = [r["human"] for r in rows]
     levels = max(max(j_vals), max(h_vals)) + 1
     if levels < 2:
         raise CliError(f"{args.grades}: every grade is 0; agreement needs grades on at least two levels")
     crit_tuples = [
-        (str(r.get("criterion", "default")), r["judge"], r["human"])
+        (r.get("criterion", "default"), r["judge"], r["human"])
         for r in rows
     ]
     overall = judge_agreement(j_vals, h_vals, levels=levels, pass_level=args.pass_level)
@@ -2446,7 +2448,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_jdg = sub.add_parser("judge", help="Rubric judge agreement & weighted kappa audit", **_FMT)
     sub_jdg = p_jdg.add_subparsers(dest="judge_cmd", required=True)
     p_ja = sub_jdg.add_parser("audit", help="Compute exact, within-1, weighted kappa, and bias", **_FMT)
-    p_ja.add_argument("grades", help="JSONL rows with integer `judge` and `human` grades and an optional `criterion`")
+    p_ja.add_argument("grades", help="JSONL rows with integer `judge` and `human` grades from 0 to 1000 and an optional string `criterion`")
     p_ja.add_argument("--pass-level", type=int, default=3, help="grade at or above which an item counts as passing, for pass/fail agreement")
     p_jdg.set_defaults(func=_cmd_judge)
 

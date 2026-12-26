@@ -30,17 +30,16 @@ def _client(ws: dict[str, str], **kwargs) -> TestClient:
     return TestClient(create_app(workspace_dir=Path(ws["records"]).parent, **kwargs), raise_server_exceptions=False)
 
 
-# Every workspace file a request inspects, with one endpoint that inspects it.
+# Every workspace file whose refusal is a request's 400, with one endpoint that inspects it. The
+# features and probe records files are `unread_files` instead (below).
 INSPECTED = [
     ("records", "/api/overview"),
     ("records", "/api/groups"),
     ("records", "/api/audit?n_boot=20"),
     ("policy", "/api/drift"),
     ("records_canary", "/api/drift"),
-    ("features", "/api/slices"),
     ("records_kev", "/api/compare"),
     ("judge_grades", "/api/compare"),
-    ("probe_records", "/api/lint"),
     ("questions", "/api/lint"),
 ]
 
@@ -103,6 +102,24 @@ def test_a_fifo_is_400_and_never_read(ws, key: str, url: str) -> None:
     r = _get_with_fifo_guard(_client(ws), url, path)
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == f"{path}: not a regular file"
+
+
+@pytest.mark.parametrize("key, url", [("features", "/api/slices"), ("probe_records", "/api/lint")])
+@pytest.mark.parametrize("how, sentence", [
+    ("loop", f"cannot read: {os.strerror(errno.ELOOP)}"),
+    ("dangling", "cannot read: dangling symbolic link"),
+    ("fifo", "not a regular file"),
+])
+def test_a_file_the_view_does_without_is_named_beside_it_and_a_fifo_is_never_read(ws, key: str, url: str, how: str, sentence: str) -> None:
+    path = Path(ws[key])
+    if how == "loop":
+        _replace_with_loop(path)
+    else:
+        path.unlink()
+        os.mkfifo(path) if how == "fifo" else path.symlink_to(path.with_name("gone"))
+    r = _get_with_fifo_guard(_client(ws), url, path)
+    assert r.status_code == 200, r.text
+    assert r.json()["unread_files"] == [{"role": key, "file": str(path), "detail": f"{path}: {sentence}"}]
 
 
 @NOT_ROOT

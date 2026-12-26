@@ -7,6 +7,7 @@
       if (isStale(ctx)) return;
       document.getElementById("lint-container").innerHTML = renderLint(d, ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);
+      return unreadOutcome(d, uiText("Lint", "질문 검사"));
     }
 
     // Where a severity sorts: errors first. A key of the page's rows, never a column, so no export
@@ -124,7 +125,7 @@
       const read = d && d.questions_file !== null && d.questions_file !== undefined;
       if (read) add(lintFindingsTable(d));
       add(lintRulesTable(d || {}, read));
-      add(lintProbesTable(d || {}));
+      if (((d && d.probe_audit) || []).length) add(lintProbesTable(d));
       ((d && d.probe_audit) || []).forEach((p, index) => add(lintPointsTable(p, index)));
       return out;
     }
@@ -232,6 +233,12 @@
     function lintProbeCardHtml(d, tstate) {
       const probes = d.probe_audit || [];
       const head = `<h3>${uiText("Probe Coherence Audit (Noul vs Yes/No Twin &amp; Polarity Inverse Sum)", "응답 일관성 검사 (선택형과 역문항 비교)")}</h3>`;
+      const unread = unreadFiles(d, "probe_records");
+      if (unread.length) {
+        // Above this card, not the view: the findings do not read the probe file.
+        return unreadFilesHtml(unread, uiText("The question findings do not depend on it.", "질문 정적 검사 결과에는 영향이 없습니다.")) +
+          `<div class="card">${head}<div class="sub">${uiText("The probe records file could not be read: whether it holds a probe group is unknown.", "검사 기록 파일을 읽지 못해 검사 그룹이 있는지 알 수 없습니다.")}</div></div>`;
+      }
       if (!probes.length) {
         return `<div class="card">${head}<div class="sub">${uiText("No probe coherence group: the probe records file is missing or holds no answered record with a ", "검사 기록 파일이 없거나 다음 조건에 맞는 응답이 없습니다 ")}<code>probe_role</code>.</div></div>`;
       }

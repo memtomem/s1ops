@@ -37,6 +37,12 @@ def _write(path: str | Path, rows: list[dict]) -> str:
     return str(path)
 
 
+def _unread(r) -> str:
+    """The sentence of the one file a view was made without."""
+    (entry,) = r.json()["unread_files"]
+    return entry["detail"]
+
+
 def _client(ws: dict[str, str]) -> TestClient:
     return TestClient(create_app(workspace_dir=Path(ws["records"]).parent))
 
@@ -94,8 +100,8 @@ def test_cli_and_web_report_a_malformed_feature_row(ws, tmp_path: Path, capsys) 
     assert cli_main(["slice", "answerable", ws["records"], "--features", ws["features"]]) == 1
     assert _error_line(capsys).rstrip("\n").endswith("features.jsonl: row 3: 'dataset' must be a non-empty string or null, got list")
     r = _client(ws).get("/api/slices")
-    assert r.status_code == 400
-    assert r.json()["detail"].endswith("features.jsonl: row 3: 'dataset' must be a non-empty string or null, got list")
+    assert r.status_code == 200
+    assert _unread(r).endswith("features.jsonl: row 3: 'dataset' must be a non-empty string or null, got list")
 
 
 def test_cli_refuses_a_duplicated_feature_row(ws, capsys) -> None:
@@ -195,8 +201,8 @@ def test_cli_and_web_report_a_malformed_probe_row(ws, capsys) -> None:
     assert cli_main(["lint", "probe-audit", ws["probe_records"]]) == 1
     assert _error_line(capsys).rstrip("\n").endswith("probe_records.jsonl: line 5: 'probe_role' must be one of noul, twin, inverse")
     r = _client(ws).get("/api/lint")
-    assert r.status_code == 400
-    assert r.json()["detail"] == "probe_records.jsonl: line 5: 'probe_role' must be one of noul, twin, inverse"
+    assert r.status_code == 200
+    assert _unread(r) == f"{ws['probe_records']}: line 5: 'probe_role' must be one of noul, twin, inverse"
 
 
 def test_inverse_probe_answered_with_another_primitive(ws, tmp_path: Path) -> None:
@@ -246,8 +252,8 @@ def test_cli_and_web_report_each_probe_error(ws, capsys, role: str, change: dict
     assert cli_main(["lint", "probe-audit", ws["probe_records"]]) == 1
     assert _error_line(capsys).rstrip("\n").endswith(f"probe_records.jsonl: line {i + 1}: {message}")
     r = _client(ws).get("/api/lint")
-    assert r.status_code == 400
-    assert r.json()["detail"] == f"probe_records.jsonl: line {i + 1}: {message}"
+    assert r.status_code == 200
+    assert _unread(r) == f"{ws['probe_records']}: line {i + 1}: {message}"
 
 
 @pytest.mark.parametrize(
@@ -266,8 +272,8 @@ def test_cli_and_web_report_each_feature_error(ws, capsys, change: dict, message
         assert cli_main(["slice", sub, ws["records"], "--features", ws["features"]]) == 1
         assert _error_line(capsys).rstrip("\n").endswith(f"features.jsonl: {message}")
     r = _client(ws).get("/api/slices")
-    assert r.status_code == 400
-    assert r.json()["detail"].endswith(f"features.jsonl: {message}")
+    assert r.status_code == 200
+    assert _unread(r).endswith(f"features.jsonl: {message}")
 
 
 def _old_feature_index(rows: list[dict]) -> tuple[dict, dict]:
@@ -336,13 +342,13 @@ def test_cli_and_web_report_each_probe_schema_error(ws, capsys, corrupt) -> None
     assert cli_main(["lint", "probe-audit", ws["probe_records"]]) == 1
     assert _error_line(capsys).rstrip("\n").endswith(expected)
     r = _client(ws).get("/api/lint")
-    assert r.status_code == 400
-    assert r.json()["detail"] == expected
+    assert r.status_code == 200
+    assert _unread(r) == f"{ws['probe_records']}: line {i + 1}: {message}"
 
 
-def test_web_refuses_a_duplicated_feature_row(ws) -> None:
+def test_web_names_a_duplicated_feature_row(ws) -> None:
     rows = _rows(ws["features"])
     _write(ws["features"], [rows[0], *rows])
     r = _client(ws).get("/api/slices")
-    assert r.status_code == 400
-    assert r.json()["detail"].endswith("features.jsonl: row 2 is the same item as row 1")
+    assert r.status_code == 200
+    assert _unread(r).endswith("features.jsonl: row 2 is the same item as row 1")

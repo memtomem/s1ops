@@ -993,14 +993,16 @@ def create_app(
             res = lint_path(q_file)
             lint_dict = res.as_dict()
 
+        # The findings do not read the probe file, so one that cannot be read, or holds probes that
+        # cannot be paired, is listed under `unread_files` and leaves them as they are. The audit
+        # runs outside `_optional`: only its own input error is the file's, a bug stays a 500.
         probe_out: list[dict[str, Any]] = []
-        if _present(probe_file):
-            # Read once inside _load_or_400, then run the audit on those records unwrapped.
-            probe_records = _load_or_400(probe_file, read_records, probe_file)
+        probe_records, unread = _optional(probe_file, read_records, "probe_records")
+        if probe_records is not None:
             try:
                 probe_out = audit_probe(probe_records)
             except ProbeInputError as e:
-                raise HTTPException(status_code=400, detail=f"{probe_file.name}: {e}") from None
+                unread = {"role": "probe_records", "file": str(probe_file), "detail": f"{probe_file}: {e}"}
 
         rules_catalog = [
             {
@@ -1018,6 +1020,7 @@ def create_app(
             "findings": lint_dict.get("findings", []),
             "probe_audit": probe_out,
             "rules": rules_catalog,
+            **({"unread_files": [unread]} if unread is not None else {}),
         }
 
     @app.get("/api/slices")
@@ -1030,12 +1033,15 @@ def create_app(
     ) -> dict[str, Any]:
         # Read with use_calib in both modes, as `s1 slice`, so a malformed stored calib is a 400.
         records = _get_records(use_calib=True)
-        features_rows = _load_or_400(feat_file, _load_json_or_jsonl, feat_file)
-        features_by_item, slice_by_item = _load_or_400(feat_file, parse_feature_rows, features_rows)
+        # A features file that cannot be read (`unread_files` says so) is read as absent: each
+        # group's records are then one slice, "default", and no feature is tested.
+        features, unread = _optional(feat_file, lambda path: parse_feature_rows(_load_json_or_jsonl(path)), "features")
+        features_by_item, slice_by_item = features if features is not None else ({}, {})
+        not_read = {"unread_files": [unread]} if unread is not None else {}
 
         distribution = "calibrated" if use_calib else "raw"
         if not records:
-            return {"distribution": distribution, "min_n": SLICE_MIN_N, "groups": []}
+            return {"distribution": distribution, "min_n": SLICE_MIN_N, "groups": [], **not_read}
         # Refuses a repeated item or differing classes in any group (400), before the filters.
         sel = _select(records)
         groups = slice_inputs_by_group(
@@ -1068,6 +1074,7 @@ def create_app(
                 }
                 for g in groups
             ],
+            **not_read,
         }
 
     @app.get("/api/labelaudit")

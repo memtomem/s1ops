@@ -246,7 +246,14 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     shutil.copytree(root / "w", root / "unread-fits")
     (root / "unread-fits" / "fits.json").write_text("{not json", encoding="utf-8")
     no_fits = TestClient(create_app(workspace_dir=root / "unread-fits"))
+    # A features file and a probe records file that cannot be read.
+    shutil.copytree(root / "w", root / "unread-inputs")
+    for name in ("features.jsonl", "probe_records.jsonl"):
+        (root / "unread-inputs" / name).write_text("{not json", encoding="utf-8")
+    no_inputs = TestClient(create_app(workspace_dir=root / "unread-inputs"))
     return {
+        "slices-unread-features": {"/api/slices": get(no_inputs, "/api/slices"), "/api/labelaudit": get(no_inputs, "/api/labelaudit")},
+        "lint-unread": {"/api/lint": get(no_inputs, "/api/lint")},
         "overview-unread": {"/api/overview": get(no_fits, "/api/overview")},
         "audit-unread": {"/api/audit": get(no_fits, "/api/audit")},
         "slices-unread": {"/api/slices": get(no_fits, "/api/slices"), "/api/labelaudit": get(no_fits, "/api/labelaudit")},
@@ -294,6 +301,8 @@ def _categorical_compare() -> dict:
 
 
 LOADERS = {
+    "slices-unread-features": "loadSlicesAndLabels",
+    "lint-unread": "loadLint",
     "overview-unread": "loadOverview",
     "audit-unread": "loadAudit",
     "slices-unread": "loadSlicesAndLabels",

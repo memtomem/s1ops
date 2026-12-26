@@ -104,6 +104,25 @@ def test_web_null_feature_row_is_named(ws) -> None:
     assert "line 1: expected a JSON object" in r.json()["unread_files"][0]["detail"]
 
 
+DEEP = "[" * 200_000 + "]" * 200_000
+LONE = "a string holds a lone surrogate (U+D800), which is not a character"
+GRADE = '{"judge": 2, "human": 1}'
+
+
+@pytest.mark.parametrize("text, sentence", [
+    (GRADE + "\n" + DEEP + "\n", "line 2: not valid JSON: nested too deeply"),
+    ("[" * 200_000, "not valid JSON: nested too deeply"),
+    (GRADE + '\n{"judge": 2, "human": 1, "criterion": "\\ud800"}\n', f"line 2: {LONE}"),
+    ("[" + GRADE + ', {"judge": 2, "human": 1, "criterion": "\\uD800"}]', f"element 1: {LONE}"),
+    # A field the route ignores: the rule is the whole row's, as for a record.
+    (GRADE + '\n{"judge": 2, "human": 1, "note": "\\ud800"}\n', f"line 2: {LONE}"),
+], ids=["deep-line", "deep-array", "surrogate-line", "surrogate-array", "surrogate-ignored-field"])
+def test_web_judge_grades_nested_too_deeply_or_with_a_lone_surrogate_are_400(ws, text: str, sentence: str) -> None:
+    Path(ws["judge_grades"]).write_text(text, encoding="utf-8")
+    r = _client(ws).get("/api/compare")
+    assert (r.status_code, r.json()["detail"]) == (400, f"{ws['judge_grades']}: {sentence}")
+
+
 def test_web_judge_missing_keys_returns_400(ws) -> None:
     Path(ws["judge_grades"]).write_text('{"criterion": "tone", "judge": 2}\n')
     r = _client(ws).get("/api/compare")

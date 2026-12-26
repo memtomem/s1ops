@@ -466,8 +466,9 @@ def _is_grade(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-# UTF-8 text holds a surrogate only as an escape, so only rows where one is possible are walked: this
-# also matches an escaped pair and U+D000 to U+D7FF, which are characters.
+# UTF-8 text holds a surrogate only as an escape, so rows are walked only where one is possible (looked
+# for in each JSONL line, or once in a whole array): this also matches an escaped pair and U+D000 to
+# U+D7FF, which are characters.
 _SURROGATE_ESCAPE = re.compile(r"\\u[dD]")
 
 

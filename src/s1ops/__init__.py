@@ -95,6 +95,7 @@ if TYPE_CHECKING:
         CompiledDecision,
         CompiledModel,
         CompiledModelError,
+        TrafficMonitor,
         UnfamiliarInputError,
         load_compiled,
     )
@@ -190,6 +191,7 @@ _LAZY = {
     "CompiledDecision": "s1ops.runtime.compiled",
     "CompiledModel": "s1ops.runtime.compiled",
     "CompiledModelError": "s1ops.runtime.compiled",
+    "TrafficMonitor": "s1ops.runtime.compiled",
     "UnfamiliarInputError": "s1ops.runtime.compiled",
     "load_compiled": "s1ops.runtime.compiled",
     "DecisionGate": "s1ops.runtime.gate",
@@ -289,6 +291,7 @@ __all__ = [
     "CompiledDecision",
     "CompiledModel",
     "CompiledModelError",
+    "TrafficMonitor",
     "UnfamiliarInputError",
     "load_compiled",
     "DecisionGate",

@@ -19,7 +19,7 @@ from s1ops.ledger.journal import Ledger
 from s1ops.ledger.journal import read as journal_read
 from s1ops.monitor.backends import CompiledBackend
 from s1ops.monitor.runner import BackendError, run_batch
-from s1ops.runtime.compiled import CompiledModel, FeatureSpec, familiar_hashes, load_compiled, text_hashes
+from s1ops.runtime.compiled import CompiledModel, FeatureSpec, load_compiled, text_hashes
 from s1ops.runtime.routing import routed_metrics
 
 TOPICS = [
@@ -136,8 +136,8 @@ def test_nothing_but_the_question_is_readable_in_the_file(made) -> None:
     states = {r["state"] for r in rows(made.model.primitive)}
     assert not any(s in made.records_jsonl for s in states)
     assert set(made.model.training) == {
-        "recipe", "seed", "labeled", "trained_on", "certified_on", "unlabeled", "labels", "near_copy_families", "error_budget",
-        "certify", "certify_share", "refuse_share", "items_sha256", "versions",
+        "recipe", "seed", "labeled", "trained_on", "certified_on", "unlabeled", "labels", "near_copy_families", "answer_descriptions", "teacher",
+        "error_budget", "certify", "certify_share", "refuse_share", "items_sha256", "versions",
     }
 
 
@@ -175,7 +175,7 @@ def test_lint_keys_are_left_out_of_the_question(noul) -> None:
 def test_near_copies_are_one_family() -> None:
     base = [r["state"] for r in rows(n=60)]
     texts = base + [t + " !!" for t in base[:10]] + [t + " ka" for t in base[10:20]]
-    families = near_copies([familiar_hashes(t) for t in texts])
+    families = near_copies([text_hashes(t) for t in texts])
     assert [families[60 + i] == families[i] for i in range(20)].count(False) == 0
     assert len(set(families[:60])) >= 58
 
@@ -207,7 +207,8 @@ def test_no_family_is_split_between_folds() -> None:
 def test_what_cannot_be_certified_escalates_everything() -> None:
     result = compile_question(QUESTIONS["noul"], rows(n=60), error_budget=0.02)
     assert result.policy.threshold is None and result.summary["certified"] is False and result.summary["accepted"] == 0
-    assert result.summary["labels_needed"] > 60
+    needed = result.summary["labels_needed"]
+    assert "The least that can ever do" in result.summary["note"] if needed is None else needed > 60
     d = result.model.decide(rows(n=1)[0]["state"])
     assert (d.action, d.reason) == ("ESCALATE", "unsure") and d.answer is not None
 
@@ -236,7 +237,9 @@ def test_unlabeled_rows_are_listed_and_not_learned_from() -> None:
     result = compile_question(QUESTIONS["noul"], [*given, blank], unlabeled=more, error_budget=0.1)
     assert result.summary["unlabeled"] == 51 and result.summary["labeled"] == 320
     assert {i for _, i in result.manifest.inherited_items} == {"blank", *(r["item_id"] for r in more)}
-    assert result.model.familiarity("완전히 다른 이야기") > 0.9
+    without = compile_question(QUESTIONS["noul"], given, error_budget=0.1)
+    strange = "완전히 다른 이야기 " + rows(n=1, start=3000)[0]["state"]
+    assert result.model.familiarity(strange) > 0.05 > without.model.familiarity(strange)
 
 
 def test_labels_by_question_name() -> None:
@@ -302,7 +305,7 @@ def test_rows_it_cannot_use_are_refused(change, message) -> None:
         ({"max_bytes": 1000}, "max_bytes is too small"),
         ({"features": FeatureSpec(char_min=3, char_max=2)}, "char_min is over"),
         ({"features": FeatureSpec(char_max=9)}, "char_max"),
-        ({"features": FeatureSpec(char_max=3, words=False)}, "are needed"),
+        ({"teacher": [{"item_id": 1}]}, "schema"),
         ({"unlabeled": [{"item_id": "item-3", "state": "x"}]}, "unlabeled: row 1 is the same item"),
         ({"unlabeled": [{"item_id": "u"}]}, "unlabeled: row 1 is missing"),
     ],
@@ -328,10 +331,11 @@ def test_fewer_texts_than_features_or_more_is_one_problem(monkeypatch) -> None:
     given = rows("choice", 60)
     hashes = [text_hashes(r["state"]) for r in given]
     X = FeatureTable.of(hashes, 14).matrix(hashes)
+    weight = np.linspace(0.5, 2, 60)
     Y = np.eye(3)[[["pay", "app", "배송"].index(r["label"]) for r in given]]
-    quick = train(X, Y, primitive="choice")
+    quick = train(X, Y, primitive="choice", weight=weight)
     monkeypatch.setattr(compiler, "_GRAM_ROWS", 0)
-    slow = train(X, Y, primitive="choice", steps=2000)
+    slow = train(X, Y, primitive="choice", weight=weight, steps=2000)
     assert X.shape[0] < X.shape[1] and quick.table.shape == (X.shape[1], 3)
     assert compiler._apply(quick, X) == pytest.approx(compiler._apply(slow, X), abs=0.02)
 
@@ -357,8 +361,8 @@ def test_the_matrix_is_what_the_runtime_sums(noul) -> None:
 
 
 def test_a_recipe_with_an_embedding_and_dense_layers_fits_the_file(monkeypatch) -> None:
-    def mixed(X, Y, *, primitive, seed=0):
-        base = train(X, Y, primitive=primitive, seed=seed)
+    def mixed(X, Y, *, primitive, weight, unlabeled, seed):
+        base = train(X, Y, primitive=primitive, weight=weight)
         rng = np.random.default_rng(seed)
         extra = rng.normal(size=(X.shape[1], 4)) * 0.1
         layers = ((rng.normal(size=(4, 6)), np.zeros(6)), (rng.normal(size=(6, Y.shape[1])) * 0.01, np.zeros(Y.shape[1])))
@@ -370,8 +374,116 @@ def test_a_recipe_with_an_embedding_and_dense_layers_fits_the_file(monkeypatch) 
 
 
 def test_a_file_stays_within_its_limit() -> None:
-    small = compile_question(QUESTIONS["choice"], rows("choice", 200), max_bytes=230_000)
-    assert len(small.data) <= 230_000
+    small = compile_question(QUESTIONS["choice"], rows("choice", 200), max_bytes=300_000)
+    assert len(small.data) <= 300_000
+
+
+@pytest.mark.parametrize("kind", ["noul", "choice"])
+def test_what_the_recipe_is_given(kind, monkeypatch) -> None:
+    """Labeled rows, then a choice's descriptions, then the teacher's; no row twice, none kept for the certificate."""
+    calls = []
+
+    def spy(X, Y, **kw):
+        calls.append((X, Y, kw))
+        return train(X, Y, **kw)
+
+    monkeypatch.setattr(compiler, "train", spy)
+    given = rows(kind, 100)
+    pool = [{"item_id": f"u{i}", "state": r["state"]} for i, r in enumerate(rows(kind, 40, start=900))]
+    pool.append({"item_id": "copy", "state": "placeholder"})
+    first = compile_question(QUESTIONS[kind], given, unlabeled=pool)
+    kept_state = next(r["state"] for r in given if r["item_id"] == first.records[0]["item_id"])
+    pool[-1] = {"item_id": "copy", "state": kept_state.upper()}
+    calls.clear()
+    result = compile_question(QUESTIONS[kind], given, unlabeled=pool, teacher=_taught(kind, pool[:30] + pool[-1:]))
+    assert {r["item_id"] for r in result.records} == {r["item_id"] for r in first.records}
+    X, Y, kw = calls[-1]
+    n, options = result.summary["trained_on"], 3 if kind == "choice" else 0
+    assert len(calls) == 6 and X.shape[0] == len(Y) == n + options + 30
+    assert kw["weight"].tolist() == [1.0] * n + [compiler.OPTION_WEIGHT] * options + [compiler.TEACHER_WEIGHT] * 30
+    assert kw["unlabeled"].shape == (40, X.shape[1])  # the copy of a kept row is left out
+    assert np.asarray(X.multiply(X).sum(axis=1)).ravel() == pytest.approx(1)
+    assert set(np.unique(Y[: n + options])) <= {0.0, 1.0} and 0 < Y[-1].min() < 1
+    assert sum(c[0].shape[0] < X.shape[0] for c in calls[:-1]) == 5
+    assert result.summary["teacher"] == {"model": "open-1", "rows": 30} == result.model.training["teacher"]
+
+
+def _taught(kind: str, given: list[dict], *, model: str = "open-1", question: dict | None = None) -> list[dict]:
+    classes = {"noul": None, "choice": ["pay", "app", "배송"]}[kind]
+    out = []
+    for r in given:
+        answer = {"p": 0.75} if classes is None else {"choice": "app", "confidence": 0.6, "probabilities": dict(zip(reversed(classes), (0.1, 0.6, 0.3)))}
+        out.append(build_record(item_id=str(r["item_id"]), question_id=question_id(question or QUESTIONS[kind]), primitive=kind, model_requested=model, model_served=model, answer=answer))
+    return out
+
+
+def test_a_teacher_adds_what_the_labels_lack() -> None:
+    given = rows(n=24)
+    pool = [{"item_id": f"u{i}", "state": r["state"], "topic": r["label"]} for i, r in enumerate(rows(n=300, start=900))]
+    taught = [
+        build_record(item_id=r["item_id"], question_id=question_id(QUESTIONS["noul"]), primitive="noul", model_requested="open-1", model_served="open-1", answer={"p": 0.95 if r["topic"] else 0.05})
+        for r in pool
+    ]
+    pool = [{k: r[k] for k in ("item_id", "state")} for r in pool]
+    fresh = rows(n=200, start=5000)
+
+    def accuracy(result) -> float:
+        return float(np.mean([result.model.scores(r["state"])[0] > 0 if r["label"] else result.model.scores(r["state"])[0] <= 0 for r in fresh]))
+
+    alone, helped = (compile_question(QUESTIONS["noul"], given, unlabeled=pool, teacher=t) for t in ((), taught))
+    assert accuracy(helped) > 0.95 and accuracy(helped) >= accuracy(alone)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda t: [*t, *_taught("noul", [{"item_id": "nobody"}])], r"item \('default', 'nobody'\), which no row holds"),
+        (lambda t: [*t, t[0]], "is answered twice"),
+        (lambda t: [*t[1:], {**t[0], "model_served": "open-2"}], "more than one model: open-1 and open-2"),
+        (lambda t: _taught("noul", [{"item_id": "u0"}], question={"type": "noul", "instructions": "else?"}), "answers another question"),
+    ],
+)
+def test_a_teacher_it_cannot_use_is_refused(change, message) -> None:
+    pool = [{"item_id": f"u{i}", "state": r["state"]} for i, r in enumerate(rows(n=5, start=900))]
+    with pytest.raises(CompileError, match="teacher: .*" + message):
+        compile_question(QUESTIONS["noul"], rows(n=40), unlabeled=pool, teacher=change(_taught("noul", pool)))
+
+
+def test_a_teachers_word_on_a_labeled_or_unanswered_row_changes_nothing() -> None:
+    failed = build_record(item_id="u", question_id=question_id(QUESTIONS["noul"]), primitive="noul", model_requested="open-1", model_served=None, error_code="timeout")
+    plain = compile_question(QUESTIONS["noul"], rows(n=40))
+    assert compile_question(QUESTIONS["noul"], rows(n=40), teacher=[*_taught("noul", rows(n=40)), failed]).data == plain.data
+
+
+# --- pairs of records ---------------------------------------------------------------------------------------------------
+
+
+def _people(n: int, start: int = 0) -> list[dict]:
+    r = random.Random(f"people:{start}")
+    out = []
+    for i in range(start, start + n):
+        a = {"name": " ".join(r.choices(FILLER, k=2)), "street": f"{r.randint(1, 99)} {r.choice(FILLER)}", "zip": str(r.randint(10000, 99999)), "phone": None if r.random() < 0.2 else r.randint(10**6, 10**7)}
+        same = r.random() < 0.5
+        b = dict(a) if same else {**a, "name": " ".join(r.choices(FILLER, k=2)), "zip": str(r.randint(10000, 99999)), "phone": r.randint(10**6, 10**7)}
+        if same:
+            at = r.randrange(len(b["name"]))
+            b["name"] = b["name"][:at] + "x" + b["name"][at + 1 :]
+        out.append({"item_id": f"p{i}", "state": {"left": a, "right": b}, "label": same})
+    return out
+
+
+def test_two_records_are_compared_field_by_field() -> None:
+    question = {"type": "noul", "instructions": "Are these the same person?"}
+    result = compile_question(question, _people(300), error_budget=0.1)
+    assert result.summary["pair_fields"] == 4 and result.summary["certified"]
+    decided = [(result.model.decide(r["state"]), r["label"]) for r in _people(200, start=5000)]
+    accepted = [d.predicted == label for d, label in decided if not d.escalated]
+    assert len(accepted) > 150 and np.mean(accepted) > 0.95
+    assert result.model.decide("some text").reason == "unfamiliar"
+    for name in ("street", "phone"):
+        assert name.encode() not in result.data
+    mixed = [*_people(299), {"item_id": "t", "state": "just a text", "label": True}]
+    assert "pair_fields" not in compile_question(question, mixed).summary
 
 
 # --- as a backend -----------------------------------------------------------------------------------------------------
@@ -386,8 +498,8 @@ def _run(result, states, tmp_path, question=None):
 def test_a_probe_with_a_compiled_model(made, tmp_path) -> None:
     states = [*rows(made.model.primitive, 5, start=6000), {"item_id": "odd", "state": "Der schnelle braune Fuchs", "label": None}, {"item_id": "long", "state": rows(made.model.primitive, 1)[0]["state"] * 20_000}]
     out, spent = _run(made, states, tmp_path)
-    assert spent == 0 and [r["model_served"] for r in out] == [made.model.name] * 5 + [None, made.model.name]
-    assert out[5]["error_code"] == "unfamiliar_input" and "state" not in out[5]
+    assert spent == 0 and [r["model_served"] for r in out] == [made.model.name] * 5 + [None, None]  # the last far too long, and still free
+    assert out[5]["error_code"] == out[6]["error_code"] == "unfamiliar_input" and "state" not in out[5]
     for r, s in zip(out[:5], states):
         answer = made.model.answer(s["state"])
         assert {k: r[k] for k in answer} == answer and r["latency_ms"] >= 0
@@ -403,6 +515,27 @@ def test_the_backend_answers_no_other_question(noul, tmp_path) -> None:
     with pytest.raises(BackendError) as e:
         CompiledBackend(noul.model).infer("Der schnelle braune Fuchs", NoulQuestion(**QUESTIONS["noul"]), model_requested="m")
     assert (e.value.error_code, e.value.sent, e.value.retryable) == ("unfamiliar_input", False, False) and "Fuchs" not in str(e.value)
+
+
+def test_the_backend_knows_its_batch(noul) -> None:
+    question = NoulQuestion(**QUESTIONS["noul"])
+    ordinary, strange = CompiledBackend(noul.model), CompiledBackend(noul.model)
+    for r in rows(n=300, start=6000):
+        try:
+            ordinary.infer(r["state"], question, model_requested="m")
+        except BackendError:
+            pass
+    for i in range(40):
+        with pytest.raises(BackendError):
+            strange.infer(f"Der schnelle braune Fuchs {i}", question, model_requested="m")
+    assert ordinary.traffic().texts == 300 and not ordinary.traffic().alarm
+    assert strange.traffic().alarm and strange.traffic().alarm_at <= 40
+
+
+def test_the_certified_texts_are_the_reference(made) -> None:
+    kept, totals = len(made.records), {name: sum(c) for name, c in made.model.traffic.items()}
+    assert totals == {"confidence": kept, "familiarity": kept, "answer": kept}
+    assert made.model.traffic["answer"][-1] == made.summary["unfamiliar"]
 
 
 def test_the_backend_takes_a_path(noul, tmp_path) -> None:

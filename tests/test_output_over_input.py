@@ -94,7 +94,7 @@ def test_the_pairs_are_every_file_each_command_reads() -> None:
         "labelaudit pull": {"records", "export", "scores"},
         "trainset export": {"records", "parent"},
         "trainset record": {"manifest", "data", "weights", "trainer", "summary", "steps", "parent_run"},
-        "compile": {"questions", "states", "unlabeled"},
+        "compile": {"questions", "states", "unlabeled", "teacher"},
         "probe": {"questions", "states", "compiled_model"},
     }
     assert {(name, dest) for name, dests in reads.items() for dest in dests} == set(PAIRS)

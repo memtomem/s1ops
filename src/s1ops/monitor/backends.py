@@ -29,7 +29,7 @@ from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionMode
 from s1ops.contracts.records import MODEL_NAME, RecordError, StateValue, canonical_state, parse_record
 from s1ops.ledger.journal import token_bound
 from s1ops.monitor.runner import BackendError, BackendResponse, FanOutResult
-from s1ops.runtime.compiled import UNFAMILIAR, CompiledModel, UnfamiliarInputError, load_compiled
+from s1ops.runtime.compiled import UNFAMILIAR, CompiledModel, TrafficMonitor, batch_traffic, load_compiled, traffic_bins
 
 RETRY_STATUSES = frozenset({408, 429, *range(500, 600)})
 _NAME = "q"
@@ -692,6 +692,12 @@ class CompiledBackend:
 
     def __init__(self, model: CompiledModel | str | Path) -> None:
         self.model = model if isinstance(model, CompiledModel) else load_compiled(model)
+        self._bins: list[tuple[int, int, int]] = []
+
+    def traffic(self, alpha: float = 0.01) -> TrafficMonitor:
+        """Whether the states asked so far, taken as one batch, look like the ones the model's policy was
+        certified on. Three small numbers are kept for each state, and nothing of its text."""
+        return batch_traffic(self.model, self._bins, alpha=alpha)
 
     def check_question(self, question: QuestionModel) -> None:
         asked = question_id(question)
@@ -705,9 +711,9 @@ class CompiledBackend:
     def infer(self, state: StateValue, question: QuestionModel, *, model_requested: str) -> BackendResponse:
         self.check_question(question)
         start = time.perf_counter()
-        try:
-            answer = self.model.answer(state)
-        except UnfamiliarInputError:
-            raise BackendError(UNFAMILIAR, sent=False) from None
+        decision = self.model.decide(state)
         latency = (time.perf_counter() - start) * 1000.0
-        return BackendResponse(model_served=self.model.name, answer=answer, cost_usd=0.0, latency_ms=round(latency, 3))
+        self._bins.append(traffic_bins(decision, self.model.classes))
+        if decision.answer is None:
+            raise BackendError(UNFAMILIAR, sent=False)
+        return BackendResponse(model_served=self.model.name, answer=decision.answer, cost_usd=0.0, latency_ms=round(latency, 3))

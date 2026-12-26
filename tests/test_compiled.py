@@ -11,6 +11,7 @@ import pickle
 import random
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -27,12 +28,17 @@ from s1ops.runtime.compiled import (
     CompiledModelError,
     FeatureSpec,
     UnfamiliarInputError,
+    TrafficMonitor,
+    batch_traffic,
     counted,
     encode_compiled,
-    familiar_hashes,
+    field_hash,
     load_compiled,
     normalize,
+    pair_sides,
+    pair_values,
     text_hashes,
+    traffic_bins,
 )
 from s1ops.runtime.gate import DecisionGate
 
@@ -40,7 +46,7 @@ NOUL = {"type": "noul", "instructions": "Does the customer ask for a refund?"}
 CHOICE = {"type": "choice", "instructions": "Which team?", "criteria": {"결제": "Payments", "app": None, "other": "Else"}}
 SCORE = {"type": "score", "instructions": "How urgent?", "criteria": ["can wait", "today", "now"]}
 QUESTIONS = {"noul": NOUL, "choice": CHOICE, "score": SCORE}
-PINNED = ([803224320, 682374840, 4216063410], "f564bb323a24c28e")
+PINNED = ([803224320, 682374840, 4216063410], "de8afb105dc248f7")
 WORDS = ["refund", "money", "login", "crash", "please", "today", "환불", "결제"]
 
 
@@ -64,10 +70,16 @@ def _reference(text: str, spec: FeatureSpec = FeatureSpec()) -> list[int]:
 
     s = normalize(text, spec)
     out = [_mix(poly(s[i : i + k]), k) for k in range(spec.char_min, spec.char_max + 1) for i in range(len(s) - k + 1)]
-    words = [poly(w) for w in s.split()]
-    out += [_mix(w, 101) for w in words] if spec.words else []
-    if spec.word_pairs:
-        out += [_mix((a * 0xCC9E2D51 + b) & 0xFFFFFFFF, 102) for a, b in zip(words, words[1:])]
+    words = s.split()
+    out += [_mix(poly(w), 101) for w in words] if spec.words else []
+    m, join = 0xFFFFFFFF, 0xCC9E2D51
+    for gap in range(1, spec.word_gap + 1):
+        out += [_mix(poly(a) * join + poly(b) & m, 102) for a, b in zip(words, words[gap:])]
+    if spec.prefix_chars:
+        begins = [poly(w[: spec.prefix_chars]) for w in words]
+        out += [_mix(b, 103) for b in begins]
+        for gap in range(1, spec.prefix_gap + 1):
+            out += [_mix(min(a, b) * join + max(a, b) & m, 104) for a, b in zip(begins, begins[gap:])]
     return out
 
 
@@ -75,7 +87,12 @@ def _reference(text: str, spec: FeatureSpec = FeatureSpec()) -> list[int]:
     "text",
     ["a", "I want my money back!", "환불해 주세요, 결제가 두 번 됐어요.", "tab\tand\nline", "emoji 👩‍👩‍👧 \U0001f600 x", "a" * 50, "ﬁ ß İ Σς", "é vs é"],
 )
-@pytest.mark.parametrize("spec", [FeatureSpec(), FeatureSpec(char_min=3, char_max=4, words=False), FeatureSpec(word_pairs=False, punctuation=True)])
+@pytest.mark.parametrize("spec", [
+    FeatureSpec(),
+    FeatureSpec(char_min=3, char_max=5, words=False, word_gap=0, prefix_chars=0),
+    FeatureSpec(char_max=8, word_gap=1, prefix_chars=1, prefix_gap=0, punctuation=True),
+    FeatureSpec(words=False, word_gap=3, prefix_chars=8, prefix_gap=16),
+])
 def test_the_vectorized_hashes_are_the_ones_of_the_rule(text: str, spec: FeatureSpec) -> None:
     assert text_hashes(text, spec).tolist() == _reference(text, spec)
 
@@ -90,7 +107,7 @@ def test_the_hashes_are_pinned() -> None:
 def test_ngrams_do_not_share_hashes_more_than_chance_has_it() -> None:
     r = random.Random(0)
     grams = {"".join(chr(r.choice([r.randrange(97, 123), r.randrange(0xAC00, 0xD7A4)])) for _ in range(4)) for _ in range(20_000)}
-    hashes = {int(text_hashes(g, FeatureSpec(char_min=6, char_max=6))[0]) for g in grams}
+    hashes = {int(text_hashes(g, FeatureSpec(char_min=6, char_max=6, words=False))[0]) for g in grams}
     assert len(hashes) > len(grams) - 5  # 0.05 expected by chance in 32 bits
 
 
@@ -135,9 +152,9 @@ def test_counting() -> None:
 
 def test_the_count_weights_do_not_hang_on_a_rounding() -> None:
     """`log` may differ in its last bit between C libraries; no weight is near enough to a half for that."""
-    exact = [256 * (1 + math.log(c)) for c in range(1, 40_981)]
+    exact = [256 * (1 + math.log(c)) for c in range(1, compiled.MAX_COUNT + 1)]
     assert min(abs(x % 1 - 0.5) for x in exact) > 1e-7
-    assert compiled.count_weights(3).tolist() == [0, 256, 433, 537]
+    assert compiled.count_weights()[:4].tolist() == [0, 256, 433, 537]
 
 
 # --- a model made by hand -----------------------------------------------------------------------------
@@ -151,17 +168,21 @@ def _parts(kind: str = "noul", *, hidden: list[int] | None = None, linear: bool 
     rows = np.unique(every & np.uint32((1 << bits) - 1))
     used = np.zeros(1 << bits, dtype=np.uint8)
     used[rows] = 1
-    seen = np.zeros(1 << 13, dtype=np.uint8)
-    for w in [*WORDS, " ".join(WORDS)]:
-        seen[familiar_hashes(w) & np.uint32((1 << 13) - 1)] = 1
+    surprise = np.full(1 << 13, 160, dtype=np.uint8)
+    surprise[every & np.uint32((1 << 13) - 1)] = 16
     n_linear, embedding = outputs if linear else 0, 0 if hidden is None else 4
     header = {
         "question_id": question_id(question),
         "question": question,
-        "features": {"hash": "s1-ngram/1", "char_min": 1, "char_max": 5, "words": True, "word_pairs": True, "punctuation": False, "head_chars": 300, "tail_chars": 100},
+        "features": {"hash": "s1-ngram/1", "char_min": 1, "char_max": 4, "words": True, "word_gap": 2, "prefix_chars": 2, "prefix_gap": 8, "punctuation": False, "head_chars": 300, "tail_chars": 100},
         "table": {"bits": bits, "rows": len(rows), "linear": n_linear, "embedding": embedding, "hidden": hidden or [], "unseen_weight": 255},
         "calibration": {"temperature": 0.7, "bias": [0.1] * outputs},
-        "familiarity": {"ngram": 4, "bits": 13, "min_share": 0.3},
+        "familiarity": {
+            "bits": 13, "refuse": 0.01, "max_features": 3000, "lengths": [10, 100], "centres": [2.0, 3.0], "spreads": [0.5, 1.0],
+            "texts": 200, "kept": 5,
+        },
+        "pair_fields": 0,
+        "traffic": {"confidence": [0] * 15 + [40], "familiarity": [40] + [0] * 15, "answer": [40] + [0] * (2 if kind == "noul" else 3)},
         "policy": {
             "question_id": question_id(question), "primitive": kind, "mode": "error_budget", "split": "eval", "n": 40,
             "threshold": 0.6, "error_budget": 0.05, "calibrated": False,
@@ -174,7 +195,9 @@ def _parts(kind: str = "noul", *, hidden: list[int] | None = None, linear: bool 
         "table": rng.integers(-127, 128, (len(rows), n_linear + embedding)).astype(np.int8),
         "scales": np.full(n_linear + embedding, 0.12, dtype=np.float32),
         "bias": np.linspace(-0.2, 0.3, outputs).astype(np.float32),
-        "seen": np.packbits(seen, bitorder="little"),
+        "surprise": surprise,
+        "tail": np.array([-3.0, -1.0, 0.0, 6.0, 8.0]),
+        "tail_ranks": np.array([0, 50, 100, 198, 199], dtype=np.int32),
     }
     widths = [4, *(hidden or []), outputs]
     if embedding:
@@ -262,7 +285,7 @@ def test_an_answer_is_a_records_answer(kind: str) -> None:
 
 @pytest.mark.parametrize("kind", ["noul", "choice", "score"])
 def test_it_decides_as_a_gate_does_with_its_policy(kind: str, tmp_path: Path) -> None:
-    model = _model(kind, policy__threshold=0.9 if kind == "noul" else 0.6)
+    model = _model(kind, policy__threshold=0.9)
     save_policies([model.policy], tmp_path / "policy.json")
     gate = DecisionGate(load_policies(tmp_path / "policy.json"))
     evaluate = {
@@ -288,13 +311,15 @@ def test_a_strange_text_is_refused_not_answered() -> None:
         with pytest.raises(UnfamiliarInputError) as e:
             model.answer(text)
         assert not text.strip(" ?!") or text not in str(e.value)
-    assert model.familiarity("refund money") > 0.3 > model.familiarity("zxcv qwertyuiop") == 0.0
+    assert model.familiarity("refund money") > 0.5 and 0 < model.familiarity("zxcv qwertyuiop") <= 0.01
 
 
-def test_no_share_admits_a_text_with_nothing_to_read() -> None:
-    model = _model(familiarity__min_share=0.0)
+def test_a_text_with_nothing_to_read_or_far_too_long_is_always_refused() -> None:
+    model = _model(familiarity__refuse=0.0)
     assert model.decide("zxcv").reason != "unfamiliar"  # 0 refuses nothing that can be read
     assert model.decide("...").reason == "unfamiliar"
+    model = _model(familiarity__refuse=0.0, familiarity__max_features=100)
+    assert model.decide("refund money").answer and model.decide("refund money please " * 9).reason == "unfamiliar"
 
 
 def test_a_structured_state_is_read_as_its_canonical_text() -> None:
@@ -327,6 +352,158 @@ def test_the_errors_survive_pickling() -> None:
     for e in (CompiledModelError("m"), UnfamiliarInputError("m")):
         back = pickle.loads(pickle.dumps(e))
         assert type(back) is type(e) and str(back) == "m"
+
+
+# --- how ordinary a text is ---------------------------------------------------------------------------------
+
+
+def test_familiarity_by_the_rule() -> None:
+    header, arrays = _parts()
+    model, f = CompiledModel(encode_compiled(header, arrays)), header["familiarity"]
+    for text in ("refund", "refund money please", "refund zq", "환불 결제 login crash today", "zxcv"):
+        h = _reference(text, FeatureSpec(head_chars=300, tail_chars=100))
+        raw = sum(int(arrays["surprise"][x % 2**13]) for x in h) / (16 * len(h))
+        z = (raw - np.interp(len(h), f["lengths"], f["centres"])) / np.interp(len(h), f["lengths"], f["spreads"])
+        below = next((r if t == z else (r if i == 0 else arrays["tail_ranks"][i - 1] + 1) for i, (t, r) in enumerate(zip(arrays["tail"], arrays["tail_ranks"])) if t >= z), 200)
+        assert model.familiarity(text) == pytest.approx((200 - below + 1) / 201)
+
+
+@pytest.mark.parametrize(("z", "expected"), [(-9, 201), (-3, 201), (-2, 200), (-1, 151), (0, 101), (5, 100), (6, 3), (7, 2), (8, 2), (8.1, 1)])
+def test_the_share_as_strange_counts_the_text_itself_and_rounds_up(z, expected) -> None:
+    assert compiled.share_as_strange(z, [-3.0, -1.0, 0.0, 6.0, 8.0], [0, 50, 100, 198, 199], 200) == expected / 201
+
+
+# --- pairs of records -----------------------------------------------------------------------------------------
+
+
+def _fields(*names: str) -> dict[int, int]:
+    return {field_hash(n): i for i, n in enumerate(names)}
+
+
+def test_what_a_pair_is() -> None:
+    assert pair_sides({"b": {"x": 1}, "a": {"y": 2}}) == ({"y": 2}, {"x": 1})
+    for state in ("text", ["a", "b"], {"a": {}}, {"a": {}, "b": 1}, {"a": {}, "b": {}, "c": {}}):
+        assert pair_sides(state) is None
+    assert field_hash("이름") == zlib.crc32("이름".encode())
+
+
+def test_a_pair_is_compared_field_by_field() -> None:
+    a = {"name": "Ana Lee", "zip": 12345, "note": None, "tags": ["x"], "only": "here"}
+    b = {"name": "ana lee!", "zip": 12346, "note": "", "tags": ["x"], "extra": "z"}
+    values = pair_values((a, b), _fields("name", "zip", "note", "tags", "only"), FeatureSpec())
+    # " 12345 " and " 12346 " share 4 of 6 pairs of characters each
+    alike = 2 * 4 / 12
+    assert values[:5] == [1, 1, 1, 0, 0] and values[5:10] == [0, pytest.approx(alike), pytest.approx(alike**2), 0, 0]
+    assert values[10:15] == [0, 0, 0, 0, 1] and values[15:20] == [1, 1, 1, 0, 0] and values[20:25] == [0, 0, 0, 1, 0]
+    assert values[25:] == [pytest.approx(2 * 3 / (5 + 4)), 2 / 3]
+    assert pair_values((a, {"other": 1}), _fields("name"), FeatureSpec()) is None
+    assert pair_values(({"name": "x" * 256 + "a"}, {"name": "x" * 256 + "b"}), _fields("name"), FeatureSpec())[0] == 1  # 256 are read
+
+
+def _pair_model() -> tuple[CompiledModel, dict, dict]:
+    header, arrays = _parts(pair_fields=2, familiarity__refuse=0.0)
+    names = sorted([field_hash("name"), field_hash("zip")])
+    arrays |= {"pair_names": np.array(names, dtype=np.uint32), "pair_table": np.arange(12, dtype=np.float32)[:, None]}
+    return CompiledModel(encode_compiled(header, arrays)), header, arrays
+
+
+def test_a_pair_model_adds_its_comparisons() -> None:
+    model, header, arrays = _pair_model()
+    state = {"a": {"name": "refund", "zip": 1}, "b": {"name": "refund", "zip": 2}}
+    text = '{"a":{"name":"refund","zip":1},"b":{"name":"refund","zip":2}}'
+    order = {h: i for i, h in enumerate(arrays["pair_names"].tolist())}
+    values = pair_values(pair_sides(state), order, FeatureSpec())
+    assert model.scores(state) == pytest.approx(_by_hand(header, arrays, text) + np.dot(values, np.arange(12)), rel=1e-6)
+    assert model.decide(state).answer is not None
+
+
+@pytest.mark.parametrize("state", ["refund money", {"a": {"name": "refund"}}, {"a": {"name": "refund"}, "b": {"zip": 1}}, {"a": {"who": "x"}, "b": {"who": "x"}}, ["refund"]])
+def test_a_pair_model_refuses_what_is_no_pair_it_knows(state) -> None:
+    model, *_ = _pair_model()
+    d = model.decide(state)
+    assert (d.reason, d.familiarity, d.answer) == ("unfamiliar", 0.0, None)
+
+
+def test_a_pair_model_names_each_field_once() -> None:
+    _, header, arrays = _pair_model()
+    with pytest.raises(CompiledModelError, match="name twice"):
+        CompiledModel(encode_compiled(header, {**arrays, "pair_names": np.array([5, 5], dtype=np.uint32)}))
+
+
+# --- traffic -----------------------------------------------------------------------------------------------------
+
+
+def _traffic_model(texts: list[str]) -> CompiledModel:
+    """A model whose certificate was given on `texts`."""
+    draft = _model("choice")
+    counts = {"confidence": [0] * 16, "familiarity": [0] * 16, "answer": [0] * 4}
+    for t in texts:
+        for name, b in zip(compiled.SIGNALS, traffic_bins(draft.decide(t), draft.classes)):
+            counts[name][b] += 1
+    return _model("choice", traffic=counts)
+
+
+def _texts(n: int, seed: int, words: list[str] = WORDS) -> list[str]:
+    r = random.Random(seed)
+    return [" ".join(r.choices(words, k=r.randint(1, 5))) for _ in range(n)]
+
+
+def test_the_bins_of_a_decision() -> None:
+    model = _model("choice")
+    d = model.decide("zxcv qwertyuiop")
+    assert traffic_bins(d, model.classes) == (0, 0, 3)
+    d = model.decide("refund money")
+    confidence, familiarity, answer = traffic_bins(d, model.classes)
+    assert answer == model.classes.index(d.predicted) and familiarity == int(d.familiarity * 16)
+    assert confidence == sum(d.answer["confidence"] >= e for e in compiled._CONFIDENCE_EDGES)
+    noul = _model()
+    d = noul.decide("refund money")
+    assert traffic_bins(d, noul.classes)[0] == sum(max(d.answer["p"], 1 - d.answer["p"]) >= e for e in compiled._CONFIDENCE_EDGES)
+
+
+def test_the_alarm_is_rare_on_the_same_traffic_and_quick_on_another() -> None:
+    model = _traffic_model(_texts(300, 0))
+    bins = [traffic_bins(model.decide(t), model.classes) for t in _texts(6000, 1)]
+    r, false = random.Random(2), 0
+    for _ in range(60):
+        monitor = TrafficMonitor(model, alpha=0.05, seed=r.randrange(10**6))
+        for b in r.choices(bins, k=400):
+            monitor.add(b)
+        false += monitor.alarm
+    assert false <= 8  # at most 5% are expected, 3 of 60
+    monitor = TrafficMonitor(model)
+    raised = [monitor.update(model.decide(t)) for t in _texts(200, 3, ["refund", "zxcv", "qwer", "tyui"])]
+    assert raised[-1] and raised.index(True) + 1 == monitor.alarm_at < 100 and monitor.signal in compiled.SIGNALS
+    assert monitor.as_dict() == {"alarm": True, "alarm_at": monitor.alarm_at, "signal": monitor.signal, "texts": 200, "alpha": 0.01}
+
+
+def test_a_change_that_comes_late_is_seen() -> None:
+    model = _traffic_model(_texts(300, 0))
+    monitor = TrafficMonitor(model)
+    for t in _texts(1500, 4):
+        monitor.update(model.decide(t))
+    assert not monitor.alarm
+    for t in _texts(300, 5, ["zxcv", "qwer"]):
+        monitor.update(model.decide(t))
+    assert monitor.alarm_at > 1500
+
+
+def test_a_batch_is_judged_by_what_is_in_it_not_by_its_order() -> None:
+    model = _traffic_model(_texts(500, 0))
+    ordered = sorted(traffic_bins(model.decide(t), model.classes) for t in _texts(500, 6))
+    in_turn = TrafficMonitor(model)
+    for b in ordered:
+        in_turn.add(b)
+    assert in_turn.alarm and not batch_traffic(model, ordered).alarm
+    assert batch_traffic(model, ordered).as_dict() == batch_traffic(model, ordered).as_dict()
+
+
+def test_a_monitor_is_for_one_model() -> None:
+    with pytest.raises(ValueError, match="this monitor is for"):
+        TrafficMonitor(_model()).update(_model("choice").decide("refund"))
+    for alpha in (0, 1, True, "x", float("nan")):
+        with pytest.raises(ValueError, match="alpha must be"):
+            TrafficMonitor(_model(), alpha=alpha)
 
 
 # --- the file --------------------------------------------------------------------------------------------
@@ -400,8 +577,22 @@ def _with(**over) -> dict:
         ({"calibration__temperature": "1"}, "calibration.temperature"),
         ({"calibration__bias": [0.0, 0.0]}, "calibration.bias"),
         ({"calibration__bias": [1e300]}, "calibration.bias"),
-        ({"familiarity__min_share": 1.5}, "familiarity.min_share"),
+        ({"familiarity__refuse": 1.5}, "familiarity.refuse"),
         ({"familiarity__bits": 31}, "familiarity.bits"),
+        ({"familiarity__lengths": [100, 10]}, "must ascend"),
+        ({"familiarity__lengths": [10]}, "one centre and one spread each"),
+        ({"familiarity__lengths": []}, "familiarity.lengths"),
+        ({"familiarity__spreads": [0.0, 1.0]}, "out of range"),
+        ({"familiarity__kept": 4}, "bytes of arrays"),
+        ({"familiarity__texts": 4}, "out of range"),
+        ({"familiarity__texts": 199}, "tail_ranks must ascend"),
+        ({"pair_fields": 65}, "pair_fields"),
+        ({"pair_fields": 1}, "bytes of arrays"),
+        ({"traffic__answer": [40, 0]}, "traffic.answer"),
+        ({"traffic__answer": [39, 0, 0]}, "traffic.answer"),
+        ({"traffic__confidence": [-1] + [0] * 14 + [41]}, "traffic.confidence"),
+        ({"traffic__familiarity": [0] * 16}, "traffic.familiarity"),
+        ({"traffic__other": []}, "traffic.other"),
         ({"policy__model_served": "x"}, "must leave out model_served"),
         ({"policy__policy_sha256": "x"}, "must leave out"),
         ({"policy__threshold": 2.0}, "policy: threshold"),
@@ -424,7 +615,7 @@ def test_a_header_no_compiler_writes_is_refused(tmp_path: Path, over: dict, mess
     assert str(e.value).startswith(f"{path}: ") and "\n" not in str(e.value)
 
 
-@pytest.mark.parametrize("missing", ["question", "features", "table", "calibration", "familiarity", "policy", "training", "question_id"])
+@pytest.mark.parametrize("missing", ["question", "features", "table", "calibration", "familiarity", "pair_fields", "traffic", "policy", "training", "question_id"])
 def test_a_header_without_a_key_is_refused(missing: str) -> None:
     header, arrays = _split(encode_compiled(*_parts()))
     del header[missing]
@@ -460,6 +651,9 @@ def test_arrays_the_header_does_not_describe_are_refused() -> None:
         for bad in (np.nan, np.inf):
             with pytest.raises(CompiledModelError, match=f"{name} holds a number that is not finite"):
                 CompiledModel(encode_compiled(header, {**arrays, name: np.full_like(arrays[name], bad)}))
+    for name, bad in (("tail", [0.0, -1.0, 0.0, 6.0, 8.0]), ("tail_ranks", [0, 50, 50, 198, 199]), ("tail_ranks", [-1, 50, 100, 198, 199]), ("tail", [0.0, 1, 2, 3, np.nan])):
+        with pytest.raises(CompiledModelError, match="tail"):
+            CompiledModel(encode_compiled(header, {**arrays, name: np.array(bad, dtype=arrays[name].dtype)}))
     with pytest.raises(ValueError, match="shape"):
         encode_compiled(header, {**arrays, "weights": arrays["weights"][:-1]})
 

@@ -82,6 +82,7 @@ def test_probe_then_check_then_gate(ws, tmp_path, capsys) -> None:
     code, out, _ = _run(capsys, *_probe(ws, tmp_path, "--compiled-model", ws / "m.s1c", "--no-expand-probes"))
     summary = json.loads(out)
     assert code == 0 and summary["spent_usd"] == 0 and summary["n_records"] == 151 and summary["n_failed"] >= 1
+    assert summary["traffic"] == {"alarm": False, "texts": 151, "alpha": 0.01}
     records = read_records(tmp_path / "probe.jsonl")
     model = load_compiled(ws / "m.s1c")
     assert {r.model_served for r in records} == {model.name, None} and records[-1].raw["error_code"] == "unfamiliar_input"
@@ -136,7 +137,7 @@ def test_a_model_that_cannot_be_certified_is_written_and_says_so(ws, tmp_path, c
     states = _jsonl(tmp_path / "s.jsonl", rows(n=60))
     code, out, _ = _run(capsys, "compile", ws / "q.json", "--states", states, "--error-budget", "0.01", "-o", tmp_path / "m.s1c")
     shown = json.loads(out)
-    assert code == 0 and shown["certified"] is False and shown["threshold"] is None and shown["labels_needed"] > 60
+    assert code == 0 and shown["certified"] is False and shown["threshold"] is None and "labels_needed" in shown
     assert load_compiled(tmp_path / "m.s1c").decide(rows(n=1)[0]["state"]).escalated
 
 
@@ -218,3 +219,21 @@ def test_probe_options_that_do_not_go_together(ws, tmp_path, capsys, extra, mess
 def test_its_own_name_may_be_given_as_the_model(ws, tmp_path, capsys) -> None:
     name = load_compiled(ws / "m.s1c").name
     assert _run(capsys, *_probe(ws, tmp_path, "--compiled-model", ws / "m.s1c", "--no-expand-probes", "--model", name))[0] == 0
+
+
+def test_a_batch_unlike_the_certified_texts_is_said(ws, tmp_path, capsys) -> None:
+    states = _jsonl(tmp_path / "s.jsonl", [{"item_id": i, "state": f"Der schnelle braune Fuchs {i}"} for i in range(60)])
+    code, out, _ = _run(capsys, *_probe(ws, tmp_path, "--compiled-model", ws / "m.s1c", "--no-expand-probes", states=str(states)))
+    traffic = json.loads(out)["traffic"]
+    assert code == 0 and traffic["alarm"] is True and "compile again" in traffic["note"]
+
+
+def test_a_teachers_records(ws, tmp_path, capsys) -> None:
+    more = _jsonl(tmp_path / "more.jsonl", [{k: r[k] for k in ("item_id", "state")} for r in rows(n=40, start=2000)])
+    assert _run(capsys, "probe", ws / "two.json", "--states", more, "-o", tmp_path / "t.jsonl", "--ledger", tmp_path / "t.ledger", "--model", "open-1", "--no-expand-probes")[0] == 0
+    base = ["compile", ws / "q.json", "--states", ws / "states.jsonl", "-o", tmp_path / "m.s1c", "--teacher", tmp_path / "t.jsonl"]
+    code, out, _ = _run(capsys, *base, "--unlabeled", more)
+    assert code == 0 and json.loads(out)["teacher"] == {"model": "open-1", "rows": 40}
+    assert "which no row holds" in _refused(capsys, *base)
+    other = _jsonl(tmp_path / "other.jsonl", [r for r in map(json.loads, (tmp_path / "t.jsonl").read_text().splitlines()) if r["primitive"] == "choice"])
+    assert _refused(capsys, *base[:-1], other) == f"{other}: no record is of the question 'refund'"

@@ -207,6 +207,7 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
     "eval": ("candidate evaluation records file", None),
     "compiled_model": ("compiled model", "s1 compile"),
     "unlabeled": ("unlabeled states file", None),
+    "teacher": ("teacher's records file", "s1 probe"),
     "tuned_on": ("records file the policy was tuned on", None),
     "db": ("project registry", "s1 project init"),
 }
@@ -1414,7 +1415,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             check_option(option, getattr(args, option))
         except CompileError as e:
             raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
-    _refuse_shared_outputs(given, [args.questions, args.states, *([args.unlabeled] if args.unlabeled else [])])
+    _refuse_shared_outputs(given, [args.questions, args.states, *(p for p in (args.unlabeled, args.teacher) if p)])
     try:
         tasks = probe_tasks(_question_entries(args.questions), probe_mode=False)
     except ValueError as e:
@@ -1428,6 +1429,9 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     name = chosen[0]
     states, source_sha = _load_jsonl_dicts_hashed(Path(args.states), reject_duplicate_keys=True)
     unlabeled = _load_jsonl_dicts(Path(args.unlabeled), reject_duplicate_keys=True) if args.unlabeled else []
+    taught = [r for r in read_records(args.teacher) if r.question_id == question_id(named[name])] if args.teacher else []
+    if args.teacher and not taught:
+        raise CliError(f"{args.teacher}: no record is of the question {name!r}")
     for path, rows in ((args.states, states), (args.unlabeled, unlabeled)):
         try:
             check_states(rows)
@@ -1445,6 +1449,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             named[name],
             [_compile_row(r, name) for r in rows],
             unlabeled=[{k: r[k] for k in ("dataset", "item_id", "state") if k in r} for r in unlabeled],
+            teacher=taught,
             error_budget=args.error_budget,
             certify=args.certify,
             certify_share=args.certify_share,
@@ -1876,6 +1881,8 @@ def _cmd_probe(args: argparse.Namespace) -> int:
     }
     if args.fan_out:
         summary["n_requests"] = requests
+    if args.backend == "compiled":
+        summary["traffic"] = _traffic_shown(backend)
     print(
         json.dumps(
             summary,
@@ -1884,6 +1891,19 @@ def _cmd_probe(args: argparse.Namespace) -> int:
         )
     )
     return 0
+
+
+def _traffic_shown(backend: CompiledBackend) -> dict[str, Any]:
+    """Whether the batch still looks like the texts the model's policy was certified on."""
+    seen = backend.traffic()
+    shown: dict[str, Any] = {"alarm": seen.alarm, "texts": seen.texts, "alpha": seen.alpha}
+    if seen.alarm:
+        shown["signal"] = seen.signal
+        shown["note"] = (
+            "These texts do not look like the ones the model's policy was certified on, so its error budget is not "
+            "shown to hold for them. Escalate all of them, and compile again on labels drawn from texts like these."
+        )
+    return shown
 
 
 def _gate_probs(text: str) -> dict:
@@ -2595,10 +2615,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--question", default=None, help="which question to compile, by its name in the questions file or its question_id; needed when the file holds several")
     p_cmp.add_argument("--split", default=None, help="use only the states rows with this split")
     p_cmp.add_argument("--unlabeled", default=None, help="more states JSONL, whose labels are not read: they help to weigh features and to know a familiar text")
+    p_cmp.add_argument("--teacher", default=None, help="another model's records of this question (from `s1 probe`) on rows without a label: the new model learns from its probabilities too, and is still judged on your labels alone. Check that the other model's terms allow training on its answers")
     p_cmp.add_argument("--error-budget", type=float, default=0.05, help="largest share of accepted answers that may be wrong")
     p_cmp.add_argument("--certify", type=float, default=0.95, metavar="LEVEL", help="confidence level, from 0.5 to under 1, at which the kept labels must show the error budget holds; when they cannot, the policy escalates every answer and labels_needed says how many labels to plan for")
     p_cmp.add_argument("--certify-share", type=float, default=0.4, help="share of the labeled rows kept out of training for the certificate")
-    p_cmp.add_argument("--refuse-share", type=float, default=0.01, help="about this share of ordinary texts is refused as unfamiliar rather than answered; 0 refuses only a text with nothing to read")
+    p_cmp.add_argument("--refuse-share", type=float, default=0.01, help="about this share of ordinary texts is refused as unfamiliar rather than answered; 0 refuses only a text with nothing to read, or far longer than any seen")
     p_cmp.add_argument("--seed", type=int, default=0, help="seed of the split; the same inputs, seed and library versions give the same file")
     p_cmp.add_argument("--policy-output", default=None, help="also write the policy as policy.json, for `s1 gate`, `s1 policy check` and `s1 export`")
     p_cmp.add_argument("--manifest-output", default=None, help="also write the training manifest of every item used, for --training-manifest")

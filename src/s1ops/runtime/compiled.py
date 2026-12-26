@@ -4,14 +4,18 @@
 `load_compiled(path)` gives a `CompiledModel`; `.answer(state)` is the calibrated answer under the
 keys a record holds, `.decide(state)` that answer routed by the policy inside the file, and a text
 unlike what the model was trained on is refused, never answered (`UnfamiliarInputError`).
+`TrafficMonitor` says when the texts as a whole no longer look like the ones the policy was certified on.
 
 How a text is scored. It is normalized (`normalize`), its character n-grams, words and word pairs are
 hashed (`text_hashes`), and each hash picks a row of a small table of 8-bit integers. The rows are
 summed with integer weights, so that sum is exact and does not depend on the order, the machine or the
 linear algebra library; the last steps are ordinary floating point, rounded to 6 decimals.
 
-safe-v1: the file holds no text. A feature is known only by its hash, and nothing here or in an error
-repeats a state.
+A state that is a pair of records (an object of two objects) is also compared field by field
+(`pair_values`), and those few numbers join the sum.
+
+safe-v1: the file holds no text of a state. A feature or a field's name is known only by its hash, and
+nothing here or in an error repeats a state.
 """
 
 from __future__ import annotations
@@ -19,8 +23,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import random
 import unicodedata
-from collections.abc import Mapping
+import zlib
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -63,9 +70,15 @@ class FeatureSpec:
     """What is read from a text. Part of the file, so a model always reads what it was trained on."""
 
     char_min: int = 1
-    char_max: int = 5
+    char_max: int = 4
     words: bool = True
-    word_pairs: bool = True
+    word_gap: int = 2
+    """Pairs of words, in order, up to this many words apart; 0 for none. How far apart is not part of
+    the feature."""
+    prefix_chars: int = 2
+    """The first characters of each word as a feature of its own, which stands for a Korean stem; 0 for none."""
+    prefix_gap: int = 8
+    """Pairs of those beginnings, in either order, up to this many words apart; 0 for none."""
     punctuation: bool = False
     """`False`: every punctuation mark is read as a space."""
     head_chars: int = 3072
@@ -109,8 +122,10 @@ def normalize(text: str, spec: FeatureSpec = FeatureSpec()) -> str:
 
 
 _U32 = np.uint32
+_JOIN = _U32(0xCC9E2D51)
 _BASE = 0x9E3779B1  # odd, so it has an inverse modulo 2**32
-_WORD, _PAIR = 101, 102  # families apart from the character n-grams, which are named by their length
+# Families apart from the character n-grams, which are named by their length.
+_WORD, _WORD_PAIR, _PREFIX, _PREFIX_PAIR = 101, 102, 103, 104
 
 
 @lru_cache(maxsize=8)
@@ -143,39 +158,40 @@ def _family(name: int) -> np.uint32:
     return _U32(name * 0x9E3779B9 & 0xFFFFFFFF)
 
 
-def _blocks(normalized: str, spec: FeatureSpec) -> tuple[np.ndarray, dict[int, slice]]:
-    """The 32-bit hashes of a normalized text, one per occurrence, and where each family's are. All
-    arithmetic is modulo 2**32 on code points, so it is the same on every machine."""
+def _hashes(normalized: str, spec: FeatureSpec) -> np.ndarray:
+    """The 32-bit hashes of a normalized text's features, one per occurrence. All arithmetic is modulo
+    2**32 on code points, so it is the same on every machine."""
     if not normalized:
-        return np.zeros(0, dtype=_U32), {}
+        return np.zeros(0, dtype=_U32)
     points = np.frombuffer(normalized.encode("utf-32-le"), dtype="<u4").astype(_U32)
     n = len(points)
     up, down = _powers(spec.max_chars + 3)
     # sums[j] - sums[i] is the polynomial of characters i..j-1 times _BASE**i, which `down` takes off.
     sums = np.zeros(n + 1, dtype=_U32)
     np.cumsum((points + _U32(1)) * up[:n], dtype=_U32, out=sums[1:])
-    found = {}
-    for k in range(spec.char_min, min(spec.char_max, n) + 1):
-        found[k] = (sums[k:] - sums[:-k]) * down[: n - k + 1] + _family(k)
-    if spec.words or spec.word_pairs:
+    found = [(sums[k:] - sums[:-k]) * down[: n - k + 1] + _family(k) for k in range(spec.char_min, min(spec.char_max, n) + 1)]
+    if spec.words or spec.word_gap or spec.prefix_chars:
         spaces = (points == 32).nonzero()[0]
-        start = spaces[:-1] + 1
-        words = (sums[spaces[1:]] - sums[start]) * down[start]
+        start, end = spaces[:-1] + 1, spaces[1:]
+        first, off = sums[start], down[start]
+        words = (sums[end] - first) * off
         if spec.words:
-            found[_WORD] = words + _family(_WORD)
-        if spec.word_pairs and len(words) > 1:
-            found[_PAIR] = words[:-1] * _U32(0xCC9E2D51) + words[1:] + _family(_PAIR)
-    places, at = {}, 0
-    for name, h in found.items():
-        places[name] = slice(at, at + len(h))
-        at += len(h)
-    return _mixed(np.concatenate(list(found.values()))) if found else np.zeros(0, dtype=_U32), places
+            found.append(words + _family(_WORD))
+        for gap in range(1, min(spec.word_gap, len(words) - 1) + 1):
+            found.append(words[:-gap] * _JOIN + words[gap:] + _family(_WORD_PAIR))
+        if spec.prefix_chars:
+            begins = (sums[np.minimum(start + spec.prefix_chars, end)] - first) * off
+            found.append(begins + _family(_PREFIX))
+            for gap in range(1, min(spec.prefix_gap, len(words) - 1) + 1):
+                a, b = begins[:-gap], begins[gap:]
+                found.append(np.minimum(a, b) * _JOIN + np.maximum(a, b) + _family(_PREFIX_PAIR))
+    return _mixed(np.concatenate(found)) if found else np.zeros(0, dtype=_U32)
 
 
 def text_hashes(text: str, spec: FeatureSpec = FeatureSpec()) -> np.ndarray:
     """The 32-bit hash of every feature of `text`, one per occurrence. A table of `2**bits` rows takes
     the low `bits` of each."""
-    return _blocks(normalize(text, spec), spec)[0]
+    return _hashes(normalize(text, spec), spec)
 
 
 def counted(hashes: np.ndarray, bits: int) -> tuple[np.ndarray, np.ndarray]:
@@ -188,26 +204,115 @@ def counted(hashes: np.ndarray, bits: int) -> tuple[np.ndarray, np.ndarray]:
     return rows[first[:-1]], first[1:] - first[:-1]
 
 
-@lru_cache(maxsize=4)
-def count_weights(n: int) -> np.ndarray:
-    """`256 * (1 + ln count)` as an integer, for counts up to `n`: a feature seen twice counts for less
-    than two. Whole numbers, so a sum of them is exact in any order."""
-    a = np.array([0] + [round(256 * (1 + math.log(c))) for c in range(1, n + 1)], dtype=np.float64)
+MAX_COUNT = 4096
+"""A feature seen more often than this counts as this often."""
+
+
+@lru_cache(maxsize=1)
+def count_weights() -> np.ndarray:
+    """`256 * (1 + ln count)` as an integer, for counts up to `MAX_COUNT`: a feature seen twice counts
+    for less than two. Whole numbers, so a sum of them is exact in any order."""
+    a = np.array([0] + [round(256 * (1 + math.log(c))) for c in range(1, MAX_COUNT + 1)], dtype=np.float64)
     a.setflags(write=False)
     return a
 
 
-FAMILIAR_NGRAM = 4
+# --- pairs of records -------------------------------------------------------------------------------
+
+PAIR_VALUES = 5
+"""Numbers for each field: the same, how alike, that squared, missing on one side, missing on both."""
+PAIR_OVERALL = 2
+"""Numbers after the fields: how alike all the words are, and the share of the compared fields that are the same."""
+MAX_FIELDS = 64
+_FIELD_CHARS = 256
 
 
-def _familiar(hashes: np.ndarray, places: Mapping[int, slice], ngram: int) -> np.ndarray:
-    """The hashes familiarity is judged on: character n-grams of one length, and words."""
-    found = [hashes[places[k]] for k in (ngram, _WORD) if k in places]
-    return np.concatenate(found) if found else np.zeros(0, dtype=_U32)
+def pair_sides(state: object) -> tuple[Mapping, Mapping] | None:
+    """The two records of a state that is a pair of them, an object of two objects; else `None`."""
+    if not isinstance(state, dict) or len(state) != 2:
+        return None
+    a, b = (state[k] for k in sorted(state))
+    return (a, b) if isinstance(a, dict) and isinstance(b, dict) else None
 
 
-def familiar_hashes(text: str, spec: FeatureSpec = FeatureSpec(), ngram: int = FAMILIAR_NGRAM) -> np.ndarray:
-    return _familiar(*_blocks(normalize(text, spec), spec), ngram)
+def field_hash(name: str) -> int:
+    return zlib.crc32(name.encode("utf-8"))
+
+
+def _alike(a: set, b: set) -> float:
+    """The Dice coefficient: 1 for the same set, 0 for nothing in common."""
+    return 2 * len(a & b) / (len(a) + len(b)) if a and b else 0.0
+
+
+def pair_values(sides: tuple[Mapping, Mapping], fields: Mapping[int, int], spec: FeatureSpec) -> list[float] | None:
+    """The two records compared field by field, `PAIR_VALUES` numbers for each of `fields` (a name's
+    hash: its place) and `PAIR_OVERALL` for the whole; `None` when no field has a value on both sides.
+    A value is compared as its first 256 characters, normalized; how alike is by pairs of characters."""
+    texts: list[dict[int, str]] = []
+    for side in sides:
+        read = {}
+        for name, value in side.items():
+            place = fields.get(field_hash(name))
+            if place is not None and value is not None:
+                value = value if isinstance(value, str) else canonical_state(value) if isinstance(value, (dict, list)) else json.dumps(value)
+                value = normalize(value[:_FIELD_CHARS], spec)
+                if value:
+                    read[place] = value
+        texts.append(read)
+    a, b = texts
+    out = [0.0] * (PAIR_VALUES * len(fields) + PAIR_OVERALL)
+    both = same = 0
+    for place in range(len(fields)):
+        x, y, at = a.get(place), b.get(place), PAIR_VALUES * place
+        if x is None or y is None:
+            out[at + (4 if x is y else 3)] = 1.0
+            continue
+        both += 1
+        if x == y:
+            same += 1
+            out[at] = out[at + 1] = out[at + 2] = 1.0
+        else:
+            alike = _alike(set(zip(x, x[1:])), set(zip(y, y[1:])))
+            out[at + 1], out[at + 2] = alike, alike * alike
+    if not both:
+        return None
+    out[-2] = _alike({w for t in a.values() for w in t.split()}, {w for t in b.values() for w in t.split()})
+    out[-1] = same / both
+    return out
+
+
+# --- familiar texts ---------------------------------------------------------------------------------
+
+SURPRISE_STEPS = 16
+"""A feature's surprise is kept in sixteenths of a nat, one byte."""
+
+
+def surprise(table: np.ndarray, hashes: np.ndarray) -> float:
+    """The mean surprise of a text's features: a whole-number sum, so it is exact, over their number."""
+    return int(table.take(hashes & _U32(len(table) - 1)).sum(dtype=np.int64)) / (SURPRISE_STEPS * len(hashes))
+
+
+def by_length(n: int, lengths: Sequence[int], values: Sequence[float]) -> float:
+    """`values` between the lengths they were measured at, on a straight line, and flat past the ends."""
+    i = bisect_right(lengths, n)
+    if i == 0:
+        return values[0]
+    if i == len(lengths):
+        return values[-1]
+    return values[i - 1] + (values[i] - values[i - 1]) * ((n - lengths[i - 1]) / (lengths[i] - lengths[i - 1]))
+
+
+def share_as_strange(z: float, tail: Sequence[float], ranks: Sequence[int], texts: int) -> float:
+    """A conformal p-value: at most this share of ordinary texts is as strange as `z`. `tail` are some of
+    the `texts` ordinary values, sorted, and `ranks` their places among all; between two, rounded up."""
+    i = bisect_left(tail, z)
+    if i == len(tail):
+        below = texts
+    elif tail[i] == z or i == 0:
+        below = ranks[i]
+    else:
+        below = ranks[i - 1] + 1
+    return (texts - below + 1) / (texts + 1)
 
 
 # --- the file --------------------------------------------------------------------------------------
@@ -222,7 +327,9 @@ class _Features(_Strict):
     char_min: int = Field(ge=1, le=8)
     char_max: int = Field(ge=1, le=8)
     words: bool
-    word_pairs: bool
+    word_gap: int = Field(ge=0, le=16)
+    prefix_chars: int = Field(ge=0, le=8)
+    prefix_gap: int = Field(ge=0, le=16)
     punctuation: bool
     head_chars: int = Field(ge=1, le=1 << 15)
     tail_chars: int = Field(ge=1, le=1 << 15)
@@ -247,9 +354,26 @@ class _Calibration(_Strict):
 
 
 class _Familiarity(_Strict):
-    ngram: int = Field(ge=1, le=8)
-    bits: int = Field(ge=MIN_BITS, le=26)
-    min_share: float = Field(ge=0.0, le=1.0)
+    """What an ordinary text looks like: its surprise by length, and how far ordinary texts stray from it."""
+
+    bits: int = Field(ge=MIN_BITS, le=MAX_BITS)
+    refuse: float = Field(ge=0.0, le=1.0)
+    """A text is unfamiliar when at most this share of ordinary texts is as strange."""
+    max_features: int = Field(ge=1)
+    """A text with more is far longer than any training text, and unfamiliar."""
+    lengths: list[int] = Field(min_length=1, max_length=64)
+    centres: list[float]
+    spreads: list[float]
+    texts: int = Field(ge=1, le=2**31 - 1)
+    kept: int = Field(ge=1, le=4096)
+
+
+class _Traffic(_Strict):
+    """How many texts of the certificate fell into each bin of `TrafficMonitor`'s signals."""
+
+    confidence: list[int]
+    familiarity: list[int]
+    answer: list[int]
 
 
 class _Header(_Strict):
@@ -259,26 +383,27 @@ class _Header(_Strict):
     table: _Table
     calibration: _Calibration
     familiarity: _Familiarity
+    pair_fields: int = Field(ge=0, le=MAX_FIELDS)
+    """How many fields of a pair of records are compared; 0 for a model of ordinary texts."""
+    traffic: _Traffic
     policy: dict
     training: dict
 
 
 def check_features(spec: FeatureSpec) -> None:
-    """Refuse (`ValueError`) a `FeatureSpec` no file can hold, or one that leaves nothing to judge
-    familiarity on."""
+    """Refuse (`ValueError`) a `FeatureSpec` no file can hold."""
     try:
         _Features.model_validate({"hash": HASH_RULE, **asdict(spec)})
     except ValidationError as e:
         raise ValueError("features: " + "; ".join(pydantic_errors(e))) from None
     if spec.char_min > spec.char_max:
         raise ValueError("features: char_min is over char_max")
-    if not spec.words and not spec.char_min <= FAMILIAR_NGRAM <= spec.char_max:
-        raise ValueError(f"features: words, or character sequences of length {FAMILIAR_NGRAM}, are needed to tell a familiar text")
 
 
-def _array_specs(table: _Table, familiarity: _Familiarity, outputs: int) -> list[tuple[str, str, tuple[int, ...]]]:
+def _array_specs(header: _Header, outputs: int) -> list[tuple[str, str, tuple[int, ...]]]:
     """Every array of the file, in order: name, little-endian type and shape. The header decides them
     all, so nothing about them is taken from the file twice."""
+    table, familiarity = header.table, header.familiarity
     columns = table.linear + table.embedding
     out: list[tuple[str, str, tuple[int, ...]]] = [
         ("used", "|u1", ((1 << table.bits) // 8,)),
@@ -286,8 +411,13 @@ def _array_specs(table: _Table, familiarity: _Familiarity, outputs: int) -> list
         ("table", "|i1", (table.rows, columns)),
         ("scales", "<f4", (columns,)),
         ("bias", "<f4", (outputs,)),
-        ("seen", "|u1", ((1 << familiarity.bits) // 8,)),
+        ("surprise", "|u1", (1 << familiarity.bits,)),
+        ("tail", "<f8", (familiarity.kept,)),
+        ("tail_ranks", "<i4", (familiarity.kept,)),
     ]
+    if header.pair_fields:
+        rows = PAIR_VALUES * header.pair_fields + PAIR_OVERALL
+        out += [("pair_names", "<u4", (header.pair_fields,)), ("pair_table", "<f4", (rows, columns))]
     if table.embedding:
         widths = [table.embedding, *table.hidden, outputs]
         for i, (a, b) in enumerate(zip(widths, widths[1:])):
@@ -313,7 +443,7 @@ def encode_compiled(header: Mapping[str, Any], arrays: Mapping[str, np.ndarray])
     outputs = 1 if question.type == "noul" else len(classes_of(question))
     text = json.dumps(dict(header), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     parts = [len(text).to_bytes(4, "little"), text]
-    for name, dtype, shape in _array_specs(parsed.table, parsed.familiarity, outputs):
+    for name, dtype, shape in _array_specs(parsed, outputs):
         a = np.asarray(arrays[name])
         if a.shape != shape:
             raise ValueError(f"{name} must have the shape {shape}, got {a.shape}")
@@ -336,6 +466,8 @@ class CompiledDecision:
     answer: dict[str, Any] | None
     """The answer under a record's keys; `None` for an unfamiliar text."""
     familiarity: float
+    """About this share of ordinary texts is as strange as this one, or stranger: near 1 for the most
+    ordinary, near 0 for a strange one."""
     model_served: str
     policy_sha256: str
 
@@ -360,7 +492,7 @@ class CompiledModel:
         self.features = FeatureSpec(**header.features.model_dump(exclude={"hash"}))
         self.policy = _checked_policy(header, self.question.type, self.name, path)
         outputs = 1 if self.primitive == "noul" else len(self.classes)
-        arrays = _checked_arrays(body, _array_specs(header.table, header.familiarity, outputs), path)
+        arrays = _checked_arrays(body, _array_specs(header, outputs), header.familiarity.texts, path)
         t = header.table
         if len(header.calibration.bias) != outputs:
             raise CompiledModelError(f"{path}: calibration.bias must hold {outputs} number(s)")
@@ -381,27 +513,43 @@ class CompiledModel:
         ]
         self._temperature = header.calibration.temperature
         self._shift = np.array(header.calibration.bias, dtype=np.float64)
-        self._seen, self._seen_mask = arrays["seen"], _U32((1 << header.familiarity.bits) - 1)
-        self._ngram, self.min_familiarity = header.familiarity.ngram, header.familiarity.min_share
-        self._counts = count_weights((self.features.max_chars + 2) * 10)
+        f = header.familiarity
+        self.refuse = f.refuse
+        self._surprise, self._max_features = arrays["surprise"], f.max_features
+        self._lengths, self._centres, self._spreads = f.lengths, f.centres, f.spreads
+        self._tail, self._ranks, self._texts = arrays["tail"].tolist(), arrays["tail_ranks"].tolist(), f.texts
+        self._fields = {name: i for i, name in enumerate(arrays["pair_names"].tolist())} if header.pair_fields else {}
+        self._pair_table = arrays["pair_table"].astype(np.float64) if self._fields else None
+        self.traffic: dict[str, list[int]] = header.traffic.model_dump()
+        """Counts over the texts the policy was certified on, for `TrafficMonitor`."""
+        self._counts = count_weights()
 
-    def _read(self, state: StateValue) -> tuple[np.ndarray, float]:
-        """A state's hashes, and the share of the ones familiarity is judged on that training had."""
-        hashes, places = _blocks(normalize(canonical_state(state), self.features), self.features)
-        h = _familiar(hashes, places, self._ngram) & self._seen_mask
-        if not len(h):
-            return hashes, 0.0
-        hits = (self._seen[h >> _U32(3)] >> (h & _U32(7)).astype(np.uint8)) & 1
-        return hashes, int(np.count_nonzero(hits)) / len(h)
+    def _read(self, state: StateValue) -> tuple[np.ndarray, list[float] | None, float]:
+        """A state's hashes, the numbers of a pair, and how ordinary the state is (0 for one that is not
+        of the kind this model reads)."""
+        hashes = _hashes(normalize(canonical_state(state), self.features), self.features)
+        pair = None
+        if self._fields:
+            sides = pair_sides(state)
+            pair = None if sides is None else pair_values(sides, self._fields, self.features)
+            if pair is None:
+                return hashes, None, 0.0
+        n = len(hashes)
+        if not 0 < n <= self._max_features:
+            return hashes, pair, 0.0
+        z = (surprise(self._surprise, hashes) - by_length(n, self._lengths, self._centres)) / by_length(n, self._lengths, self._spreads)
+        return hashes, pair, share_as_strange(z, self._tail, self._ranks, self._texts)
 
-    def _scores(self, hashes: np.ndarray) -> np.ndarray:
+    def _scores(self, hashes: np.ndarray, pair: list[float] | None) -> np.ndarray:
         """The outputs before calibration."""
         rows, n = counted(hashes, self._bits)
         rows = self._row[rows]
-        w = self._counts[n] * self._weights[rows]
+        w = self._counts[np.minimum(n, MAX_COUNT)] * self._weights[rows]
         # Whole numbers under 2**53 throughout, so both products are exact in any order of summing.
         length = math.sqrt(float(w @ w)) or 1.0
         x = (w @ self._table[rows].astype(np.float64)) * self._scales / length
+        if pair is not None:
+            x += np.array(pair) @ self._pair_table
         z = self._bias.copy()
         if self._linear:
             z += x[: self._linear]
@@ -414,16 +562,16 @@ class CompiledModel:
 
     def scores(self, state: StateValue) -> np.ndarray:
         """The outputs before calibration, for fitting one; a familiar text or not."""
-        hashes, _ = self._read(state)
-        return self._scores(hashes) if len(hashes) else self._bias.copy()
+        hashes, pair, _ = self._read(state)
+        return self._scores(hashes, pair)
 
     def familiarity(self, state: StateValue) -> float:
-        """The share of the text's 4-character sequences and words that the training texts had. Under
-        `min_familiarity` the model does not answer."""
-        return self._read(state)[1]
+        """About which share of ordinary texts is as strange as `state`, or stranger. At `refuse` or
+        under it the model does not answer."""
+        return self._read(state)[2]
 
-    def _answer(self, hashes: np.ndarray) -> dict[str, Any]:
-        z = self._scores(hashes) / self._temperature + self._shift
+    def _answer(self, hashes: np.ndarray, pair: list[float] | None) -> dict[str, Any]:
+        z = self._scores(hashes, pair) / self._temperature + self._shift
         if self.primitive == "noul":
             x = float(z[0])
             p = 1.0 / (1.0 + math.exp(-x)) if x >= 0 else math.exp(max(x, -700.0)) / (1.0 + math.exp(max(x, -700.0)))
@@ -441,20 +589,18 @@ class CompiledModel:
     def answer(self, state: StateValue) -> dict[str, Any]:
         """The calibrated answer to `state` (a string, or a JSON object or array), under the keys a
         record of the primitive holds. `UnfamiliarInputError` for a text unlike the training texts."""
-        hashes, share = self._read(state)
-        if share < self.min_familiarity or not len(hashes):
-            raise UnfamiliarInputError(
-                f"unfamiliar input: {share:.0%} of its text was seen in training, under the {self.min_familiarity:.0%} this model needs to answer"
-            )
-        return self._answer(hashes)
+        hashes, pair, share = self._read(state)
+        if share <= self.refuse:
+            raise UnfamiliarInputError(f"unfamiliar input: fewer than {max(self.refuse, 0.0001):.2%} of ordinary texts are as strange to this model, so it does not answer")
+        return self._answer(hashes, pair)
 
     def decide(self, state: StateValue) -> CompiledDecision:
         """The answer and what the policy inside the file does with it. An unfamiliar text is escalated."""
-        hashes, share = self._read(state)
+        hashes, pair, share = self._read(state)
         shown = dict(familiarity=round(share, _DECIMALS), model_served=self.name, policy_sha256=self._policy_sha256)
-        if share < self.min_familiarity or not len(hashes):
+        if share <= self.refuse:
             return CompiledDecision("ESCALATE", True, "unfamiliar", None, None, **shown)
-        answer = self._answer(hashes)
+        answer = self._answer(hashes, pair)
         if self.primitive == "noul":
             probs = [1.0 - answer["p"], answer["p"]]
         else:
@@ -476,6 +622,107 @@ class CompiledModel:
 
     def __repr__(self) -> str:
         return f"<CompiledModel {self.name} {self.primitive} {self.question_id}>"
+
+
+_CONFIDENCE_EDGES = (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995)
+_FAMILIARITY_EDGES = tuple(i / 16 for i in range(1, 16))
+SIGNALS = ("confidence", "familiarity", "answer")
+
+
+def traffic_bins(decision: CompiledDecision, classes: tuple) -> tuple[int, int, int]:
+    """The bin of each of `SIGNALS` a decision falls into. An unfamiliar text has confidence bin 0 and an
+    answer bin of its own, after the answers'."""
+    if decision.answer is None:
+        confidence, answer = 0.0, len(classes)
+    else:
+        p = decision.answer.get("p")
+        confidence = decision.answer["confidence"] if p is None else max(p, 1.0 - p)
+        answer = classes.index(decision.predicted)
+    return bisect_right(_CONFIDENCE_EDGES, confidence), bisect_right(_FAMILIARITY_EDGES, decision.familiarity), answer
+
+
+class TrafficMonitor:
+    """Do the texts a model is given still look like the ones its policy was certified on?
+
+    `update(decision)` takes each `CompiledModel.decide` result, in the order the texts came, and returns
+    whether the alarm is on; once on, it stays on. It keeps counts only: no text, no item and no label.
+    While the texts are drawn as the certified ones were, the chance that it is ever raised, however
+    long it runs, is at most `alpha`.
+
+    An alarm says the texts changed, so the certificate no longer covers them: escalate everything, and
+    compile again on labels drawn from the new texts. No alarm is no proof. It cannot see answers that
+    became wrong while the texts look the same, and a small or slow change can stay under it.
+
+    How it works: each decision is ranked among the certified ones and the ones before it, by its
+    confidence, its familiarity and its answer. While nothing changed, those ranks are uniform and
+    independent, whatever the texts are, so nobody can win by betting on them. A few bettors learn the
+    ranks' histogram as it grows; the alarm is one of them having multiplied its stake by
+    `3 / alpha` (Ville's inequality). Not for several threads at once."""
+
+    def __init__(self, model: CompiledModel, *, alpha: float = 0.01, seed: int = 0) -> None:
+        if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0.0 < alpha < 1.0:
+            raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
+        self.model_served, self._classes = model.name, model.classes
+        self.alpha = float(alpha)
+        self.texts = 0
+        self.alarm_at: int | None = None
+        """How many texts had been seen when the alarm was raised, and `signal`, by which of `SIGNALS`."""
+        self.signal: str | None = None
+        self._counts = [list(model.traffic[name]) for name in SIGNALS]
+        self._totals = [sum(c) for c in self._counts]
+        self._bettors: list[list[list]] = [[] for _ in SIGNALS]
+        self._next, self._round = 1, 0
+        self._random = random.Random(seed).random  # breaks ties between texts in one bin
+
+    @property
+    def alarm(self) -> bool:
+        return self.alarm_at is not None
+
+    def update(self, decision: CompiledDecision) -> bool:
+        if decision.model_served != self.model_served:
+            raise ValueError(f"the decision is by {decision.model_served}, and this monitor is for {self.model_served}")
+        self.add(traffic_bins(decision, self._classes))
+        return self.alarm
+
+    def add(self, bins: Sequence[int]) -> None:
+        """`update` with the bins `traffic_bins` gave for a decision."""
+        self.texts += 1
+        if self.texts == self._next:
+            # New bettors at texts 1, 65, 257, 1025, ...: a change that comes late is met by fresh ones.
+            prior = -math.log(2 * (self._round + 1) * (self._round + 2))
+            for bettors in self._bettors:
+                bettors += [[prior, [1] * cells, cells] for cells in (4, 12)]
+            self._round += 1
+            self._next = 65 if self.texts == 1 else (self.texts - 1) * 4 + 1
+        for i, b in enumerate(bins):
+            counts = self._counts[i]
+            rank = (sum(counts[:b]) + self._random() * (counts[b] + 1)) / (self._totals[i] + 1)
+            counts[b] += 1
+            self._totals[i] += 1
+            stake = 0.0
+            for bettor in self._bettors[i]:
+                _, seen, total = bettor
+                cell = min(int(rank * len(seen)), len(seen) - 1)
+                bettor[0] += math.log(seen[cell] * len(seen) / total)
+                seen[cell] += 1
+                bettor[2] = total + 1
+                stake += math.exp(min(bettor[0], 600.0))
+            if self.alarm_at is None and stake >= len(SIGNALS) / self.alpha:
+                self.alarm_at, self.signal = self.texts, SIGNALS[i]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"alarm": self.alarm, "alarm_at": self.alarm_at, "signal": self.signal, "texts": self.texts, "alpha": self.alpha}
+
+
+def batch_traffic(model: CompiledModel, bins: Iterable[Sequence[int]], *, alpha: float = 0.01) -> TrafficMonitor:
+    """A monitor that has seen a whole batch, in a random order that is the same every time: a file sorted
+    by label or date is judged by what is in it, not by its order."""
+    monitor = TrafficMonitor(model, alpha=alpha)
+    batch = list(bins)
+    random.Random(1).shuffle(batch)
+    for b in batch:
+        monitor.add(b)
+    return monitor
 
 
 def load_compiled(path: str | Path) -> CompiledModel:
@@ -535,6 +782,17 @@ def _checked_header(doc: object, path: str | Path) -> tuple[_Header, QuestionMod
         raise CompiledModelError(f"{path}: table.hidden must hold widths from 1 to {MAX_COLUMNS}, beside an embedding")
     if any(abs(b) > 1e6 for b in header.calibration.bias):
         raise CompiledModelError(f"{path}: calibration.bias is out of range")
+    k = header.familiarity
+    if not len(k.lengths) == len(k.centres) == len(k.spreads) or k.lengths[0] < 1 or any(a >= b for a, b in zip(k.lengths, k.lengths[1:])):
+        raise CompiledModelError(f"{path}: familiarity.lengths must ascend, with one centre and one spread each")
+    if any(abs(c) > 1e6 for c in k.centres) or any(not 1e-3 <= v <= 1e6 for v in k.spreads) or k.kept > k.texts:
+        raise CompiledModelError(f"{path}: familiarity is out of range")
+    counts = header.traffic
+    sizes = (len(_CONFIDENCE_EDGES) + 1, len(_FAMILIARITY_EDGES) + 1, n + 1)
+    for name, size in zip(SIGNALS, sizes):
+        bins = getattr(counts, name)
+        if len(bins) != size or any(not 0 <= c < 2**31 for c in bins) or sum(bins) != sum(counts.confidence) or not sum(bins):
+            raise CompiledModelError(f"{path}: traffic.{name} must hold {size} counts of the same texts")
     return header, question
 
 
@@ -558,7 +816,7 @@ def _checked_policy(header: _Header, primitive: str, name: str, path: str | Path
     return policy
 
 
-def _checked_arrays(body: memoryview, specs: list[tuple[str, str, tuple[int, ...]]], path: str | Path) -> dict[str, np.ndarray]:
+def _checked_arrays(body: memoryview, specs: list[tuple[str, str, tuple[int, ...]]], texts: int, path: str | Path) -> dict[str, np.ndarray]:
     sizes = [np.dtype(dtype).itemsize * math.prod(shape) for _, dtype, shape in specs]
     if len(body) != sum(sizes):
         raise CompiledModelError(f"{path}: holds {len(body)} bytes of arrays, and its header describes {sum(sizes)}")
@@ -568,4 +826,9 @@ def _checked_arrays(body: memoryview, specs: list[tuple[str, str, tuple[int, ...
         if a.dtype.kind == "f" and not np.isfinite(a).all():
             raise CompiledModelError(f"{path}: {name} holds a number that is not finite")
         out[name], at = a, at + size
+    tail, ranks = out["tail"], out["tail_ranks"]
+    if (np.diff(tail) < 0).any() or ranks[0] < 0 or ranks[-1] >= texts or (np.diff(ranks.astype(np.int64)) <= 0).any():
+        raise CompiledModelError(f"{path}: tail and tail_ranks must ascend")
+    if "pair_names" in out and len(np.unique(out["pair_names"])) < len(out["pair_names"]):
+        raise CompiledModelError(f"{path}: pair_names holds a name twice")
     return out

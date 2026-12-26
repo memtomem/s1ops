@@ -8,9 +8,11 @@ The one place where s1ops trains a model. `compile_question` takes a question an
 What it does, in order:
 
 1. Splits the labeled rows in two. Texts that are near copies of each other stay on one side.
-2. Trains on the larger part (`train`, the one function that decides how a model is trained).
+2. Trains on the larger part (`train`, the one function that decides how a model is trained), with each
+   answer's own description as one more example, the unlabeled texts, and another model's answers to
+   them when they are given (`teacher`).
 3. Calibrates on the answers that models trained without a row gave to it (cross-fitting), so no
-   label is spent on calibration alone.
+   label is spent on calibration alone, and learns what an ordinary text looks like.
 4. Writes the model, reads it back and lets it answer the other part, whose labels nothing before
    this step has used: `tune_policy(certify=...)` picks the threshold on those answers. If no
    threshold can be certified, the policy escalates everything and `summary["labels_needed"]` says
@@ -28,7 +30,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,27 +38,36 @@ from typing import Any
 import numpy as np
 
 from s1ops.contracts.questions import QuestionModel, question_id
-from s1ops.contracts.records import build_record, canonical_state, label_problem, select, short_repr
+from s1ops.contracts.records import Record, as_records, build_record, canonical_state, label_problem, select, short_repr
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.policy import CERTIFY_MIN_BUDGET
 from s1ops.improve.trainset import TrainingItem, TrainingManifest, _item_order
 from s1ops.improve.tune import tune_policy
 from s1ops.monitor.runner import check_questions, check_states, probe_tasks
 from s1ops.runtime.compiled import (
-    FAMILIAR_NGRAM,
     HASH_RULE,
     MAX_COLUMNS,
+    MAX_COUNT,
+    MAX_FIELDS,
+    PAIR_OVERALL,
+    PAIR_VALUES,
+    SIGNALS,
+    SURPRISE_STEPS,
     UNFAMILIAR,
     CompiledModel,
     FeatureSpec,
-    UnfamiliarInputError,
+    by_length,
     check_features,
     classes_of,
     count_weights,
     counted,
     encode_compiled,
-    familiar_hashes,
+    field_hash,
+    pair_sides,
+    pair_values,
+    surprise,
     text_hashes,
+    traffic_bins,
 )
 
 RECIPE = "linear/1"
@@ -65,8 +76,12 @@ MAX_BYTES = 10_000_000
 """The largest file `compile_question` writes unless told otherwise."""
 MIN_LABELS = 20
 FOLDS = 5
+OPTION_WEIGHT = 3.0
+TEACHER_WEIGHT = 0.3
 _TABLE_BITS = 18
-_SEEN_MAX_BITS = 23
+_SURPRISE_BITS = 18
+_LENGTH_BINS = 8
+_TAIL, _QUANTILES = 256, 64
 
 
 class CompileError(ValueError):
@@ -92,17 +107,23 @@ class Trained:
     layers: tuple[tuple[np.ndarray, np.ndarray], ...] = ()
 
 
-def train(X, Y: np.ndarray, *, primitive: str, seed: int = 0, strength: float = 10.0, steps: int = 200) -> Trained:
-    """Train on `X`, a SciPy CSR matrix of one row of length 1 for each text and one column for each
-    feature some training text has, and `Y`, the target probabilities (`n x outputs`; rows of 0 and 1
-    for plain labels). A noul has one output, the score of `true`, and a choice or score one for each
-    answer. This is the function to replace for another recipe: nothing else knows how it works.
+def train(X, Y: np.ndarray, *, primitive: str, weight: np.ndarray, unlabeled=None, seed: int = 0, strength: float = 10.0, steps: int = 200) -> Trained:
+    """Train on `X`, a SciPy CSR matrix with one row for each example and one column for each feature,
+    and `Y`, the target probabilities (`n x outputs`). A noul has one output, the score of `true`, and a
+    choice or score one for each answer.
 
-    Here: logistic regression with an L2 penalty of `1 / strength`, which has one best answer, so
-    `seed` is not used."""
+    The rows are the labeled examples (`weight` 1, a target of 0 and 1), then the descriptions of a
+    choice's answers (`OPTION_WEIGHT`), then the texts a teacher answered (`TEACHER_WEIGHT`, its
+    probabilities). `unlabeled` holds the rows of texts without a label in the same columns, or is `None`.
+    A row's hashed features have length 1 together; a pair of records has its comparisons
+    (`pair_values`) in the last columns beside them.
+
+    This is the function to replace for another recipe: nothing else knows how it works. Here: logistic
+    regression with an L2 penalty of `1 / strength`, which has one best answer, so `seed` is not used,
+    and neither is `unlabeled`."""
     n, d = X.shape
     if n >= d or n > _GRAM_ROWS:
-        table, bias = _logistic(X, Y, primitive, strength, steps)
+        table, bias = _logistic(X, Y, weight, primitive, strength, steps)
         return Trained(table=table, linear=Y.shape[1], bias=bias)
     # Fewer texts than features: the best table is a sum of the texts, so it is found among those. With
     # `L @ L.T` the texts' inner products, the same problem on the n columns of L has the same answer.
@@ -111,7 +132,7 @@ def train(X, Y: np.ndarray, *, primitive: str, seed: int = 0, strength: float = 
     gram = (X @ X.T).toarray()
     gram[np.diag_indices(n)] += 1e-8  # two equal texts would leave it singular
     L = cholesky(gram, lower=True, overwrite_a=True)
-    V, bias = _logistic(L, Y, primitive, strength, steps)
+    V, bias = _logistic(L, Y, weight, primitive, strength, steps)
     return Trained(table=np.asarray(X.T @ solve_triangular(L, V, lower=True, trans="T")), linear=Y.shape[1], bias=bias)
 
 
@@ -119,7 +140,7 @@ _GRAM_ROWS = 5000
 """The most texts whose inner products are held at once (200 MB)."""
 
 
-def _logistic(X, Y: np.ndarray, primitive: str, strength: float, steps: int) -> tuple[np.ndarray, np.ndarray]:
+def _logistic(X, Y: np.ndarray, weight: np.ndarray, primitive: str, strength: float, steps: int) -> tuple[np.ndarray, np.ndarray]:
     """L2-penalized logistic regression on dense or sparse `X`; the bias carries no penalty."""
     from scipy.optimize import minimize
 
@@ -128,11 +149,11 @@ def _logistic(X, Y: np.ndarray, primitive: str, strength: float, steps: int) -> 
 
     def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
         W = v[: d * k].reshape(d, k)
-        value, P = _log_loss(X @ W + v[d * k :], Y, primitive)
-        R = P - Y
+        value, P = _log_loss(X @ W + v[d * k :], Y, weight, primitive)
+        R = (P - Y) * weight[:, None]
         return value + 0.5 * float((W * W).sum()) / strength, np.concatenate(((XT @ R + W / strength).ravel(), R.sum(axis=0)))
 
-    share = np.clip(Y.mean(axis=0), 1e-3, 1 - 1e-3)
+    share = np.clip(weight @ Y / weight.sum(), 1e-3, 1 - 1e-3)
     start = np.zeros(d * k + k)
     start[d * k :] = np.log(share / (1 - share)) if primitive == "noul" else np.log(share)
     # Few remembered steps: each is as large as the model.
@@ -140,14 +161,14 @@ def _logistic(X, Y: np.ndarray, primitive: str, strength: float, steps: int) -> 
     return v[: d * k].reshape(d, k), v[d * k :]
 
 
-def _log_loss(z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.ndarray]:
+def _log_loss(z: np.ndarray, Y: np.ndarray, weight: np.ndarray, primitive: str) -> tuple[float, np.ndarray]:
     """The summed log loss of the outputs `z` against `Y`, and the probabilities they give."""
     if primitive == "noul":
-        return float(np.logaddexp(0.0, z).sum() - (Y * z).sum()), 0.5 * (1.0 + np.tanh(0.5 * z))
+        return float(weight @ (np.logaddexp(0.0, z) - Y * z)[:, 0]), 0.5 * (1.0 + np.tanh(0.5 * z))
     top = z.max(axis=1, keepdims=True)
     e = np.exp(z - top)
     total = e.sum(axis=1, keepdims=True)
-    return float((np.log(total) + top).sum() - (Y * z).sum()), e / total
+    return float(weight @ ((np.log(total) + top)[:, 0] - (Y * z).sum(axis=1))), e / total
 
 
 # --- features of a set of texts ----------------------------------------------------------------------
@@ -180,17 +201,73 @@ class FeatureTable:
 
         place = np.full(1 << self.bits, -1, dtype=np.int64)
         place[self.used] = np.arange(len(self.used))
-        table = count_weights(max((len(h) for h in hashes), default=0) + 1)
+        table = count_weights()
         starts, columns, values = [0], [], []
         for h in hashes:
             rows, n = counted(h, self.bits)
             at = place[rows]
             known = at >= 0
-            w = table[n] * np.where(known, self.weights[np.where(known, at, 0)], self.unseen_weight)
+            w = table[np.minimum(n, MAX_COUNT)] * np.where(known, self.weights[np.where(known, at, 0)], self.unseen_weight)
             columns.append(at[known])
             values.append(w[known] / (math.sqrt(float(w @ w)) or 1.0))
             starts.append(starts[-1] + int(known.sum()))
+        if not hashes:
+            return csr_matrix((0, len(self.used)))
         return csr_matrix((np.concatenate(values), np.concatenate(columns), np.array(starts)), shape=(len(hashes), len(self.used)))
+
+
+def learn_familiar(hashes: Sequence[np.ndarray], refuse: float) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
+    """The header fields and arrays that tell an ordinary text from a strange one, from ordinary texts
+    alone. A feature's surprise is `ln(2 N / (2 c + 1))` when `c` of `N` texts have it. Each text is
+    judged by the counts of the others, so none has to be kept out."""
+    N = len(hashes)
+    distinct = len(np.unique(np.concatenate(list(hashes))))
+    bits = min(_SURPRISE_BITS, max(12, math.ceil(math.log2(4 * distinct))))
+    mask = np.uint32((1 << bits) - 1)
+    count = np.zeros(1 << bits, dtype=np.int64)
+    for h in hashes:
+        count[np.unique(h & mask)] += 1
+    # Entry c + 1 is for a count of c; the first, for a count under 0, is never asked for.
+    c = np.arange(-1, N + 1)
+    steps = np.clip(np.rint(SURPRISE_STEPS * np.log(2 * N / np.maximum(2 * c + 1, 1))), 0, 255).astype(np.uint8)
+    without = steps[count]  # each text's own features, had it not been counted
+    raw = np.array([surprise(without, h) for h in hashes])
+    size = np.array([len(h) for h in hashes])
+    # The mean over a short text strays more, so centre and spread go by length.
+    order = np.argsort(size, kind="stable")
+    parts = [p for p in np.array_split(order, _LENGTH_BINS) if len(p) >= 20] or [order]
+    lengths, centres, spreads = [], [], []
+    for part in parts:
+        length = int(np.median(size[part]))
+        if lengths and length <= lengths[-1]:
+            continue
+        centre = float(np.median(raw[part]))
+        lengths.append(length)
+        centres.append(centre)
+        spreads.append(max(1.4826 * float(np.median(np.abs(raw[part] - centre))), 0.05))
+    z = np.sort([(r - by_length(n, lengths, centres)) / by_length(n, lengths, spreads) for r, n in zip(raw.tolist(), size.tolist())])
+    at = np.unique(np.concatenate((np.linspace(0, N - 1, _QUANTILES).astype(np.int64), np.arange(max(0, N - _TAIL), N))))
+    header = {
+        "bits": bits,
+        # With few texts even one stranger than all of them is only known to be among the strangest 1 in N + 1.
+        "refuse": max(refuse, 1 / (N + 1)) if refuse > 0 else 0.0,
+        "max_features": int(2 * size.max()),
+        "lengths": lengths, "centres": centres, "spreads": spreads, "texts": N, "kept": len(at),
+    }
+    return header, {"surprise": steps[count + 1], "tail": z[at], "tail_ranks": at.astype(np.int32)}
+
+
+def _pair_fields(states: Sequence[Any]) -> list[int] | None:
+    """The hashes of the fields to compare, ascending, when every state is a pair of records with a field
+    in common; else `None`. The `MAX_FIELDS` most frequent."""
+    found: Counter[int] = Counter()
+    for state in states:
+        sides = pair_sides(state)
+        if sides is None:
+            return None
+        found.update({field_hash(name) for name in sides[0]} & {field_hash(name) for name in sides[1]})
+    names = sorted(found, key=lambda h: (-found[h], h))[:MAX_FIELDS]
+    return sorted(names) or None
 
 
 def near_copies(texts_hashes: Sequence[np.ndarray], *, alike: float = 0.7, seed: int = 0) -> np.ndarray:
@@ -273,7 +350,7 @@ def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.
 
     def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
         scale = math.exp(v[0])
-        value, P = _log_loss(scale * Z + v[1:], Y, primitive)
+        value, P = _log_loss(scale * Z + v[1:], Y, np.ones(len(Y)), primitive)
         R = P - Y
         return value + float(0.5 * (v[1:] ** 2).sum() + 0.05 * v[0] ** 2), np.r_[(R * Z).sum() * scale + 0.1 * v[0], R.sum(axis=0) + v[1:]]
 
@@ -357,6 +434,7 @@ def compile_question(
     rows: Iterable[Mapping[str, Any]],
     *,
     unlabeled: Iterable[Mapping[str, Any]] = (),
+    teacher: Iterable[Record | Mapping[str, Any]] = (),
     name: str | None = None,
     error_budget: float = 0.05,
     certify: float = 0.95,
@@ -371,13 +449,16 @@ def compile_question(
 
     `rows` are the states rows `s1 probe` reads: `item_id`, `state` (a string, or a JSON object or
     array), an optional `dataset`, and a `label`, or `labels` by question name with this question's
-    `name`. A row without a label, and every row of `unlabeled`, only helps to weigh features and to
-    know what a familiar text looks like.
+    `name`. A row without a label, and every row of `unlabeled`, helps to weigh features and to know
+    what an ordinary text looks like. `teacher` holds one other model's records of this question
+    (`s1 probe` writes them) on rows without a label: the new model learns from its probabilities, at a
+    lower weight, and is judged on your labels alone. Whether that model's terms allow it is yours to check.
 
     - `error_budget`: at most this share of accepted answers may be wrong, shown at the confidence
       level `certify` on labels kept aside for it (`certify_threshold`).
     - `certify_share`: the share of the labels kept aside.
-    - `refuse_share`: about this share of ordinary texts is refused as unfamiliar.
+    - `refuse_share`: about this share of ordinary texts is refused as unfamiliar; with N texts to learn
+      from, at least 1 in N + 1. 0 refuses only a text with nothing to read, or far longer than any seen.
     - `seed` decides the splits. `max_bytes` bounds the file. `features` is what is read from a text.
     - `source_sha256`: the hash of the file the rows came from, for the manifest; computed from the
       rows when it is not given.
@@ -417,60 +498,77 @@ def compile_question(
     keyed = [((r.get("dataset", "default"), str(r["item_id"])), r["state"], y) for r, y in zip(given, labels)]
     keyed += [((r.get("dataset", "default"), str(r["item_id"])), r["state"], None) for r in extra]
     keyed.sort(key=lambda row: _item_order(row[0]))
-    labeled = [row for row in keyed if row[2] is not None]
+    labeled, blank = [row for row in keyed if row[2] is not None], [row for row in keyed if row[2] is None]
     n = len(labeled)
     if n < MIN_LABELS:
         raise CompileError(f"at least {MIN_LABELS} labeled rows are needed to train and check a model, got {n}")
     index = {c: i for i, c in enumerate(classes)}
     y = np.array([index[row[2]] for row in labeled])
-    texts = [canonical_state(row[1]) for row in labeled]
-    hashes = [text_hashes(t, features) for t in texts]
-    known = [familiar_hashes(t, features) for t in texts]
-    if any(len(h) == 0 for h in hashes):
-        empty = sum(len(h) == 0 for h in hashes)
+    taught_by, taught = _taught(teacher, qid, primitive, classes, {row[0] for row in blank}, {row[0] for row in labeled})
+    rows_all = labeled + blank
+    hashes = [text_hashes(canonical_state(row[1]), features) for row in rows_all]
+    if any(len(h) == 0 for h in hashes[:n]):
+        empty = sum(len(h) == 0 for h in hashes[:n])
         raise CompileError(f"{empty} labeled row(s) hold no text once punctuation is taken out; leave them out")
+    fields = _pair_fields([row[1] for row in rows_all])
 
-    families = near_copies(known, seed=seed)
-    held = _held_out(families, certify_share, np.random.default_rng([seed, 2]))
-    fit = np.flatnonzero(~held)
-    kept = np.flatnonzero(held)
+    families = near_copies(hashes, seed=seed)
+    held = _held_out(families[:n], certify_share, np.random.default_rng([seed, 2]))
+    fit, kept = np.flatnonzero(~held), np.flatnonzero(held)
     if len(kept) == 0 or len(fit) == 0:
         raise CompileError("the labeled rows are near copies of each other, so none can be kept apart to check the model on")
     if len(np.unique(y[fit])) < 2:
         raise CompileError("the rows to train on hold only one label; label examples of the other answers too")
+    # A near copy of a row kept for the certificate would show the model that row, or a teacher's answer to it.
+    kept_families = set(families[:n][held].tolist())
+    more = np.array([i for i in range(n, len(rows_all)) if len(hashes[i]) and families[i] not in kept_families], dtype=np.int64)
+    asked = np.array([i for i in more if rows_all[i][0] in taught], dtype=np.int64)
 
     outputs = 1 if primitive == "noul" else len(classes)
-    Y = (y[:, None] == 1).astype(float) if primitive == "noul" else np.eye(len(classes))[y]
-    fit_hashes = [hashes[i] for i in fit]
-    more = [canonical_state(row[1]) for row in keyed if row[2] is None]
-    background = fit_hashes + [h for h in (text_hashes(t, features) for t in more) if len(h)]
-    spare = 200_000
-    seen_hashes = np.unique(np.concatenate([known[i] for i in fit] + [familiar_hashes(t, features) for t in more]))
-    seen_bits = min(_SEEN_MAX_BITS, max(13, math.ceil(math.log2(8 * max(1, len(seen_hashes))))))
-    bits = _bits_for(background, outputs, max_bytes - spare - (1 << seen_bits) // 8)
-    table = FeatureTable.of(background, bits)
-    X = table.matrix(fit_hashes)
+    options = [text_hashes(t, features) for t in _descriptions(task)] if fields is None else []
+    options = options if all(len(h) for h in options) else []
+    learn = [hashes[i] for i in [*fit, *asked]]
+    learn[len(fit) : len(fit)] = options
+    background = [hashes[i] for i in [*fit, *more]]
+    familiar, familiar_arrays = learn_familiar(background, refuse_share)
+    spare = 100_000 + (4 * outputs * (PAIR_VALUES * len(fields) + PAIR_OVERALL) if fields else 0)
+    table = FeatureTable.of(background + options, _bits_for(background + options, outputs, max_bytes - spare - (1 << familiar["bits"])))
+    pairs = None
+    if fields is not None:
+        places = {name: i for i, name in enumerate(fields)}
+        empty = [0.0] * (PAIR_VALUES * len(fields) + PAIR_OVERALL)
+        pairs = {int(i): pair_values(pair_sides(rows_all[i][1]), places, features) or empty for i in [*fit, *more]}
 
-    # Each row is scored by a model that did not see it, or its near copies.
+    def columns(texts: Sequence[np.ndarray], rows: Iterable[int]):
+        X = table.matrix(texts)
+        return X if pairs is None else _beside(X, [pairs[int(i)] for i in rows])
+
+    X = columns(learn, [*fit, *asked])
+    pool = columns([hashes[i] for i in more], more) if len(more) else None
+    one_hot = np.eye(len(classes))
+    Y = np.concatenate((one_hot[y[fit]], one_hot[: len(options)], np.array([taught[rows_all[i][0]] for i in asked]).reshape(-1, len(classes))))
+    Y = Y[:, 1:] if primitive == "noul" else Y
+    weight = np.repeat([1.0, OPTION_WEIGHT, TEACHER_WEIGHT], [len(fit), len(options), len(asked)])
+
+    # Each labeled row is scored by a model that saw neither it nor a near copy of it.
+    m = len(fit)
     folds = _folds(families[fit], FOLDS, np.random.default_rng([seed, 3]))
-    out_of_fold, shares, scored = np.zeros((len(fit), outputs)), np.zeros(len(fit)), np.zeros(len(fit), dtype=bool)
+    fold_of = dict(zip(families[fit].tolist(), folds.tolist()))
+    group = np.array([*folds, *[-1] * len(options), *(fold_of.get(int(families[i]), -1) for i in asked)])
+    out_of_fold, scored = np.zeros((m, outputs)), np.zeros(m, dtype=bool)
     for f in range(FOLDS):
-        out, rest = np.flatnonzero(folds == f), np.flatnonzero(folds != f)
-        if len(out) == 0 or len(np.unique(y[fit][rest])) < 2:
+        out, rest = np.flatnonzero(folds == f), np.flatnonzero(group != f)
+        if len(out) == 0 or len(np.unique(y[fit][folds != f])) < 2:
             continue
-        part = train(X[rest], Y[fit][rest], primitive=primitive, seed=seed)
+        part = train(X[rest], Y[rest], primitive=primitive, weight=weight[rest], unlabeled=pool, seed=seed)
         out_of_fold[out] = _apply(part, X[out])
-        there = np.unique(np.concatenate([known[fit[i]] for i in rest]))
-        shares[out] = [np.isin(known[fit[i]], there).mean() if len(known[fit[i]]) else 0.0 for i in out]
         scored[out] = True
     if not scored.any():
         raise CompileError("too few different texts to calibrate the model; add labeled rows")
-    temperature, shift = _calibrate(out_of_fold[scored], Y[fit][scored], primitive)
-    least = float(np.quantile(shares[scored], refuse_share, method="lower")) if refuse_share > 0 else 0.0
-
-    trained = train(X, Y[fit], primitive=primitive, seed=seed)
+    temperature, shift = _calibrate(out_of_fold[scored], Y[:m][scored], primitive)
+    trained = train(X, Y, primitive=primitive, weight=weight, unlabeled=pool, seed=seed)
     items = tuple(TrainingItem(row[0][0], row[0][1], qid, row[2]) for row in labeled)
-    others = tuple(row[0] for row in keyed if row[2] is None)
+    others = tuple(row[0] for row in blank)
     training = {
         "recipe": RECIPE,
         "seed": seed,
@@ -479,7 +577,9 @@ def compile_question(
         "certified_on": len(kept),
         "unlabeled": len(others),
         "labels": {_key(c): int((y == i).sum()) for i, c in enumerate(classes)},
-        "near_copy_families": int(len(np.unique(families))),
+        "near_copy_families": int(len(np.unique(families[:n]))),
+        "answer_descriptions": len(options),
+        "teacher": {"model": taught_by, "rows": len(asked)} if len(asked) else None,
         "error_budget": error_budget,
         "certify": certify,
         "certify_share": certify_share,
@@ -487,22 +587,29 @@ def compile_question(
         "items_sha256": _items_sha256(items, others),
         "versions": _versions(),
     }
-    header, arrays = _pack(task, qid, features, table, trained, temperature, shift, seen_hashes, seen_bits, least, training)
+    header, arrays = _pack(task, qid, features, table, trained, fields, temperature, shift, training)
+    header["familiarity"] = familiar
+    arrays |= familiar_arrays
 
-    def written(policy: PolicyEntry) -> bytes:
+    def written(policy: PolicyEntry, traffic: dict[str, list[int]]) -> bytes:
         entry = {k: v for k, v in policy.to_dict().items() if k not in ("model_served", "policy_sha256", "created_at")}
-        return encode_compiled({**header, "policy": entry}, arrays)
+        return encode_compiled({**header, "traffic": traffic, "policy": entry}, arrays)
 
-    # Certified on what the finished file answers, read back as any caller reads it. Its policy is not
-    # known yet, and no answer depends on it.
-    draft = CompiledModel(written(PolicyEntry(question_id=qid, model_served="-", primitive=primitive, mode="error_budget", split="eval", n=1)))
+    # Certified on what the finished file answers, read back as any caller reads it. Its policy and its
+    # traffic counts are not known yet, and no answer depends on them.
+    bins = {"confidence": 16, "familiarity": 16, "answer": len(classes) + 1}
+    draft = CompiledModel(written(
+        PolicyEntry(question_id=qid, model_served="-", primitive=primitive, mode="error_budget", split="eval", n=1),
+        {name: [1] + [0] * (size - 1) for name, size in bins.items()},
+    ))
+    traffic = {name: [0] * size for name, size in bins.items()}
     certified = []
     for i in kept:
         (dataset, item_id), state, label = labeled[i]
-        try:
-            outcome = {"model_served": draft.name, "answer": draft.answer(state)}
-        except UnfamiliarInputError:
-            outcome = {"model_served": None, "error_code": UNFAMILIAR}
+        decision = draft.decide(state)
+        for signal, b in zip(SIGNALS, traffic_bins(decision, classes)):
+            traffic[signal][b] += 1
+        outcome = {"model_served": None, "error_code": UNFAMILIAR} if decision.answer is None else {"model_served": draft.name, "answer": decision.answer}
         certified.append(build_record(
             item_id=item_id, dataset=dataset, question_id=qid, primitive=primitive, model_requested=draft.name,
             state=state, label=label, **outcome,
@@ -512,7 +619,7 @@ def compile_question(
         raise CompileError("every row kept to check the model is unfamiliar to it; add labeled rows, or set refuse_share to 0")
     (group,) = select(certified).groups
     policy = tune_policy(group, error_budget=error_budget, certify=certify, noul_routing="threshold")
-    data = written(policy)
+    data = written(policy, traffic)
     model = CompiledModel(data)
     if len(data) > max_bytes:
         raise CompileError(f"the model takes {len(data)} bytes, over max_bytes {max_bytes}")
@@ -551,11 +658,15 @@ def compile_question(
         "error_budget": error_budget,
         "certify": certify,
     }
+    if fields is not None:
+        summary["pair_fields"] = len(fields)
+    if len(asked):
+        summary["teacher"] = training["teacher"]
     missing = [_key(c) for i, c in enumerate(classes) if not (y[fit] == i).any()]
     if missing:
         summary["answers_never_trained"] = missing
     if policy.threshold is None:
-        summary["labels_needed"] = _labels_needed(metrics["certificate"], n, len(kept))
+        summary |= _labels_needed(metrics["certificate"], n, len(kept))
     return CompileResult(data, model, policy, manifest, records, summary)
 
 
@@ -573,18 +684,59 @@ def _question(question: QuestionModel | Mapping[str, Any]) -> QuestionModel:
     return task.question
 
 
+def _descriptions(task: QuestionModel) -> list[str]:
+    """What each option of a choice says of itself: its description, or its name without one."""
+    if task.type != "choice":
+        return []
+    return [name if d is None else d if isinstance(d, str) else json.dumps(d, ensure_ascii=False) for name, d in task.criteria.items()]
+
+
+def _taught(teacher, qid: str, primitive: str, classes: tuple, blank: set, labeled: set) -> tuple[str | None, dict]:
+    """The model that gave the teacher's answers, and its probabilities in the order of `classes` by item."""
+    model, out = None, {}
+    for r in as_records(teacher):
+        if r.model_served is None:
+            continue
+        if (r.question_id, r.primitive) != (qid, primitive) or set(r.classes) != set(classes):
+            raise CompileError(f"teacher: the record on line {r.line} answers another question than {qid}")
+        if model not in (None, r.model_served):
+            raise CompileError(f"teacher: the records are by more than one model: {model} and {r.model_served}")
+        model = r.model_served
+        if r.item in labeled:
+            continue  # its label says more
+        if r.item not in blank:
+            raise CompileError(f"teacher: the record on line {r.line} is of item {r.item}, which no row holds, so its text is not known")
+        if r.item in out:
+            raise CompileError(f"teacher: item {r.item} is answered twice")
+        by_class = dict(zip(r.classes, r.probs))
+        out[r.item] = [by_class[c] for c in classes]
+    return model, out
+
+
+def _beside(X, pairs: list[list[float]]):
+    """`X` with the comparisons of each row's pair of records as its last columns."""
+    from scipy.sparse import csr_matrix, hstack
+
+    return hstack([X, csr_matrix(np.array(pairs, dtype=float))], format="csr")
+
+
 def _key(value: bool | int | str) -> str:
     return json.dumps(value) if isinstance(value, bool) else str(value)
 
 
-def _labels_needed(certificate: Mapping[str, Any], n: int, kept: int) -> int:
-    """How many labels to plan for in all, at the same split. Without a threshold near the budget it is
-    only the least that could ever do: enough kept answers, all of them right."""
+def _labels_needed(certificate: Mapping[str, Any], n: int, kept: int) -> dict[str, Any]:
+    """How many labels to plan for in all, at the same split: `None` when no threshold came near the
+    budget, since more labels alone may never be enough then."""
     nearest = certificate["nearest"]
-    needed = certificate["min_accepted"] if nearest is None else nearest["records_needed"]
-    labels = max(math.ceil(needed * n / kept), n + 1)
+    if nearest is None:
+        least = max(math.ceil(certificate["min_accepted"] * n / kept), n + 1)
+        return {
+            "labels_needed": None,
+            "note": f"No threshold came near the error budget, so more labels alone may not be enough. The least that can ever do is {least}, with no error among the accepted ones. A larger error budget or a clearer question may help.",
+        }
+    labels = max(math.ceil(nearest["records_needed"] * n / kept), n + 1)
     step = 10 ** max(0, len(str(labels)) - 2)
-    return -(-labels // step) * step
+    return {"labels_needed": -(-labels // step) * step}
 
 
 def _apply(part: Trained, X) -> np.ndarray:
@@ -599,31 +751,24 @@ def _apply(part: Trained, X) -> np.ndarray:
     return z + h if part.layers else z
 
 
-def _pack(task, qid, features, table, trained, temperature, shift, seen_hashes, seen_bits, least, training):
-    """The header, all but its policy, and the arrays of a file."""
-    values = np.asarray(trained.table, dtype=np.float64)
+def _pack(task, qid, features, table, trained, fields, temperature, shift, training):
+    """The header, all but its policy and what is learned from texts alone, and the arrays of a file."""
+    every = np.asarray(trained.table, dtype=np.float64)
+    values, compared = every[: len(table.used)], every[len(table.used) :]
     scales = np.abs(values).max(axis=0) / 127.0
     scales = np.where(scales == 0, 1.0, scales).astype(np.float32)
     used = np.zeros(1 << table.bits, dtype=np.uint8)
     used[table.used] = 1
-    at = seen_hashes & np.uint32((1 << seen_bits) - 1)
-    seen = np.zeros(1 << seen_bits, dtype=np.uint8)
-    seen[at] = 1
-    embedding = values.shape[1] - trained.linear
     header = {
         "question_id": qid,
         "question": task.wire_dict(),
-        "features": {
-            "hash": HASH_RULE, "char_min": features.char_min, "char_max": features.char_max, "words": features.words,
-            "word_pairs": features.word_pairs, "punctuation": features.punctuation,
-            "head_chars": features.head_chars, "tail_chars": features.tail_chars,
-        },
+        "features": {"hash": HASH_RULE, **asdict(features)},
         "table": {
-            "bits": table.bits, "rows": len(table.used), "linear": trained.linear, "embedding": embedding,
+            "bits": table.bits, "rows": len(table.used), "linear": trained.linear, "embedding": values.shape[1] - trained.linear,
             "hidden": [int(w.shape[1]) for w, _ in trained.layers[:-1]], "unseen_weight": table.unseen_weight,
         },
         "calibration": {"temperature": temperature, "bias": [float(b) for b in shift]},
-        "familiarity": {"ngram": FAMILIAR_NGRAM, "bits": seen_bits, "min_share": least},
+        "pair_fields": len(fields or ()),
         "training": training,
     }
     arrays = {
@@ -632,8 +777,9 @@ def _pack(task, qid, features, table, trained, temperature, shift, seen_hashes, 
         "table": np.clip(np.rint(values / scales), -127, 127).astype(np.int8),
         "scales": scales,
         "bias": np.asarray(trained.bias, dtype=np.float32),
-        "seen": np.packbits(seen, bitorder="little"),
     }
+    if fields:
+        arrays |= {"pair_names": np.array(fields, dtype=np.uint32), "pair_table": compared.astype(np.float32)}
     for i, (weights, bias) in enumerate(trained.layers):
         arrays[f"layer{i}_w"] = np.asarray(weights, dtype=np.float32)
         arrays[f"layer{i}_b"] = np.asarray(bias, dtype=np.float32)

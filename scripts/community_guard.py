@@ -10,6 +10,12 @@ import sys
 BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 # Extend only after a source and distribution review. Never auto-discover new roots.
 ADDITIONS = {
+    "src/s1ops/runtime/compiled.py",
+    "src/s1ops/improve/compiler.py",
+    "tests/test_compiled.py",
+    "tests/test_compiler.py",
+    "tests/test_compile_cli.py",
+    "docs/COMPILE.md",
     "tests/test_output_over_input.py",
     "tests/test_web_tune_python.py",
     "tests/test_records_from_rows.py",

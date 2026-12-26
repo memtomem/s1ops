@@ -24,7 +24,7 @@ from s1ops.web.app import create_app, tune_python, tuned_policy_name
 
 SHARED_CHECK = {
     "fit", "apply", "policy tune", "export langfuse", "export phoenix",
-    "labelaudit patch", "labelaudit pull", "trainset export", "trainset record",
+    "labelaudit patch", "labelaudit pull", "trainset export", "trainset record", "compile",
 }  # fmt: skip
 OPEN_FILE_TOO = {"probe"}  # `_open_output_apart` also compares the ledger and its lock
 NEW_FILES_ONLY = {"labelaudit sheet", "policy sample", "ledger migrate", "ledger recover"}
@@ -94,7 +94,8 @@ def test_the_pairs_are_every_file_each_command_reads() -> None:
         "labelaudit pull": {"records", "export", "scores"},
         "trainset export": {"records", "parent"},
         "trainset record": {"manifest", "data", "weights", "trainer", "summary", "steps", "parent_run"},
-        "probe": {"questions", "states"},
+        "compile": {"questions", "states", "unlabeled"},
+        "probe": {"questions", "states", "compiled_model"},
     }
     assert {(name, dest) for name, dests in reads.items() for dest in dests} == set(PAIRS)
 

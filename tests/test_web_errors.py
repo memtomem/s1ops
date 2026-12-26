@@ -1,5 +1,6 @@
 """Web workbench robustness: a malformed workspace file is HTTP 400 naming the file, or, for a file the
-view works without, is named under `unread_files`; optional files stay optional."""
+view works without, is named under `unread_files` (a questions file: a JL000 finding); optional files
+stay optional."""
 
 from __future__ import annotations
 

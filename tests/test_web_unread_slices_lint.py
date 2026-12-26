@@ -280,9 +280,9 @@ def test_listed_groups_keep_the_rankings_unread_fit_file(served) -> None:
   out.urls = pending.map(p => p.url.split("?")[0]);
   pending.shift().resolve(payload.labels); await tick(); await tick();
   out.status = el("loaded-at").textContent; out.html = shown();
-  out.marked = currentTables()["slices:flags"].rows.every(r => r.fit_file === "not read");
+  out.marked = currentTables()["slices:flags"].rows.filter(r => r.fit_file === "not read").length;
 """, {"labels": served["fits_too"][RANKING]}, groups=groups)
-    assert out["urls"] == [RANKING] and out["marked"] is True
+    assert out["urls"] == [RANKING] and out["marked"] == len(served["fits_too"][RANKING]["top_flags"]) > 0
     assert "fits.json" in out["status"] and "features.jsonl" not in out["status"] and out["html"].count(_card()) == 1
 
 

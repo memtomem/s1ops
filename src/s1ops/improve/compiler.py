@@ -28,7 +28,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -45,8 +45,8 @@ from s1ops.monitor.runner import check_questions, check_states, probe_tasks
 from s1ops.runtime.compiled import (
     FAMILIAR_NGRAM,
     HASH_RULE,
-    MAX_BITS,
     MAX_COLUMNS,
+    UNFAMILIAR,
     CompiledModel,
     FeatureSpec,
     UnfamiliarInputError,
@@ -99,34 +99,54 @@ def train(X, Y: np.ndarray, *, primitive: str, seed: int = 0, strength: float = 
 
     Here: logistic regression with an L2 penalty of `1 / strength`, which has one best answer, so
     `seed` is not used."""
+    n, d = X.shape
+    if n >= d or n > _GRAM_ROWS:
+        table, bias = _logistic(X, Y, primitive, strength, steps)
+        return Trained(table=table, linear=Y.shape[1], bias=bias)
+    # Fewer texts than features: the best table is a sum of the texts, so it is found among those. With
+    # `L @ L.T` the texts' inner products, the same problem on the n columns of L has the same answer.
+    from scipy.linalg import cholesky, solve_triangular
+
+    gram = (X @ X.T).toarray()
+    gram[np.diag_indices(n)] += 1e-8  # two equal texts would leave it singular
+    L = cholesky(gram, lower=True, overwrite_a=True)
+    V, bias = _logistic(L, Y, primitive, strength, steps)
+    return Trained(table=np.asarray(X.T @ solve_triangular(L, V, lower=True, trans="T")), linear=Y.shape[1], bias=bias)
+
+
+_GRAM_ROWS = 5000
+"""The most texts whose inner products are held at once (200 MB)."""
+
+
+def _logistic(X, Y: np.ndarray, primitive: str, strength: float, steps: int) -> tuple[np.ndarray, np.ndarray]:
+    """L2-penalized logistic regression on dense or sparse `X`; the bias carries no penalty."""
     from scipy.optimize import minimize
 
-    n, d = X.shape
-    k = Y.shape[1]
-    XT = X.T.tocsr()
+    d, k = X.shape[1], Y.shape[1]
+    XT = X.T if isinstance(X, np.ndarray) else X.T.tocsr()
 
     def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
-        W, b = v[: d * k].reshape(d, k), v[d * k :]
-        z = X @ W + b
-        if primitive == "noul":
-            value = np.logaddexp(0.0, z).sum() - (Y * z).sum()
-            P = 0.5 * (1.0 + np.tanh(0.5 * z))
-        else:
-            top = z.max(axis=1, keepdims=True)
-            e = np.exp(z - top)
-            total = e.sum(axis=1, keepdims=True)
-            value = (np.log(total) + top).sum() - (Y * z).sum()
-            P = e / total
+        W = v[: d * k].reshape(d, k)
+        value, P = _log_loss(X @ W + v[d * k :], Y, primitive)
         R = P - Y
-        gradient = np.concatenate(((XT @ R + W / strength).ravel(), R.sum(axis=0)))
-        return float(value + 0.5 * (W * W).sum() / strength), gradient
+        return value + 0.5 * float((W * W).sum()) / strength, np.concatenate(((XT @ R + W / strength).ravel(), R.sum(axis=0)))
 
     share = np.clip(Y.mean(axis=0), 1e-3, 1 - 1e-3)
     start = np.zeros(d * k + k)
     start[d * k :] = np.log(share / (1 - share)) if primitive == "noul" else np.log(share)
     # Few remembered steps: each is as large as the model.
     v = minimize(loss, start, jac=True, method="L-BFGS-B", options={"maxiter": steps, "maxcor": 5, "ftol": 1e-9}).x
-    return Trained(table=v[: d * k].reshape(d, k), linear=k, bias=v[d * k :])
+    return v[: d * k].reshape(d, k), v[d * k :]
+
+
+def _log_loss(z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.ndarray]:
+    """The summed log loss of the outputs `z` against `Y`, and the probabilities they give."""
+    if primitive == "noul":
+        return float(np.logaddexp(0.0, z).sum() - (Y * z).sum()), 0.5 * (1.0 + np.tanh(0.5 * z))
+    top = z.max(axis=1, keepdims=True)
+    e = np.exp(z - top)
+    total = e.sum(axis=1, keepdims=True)
+    return float((np.log(total) + top).sum() - (Y * z).sum()), e / total
 
 
 # --- features of a set of texts ----------------------------------------------------------------------
@@ -252,18 +272,9 @@ def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.
 
     def loss(v: np.ndarray) -> tuple[float, np.ndarray]:
         scale = math.exp(v[0])
-        z = scale * Z + v[1:]
-        if primitive == "noul":
-            value = np.logaddexp(0.0, z).sum() - (Y * z).sum()
-            P = 0.5 * (1.0 + np.tanh(0.5 * z))
-        else:
-            top = z.max(axis=1, keepdims=True)
-            e = np.exp(z - top)
-            total = e.sum(axis=1, keepdims=True)
-            value = (np.log(total) + top).sum() - (Y * z).sum()
-            P = e / total
+        value, P = _log_loss(scale * Z + v[1:], Y, primitive)
         R = P - Y
-        return float(value + 0.5 * (v[1:] ** 2).sum() + 0.05 * v[0] ** 2), np.r_[(R * Z).sum() * scale + 0.1 * v[0], R.sum(axis=0) + v[1:]]
+        return value + float(0.5 * (v[1:] ** 2).sum() + 0.05 * v[0] ** 2), np.r_[(R * Z).sum() * scale + 0.1 * v[0], R.sum(axis=0) + v[1:]]
 
     v = minimize(loss, np.zeros(k + 1), jac=True, method="L-BFGS-B", bounds=[(-5.0, 5.0)] + [(-20.0, 20.0)] * k).x
     return math.exp(-v[0]), v[1:]
@@ -273,17 +284,24 @@ def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.
 
 
 @dataclass(frozen=True)
-class Compiled:
+class CompileResult:
     """What `compile_question` made. `data` is the file; `model` is that file, already loaded."""
 
     data: bytes
     model: CompiledModel
     policy: PolicyEntry
-    """The policy inside the file, under the model's name: what `save_policies` writes for a gate."""
+    """The policy inside the file, for `save_policies`. Its `source_sha256` is the hash of `records_jsonl`."""
     manifest: TrainingManifest
     """Every item the compiler saw, so `--training-manifest` refuses to judge the model on one. Items
     without a label are among `inherited_items`."""
+    records: list[dict[str, Any]]
+    """The model's `s1-record/1` rows for the labels kept aside: what the policy was certified on."""
     summary: dict[str, Any]
+
+    @property
+    def records_jsonl(self) -> str:
+        """`records` as a file's text, which `s1 policy check --tuned-on` takes."""
+        return _jsonl(self.records)
 
     def save(self, path: str | Path) -> None:
         with open(path, "wb") as f:
@@ -337,7 +355,7 @@ def compile_question(
     max_bytes: int = MAX_BYTES,
     features: FeatureSpec = FeatureSpec(),
     source_sha256: str | None = None,
-) -> Compiled:
+) -> CompileResult:
     """Compile `question` into a model that answers it on a CPU, from labeled `rows`.
 
     `rows` are the states rows `s1 probe` reads: `item_id`, `state` (a string, or a JSON object or
@@ -372,7 +390,15 @@ def compile_question(
         raise CompileError(f"max_bytes must be a positive integer, got {short_repr(max_bytes)}")
 
     given, extra = list(rows), list(unlabeled)
-    check_states([*given, *extra])
+    check_states(given)
+    try:
+        check_states(extra)
+    except ValueError as e:
+        raise CompileError(f"unlabeled: {e}") from None
+    both = {(r.get("dataset", "default"), str(r["item_id"])) for r in given}
+    for i, r in enumerate(extra, start=1):
+        if (r.get("dataset", "default"), str(r["item_id"])) in both:
+            raise CompileError(f"unlabeled: row {i} is the same item as one of rows")
     labels = [_label(row, i, name, task) for i, row in enumerate(given, start=1)]
     # In item order, so the order of the file changes nothing.
     keyed = [((r.get("dataset", "default"), str(r["item_id"])), r["state"], y) for r, y in zip(given, labels)]
@@ -457,27 +483,30 @@ def compile_question(
     # Certified on what the finished file answers, read back as any caller reads it. Its policy is not
     # known yet, and no answer depends on it.
     draft = CompiledModel(written(PolicyEntry(question_id=qid, model_served="-", primitive=primitive, mode="error_budget", split="eval", n=1)))
-    answered, refused = [], 0
+    certified = []
     for i in kept:
         (dataset, item_id), state, label = labeled[i]
         try:
-            answer = draft.answer(state)
+            outcome = {"model_served": draft.name, "answer": draft.answer(state)}
         except UnfamiliarInputError:
-            refused += 1
-            continue
-        answered.append(build_record(
-            item_id=item_id, dataset=dataset, question_id=qid, primitive=primitive,
-            model_requested=draft.name, model_served=draft.name, answer=answer, label=label,
+            outcome = {"model_served": None, "error_code": UNFAMILIAR}
+        certified.append(build_record(
+            item_id=item_id, dataset=dataset, question_id=qid, primitive=primitive, model_requested=draft.name,
+            state=state, label=label, **outcome,
         ))
-    if not answered:
+    refused = sum(r["model_served"] is None for r in certified)
+    if refused == len(certified):
         raise CompileError("every row kept to check the model is unfamiliar to it; add labeled rows, or set refuse_share to 0")
-    (group,) = select(answered).groups
+    (group,) = select(certified).groups
     policy = tune_policy(group, error_budget=error_budget, certify=certify, noul_routing="threshold")
     data = written(policy)
     model = CompiledModel(data)
     if len(data) > max_bytes:
         raise CompileError(f"the model takes {len(data)} bytes, over max_bytes {max_bytes}")
 
+    # The file's name comes from its bytes, which hold the policy: only now do both have it.
+    records = [{**r, "model_requested": model.name, "model_served": r["model_served"] and model.name} for r in certified]
+    policy = replace(policy, model_served=model.name, source_sha256=hashlib.sha256(_jsonl(records).encode("utf-8")).hexdigest())
     if source_sha256 is None:
         source_sha256 = training["items_sha256"]
     manifest = TrainingManifest(
@@ -514,7 +543,11 @@ def compile_question(
         summary["answers_never_trained"] = missing
     if policy.threshold is None:
         summary["labels_needed"] = _labels_needed(metrics["certificate"], n, len(kept))
-    return Compiled(data, model, model.policy, manifest, summary)
+    return CompileResult(data, model, policy, manifest, records, summary)
+
+
+def _jsonl(records: Sequence[Mapping[str, Any]]) -> str:
+    return "".join(json.dumps(r, sort_keys=True) + "\n" for r in records)
 
 
 def _question(question: QuestionModel | Mapping[str, Any]) -> QuestionModel:

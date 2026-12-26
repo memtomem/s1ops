@@ -43,9 +43,9 @@ dataset counts and a report before resuming writes. To roll back, stop the new
 container and use your previous image with the untouched original. None of 0.23.0, 0.24.0,
 0.25.0, 0.26.0 and 0.27.0 changes the monitor's store. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
 
-**0.22.0, 0.23.0, 0.24.0, 0.25.0 또는 0.26.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md#back-up-and-restore)하세요.
-원본은 보관하고 복사본을 기존 경로에 마운트하세요. 같은 사용자와 인증 키로 새 이미지를 실행한 뒤
-데이터셋별 건수와 리포트를 비교하세요. 복구 시 새 컨테이너를 중지하고 원본과 이전에 쓰던 이미지를 사용하세요.
+**0.22.0, 0.23.0, 0.24.0, 0.25.0 또는 0.26.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지한 뒤 [백업을 만들고 검증](MONITOR.md#back-up-and-restore)하세요.
+원본 폴더는 그대로 보관하고 복사본으로 시험하세요. 복사본을 기존과 같은 경로에 마운트하고, 같은 사용자와 인증 키로 새 이미지를 실행하세요.
+기록을 다시 시작하기 전에 데이터셋별 건수와 리포트를 비교하세요. 이전 버전으로 되돌리려면 새 컨테이너를 중지하고, 손대지 않은 원본 폴더를 마운트해 이전 이미지로 실행하세요.
 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0은 모니터 저장소를 바꾸지 않습니다. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
 
 ## Try the browser demo

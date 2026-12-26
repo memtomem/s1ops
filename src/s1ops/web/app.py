@@ -466,7 +466,8 @@ def _is_grade(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-# UTF-8 text holds a surrogate only as an escape, so only rows of a text with one are walked.
+# UTF-8 text holds a surrogate only as an escape, so only rows where one is possible are walked: this
+# also matches an escaped pair and U+D000 to U+D7FF, which are characters.
 _SURROGATE_ESCAPE = re.compile(r"\\u[dD]")
 
 

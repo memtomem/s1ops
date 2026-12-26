@@ -164,29 +164,33 @@ def test_features_nested_too_deeply_are_an_unread_file(root: Path, text: str, se
     (lambda i, r: r["features"].update({"x\ud800": "a"}) if i >= 2 and i % 2 == 0 else None, "D800"),
     (lambda i, r: r["features"].update(x="\ud800") if i >= 2 and i % 2 == 0 else None, "D800"),
     # Never served, so these answered as if nothing were wrong; the rule is the whole row's.
-    (lambda i, r: r["features"].update(x="\udc00") if i >= 2 else None, "DC00"),
+    (lambda i, r: r["features"].update(x="\udc00"), "DC00"),
     (lambda i, r: r.update(item_id="\ud800") if i == 2 else None, "D800"),
     (lambda i, r: r.update(note=[{"\ud800": 1}]) if i == 2 else None, "D800"),
 ], ids=["slice", "features-slice", "name", "value", "value-of-every-item", "item-id", "nested-unknown-key"])
 @pytest.mark.parametrize("form", ["jsonl", "array", "upper-case"])
 def test_features_with_a_lone_surrogate_are_an_unread_file(root: Path, change, code: str, form: str) -> None:
     rows = _rows(root / "features.jsonl")
+    before = json.dumps(rows[0])
     for i, r in enumerate(rows):
         change(i, r)
+    first = 2 if json.dumps(rows[0]) == before else 0
     text = _as_array(rows) if form == "array" else "".join(json.dumps(r) + "\n" for r in rows)
     if form == "upper-case":
         text = text.replace("\\ud", "\\uD")
-    _is_unread(root, text, ("element 2: " if form == "array" else "line 3: ") + _lone(code))
+    _is_unread(root, text, (f"element {first}: " if form == "array" else f"line {first + 1}: ") + _lone(code))
 
 
+@pytest.mark.parametrize("escaped", [True, False])
 @pytest.mark.parametrize("array", [False, True])
-def test_a_character_outside_ascii_is_kept_however_it_is_written(root: Path, array: bool) -> None:
+def test_a_character_outside_ascii_is_kept_however_it_is_written(root: Path, array: bool, escaped: bool) -> None:
     path = root / "features.jsonl"
     rows = _rows(path)
     for i, r in enumerate(rows):
         r["slice"] = "\U0001f600" if i % 2 else "\ud55c"  # an escaped pair, and U+D55C, a Hangul syllable
-    path.write_text(_as_array(rows) if array else "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-    assert "\\ud83d\\ude00" in path.read_text(encoding="utf-8")
+    lines = [json.dumps(r, ensure_ascii=escaped) for r in rows]
+    path.write_text("[" + ",\n".join(lines) + "]" if array else "\n".join(lines), encoding="utf-8")
+    assert ("\\ud" in path.read_text(encoding="utf-8")) is escaped
     d = _client(root).get(SLICES).json()
     assert "unread_files" not in d
     assert {s["slice"] for g in d["groups"] for s in g["answerability"]} == {"\U0001f600", "\ud55c"}

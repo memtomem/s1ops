@@ -23,7 +23,7 @@
   - [x] 비공개 저장소 `memtomem/s1ops` 생성 및 `main` Push (2026-10-25). `gh` 호출은 저장소 쓰기 권한이 있는 계정으로 인증해서 실행
   - [x] PyPI·TestPyPI 이름 확보 (2026-10-25): 코드 없는 `s1ops 0.0.1`을 올리고 두 곳 모두 yank. pip는 yank된 버전을 건너뛰지만 `uv`는 고정하지 않은 `s1ops`에도 0.0.1을 고르므로, 첫 실제 릴리스 전까지 uv 사용자는 빈 패키지를 받음
   - [x] `.github/workflows/ci.yml` 추가 (2026-10-25, PR #2 run 40169216043 녹색: 3.11–3.13 각 92 passed, `package` job `release_check: dist ok`):
-    - Python 3.11–3.13 매트릭스 (`eval/judge.py`가 쓰는 `cohen_kappa_score(replace_undefined_by=...)`가 scikit-learn 1.9부터 있고, 1.9는 Python 3.11 이상 필요), `uv sync --all-extras --locked` (lock이 낡으면 실패)
+    - Python 3.11–3.13 매트릭스 (`eval/judge.py`가 쓰는 `cohen_kappa_score(replace_undefined_by=...)`가 scikit-learn 1.9부터 있고, 1.9는 Python 3.11 이상 필요; 2026-12-26 #327에서 scikit-learn 의존성을 제거함), `uv sync --all-extras --locked` (lock이 낡으면 실패)
     - 2026-11-22 (#171): 매트릭스에 3.14 추가, 3.11–3.14. 3.14의 `argparse`는 help 색을 정하려고 `sys.stdout`에 묻기 때문에 `_Parser`·`_HelpFormatter`가 `color=False`로 만들어짐: 라이브러리 호출인 `main`이 help 색을 정하려고 호스트의 stdout에 묻지 않음 (터미널 폭을 재는 `shutil.get_terminal_size()`는 모든 버전에서 `sys.__stdout__`에 물으며, 이 변경의 범위 밖)
     - 2026-12-25 (#316): 매트릭스에 3.15 추가, 3.11–3.15. 3.15의 `argparse.HelpFormatter`는 `color` 인자를 받지 않고 무색으로 시작하므로(`ArgumentParser`는 여전히 받음), `_HelpFormatter`는 표준 포매터의 시그니처에 `color`가 있을 때만(3.14) 넘김. 그 전에는 3.15에서 `s1`의 모든 호출이 `TypeError`로 끝났음
     - `uv run pytest -v` (100% 오프라인 무의존성 검증)

@@ -113,16 +113,38 @@ def _checked(Q: np.ndarray) -> np.ndarray:
     return Q
 
 
+def _isotonic(p: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The increasing step map nearest to labels `y` at `p`, as the points `np.interp` reads.
+
+    Bit for bit what scikit-learn's `IsotonicRegression` gave, so a refit keeps its `fit_sha256`:
+    values less than 1e-15 above the first of their group count as that first one."""
+    from scipy.optimize import isotonic_regression
+
+    p, y = np.asarray(p, dtype=float), np.asarray(y, dtype=float)
+    if not (np.isfinite(p).all() and np.isfinite(y).all()):
+        raise FitError("isotonic needs finite probabilities and labels")
+    order = np.lexsort((y, p))
+    p, y = p[order], y[order]
+    starts = [0]
+    for i in range(1, len(p)):
+        if p[i] - p[starts[-1]] >= 1e-15:
+            starts.append(i)
+    count = np.diff([*starts, len(p)]).astype(float)
+    fitted = isotonic_regression(np.add.reduceat(y, starts) / count, weights=count).x.clip(0.0, 1.0)
+    keep = np.ones(len(fitted), dtype=bool)  # the ends, and every point that is not inside a flat run
+    keep[1:-1] = (fitted[1:-1] != fitted[:-2]) | (fitted[1:-1] != fitted[2:])
+    return p[starts][keep], fitted[keep]
+
+
 def _fit_params(method: str, primitive: str, P: np.ndarray, y: np.ndarray) -> tuple[dict, list[str]]:
     # Fitting only: importing these at the top would load them on `DecisionGate`'s path.
     from scipy.optimize import minimize, minimize_scalar
     from scipy.special import log_softmax
-    from sklearn.isotonic import IsotonicRegression
 
     warnings: list[str] = []
     if method == "isotonic":
-        iso = IsotonicRegression(y_min=0.0, y_max=1.0, increasing=True, out_of_bounds="clip").fit(P[:, 1], y)
-        return {"x": iso.X_thresholds_.tolist(), "y": iso.y_thresholds_.tolist()}, warnings
+        x, fitted = _isotonic(P[:, 1], y)
+        return {"x": x.tolist(), "y": fitted.tolist()}, warnings
     if method == "platt":
         z = _z(P[:, 1])
         res = minimize(lambda ab: _binary_nll(ab[0] * z + ab[1], y), x0=[1.0, 0.0], method="L-BFGS-B")

@@ -24,7 +24,7 @@ start with [Bring your own records](#bring-your-own-records).
 
 The outputs in the comments are for a fresh `s1 demo s1-demo` workspace; the [CLI walkthrough](CLI.md) rewrites `fits.json` and `policy.json`, which changes the gate's decision.
 
-`import s1` resolves every export at once, the fitting stack (`scipy.optimize`) included. `import s1ops` resolves exports on first use, and a process that only gates, such as a per-call hook, can import the gate directly: `from s1ops.runtime.gate import DecisionGate` (with `load_policies` / `load_fits`) loads numpy, `scipy.special` and pydantic, not scipy's optimizers, scikit-learn, the CLI or the web app.
+`import s1` resolves every export at once, the fitting stack (`scipy.optimize`) included. `import s1ops` resolves exports on first use, and a process that only gates, such as a per-call hook, can import the gate directly: `from s1ops.runtime.gate import DecisionGate` (with `load_policies` / `load_fits`) loads numpy, `scipy.special` and pydantic, not scipy's optimizers, the CLI or the web app.
 
 ```python
 import s1

@@ -129,6 +129,8 @@ ADDITIONS = {
     "tests/test_bench_smoke.py",
     # `s1 drift --calibrated`'s expected accuracy.
     "tests/test_drift_expected_accuracy.py",
+    # Isotonic fits and quadratic kappa without scikit-learn.
+    "tests/test_isotonic_fit.py",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

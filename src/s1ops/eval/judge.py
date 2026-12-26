@@ -1,10 +1,12 @@
 """Rubric grader agreement audit against a reference judge (exact, within-1, quadratic κ, bias)."""
 
 import math
-import warnings
+import operator
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+
+import numpy as np
 
 MAX_GRADE = 1000
 """The largest grade taken: kappa is computed from dense levels x levels matrices, about 40 MB at this one."""
@@ -43,6 +45,21 @@ class Agreement:
         return d
 
 
+def _quadratic_kappa(a: Sequence[int], b: Sequence[int], levels: int) -> float:
+    """Cohen's kappa with quadratic weights; NaN when no disagreement is expected by chance, so it is
+    undefined. In the order of scikit-learn's `cohen_kappa_score`, whose last bits it keeps:
+    `passes_bar` compares the result with a limit."""
+    if any(not isinstance(g, (int, float, np.integer, np.bool_)) or g != int(g) for grades in (a, b) for g in grades):
+        raise ValueError("grades must be whole numbers")
+    k = operator.index(levels)  # a NumPy integer would overflow in its own width below
+    first, second = (np.asarray([int(g) for g in grades], dtype=np.int64) for grades in (a, b))
+    observed = np.bincount(first * k + second, minlength=k * k).reshape(k, k).astype(float)
+    expected = np.outer(observed.sum(axis=0), observed.sum(axis=1)) / observed.sum()
+    weights = np.subtract.outer(np.arange(k), np.arange(k)) ** 2.0
+    chance = (weights * expected).sum()
+    return float(1 - (weights * observed).sum() / chance) if chance else math.nan
+
+
 def agreement(
     jev: Sequence[int],
     reference: Sequence[int],
@@ -59,21 +76,8 @@ def agreement(
         raise ValueError(f"levels must be >= 2 and every grade in [0, {levels})")
     if levels > MAX_GRADE + 1:
         raise ValueError(f"levels must be at most {MAX_GRADE + 1}")
-    from sklearn.exceptions import UndefinedMetricWarning
-    from sklearn.metrics import cohen_kappa_score
-
     n = len(jev)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UndefinedMetricWarning)
-        kappa = float(
-            cohen_kappa_score(
-                jev,
-                reference,
-                labels=list(range(levels)),
-                weights="quadratic",
-                replace_undefined_by=float("nan"),
-            )
-        )
+    kappa = _quadratic_kappa(jev, reference, levels)
     exact = sum(a == b for a, b in zip(jev, reference)) / n
     within_one = sum(abs(a - b) <= 1 for a, b in zip(jev, reference)) / n
     bias = sum(a - b for a, b in zip(jev, reference)) / n

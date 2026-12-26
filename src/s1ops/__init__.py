@@ -99,7 +99,7 @@ if TYPE_CHECKING:
     from s1ops.runtime.routing import RoutingInputError
 
 # Imported on first use (PEP 562): `from s1ops.runtime.gate import DecisionGate` then loads only
-# the runtime path, not the fitting stack (scipy.optimize, scikit-learn) or the web app.
+# the runtime path, not the fitting stack (scipy.optimize) or the web app.
 _LAZY = {
     "ChoiceQuestion": "s1ops.contracts.questions",
     "NoulQuestion": "s1ops.contracts.questions",

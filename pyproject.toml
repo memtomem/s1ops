@@ -29,8 +29,7 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=1.26",
-    "scipy>=1.11",
-    "scikit-learn>=1.9",  # cohen_kappa_score(replace_undefined_by=...) in eval/judge.py
+    "scipy>=1.12",  # optimize.isotonic_regression in improve/calibrate.py
     "pydantic>=2.6",
 ]
 

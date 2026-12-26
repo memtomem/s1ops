@@ -1,5 +1,7 @@
 head.html
+css/tokens.css
 css/base.css
+css/components.css
 css/states.css
 css/review.css
 css/charts.css

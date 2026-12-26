@@ -1,0 +1,104 @@
+</style>
+</head>
+<body>
+<noscript><p lang="en">The monitor needs JavaScript. Turn it on for this address, then reload.</p><p lang="ko">모니터를 사용하려면 JavaScript가 필요합니다. 이 주소에서 JavaScript를 켠 뒤 새로고침하세요.</p></noscript>
+<header><div><span id="brand">s1ops</span><strong>Workbench</strong><small id="version"></small><span class="muted">/ Local monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
+<main>
+<div class="row">
+<div><h1>Decision quality</h1><p id="updated">Reading local store…</p></div>
+<div class="tools"><button id="connect">Connect data</button><button class="primary" id="open">Import file</button><a download href="/api/monitor/report/csv">Export CSV</a><a download href="/api/monitor/report/json">Export JSON</a></div>
+</div>
+<p id="error" role="alert"></p><p id="result" role="status"></p>
+<section id="wizard" hidden aria-labelledby="connect-title">
+<div class="row"><h2 id="connect-title">1 · Choose a source</h2><button id="dismiss">Close guide</button></div>
+<div class="tools"><button id="via-file" aria-pressed="true">CSV / JSONL</button><button id="via-sdk" aria-pressed="false">Python SDK</button></div>
+<h3>2 · Send data</h3>
+<div id="guide-file"><p>Import a local file. Clear the dataset selection first for mixed files.</p><button id="pick">Choose file</button><button id="example">Download sample CSV</button></div>
+<div id="guide-sdk" hidden><p>Install s1ops with pip. Use the host directory mounted at /data. Run this example to add one labeled prediction.</p>
+<pre>from pathlib import Path
+import s1ops as s1
+store = s1.DecisionStore(
+    Path.home() / "s1ops-local/monitor"
+)
+store.sync([s1.build_record(
+    dataset="tickets", item_id="sample-1",
+    question_id="refund", primitive="noul",
+    model_requested="v1", model_served="v1",
+    answer={"p": 0.81}, label=True
+)])</pre></div>
+<h3>3 · Verify the connection</h3>
+<p>Select a dataset below, then open analysis. The monitor checks for committed batches every two seconds while live.</p>
+<div class="tools"><button id="recheck">Check datasets</button><button id="finish" class="primary">Open analysis</button></div>
+</section>
+<div class="tools scope">
+<label for="dataset">Dataset</label>
+<select id="dataset"><option value="">All datasets</option></select>
+<button id="ds-back" hidden>Previous datasets</button><button id="ds-more" hidden>More datasets</button>
+<button id="inspect" aria-expanded="false" aria-controls="calls">Analysis &amp; logs</button>
+</div>
+<p id="scope-note" class="muted">Select a dataset to investigate calls and traces.</p>
+<section id="calls" hidden aria-labelledby="log-title">
+<div class="row"><h2 id="log-title">Analysis &amp; logs</h2><button id="close-logs">Close analysis</button></div>
+<div class="filters">
+<label>Search calls<input id="search" type="search" placeholder="ID, model, error or trace" maxlength="128"></label>
+<label>Outcome<select id="outcome"><option value="">All calls</option><option value="failed">Failures only</option></select></label>
+<label>Minimum latency (ms)<input type="number" id="min-ms" min="0" step="any" placeholder="Any"></label>
+<label>Order<select id="order"><option value="new">Newest first</option><option value="slow">Slowest first</option></select></label>
+<button class="primary" id="apply">Search</button><button id="reset-log">Reset</button>
+</div>
+<div class="tools">
+<label>Compare by ingestion time <select id="period"><option value="0">All time</option><option value="3600">Last hour</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option><option value="2592000">Last 30 days</option></select></label>
+<label>Auto-accept at ≥ <select id="threshold"><option>0.5</option><option>0.7</option><option selected>0.8</option><option>0.9</option><option>0.95</option><option>1</option></select></label>
+</div>
+<button id="follow" aria-pressed="false">Follow live</button>
+<p id="analysis-status" role="status"></p>
+<div id="comparison"></div>
+<small>Choose a confidence bar to inspect calls. Accuracy uses labeled predictions. Dashboard and exports remain cumulative.</small>
+<div class="tools"><strong id="slice"></strong><button id="unslice" hidden>Clear drilldown</button></div>
+<p id="log-status" role="status"></p>
+<div id="log-rows"></div>
+<div class="row"><small>Search again to include later calls.</small><div class="tools"><button id="log-prev">Previous calls</button><button id="log-next">Next calls</button></div></div>
+</section>
+<dialog id="trace" aria-labelledby="trace-title">
+<div class="row"><h2 id="trace-title">Trace details</h2><button id="trace-close">Close</button></div>
+<p id="trace-summary" role="status"></p><ol id="steps"></ol>
+<div class="tools"><button id="trace-prev">Previous steps</button><button id="trace-next">Next steps</button></div>
+</dialog>
+<div id="overview">
+<div class="stats">
+<article><p>Attempts</p><b id="attempted">—</b><small id="groups">All models</small></article>
+<article><p>Answered</p><b id="answered">—</b><small>Served predictions</small></article>
+<article><p>Failed</p><b id="failed">—</b><small id="failrate">Of all attempts</small></article>
+<article><p>Label coverage</p><b id="coverage">—</b><small id="waiting">Of answered calls</small></article>
+</div>
+<section aria-labelledby="activity-title">
+<div class="row"><div><h2 id="activity-title">Incoming decisions</h2><p>New attempts between checks in this tab</p></div><span class="pill" id="delta">Awaiting first check</span></div>
+<div id="activity" aria-hidden="true"></div><div class="row"><small id="history">Last 30 checks</small><small id="last"></small></div>
+</section>
+<section aria-labelledby="details-title">
+<div class="row"><h2 id="details-title">Model performance</h2><small>Raw predictions · grouped by model, question and primitive</small></div>
+<div id="empty" hidden><strong>Start with a CSV or JSONL file</strong><p>Or write decisions to this directory with the Python SDK.</p><button id="sample">Download sample CSV</button></div>
+<div class="table" tabindex="0" role="region" aria-label="Group metrics" id="table" hidden>
+<table role="table"><thead role="rowgroup"><tr role="row"><th>Model / question</th><th>Answered</th><th>Labeled</th><th>Accuracy</th><th>Latency p95</th></tr></thead><tbody id="rows" role="rowgroup"></tbody></table>
+</div>
+<div class="row" id="pager"><small id="range"></small><div class="tools"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div></div>
+</section>
+</div>
+<footer>Accuracy uses labeled answers. Latency uses measured answers. Reports include all groups and their identifiers. Individual records stay in this workspace.</footer>
+</main>
+<dialog id="dialog" aria-labelledby="heading">
+<h2 id="heading">Import decisions</h2>
+<p id="target"></p>
+<p>Choose a UTF-8 CSV or JSONL file up to 64 MiB. Only import data approved for this local store.</p>
+<p>On Docker Desktop, stop any SDK process on your computer that writes to this store first. Writing from both sides at once can damage the database.</p>
+<label for="file">Decision file</label>
+<input type="file" id="file" accept=".csv,.jsonl">
+<details><summary>File format and limits</summary>
+<p>CSV requires item_id, question_id and model_served. For binary predictions include p and optionally label (true or false) and latency_ms. JSONL accepts one SDK build_record row per line.</p>
+<p>For larger files run DecisionStore.import_file in Python. Use an opaque ID for each attempt.</p>
+<button id="template">Download sample CSV</button></details>
+<p>Exact retries are skipped. Missing labels can be filled. Any conflicting or invalid row cancels the entire batch.</p>
+<p id="message" role="status"></p>
+<div class="tools"><button id="close">Cancel</button><button class="primary push" id="submit" disabled>Import decisions</button></div>
+</dialog>
+<script>

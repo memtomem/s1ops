@@ -1,41 +1,58 @@
-    /* Policy simulator. */
+    /* Policy simulator, section headings, terminal CLI block, comparison matrices, and responsive breakpoints. */
     .policy-charts { align-items: start; }
+    #policy-command-status + .policy-charts,
+    #policy-python-status + .policy-charts {
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-subtle);
+    }
     .policy-rec {
-      background: var(--panel-alt);
-      border: 1px solid var(--border-subtle);
-      border-radius: 8px;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--panel-alt)), var(--panel-alt));
+      border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-subtle));
+      border-radius: var(--radius-md);
       padding: 16px 18px;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
       gap: 8px;
+      box-shadow: var(--inset-top);
     }
     .card h3.section-head {
       margin-top: 24px;
       padding-top: 18px;
       border-top: 1px solid var(--border-subtle);
     }
-    /* A block inside a card (a probe group): its name wraps, however long and unbroken. */
     .card h4.block-head { margin: 20px 0 6px; font-size: var(--fs-ui); font-weight: 600; overflow-wrap: anywhere; }
-    /* A card's buttons that open its group in the other views. */
-    .group-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 12px; }
-    .group-links .sub { margin-right: 2px; }
-    /* The simulator's tune command: wrapped anywhere, since a path or a model name has no spaces. */
-    pre.cmd {
-      margin: 8px 0;
-      padding: 10px 12px;
+    .group-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin: 6px 0 14px;
+      padding: 6px 10px;
       background: var(--panel-alt);
       border: 1px solid var(--border-subtle);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
+    }
+    .group-links .sub { margin-right: 4px; font-size: var(--fs-sm); font-weight: 500; }
+    .group-links button.tool { min-height: 27px; padding: 3px 9px; font-size: var(--fs-xs); }
+    pre.cmd {
+      margin: 10px 0;
+      padding: 11px 14px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
+      font-family: var(--mono);
       font-size: var(--fs-sm);
+      line-height: 1.55;
     }
     table.facts {
       width: 100%;
       margin: 8px 0 10px;
-      border: 1px solid var(--border-subtle);
-      border-radius: 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
       overflow: hidden;
     }
     table.facts th, table.facts td { padding: 8px 12px; }
@@ -52,7 +69,6 @@
     }
     @media (max-width: 860px) {
       header { flex-wrap: wrap; padding: 10px 16px; gap: 10px; }
-      /* The views' list becomes a menu under a full-width button naming the view shown. */
       .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-content: start; }
       .nav-toggle { display: flex; }
       nav.views { display: none; }
@@ -61,9 +77,10 @@
         position: static;
         max-height: none;
         min-height: 0;
-        padding: 6px 10px 12px;
+        padding: 8px 10px 14px;
         border-right: none;
         border-bottom: 1px solid var(--border);
+        background: var(--panel);
         box-shadow: var(--shadow-sm);
       }
       /* The bar wraps to several lines here: kept in place, it would hide a third of a phone's
@@ -74,7 +91,20 @@
       .project-tools, .header-tools { max-width: 100%; }
       main { padding: 16px 16px 40px; }
       .card { padding: 16px; }
-      input.tk-filter { width: 150px; }
+      input.tk-filter { width: 156px; }
+    }
+    @media (max-width: 560px) {
+      header { padding: 8px 12px; gap: 6px 6px; }
+      header button.tool { min-width: 34px; padding: 6px 9px; }
+      .brand { gap: 7px; }
+      .brand-version { padding: 0 5px; }
+    }
+    @media (max-width: 360px) {
+      header { padding: 7px 10px; gap: 5px 4px; }
+      header button.tool { min-width: 30px; padding: 5px 7px; }
+      .brand { gap: 5px; }
+      .brand h1 { font-size: var(--fs-body); gap: 6px; }
+      .brand-badge { padding: 3px 7px; font-size: var(--fs-sm); }
     }
     @media (forced-colors: active) {
       .project-form input[type="text"]:focus,
@@ -89,4 +119,18 @@
         outline: 2px solid Highlight;
         outline-offset: 1px;
       }
+      .check-progress progress,
+      progress.review-progress {
+        -webkit-appearance: auto;
+        appearance: auto;
+        forced-color-adjust: none;
+        border: 1px solid CanvasText;
+        background: Canvas;
+      }
+      .check-progress progress::-webkit-progress-bar,
+      progress.review-progress::-webkit-progress-bar { background: Canvas; }
+      .check-progress progress::-webkit-progress-value,
+      progress.review-progress::-webkit-progress-value { background: Highlight; }
+      .check-progress progress::-moz-progress-bar,
+      progress.review-progress::-moz-progress-bar { background: Highlight; }
     }

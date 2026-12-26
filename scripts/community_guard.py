@@ -119,6 +119,7 @@ ADDITIONS = {
     "bench/RESULTS.md",
     "bench/common.py",
     "bench/run.py",
+    "bench/parts/accuracy.py",
     "bench/parts/drift.py",
     "bench/parts/labels.py",
     "bench/parts/thresholds.py",

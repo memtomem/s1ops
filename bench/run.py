@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from bench.common import BenchInputError, Source, data_file, load_case, load_sources
-from bench.parts import drift, labels, thresholds
+from bench.parts import accuracy, drift, labels, thresholds
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("checkout", "other")
@@ -141,6 +141,14 @@ def _thresholds_job(job: tuple[Source, float, int, int, bool, str]) -> dict:
     return about
 
 
+def _accuracy_job(job: tuple[Source, str, int, bool, str]) -> dict:
+    """One case and shift, in a worker."""
+    source, shift, repeats, rivals, expected = job
+    about = _checked_worker(expected)
+    about["rows"] = accuracy.measure(load_case(source), shifts=(shift,), repeats=repeats, rivals=rivals)
+    return about
+
+
 def _run(job: Callable[[tuple], dict], work: list[tuple], jobs: int, source: str) -> tuple[list[dict], list[dict]]:
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
         return worker_rows(list(pool.map(job, work)), source, imported_s1ops()["s1ops_file"])
@@ -179,6 +187,10 @@ def run_thresholds(
 ) -> tuple[list[dict], list[dict]]:
     work = [(s, budget, n, repeats, rivals, source) for budget in budgets for n in sizes for s in sources]
     return _run(_thresholds_job, work, jobs, source)
+
+
+def run_accuracy(sources: list[Source], *, repeats: int, rivals: bool, jobs: int, source: str) -> tuple[list[dict], list[dict]]:
+    return _run(_accuracy_job, [(s, shift, repeats, rivals, source) for shift in accuracy.SHIFTS for s in sources], jobs, source)
 
 
 def labels_table(rows: list[dict], kind: str) -> str:
@@ -249,6 +261,24 @@ def thresholds_summary(rows: list[dict]) -> str:
     return "\n".join(out)
 
 
+def accuracy_table(rows: list[dict], shift: str) -> str:
+    """The rows of one shift as text: one line per case, then the mean of the lines and of the signed errors."""
+    mine = [r for r in rows if r["shift"] == shift]
+    columns = list(dict.fromkeys(r["column"] for r in mine))
+    lines: dict[str, dict[str, dict]] = {}
+    for r in mine:
+        lines.setdefault(r["case"], {})[r["column"]] = r
+    width = max([len("mean signed"), *(len(case) for case in lines)])
+    repeats = len(mine[0]["errors"]) if mine else 0
+    what = "no shift" if shift == "none" else f"{shift} shift"
+    out = [f"{what}: mean absolute error of the estimated accuracy, points, {repeats} chunks of {accuracy.CHUNK}", f"{'':{width}} " + " ".join(f"{c:>13}" for c in columns)]
+    table = [(case, [values[c]["mae"] for c in columns]) for case, values in lines.items()]
+    means = [(name, np.mean([[values[c][key] for c in columns] for values in lines.values()], 0)) for name, key in (("mean", "mae"), ("mean signed", "bias"))]
+    for name, values in [*table, *means]:
+        out.append(f"{name:{width}} " + " ".join(f"{v:13.1f}" for v in values))
+    return "\n".join(out)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m bench.run", description="Run one part of the benchmark (bench/README.md).")
     parts = parser.add_subparsers(dest="part", required=True)
@@ -272,6 +302,9 @@ def build_parser() -> argparse.ArgumentParser:
     rival.add_argument("--no-rivals", action="store_true", help="measure the s1ops column only; no rival is imported")
     part.add_argument("--sizes", nargs="+", type=int, default=list(drift.SIZES), help="records per side (the protocol's are the default)")
     part.add_argument("--repeats", type=int, default=drift.REPEATS, help="repeats per size and shift (the protocol's is the default)")
+    part = parts.add_parser("accuracy", parents=[every], help="part E: live accuracy without labels, against NannyML's CBPE")
+    part.add_argument("--no-rivals", action="store_true", help="measure the columns that need no rival; NannyML is not imported")
+    part.add_argument("--repeats", type=int, default=accuracy.REPEATS, help="chunks per shift (the protocol's is the default)")
     return parser
 
 
@@ -286,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
             raise BenchInputError("--repeats and --jobs must be at least 1")
         if args.part == "labels" and len(set(args.flips)) != len(args.flips):
             raise BenchInputError("--flips names a kind twice")
-        if args.part != "labels" and (min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes)):
+        if args.part in ("thresholds", "drift") and (min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes)):
             raise BenchInputError("--sizes needs different numbers, each at least 1")
         if args.part == "thresholds" and len(set(args.budgets)) != len(args.budgets):
             raise BenchInputError("--budgets names a budget twice")
@@ -305,6 +338,9 @@ def main(argv: list[str] | None = None) -> int:
                 sources, budgets=args.budgets, sizes=args.sizes, repeats=args.repeats, rivals=not args.no_rivals, jobs=args.jobs, source=args.source
             )
             tables = [*(thresholds_table(rows, m) for m in thresholds.MEASURES), thresholds_summary(rows)]
+        elif args.part == "accuracy":
+            rows, workers = run_accuracy(sources, repeats=args.repeats, rivals=not args.no_rivals, jobs=args.jobs, source=args.source)
+            tables = [accuracy_table(rows, shift) for shift in accuracy.SHIFTS]
         else:
             rival = None if args.no_rivals else args.rival
             rows, workers = run_drift(sources, sizes=args.sizes, repeats=args.repeats, rival=rival, jobs=args.jobs, source=args.source)

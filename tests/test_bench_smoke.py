@@ -16,7 +16,7 @@ import pytest
 from bench import common as bench_common
 from bench import run as bench_run
 from bench.common import BenchInputError, Source, data_file, load_case, load_sources
-from bench.parts import drift, labels, thresholds
+from bench.parts import accuracy, drift, labels, thresholds
 from s1ops.demo import generate_workspace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1059,5 +1059,217 @@ def test_the_table_is_one_line_per_case_and_rate_then_their_mean():
         ["a", "0.05", "10.0", "20.0"],
         ["long", "name", "0.1", "30.0", "45.2"],
         ["mean", "20.0", "32.6"],
+    ]
+    assert len({len(line) for line in lines[1:]}) == 1
+
+
+# --- the accuracy part ------------------------------------------------------------------------
+
+OWN_COLUMNS = ("s1ops", "fit accuracy", "100 reviews", "200 reviews")
+
+
+def _noul_row(i: int, split: str, p: float, label: bool) -> dict:
+    row = _row(i, split, "x", {"x": 1.0})
+    for key in ("probabilities", "choice", "confidence"):
+        del row[key]
+    return {**row, "primitive": "noul", "p": p, "label": label}
+
+
+def _noul_case(tmp_path: Path):
+    """Over-sure answers, right two times in three, and one scored record at exactly 0.5, labeled true."""
+    rows = [_noul_row(i, split, (0.9, 0.08, 0.7, 0.2)[i % 4], (i % 4 in (0, 2)) == (i % 3 != 0)) for split in ("val", "test") for i in range(48)]
+    return load_case(_source(_write(tmp_path / "noul.jsonl", [*rows, _noul_row(48, "test", 0.5, True)])))
+
+
+def _categorical_case(tmp_path: Path, primitive: str = "choice", classes: tuple[str, ...] = ("0", "1", "2")):
+    """The fit fold's first row starts with its second class, and one fit record is tied at the top."""
+    rows = []
+    for split in ("val", "test"):
+        for i in range(40):
+            sure = 0.5 + (i % 9) / 20
+            top, label = classes[i % len(classes)], classes[(i + (i % 4 == 0)) % len(classes)]
+            probs = {c: sure if c == top else (1 - sure) / (len(classes) - 1) for c in classes}
+            if split == "val" and i == 5:
+                probs = {c: 0.5 if c in classes[:2] else 0.0 for c in classes}
+                label = classes[0]
+            if split == "val":
+                probs = {c: probs[c] for c in (*classes[1:], *classes[:1])}
+            row = _row(i, split, label, probs)
+            if primitive == "score":
+                row.update(primitive="score", score=int(row.pop("choice")), label=int(label))
+            rows.append(row)
+    return load_case(_source(_write(tmp_path / f"{primitive}.jsonl", rows)))
+
+
+def _drawn(case, shift: str, repeats: int) -> tuple[np.ndarray, np.random.Generator]:
+    rng = np.random.default_rng([7, drift.SHIFTS.index(shift)])
+    return rng.choice(case.score.n, (repeats, 500), p=drift.weights(case)[shift]), rng
+
+
+def test_the_accuracy_part_runs_its_own_columns_on_the_demo_without_a_rival(demo_data, no_rivals):
+    case = load_case(load_sources(demo_data)[0])
+    rows = accuracy.measure(case, repeats=3, rivals=False)
+    assert [(r["shift"], r["column"]) for r in rows] == [(s, c) for s in drift.SHIFTS for c in OWN_COLUMNS]
+    for r in rows:
+        assert r["case"] == "demo choice" and len(r["errors"]) == 3
+        assert r["mae"] == pytest.approx(np.mean(np.abs(r["errors"]))) and r["bias"] == pytest.approx(np.mean(r["errors"]))
+    # A shift measured alone, as a worker does, draws what it draws among the three.
+    assert accuracy.measure(case, shifts=("errors",), repeats=3, rivals=False) == rows[8:]
+    with pytest.raises(ImportError):
+        accuracy.measure(case, repeats=1)
+
+
+@pytest.mark.parametrize("kind", ["noul", "choice"])
+def test_each_column_is_its_estimate_minus_the_accuracy_of_the_chunk(tmp_path, no_rivals, kind):
+    case = _noul_case(tmp_path) if kind == "noul" else _categorical_case(tmp_path)
+    fit = accuracy.s1.fit_group(case.fit, method="temperature", split="fit")
+    column = [fit.classes.index(c) for c in case.score.classes]
+    top = accuracy.s1.transform("temperature", kind, fit.params, case.score.P[:, np.argsort(column)]).max(1)
+    raw = case.score.P.max(1)
+    right = np.array([next(c for c, q in zip(case.score.classes, P) if q == max(P)) == case.score.classes[y] for P, y in zip(case.score.P, case.score.y)])
+    aligned = case.fit.P[:, column]
+    constant = np.mean([case.score.classes[int(np.argmax(P))] == case.fit.classes[y] for P, y in zip(aligned, case.fit.y)])
+    rows = {(r["shift"], r["column"]): r["errors"] for r in accuracy.measure(case, repeats=4, rivals=False)}
+    for shift in drift.SHIFTS:
+        drawn, rng = _drawn(case, shift, 4)
+        truth = right[drawn].mean(1)
+        assert rows[shift, "s1ops"] == pytest.approx(100 * (top[drawn].mean(1) - truth), abs=6e-5)
+        assert np.abs(raw[drawn].mean(1) - top[drawn].mean(1)).min() > 0.001  # raw probabilities would show
+        assert rows[shift, "fit accuracy"] == pytest.approx(100 * (constant - truth))
+        for m in (100, 200):
+            sample = [right[chunk[rng.permutation(500)[:m]]].mean() for chunk in drawn]
+            assert rows[shift, f"{m} reviews"] == pytest.approx(100 * (np.array(sample) - truth))
+    if kind == "noul":
+        assert case.score.P[-1].tolist() == [0.5, 0.5] and not right[-1]  # wrong here, and drawn as wrong
+        assert drift.weights(case)["errors"][-1] == drift.weights(case)["errors"].max()
+    else:
+        assert constant != (case.fit.P.argmax(1) == case.fit.y).mean()  # the tie, in the fold's own order
+
+
+def test_the_s1ops_column_is_the_public_report_s_field(tmp_path, no_rivals, monkeypatch):
+    case, asked = _noul_case(tmp_path), []
+
+    def audit(reference, current, **options):
+        assert all(r.label is None and "label" not in r.raw for r in (*reference, *current))
+        asked.append(([r.line for r in current], options))
+        return {"questions": [{"expected_accuracy_cur": len(asked) / 10, "expected_accuracy_ref": 9.0, "quantiles_cur": {"mean": 9.0}}]}
+
+    apply_fits = accuracy.s1.apply_fits
+
+    def applied(records, fits):
+        assert all(isinstance(r, accuracy.Record) for r in records)  # 0.25.0 takes nothing else
+        return apply_fits(records, fits)
+
+    monkeypatch.setattr(accuracy.s1, "apply_fits", applied)
+    monkeypatch.setattr(accuracy.s1, "audit_drift", audit)
+    rows = accuracy.measure(case, shifts=("low-conf",), repeats=3, rivals=False)
+    drawn, _ = _drawn(case, "low-conf", 3)
+    truth = (case.score.P.argmax(1) == case.score.y)[drawn].mean(1)
+    assert rows[0]["errors"] == pytest.approx(100 * (np.array([0.1, 0.2, 0.3]) - truth))
+    assert [lines for lines, _ in asked] == [[case.score.lines[i] for i in chunk] for chunk in drawn]
+    assert all(o["use_calib"] is True for _, o in asked)
+    monkeypatch.setattr(accuracy.s1, "audit_drift", lambda *a, **k: {"questions": [{"quantiles_cur": {"mean": 0.9}}]})
+    with pytest.raises(BenchInputError, match="reports no expected_accuracy_cur: part E needs one that does"):
+        accuracy.measure(case, repeats=1, rivals=False)
+    for bad in (None, float("nan"), 1.5, -0.1, True, "0.9"):
+        monkeypatch.setattr(accuracy.s1, "audit_drift", lambda *a, **k: {"questions": [{"expected_accuracy_cur": bad}]})
+        with pytest.raises(BenchInputError, match="as expected_accuracy_cur, which is no accuracy"):
+            accuracy.measure(case, repeats=1, rivals=False)
+
+
+@pytest.mark.parametrize("primitive, classes", [("noul", ()), ("choice", ("0", "1")), ("score", ("0", "1")), ("choice", ("0", "1", "2")), ("score", ("0", "1", "2")), ("choice", ("x", "x\0", "y"))])
+def test_cbpe_is_given_its_defaults_the_fit_fold_and_no_label_of_a_chunk(tmp_path, monkeypatch, primitive, classes):
+    case = _noul_case(tmp_path) if primitive == "noul" else _categorical_case(tmp_path, primitive, classes)
+    made, answer = [], [0.1, 0.5, 0.9]
+
+    class CBPE:
+        def __init__(self, **options):
+            made.append(options)
+
+        def fit(self, frame):
+            made.append(frame)
+            return self
+
+        def estimate(self, frame):
+            made.append(frame)
+            if answer == ["raise"]:
+                raise RuntimeError("inside")
+            return self
+
+        def filter(self, period):
+            assert period == "analysis"
+            return SimpleNamespace(to_df=lambda: {("accuracy", "value"): answer})
+
+    _module(monkeypatch, "pandas", DataFrame=_Frame)
+    _module(monkeypatch, "nannyml", CBPE=CBPE)
+    rows = accuracy.measure(case, shifts=("errors",), repeats=3)
+    options, reference, chunks = made
+    drawn, _ = _drawn(case, "errors", 3)
+    truth = (case.score.P.argmax(1) == case.score.y)[drawn].mean(1)
+    assert rows[-1]["column"] == "cbpe" and rows[-1]["errors"] == pytest.approx(100 * (np.array(answer) - truth))  # in order
+
+    two = len(case.score.classes) == 2
+    proba = "p" if two else {f"c{k}": f"p_c{k}" for k in range(3)}
+    assert options == {"metrics": ["accuracy"], "y_pred": "answer", "y_true": "label", "chunk_size": 500, "y_pred_proba": proba,
+                       "problem_type": "classification_binary" if two else "classification_multiclass"}
+    columns = {"p": case.score.classes[1]} if two else {f"p_c{k}": c for k, c in enumerate(case.score.classes)}
+    assert set(reference) == {*columns, "answer", "label"} and set(chunks) == {*columns, "answer"}
+    if primitive == "choice":
+        assert case.fit.classes != case.score.classes
+    for name, c in columns.items():
+        assert list(reference[name]) == case.fit.P[:, case.fit.classes.index(c)].tolist()
+        assert list(chunks[name]) == case.score.P[drawn.ravel(), case.score.classes.index(c)].tolist()
+    code = (lambda c: case.score.classes.index(c)) if two else (lambda c: f"c{case.score.classes.index(c)}")
+    fitted = [dict(zip(case.fit.classes, P)) for P in case.fit.P]
+    assert list(reference["answer"]) == [code(max(case.score.classes, key=q.get)) for q in fitted]  # the first of a tie
+    assert list(reference["answer"]) != list(reference["label"])
+    assert list(reference["label"]) == [code(case.fit.classes[y]) for y in case.fit.y]
+    assert list(chunks["answer"]) == [code(case.score.classes[k]) for k in case.score.P[drawn.ravel()].argmax(1)]
+
+    for bad, said in (([0.1, 0.5], "2 estimates for 3 chunks"), ([0.1, float("nan"), 0.9], "2 estimates for 3 chunks"), (["raise"], "RuntimeError: inside")):
+        answer[:] = bad
+        with pytest.raises(BenchInputError, match=f"^case: CBPE gave .*{said}"):
+            accuracy.measure(case, shifts=("errors",), repeats=3)
+
+
+def test_the_accuracy_command_measures_the_checkout(demo_data, tmp_path, command_env, capsys):
+    out = tmp_path / "accuracy.json"
+    assert bench_run.main(["accuracy", "--data", str(demo_data), "--source", "checkout", "--no-rivals", "--repeats", "2", "--out", str(out)]) == 0
+    printed, doc = capsys.readouterr().out, json.loads(out.read_text(encoding="utf-8"))
+    assert doc["part"] == "accuracy" and doc["measured"]["workers"][0]["s1ops_file"] == CHECKOUT
+    assert doc["rows"] == accuracy.measure(load_case(load_sources(demo_data)[0]), repeats=2, rivals=False)
+    for title in ("no shift", "low-conf shift", "errors shift"):
+        assert f"{title}: mean absolute error of the estimated accuracy, points, 2 chunks of 500" in printed
+
+
+def test_an_accuracy_worker_reads_nothing_before_its_own_checks(tmp_path, command_env):
+    job = (_source(tmp_path / "never-read.jsonl"), "none", 1, False)
+    with pytest.raises(BenchInputError, match="a worker: --source other") as refused:
+        bench_run._accuracy_job((*job, "other"))
+    assert "never-read" not in str(refused.value)
+    with pytest.raises(BenchInputError, match="usage reporting"):
+        bench_run._accuracy_job((*job, "checkout"))
+
+
+def test_a_fit_fold_with_one_label_is_the_accuracy_command_s_one_line(tmp_path, command_env, capsys):
+    rows = [_row(i, split, "a" if split == "val" or i % 3 else "b", {"a": 0.5 + i / 100, "b": 0.5 - i / 100}) for split in ("val", "test") for i in range(1, 41)]
+    data = _data_file(tmp_path, _write(tmp_path / "choice.jsonl", rows))
+    assert bench_run.main(["accuracy", "--data", str(data), "--source", "checkout", "--no-rivals", "--repeats", "1"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("bench: demo choice: ") and "every label is the same class" in captured.err and captured.err.count("\n") == 1
+
+
+def test_the_accuracy_table_is_one_line_per_case_then_the_two_means():
+    rows = [
+        {"case": c, "shift": shift, "column": column, "errors": [0, 1], "mae": mae, "bias": bias}
+        for c, shift, column, mae, bias in (
+            ("a", "none", "s1ops", 1.0, -1.0), ("a", "none", "cbpe", 4.0, 4.0), ("a", "errors", "s1ops", 99.0, 99.0),
+            ("long name", "none", "s1ops", 3.0, 2.0), ("long name", "none", "cbpe", 6.0, -2.0),
+        )
+    ]
+    lines = bench_run.accuracy_table(rows, "none").splitlines()
+    assert lines[0] == "no shift: mean absolute error of the estimated accuracy, points, 2 chunks of 500"
+    assert [line.split() for line in lines[1:]] == [
+        ["s1ops", "cbpe"], ["a", "1.0", "4.0"], ["long", "name", "3.0", "6.0"], ["mean", "2.0", "5.0"], ["mean", "signed", "0.5", "1.0"],
     ]
     assert len({len(line) for line in lines[1:]}) == 1

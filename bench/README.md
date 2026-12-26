@@ -1,15 +1,16 @@
 # Benchmark against other tools
 
 A measurement of what s1ops claims to do, beside the tools a reader could use instead.
-[The protocol](PROTOCOL.md) was written before any result, with one dated addition made after part C
-was seen and marked so; [the results](RESULTS.md) summarize the first run of all five parts, losses
+[The protocol](PROTOCOL.md) was written before any result, with two dated additions made after a result
+was seen, for parts C and E, and marked so; [the results](RESULTS.md) summarize the first run of all five parts, losses
 included.
 
 What can be rerun from here is part A (thresholds, against MAPIE), part C (label errors, against
-cleanlab) and part D (drift, against Evidently and NannyML), on records of your own: the records of
+cleanlab), part D (drift, against Evidently and NannyML) and part E (live accuracy without labels,
+against NannyML), on records of your own: the records of
 the first run are not in the repository. A change to how a threshold is chosen is judged by the rows
 of part A it moves, a change to the label ranking by those of part C, a change to the drift alerts by
-those of part D.
+those of part D, a change to the expected accuracy or the temperature fit by those of part E.
 
 The harness is not part of the package or the Docker image, and the suite does not need a rival:
 each is installed in an environment of its own, and `tests/test_bench_smoke.py` runs the s1ops side
@@ -23,8 +24,9 @@ on the demo's records without them.
 | C | Which labels are wrong? | cleanlab | `python -m bench.run labels ...`, as under [Run](#run) |
 | D | Did the answers change? | Evidently | `python -m bench.run drift ...` |
 | D | The same | NannyML | `python -m bench.run drift --rival nannyml ...` |
+| E | How accurate are answers nobody labeled? | NannyML | `python -m bench.run accuracy ...` |
 
-Parts B (calibration) and E (live accuracy) were run once by scripts that are not here yet; their rows in the results are from that run.
+Part B (calibration) was run once by a script that is not here yet; its row in the results is from that run.
 
 ## How part A counts
 
@@ -88,6 +90,23 @@ Parts B (calibration) and E (live accuracy) were run once by scripts that are no
   everything.
 - The `mean` line of a size is the mean of its cases.
 
+## How part E counts
+
+- Each records file is one case. A chunk is 500 records drawn with replacement from its scored split,
+  200 times for each of part D's `none`, `low-conf` and `errors`. Every column estimates the same chunks.
+- A chunk's accuracy is the share of its records whose top class is the label, the first class on a tie,
+  as in part D. For noul that makes an answer at exactly 0.5 `false`, where a threshold policy answers `true`.
+- `s1ops` is `expected_accuracy_cur` of `audit_drift` with `use_calib=True`, on records calibrated by
+  `apply_fits` with a temperature fitted on the fit split. That field depends on the current side alone, so
+  the reference is one record and the permutation test is off.
+- `cbpe` is NannyML's `CBPE` for accuracy with its defaults, fitted on the raw probabilities and labels of
+  the same fit split. Two classes take its binary form: 0.13.1 fails on them in the multiclass one.
+- `fit accuracy` is the accuracy on the fit split, one number for every chunk. `100 reviews` and `200 reviews`
+  are the accuracy of that many records of the chunk, drawn without replacement with NumPy: what labels
+  buy, not an estimate without them. `s1 policy sample` draws something else, the decisions a policy accepted.
+- A line of a table is the mean absolute error of one case, in points. `mean` is the mean of the lines, and
+  `mean signed` that of estimate minus accuracy: above 0, the estimates were too high on average.
+
 ## Data
 
 `--data FILE` (or `S1_BENCH_DATA`) names a JSON file listing records files
@@ -112,7 +131,8 @@ and `score_split` (default `test`) to score on.
 - For part C, the fit split needs labels of at least two classes, and the scored split enough
   records for the smaller rate to replace a label: 10 records round to none and are refused.
 - For part D, the scored split needs a right and a wrong answer, and a record under its median top
-  probability: without them a shift would change nothing, and the file is refused.
+  probability: without them a shift would change nothing, and the file is refused. Part E needs the
+  same, and labels of at least two classes in the fit split.
 
 Keep the data file, the records and the result files outside the checkout: they name your records
 and their paths. `bench/*.local.json` is ignored by Git as a net, but only on a commit that has
@@ -128,7 +148,7 @@ file lists it.
 |---|---|
 | A and C | `bench/requirements-main.txt` |
 | D, Evidently | `bench/requirements-evidently.txt` |
-| D, NannyML | `bench/requirements-nannyml.txt` |
+| D, NannyML, and E | `bench/requirements-nannyml.txt` |
 
 ```bash
 uv venv --python 3.12 --seed /tmp/bench-main
@@ -165,11 +185,11 @@ PYTHONPATH="$PWD/src" OMP_NUM_THREADS=1 /tmp/bench-nannyml/bin/python -m bench.r
   the command prints the path it imported, and whether that is the copy you meant is yours to read
   from it. A worker that imported another copy than the command is refused.
 - `--out` writes the unrounded rows, each repeat's own result included (the threshold in part A, the
-  number of hits in C, the verdict in D), with the path of the s1ops that
+  number of hits in C, the verdict in D, each chunk's estimate minus its accuracy in E), with the path of the s1ops that
   was imported, the harness's commit and whether its tree had changes, and the version of every
   rival. It is written as a new file: a path that exists, under any name, is refused before
   anything is measured and never replaced, so give each run its own.
-- `--no-rivals` measures the s1ops columns alone and imports no rival.
+- `--no-rivals` measures the s1ops columns alone, and in part E the constant and the reviews too, and imports no rival.
 
 ### For a pull request
 
@@ -183,8 +203,9 @@ PYTHONPATH=/tmp/s1ops-base/src /tmp/bench-main/bin/python -m bench.run labels --
 ```
 
 For part A it is the same with `thresholds`: give its last table, base and head. For part D it is the
-same with `drift` and the Evidently environment. For parts C and D, give the `mean` line of each
-table (one per size in part D), base and head. The case names and the paths in a result file
+same with `drift` and the Evidently environment, and for part E with `accuracy` and the NannyML one. For
+parts C, D and E, give the `mean` line of each table (one per size in part D), base and head. Part E refuses an
+s1ops without the expected accuracy, so every release up to 0.26.0, the 0.25.0 its environment installs included. The case names and the paths in a result file
 are your own: leave them out of what you publish.
 
 ## Usage reporting

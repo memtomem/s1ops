@@ -1,0 +1,410 @@
+"""Compiling one question: what is trained on, what the certificate rests on, and what leaves the machine."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import random
+
+import numpy as np
+import pytest
+
+from s1ops.contracts.questions import NoulQuestion, question_id
+from s1ops.contracts.records import build_record, parse_record, select, state_sha256
+from s1ops.improve import compiler
+from s1ops.improve.compiler import CompileError, FeatureTable, Trained, compile_question, near_copies, train
+from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
+from s1ops.improve.trainset import TrainedItemError, check_not_trained, load_manifest, save_manifest
+from s1ops.ledger.journal import Ledger
+from s1ops.ledger.journal import read as journal_read
+from s1ops.monitor.backends import CompiledBackend
+from s1ops.monitor.runner import BackendError, run_batch
+from s1ops.runtime.compiled import CompiledModel, FeatureSpec, familiar_hashes, load_compiled, text_hashes
+from s1ops.runtime.routing import routed_metrics
+
+TOPICS = [
+    "refund money back charge card return paid cancel".split(),
+    "login password screen frozen crash update install slow".split(),
+    "배송 택배 도착 주소 늦어요 포장 기사 송장".split(),
+]
+FILLER = [a + b for a in ("ka", "lo", "mi", "ne", "pu", "ra", "so", "ti") for b in ("bel", "dor", "fin", "gus", "hap", "jet")]
+QUESTIONS = {
+    "noul": {"type": "noul", "instructions": "Does the customer ask for money back?"},
+    "choice": {"type": "choice", "instructions": "Which team?", "criteria": {"pay": "Payments", "app": None, "배송": "Delivery"}},
+    "score": {"type": "score", "instructions": "How urgent?", "criteria": ["can wait", "today", "now"]},
+}
+
+
+def rows(kind: str = "noul", n: int = 320, *, start: int = 0, noise: float = 0.0, seed: int = 5) -> list[dict]:
+    r = random.Random(f"{seed}:{start}")
+    out = []
+    for i in range(start, start + n):
+        topic = r.randrange(2 if kind == "noul" else 3)
+        words = r.choices(TOPICS[topic], k=4) + r.choices(FILLER, k=8)
+        r.shuffle(words)
+        if r.random() < noise:
+            topic = (topic + 1) % (2 if kind == "noul" else 3)
+        label = {"noul": topic == 0, "choice": ["pay", "app", "배송"][topic], "score": topic}[kind]
+        out.append({"item_id": f"item-{i}", "state": " ".join(words), "label": label})
+    return out
+
+
+@pytest.fixture(scope="module", params=["noul", "choice", "score"])
+def made(request):
+    return compile_question(QUESTIONS[request.param], rows(request.param), error_budget=0.1)
+
+
+@pytest.fixture(scope="module")
+def noul():
+    return compile_question(QUESTIONS["noul"], rows(), error_budget=0.1)
+
+
+def _records(result, given: list[dict]) -> list[dict]:
+    m = result.model
+    return [
+        build_record(item_id=r["item_id"], question_id=m.question_id, primitive=m.primitive, model_requested=m.name, model_served=m.name, answer=m.answer(r["state"]), label=r["label"])
+        for r in given
+        if m.decide(r["state"]).reason != "unfamiliar"
+    ]
+
+
+# --- what comes out --------------------------------------------------------------------------------------
+
+
+def test_it_learns_the_question(made) -> None:
+    kind = made.model.primitive
+    fresh = rows(kind, 150, start=5000)
+    decided = [(made.model.decide(r["state"]), r["label"]) for r in fresh]
+    accepted = [(d, label) for d, label in decided if not d.escalated]
+    assert made.summary["certified"] and made.policy.threshold is not None
+    assert len(accepted) > 100 and sum(d.predicted != label for d, label in accepted) <= 0.1 * len(accepted)
+    assert len(made.data) < 1_000_000
+
+
+def test_the_file_is_the_model_it_returns(made, tmp_path) -> None:
+    made.save(tmp_path / "m.s1c")
+    loaded = load_compiled(tmp_path / "m.s1c")
+    assert loaded.name == made.model.name == made.policy.model_served == made.manifest.checkpoint == made.summary["model"]
+    assert loaded.policy.policy_sha256 == made.policy.policy_sha256 == made.model.decide("refund money").policy_sha256
+    assert loaded.answer(rows(made.model.primitive, 1)[0]["state"]) == made.model.answer(rows(made.model.primitive, 1)[0]["state"])
+
+
+def test_the_policy_is_what_the_tuner_gives_on_the_kept_rows(made) -> None:
+    """The certificate counts the finished file's own answers, as `s1 policy tune --certify` would."""
+    (group,) = select(made.records).groups
+    metrics = routed_metrics(made.policy, group)
+    stored = made.policy.metrics_on_split
+    assert {k: stored[k] for k in metrics} == metrics and stored["certificate"]["certified"] is True
+    assert made.summary["accepted"] == metrics["accepted"] and made.summary["certified_on"] == len(made.records)
+    by_item = {r["item_id"]: r for r in rows(made.model.primitive)}
+    for r in made.records:
+        state = by_item[r["item_id"]]["state"]
+        assert r["state_sha256"] == state_sha256(state) and r["label"] == by_item[r["item_id"]]["label"]
+        if r["model_served"] is not None:
+            answer = made.model.answer(state)
+            assert {k: r[k] for k in answer} == answer
+        else:
+            assert r["error_code"] == "unfamiliar_input" and made.model.decide(state).reason == "unfamiliar"
+
+
+def test_a_policy_check_takes_it_as_any_policy(noul, tmp_path) -> None:
+    (tmp_path / "kept.jsonl").write_text(noul.records_jsonl, encoding="utf-8")
+    tuned, _ = read_tuned_on(tmp_path / "kept.jsonl", [noul.policy])
+    fresh = [parse_record(r, i) for i, r in enumerate(_records(noul, rows(start=5000, n=150)), start=1)]
+    assert check_policies(fresh, [noul.policy], tuned)
+    kept = [parse_record(r, i) for i, r in enumerate(noul.records, start=1)]
+    with pytest.raises(HeldOutItemError):
+        check_policies(kept, [noul.policy], tuned)
+
+
+def test_the_manifest_refuses_every_item_it_saw(noul, tmp_path) -> None:
+    save_manifest(noul.manifest, tmp_path / "manifest.json")
+    manifest = load_manifest(tmp_path / "manifest.json")
+    assert manifest.trained == {("default", f"item-{i}") for i in range(320)} and manifest.checkpoint == noul.model.name
+    key = (noul.model.question_id, noul.model.name, "noul")
+    trained = {manifest.checkpoint: manifest.trained}
+    for item in ("item-0", noul.records[0]["item_id"]):
+        with pytest.raises(TrainedItemError):
+            check_not_trained(key, [("default", item)], trained, "x")
+    check_not_trained(key, [("default", "item-5000")], trained, "x")
+
+
+def test_nothing_but_the_question_is_readable_in_the_file(made) -> None:
+    text = made.data.decode("utf-8", errors="replace")
+    for word in [w for t in TOPICS for w in t if w not in ("배송", "money", "back")] + FILLER + ["item-"]:
+        assert word not in text and word not in json.dumps(made.summary), word
+    states = {r["state"] for r in rows(made.model.primitive)}
+    assert not any(s in made.records_jsonl for s in states)
+    assert set(made.model.training) == {
+        "recipe", "seed", "labeled", "trained_on", "certified_on", "unlabeled", "labels", "near_copy_families", "error_budget",
+        "certify", "certify_share", "refuse_share", "items_sha256", "versions",
+    }
+
+
+# --- the same in, the same out -----------------------------------------------------------------------------
+
+
+def test_the_same_rows_give_the_same_bytes_in_any_order(noul) -> None:
+    shuffled = rows()
+    random.Random(1).shuffle(shuffled)
+    again = compile_question(NoulQuestion(**QUESTIONS["noul"]), (r for r in shuffled), error_budget=0.1)
+    assert again.data == noul.data
+    assert dataclasses.replace(again.policy, created_at="") == dataclasses.replace(noul.policy, created_at="")
+
+
+def test_the_seed_and_the_labels_are_part_of_it(noul) -> None:
+    other = compile_question(QUESTIONS["noul"], rows(), error_budget=0.1, seed=1)
+    assert other.model.name != noul.model.name
+    assert {r["item_id"] for r in other.records} != {r["item_id"] for r in noul.records}
+
+
+def test_an_integer_option_is_its_float(noul) -> None:
+    a = compile_question(QUESTIONS["noul"], rows(), refuse_share=0)
+    b = compile_question(QUESTIONS["noul"], rows(), refuse_share=0.0)
+    assert a.data == b.data and a.summary["unfamiliar"] == 0
+
+
+def test_lint_keys_are_left_out_of_the_question(noul) -> None:
+    question = {**QUESTIONS["noul"], "x-s1-lint": {"ignore": ["JL010"]}}
+    assert compile_question(question, rows(), error_budget=0.1).data == noul.data
+
+
+# --- the split ---------------------------------------------------------------------------------------------
+
+
+def test_near_copies_are_one_family() -> None:
+    base = [r["state"] for r in rows(n=60)]
+    texts = base + [t + " !!" for t in base[:10]] + [t + " ka" for t in base[10:20]]
+    families = near_copies([familiar_hashes(t) for t in texts])
+    assert [families[60 + i] == families[i] for i in range(20)].count(False) == 0
+    assert len(set(families[:60])) >= 58
+
+
+def test_near_copies_stay_on_one_side() -> None:
+    given = rows(n=160)
+    copies = [{**r, "item_id": f"copy-{r['item_id']}", "state": r["state"].upper() + "."} for r in given]
+    result = compile_question(QUESTIONS["noul"], given + copies, error_budget=0.1)
+    kept = {r["item_id"] for r in result.records}
+    assert kept and all((f"copy-{i}" in kept) == (i in kept) for i in (r["item_id"] for r in given))
+    assert result.model.training["near_copy_families"] <= 160
+
+
+def test_copies_of_one_text_cannot_be_checked() -> None:
+    same = [{"item_id": i, "state": "refund money back please", "label": i % 2 == 0} for i in range(40)]
+    with pytest.raises(CompileError, match="near copies of each other"):
+        compile_question(QUESTIONS["noul"], same)
+
+
+def test_no_family_is_split_between_folds() -> None:
+    families = np.array([0, 0, 0, 3, 4, 5, 5, 7, 8, 9, 10, 11])
+    folds = compiler._folds(families, 4, np.random.default_rng(0))
+    assert all(len(set(folds[families == f])) == 1 for f in set(families)) and set(folds) == {0, 1, 2, 3}
+
+
+# --- a certificate that cannot be given ------------------------------------------------------------------------
+
+
+def test_what_cannot_be_certified_escalates_everything() -> None:
+    result = compile_question(QUESTIONS["noul"], rows(n=60), error_budget=0.02)
+    assert result.policy.threshold is None and result.summary["certified"] is False and result.summary["accepted"] == 0
+    assert result.summary["labels_needed"] > 60
+    d = result.model.decide(rows(n=1)[0]["state"])
+    assert (d.action, d.reason) == ("ESCALATE", "unsure") and d.answer is not None
+
+
+def test_random_labels_are_not_certified() -> None:
+    r = random.Random(3)
+    given = [{**row, "label": r.random() < 0.5} for row in rows()]
+    result = compile_question(QUESTIONS["noul"], given, error_budget=0.1)
+    assert result.policy.threshold is None and result.summary["accuracy"] < 0.65
+
+
+def test_a_strange_text_is_unfamiliar(made) -> None:
+    for text in ("Der schnelle braune Fuchs springt", "𝔘𝔫𝔦𝔠𝔬𝔡𝔢 𝔱𝔢𝔵𝔱", "1029384756"):
+        assert made.model.decide(text).reason == "unfamiliar"
+    ordinary = [made.model.decide(r["state"]).reason for r in rows(made.model.primitive, 200, start=5000)]
+    assert ordinary.count("unfamiliar") <= 10
+
+
+# --- rows ----------------------------------------------------------------------------------------------------------
+
+
+def test_unlabeled_rows_are_listed_and_not_learned_from() -> None:
+    more = [{"item_id": f"more-{i}", "state": "완전히 다른 이야기 " + r["state"]} for i, r in enumerate(rows(n=50, start=900))]
+    given = rows()
+    blank = {**given[3], "item_id": "blank", "label": None}
+    result = compile_question(QUESTIONS["noul"], [*given, blank], unlabeled=more, error_budget=0.1)
+    assert result.summary["unlabeled"] == 51 and result.summary["labeled"] == 320
+    assert {i for _, i in result.manifest.inherited_items} == {"blank", *(r["item_id"] for r in more)}
+    assert result.model.familiarity("완전히 다른 이야기") > 0.9
+
+
+def test_labels_by_question_name() -> None:
+    given = [{"item_id": r["item_id"], "state": r["state"], "labels": {"refund": r["label"], "other": "x"}} for r in rows(n=60)]
+    result = compile_question(QUESTIONS["noul"], given, name="refund")
+    assert result.data == compile_question(QUESTIONS["noul"], rows(n=60)).data
+    with pytest.raises(CompileError, match="row 1: has 'labels' by question name; pass name"):
+        compile_question(QUESTIONS["noul"], given)
+
+
+def test_structured_states() -> None:
+    given = [{**r, "state": {"subject": r["state"], "tags": ["a", i % 3]}} for i, r in enumerate(rows())]
+    result = compile_question(QUESTIONS["noul"], given, error_budget=0.1)
+    d = result.model.decide({"tags": ["a", 1], "subject": rows(n=1, start=7000)[0]["state"]})
+    assert d.answer is not None and result.summary["certified"]
+
+
+def test_an_answer_no_label_names_is_reported() -> None:
+    given = [r for r in rows("choice", 200) if r["label"] != "배송"]
+    result = compile_question(QUESTIONS["choice"], given, error_budget=0.2)
+    assert result.summary["answers_never_trained"] == ["배송"] and result.model.training["labels"]["배송"] == 0
+    assert result.model.answer(given[0]["state"])["probabilities"]["배송"] < 0.1
+
+
+SECRET = "secret words nobody may repeat"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda r: r[:19], "at least 20 labeled rows"),
+        (lambda r: [{**x, "label": True} for x in r], "only one label"),
+        (lambda r: [{**r[0], "label": "yes"}, *r[1:]], "row 1: "),
+        (lambda r: [r[0], {**r[1], "label": 1}, *r[2:]], "row 2: "),
+        (lambda r: [{**r[0], "labels": {}}, *r[1:]], "not both"),
+        (lambda r: [*r, r[0]], "same item"),
+        (lambda r: [{**r[0], "state": "?!"}, *r[1:]], "hold no text"),
+        (lambda r: [{**r[0], "state": SECRET + "\ud800"}, *r[1:]], "surrogate"),
+        (lambda r: [{**r[0], "state": 5}, *r[1:]], "row 1: "),
+        (lambda r: [{"state": SECRET}, *r[1:]], "missing 'item_id'"),
+    ],
+)
+def test_rows_it_cannot_use_are_refused(change, message) -> None:
+    given = [{**r, "state": f"{SECRET} {r['state']}"} for r in rows(n=40)]
+    with pytest.raises(ValueError, match=message) as e:
+        compile_question(QUESTIONS["noul"], change(given))
+    assert "secret" not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"error_budget": 0}, "error_budget must be"),
+        ({"error_budget": 1.0}, "error_budget must be"),
+        ({"error_budget": float("nan")}, "error_budget must be"),
+        ({"certify": 0.4}, "certify must be"),
+        ({"certify": True}, "certify must be"),
+        ({"certify_share": 0.95}, "certify_share must be"),
+        ({"refuse_share": -0.1}, "refuse_share must be"),
+        ({"seed": -1}, "seed must be"),
+        ({"seed": 1.0}, "seed must be"),
+        ({"max_bytes": 0}, "max_bytes must be"),
+        ({"max_bytes": 1000}, "max_bytes is too small"),
+        ({"features": FeatureSpec(char_min=3, char_max=2)}, "char_min is over"),
+        ({"features": FeatureSpec(char_max=9)}, "char_max"),
+        ({"features": FeatureSpec(char_max=3, words=False)}, "are needed"),
+        ({"unlabeled": [{"item_id": "item-3", "state": "x"}]}, "unlabeled: row 1 is the same item"),
+        ({"unlabeled": [{"item_id": "u"}]}, "unlabeled: row 1 is missing"),
+    ],
+)
+def test_options_it_cannot_use_are_refused(options, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        compile_question(QUESTIONS["noul"], rows(n=40), **options)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [{"type": "noul"}, {"type": "choice", "instructions": "x", "criteria": {"only": None}}, {"type": "score", "instructions": "x", "criteria": []}, {"type": "noul", "instructions": "\ud800"}],
+)
+def test_a_question_it_cannot_compile_is_refused(question) -> None:
+    with pytest.raises(CompileError):
+        compile_question(question, rows(n=40))
+
+
+# --- the recipe -----------------------------------------------------------------------------------------------------
+
+
+def test_fewer_texts_than_features_or_more_is_one_problem(monkeypatch) -> None:
+    given = rows("choice", 60)
+    hashes = [text_hashes(r["state"]) for r in given]
+    X = FeatureTable.of(hashes, 14).matrix(hashes)
+    Y = np.eye(3)[[["pay", "app", "배송"].index(r["label"]) for r in given]]
+    quick = train(X, Y, primitive="choice")
+    monkeypatch.setattr(compiler, "_GRAM_ROWS", 0)
+    slow = train(X, Y, primitive="choice", steps=2000)
+    assert X.shape[0] < X.shape[1] and quick.table.shape == (X.shape[1], 3)
+    assert compiler._apply(quick, X) == pytest.approx(compiler._apply(slow, X), abs=0.02)
+
+
+def test_the_matrix_is_what_the_runtime_sums(noul) -> None:
+    """Before its table is rounded, a trained model scores a text as the file does."""
+    seen = {}
+
+    def spy(X, Y, **kw):
+        seen["trained"] = train(X, Y, **kw)
+        seen["X"] = X
+        return seen["trained"]
+
+    mp = pytest.MonkeyPatch()
+    with mp.context() as m:
+        m.setattr(compiler, "train", spy)
+        result = compile_question(QUESTIONS["noul"], rows(), error_budget=0.1)
+    assert result.data == noul.data
+    kept = {r["item_id"] for r in result.records}
+    texts = [r["state"] for r in sorted(rows(), key=lambda r: r["item_id"]) if r["item_id"] not in kept]
+    exact = compiler._apply(seen["trained"], seen["X"])[:, 0]
+    assert [result.model.scores(t)[0] for t in texts] == pytest.approx(exact.tolist(), abs=0.05)
+
+
+def test_a_recipe_with_an_embedding_and_dense_layers_fits_the_file(monkeypatch) -> None:
+    def mixed(X, Y, *, primitive, seed=0):
+        base = train(X, Y, primitive=primitive, seed=seed)
+        rng = np.random.default_rng(seed)
+        extra = rng.normal(size=(X.shape[1], 4)) * 0.1
+        layers = ((rng.normal(size=(4, 6)), np.zeros(6)), (rng.normal(size=(6, Y.shape[1])) * 0.01, np.zeros(Y.shape[1])))
+        return Trained(np.hstack([base.table, extra]), base.linear, base.bias, layers)
+
+    monkeypatch.setattr(compiler, "train", mixed)
+    result = compile_question(QUESTIONS["choice"], rows("choice"), error_budget=0.1)
+    assert result.summary["certified"] and CompiledModel(result.data).name == result.model.name
+
+
+def test_a_file_stays_within_its_limit() -> None:
+    small = compile_question(QUESTIONS["choice"], rows("choice", 200), max_bytes=230_000)
+    assert len(small.data) <= 230_000
+
+
+# --- as a backend -----------------------------------------------------------------------------------------------------
+
+
+def _run(result, states, tmp_path, question=None):
+    with Ledger(tmp_path / "l.jsonl", cap_usd=0.01) as ledger:
+        out = run_batch(states, {"q": question or QUESTIONS[result.model.primitive]}, backend=CompiledBackend(result.model), ledger=ledger, model_requested=result.model.name)
+    return out, journal_read(tmp_path / "l.jsonl").spent_usd
+
+
+def test_a_probe_with_a_compiled_model(made, tmp_path) -> None:
+    states = [*rows(made.model.primitive, 5, start=6000), {"item_id": "odd", "state": "Der schnelle braune Fuchs", "label": None}, {"item_id": "long", "state": rows(made.model.primitive, 1)[0]["state"] * 20_000}]
+    out, spent = _run(made, states, tmp_path)
+    assert spent == 0 and [r["model_served"] for r in out] == [made.model.name] * 5 + [None, made.model.name]
+    assert out[5]["error_code"] == "unfamiliar_input" and "state" not in out[5]
+    for r, s in zip(out[:5], states):
+        answer = made.model.answer(s["state"])
+        assert {k: r[k] for k in answer} == answer and r["latency_ms"] >= 0
+        parse_record(r)
+
+
+def test_the_backend_answers_no_other_question(noul, tmp_path) -> None:
+    other = {"type": "noul", "instructions": "Does the customer ask for money back"}
+    with pytest.raises(ValueError, match=f"answers only the question {noul.model.question_id}.*{question_id(other)}"):
+        _run(noul, rows(n=1), tmp_path, other)
+    with pytest.raises(ValueError, match="answers only"):
+        CompiledBackend(noul.model).infer("x", NoulQuestion(**other), model_requested="m")
+    with pytest.raises(BackendError) as e:
+        CompiledBackend(noul.model).infer("Der schnelle braune Fuchs", NoulQuestion(**QUESTIONS["noul"]), model_requested="m")
+    assert (e.value.error_code, e.value.sent, e.value.retryable) == ("unfamiliar_input", False, False) and "Fuchs" not in str(e.value)
+
+
+def test_the_backend_takes_a_path(noul, tmp_path) -> None:
+    noul.save(tmp_path / "m.s1c")
+    assert CompiledBackend(tmp_path / "m.s1c").model.name == noul.model.name

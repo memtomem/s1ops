@@ -25,7 +25,7 @@ CLI도 이미지에 포함됩니다. Python SDK만 사용할 때는 Docker 없�
 가상 환경에서 아래 pip 명령만 실행하세요.
 
 ```bash
-docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.26.0
+docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.27.0
 ```
 
 Open `http://127.0.0.1:28765/?lang=en` on the same computer. Stop with Ctrl+C.
@@ -33,20 +33,20 @@ Open `http://127.0.0.1:28765/?lang=en` on the same computer. Stop with Ctrl+C.
 종료하려면 Ctrl+C를 누르세요. 임시 데모의 데이터는 저장되지 않습니다.
 
 ```bash
-python -m pip install --upgrade s1ops==0.26.0
+python -m pip install --upgrade s1ops==0.27.0
 ```
 
-**Upgrading from 0.22.0, 0.23.0, 0.24.0 or 0.25.0** · Stop the monitor and all writers, then make a
+**Upgrading from 0.22.0, 0.23.0, 0.24.0, 0.25.0 or 0.26.0** · Stop the monitor and all writers, then make a
 [verified backup](MONITOR.md#back-up-and-restore). Keep the original directory and test on a copy.
 Start the new image with the same mount paths, user and bridge key. Compare
 dataset counts and a report before resuming writes. To roll back, stop the new
 container and use your previous image with the untouched original. None of 0.23.0, 0.24.0,
-0.25.0 and 0.26.0 changes the monitor's store. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
+0.25.0, 0.26.0 and 0.27.0 changes the monitor's store. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
 
-**0.22.0, 0.23.0, 0.24.0 또는 0.25.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md#back-up-and-restore)하세요.
+**0.22.0, 0.23.0, 0.24.0, 0.25.0 또는 0.26.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지하고 [백업을 검증](MONITOR.md#back-up-and-restore)하세요.
 원본은 보관하고 복사본을 기존 경로에 마운트하세요. 같은 사용자와 인증 키로 새 이미지를 실행한 뒤
 데이터셋별 건수와 리포트를 비교하세요. 복구 시 새 컨테이너를 중지하고 원본과 이전에 쓰던 이미지를 사용하세요.
-0.23.0, 0.24.0, 0.25.0, 0.26.0은 모니터 저장소를 바꾸지 않습니다. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
+0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0은 모니터 저장소를 바꾸지 않습니다. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
 
 ## Try the browser demo
 
@@ -174,7 +174,7 @@ Linux, run from the folder that holds `s1-data`, in one shell.
 mkdir -p s1-data s1-state
 secrets_dir=$(mktemp -d)
 (umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
-image=ghcr.io/memtomem/s1ops-community:0.26.0
+image=ghcr.io/memtomem/s1ops-community:0.27.0
 owner="$(id -u):$(id -g)"
 echo "Password file at $secrets_dir/password"
 ```

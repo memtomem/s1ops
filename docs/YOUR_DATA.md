@@ -42,7 +42,7 @@ Write `label` as `true`/`false`, `yes`/`no` or `1`/`0`, and leave it empty while
 Download [from_csv.py](../examples/from_csv.py) and run it:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.26.0/examples/from_csv.py
+curl -fsSLO https://raw.githubusercontent.com/memtomem/s1ops/v0.27.0/examples/from_csv.py
 python from_csv.py predictions.csv s1-data/mine \
   --question "Does the customer ask for a refund?" --model refund-v1
 ```
@@ -101,7 +101,7 @@ Run this in the **same folder** as the import, not inside `s1-data/mine`:
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 \
   -v "$PWD/s1-data/mine:/data:ro" \
-  ghcr.io/memtomem/s1ops-community:0.26.0 \
+  ghcr.io/memtomem/s1ops-community:0.27.0 \
   s1 web --workspace /data --host 0.0.0.0 --port 8765
 ```
 
@@ -167,7 +167,7 @@ last line names is in `s1-data/mine`.
    ```bash
    docker run --rm -it --user "$(id -u):$(id -g)" \
      -v "$PWD/s1-data/mine:/data" \
-     ghcr.io/memtomem/s1ops-community:0.26.0 sh
+     ghcr.io/memtomem/s1ops-community:0.27.0 sh
    ```
 3. It wrote the policy into `s1-data/mine`, under the name after `-o` in the command. Use that name
    in place of `policy.json` below.

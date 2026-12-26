@@ -8,7 +8,7 @@ for the walkthrough. Files created under `/data` persist in that directory.
 
 ```bash
 mkdir -p s1-scratch
-docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" ghcr.io/memtomem/s1ops-community:0.26.0 sh
+docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" ghcr.io/memtomem/s1ops-community:0.27.0 sh
 ```
 
 Run the examples in order in a scratch directory. The demo generates synthetic data and the
@@ -148,7 +148,7 @@ s1 labelaudit sheet s1-demo/records.jsonl \
   --top 6 --controls 6
 ```
 
-Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). A question with three or more options is ranked by score alone; with two, the given labels take turns. `--balance` and `--no-balance` choose the order yourself: with turns, `--top 20` over 77 labels shows one record for each of the first 20 labels and none for the rest. When a file holds questions with different numbers of options, pass `--question`: a label's probability is usually lower among more options, so that question can fill the top.
+Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). A question with three or more options is ranked by score, equal scores by the lower label probability; with two, the given labels take turns, unless the ranking also holds a question with more. `--balance` and `--no-balance` choose the order yourself: with turns, `--top 20` over 77 labels shows one record for each of the first 20 labels and none for the rest. When a file holds questions with different numbers of options, pass `--question`: a label's probability is usually lower among more options, so that question can fill the top.
 
 ### Collect answers
 

@@ -107,9 +107,9 @@ The p-value (`psi_p_value`) is a Monte Carlo estimate from 1,000 resamples of th
 
 PSI compares ten fixed bins, so it can stay small while the scores move inside or between a few of them, and more records do not change that. A two-sample Kolmogorov-Smirnov test of the same scores therefore warns too: where PSI did not alert, D >= 0.05 with p < 0.05 is `WARN` (`ks_statistic`, `ks_p_value`; it uses no `--bins`). It never makes a question `CRITICAL`, so `--fail-on-critical` does not depend on it.
 
-In 0.26.0 PSI warned at p < 0.05 and the KS test at p < 0.01. The present limits were chosen in simulations on ten labeled record files, then checked on two other sets of files against criteria written first. **That check failed**: on the second set, 8 files of a yes/no question, a simulated fall in accuracy is found less often than with the limits of 0.26.0 at 100 and 300 records a side. The limits were adopted knowing that. Runs that alerted, mean over files, by records a side:
+In 0.26.0 PSI warned at p < 0.05 and the KS test at p < 0.01. The limits since 0.27.0 were chosen in simulations on ten labeled record files, then checked on two other sets of files against criteria written first. **That check failed**: on the second set, 8 files of a yes/no question, a simulated fall in accuracy is found less often than with the limits of 0.26.0 at 100 and 300 records a side. The limits were adopted knowing that. Runs that alerted, mean over files, by records a side:
 
-| 0.26.0 → now | 100 | 300 | 1,000 |
+| 0.26.0 → 0.27.0 | 100 | 300 | 1,000 |
 |---|---|---|---|
 | 43 files, no shift | 5.2 → 3.0 % | 5.1 → 3.4 % | 0.6 → 3.3 % |
 | 43 files, wrong answers drawn twice as often | 10.6 → 10.8 % | 22.2 → 28.5 % | 47.0 → 58.7 % |
@@ -223,7 +223,7 @@ In the SDK: `sample_accepted(records, policy, text_of, size, fit=...)` returns a
 
 ### Label Ranking (`s1 labelaudit`)
 
-`rank`, `sheet` and the workbench score each answered, labeled record: 0 when the model's answer is the label, else `1 - p(label)`, from calibrated probabilities with `--fit` and raw ones without.
+`rank`, `sheet` and the workbench score each answered, labeled record: 0 when the model's answer is the label, else `1 - p(label)`, from calibrated probabilities with `--fit` and raw ones without. The workbench also calibrates with the `fits.json` it finds in the workspace, and uses raw probabilities when there is none or it cannot be read.
 
 - **Order.** A question with three or more options is ordered by score; equal scores by the label's probability, lowest first, then by `item_id`. So every score above 0 comes before the records the model agrees with, and those follow with the least believed label first. On a question with two options the given labels take turns, in string order, each giving its highest-scored record left (equal scores by `item_id`); a label whose disagreements have run out still takes its turn, with a record scored 0. `--balance` asks for turns and `--no-balance` for none, whatever the question. Without either, records of several questions ranked together take turns only when none of them has more than two options. `balance` in `rank`'s output, in `/api/labelaudit` and in a sheet's key says which order was used. Up to 0.26.0 the labels took turns on every question, and equal scores went by `item_id` without turns too.
 - **Why the default differs.** People's label errors gather in a few labels, and turns look equally often under each. On 1,946 English news texts labeled by a majority of three people (four labels, 383 of them wrong), read once after the rule was fixed, 66 of the first 100 candidates were errors with turns and 92.5 without, as means over four models. On the 2,009 texts it was chosen on, 205 of the 368 errors were under one label. With simulated errors at 5 %, precision among as many candidates as errors was 45 % with turns and 77 % without on a 77-label question, but 57 % and 48 % on a 7-label one, where turns were better that deep in the list and worse in the first 20. On 18 yes/no files going without turns changed the average precision by between +8 and -19 points, so there turns stay.
@@ -234,7 +234,7 @@ In the SDK: `sample_accepted(records, policy, text_of, size, fit=...)` returns a
 
 Every `PolicyEntry` carries a canonical SHA-256 fingerprint of its routing fields. Verification is opt-in: pass the expected fingerprint to `DecisionGate.evaluate_noul(expected_policy_sha256=...)` or `s1 gate --expected-sha256`, and a mismatch raises `PolicyIntegrityError`.
 
-Loading `policy.json` also compares each row's stored fingerprint with one recomputed from its fields and refuses a mismatch (`PolicyFingerprintError`, CLI exit 1, web 400), so a threshold or band edited after `s1 policy tune` wrote the file is caught at load.
+Loading `policy.json` also compares each row's stored fingerprint with one recomputed from its fields and refuses a mismatch (`PolicyFingerprintError`, CLI exit 1; in the Workbench a 400 from `/api/drift`, while the views open without the policy and [name the file](WORKBENCH.md#threshold--escalation-simulator)), so a threshold or band edited after `s1 policy tune` wrote the file is caught at load.
 
 To accept a deliberate hand edit, remove that row's `policy_sha256`; a row without one is only recomputed.
 

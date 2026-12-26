@@ -227,7 +227,7 @@ def test_the_certificate_is_given_on_the_live_rows_alone(kind, monkeypatch) -> N
     result = compile_question(QUESTIONS[kind], given, certify_rows=live, error_budget=0.1)
     assert result.summary["trained_on"] == 200 and max(seen) == 200 + (3 if kind == "choice" else 0)
     kept = {r["item_id"] for r in result.records}
-    assert kept < {r["item_id"] for r in live} and len(kept) == result.summary["certified_on"] == 120
+    assert kept < {r["item_id"] for r in live} and len(kept) == result.summary["certified_on"] == 128
     assert result.summary["certify_rows"] == 160 and result.summary["certified"]
     assert result.manifest.trained == {("default", r["item_id"]) for r in given + live}
     assert compile_question(QUESTIONS[kind], given[::-1], certify_rows=live[::-1], error_budget=0.1).data == result.data
@@ -249,7 +249,18 @@ def test_live_rows_correct_the_mix_of_answers() -> None:
     live = [{**row, "label": r.random() < 0.9} for row in _live(n=400)]
     text = rows(n=1, start=9900)[0]["state"]
     assert abs(compile_question(QUESTIONS["noul"], given).model.answer(text)["p"] - 0.5) < 0.15
-    assert compile_question(QUESTIONS["noul"], given, certify_rows=live).model.answer(text)["p"] == pytest.approx(0.9, abs=0.07)
+    assert compile_question(QUESTIONS["noul"], given, certify_rows=live).model.answer(text)["p"] == pytest.approx(0.82, abs=0.07)  # (72 + 10) of (80 + 20)
+
+
+def test_the_mix_shift_is_the_ratio_of_the_shares() -> None:
+    before = np.repeat([0, 1, 2], [499, 299, 199])
+    same = compiler._mix_shift(before, np.repeat([0, 1, 2], [50, 30, 20]), 3, "choice")
+    assert same == pytest.approx([0, 0, 0], abs=1e-9)
+    moved = compiler._mix_shift(before, np.repeat([0, 1, 2], [20_000, 30_000, 50_000]), 3, "choice")
+    assert moved == pytest.approx(np.log([0.2 / 0.5, 0.3 / 0.3, 0.5 / 0.2]), abs=0.01)
+    few = compiler._mix_shift(before, np.array([2]), 3, "choice")
+    assert np.abs(few).max() < 0.15  # one row says next to nothing
+    assert compiler._mix_shift(np.repeat([0, 1], [499, 499]), np.repeat([0, 1], [100, 900]), 2, "noul") == pytest.approx([np.log(910 / 110)])
 
 
 @pytest.mark.parametrize(

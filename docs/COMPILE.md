@@ -41,19 +41,18 @@ s1 compile questions.json --states labeled.jsonl --certify-states live.jsonl -o 
 ```
 
 Nothing in `live.jsonl` is trained on, and a training text that is a near copy of one is left out. A
-quarter of it corrects the calibration for the mix of answers it shows, and the rest gives the
-certificate.
+fifth of it, drawn at random, corrects the calibration for the mix of answers it shows, and the rest gives
+the certificate.
 
 **Without `--certify-states`,** up to 40% of `labeled.jsonl` is kept out of training for the certificate. It
 then holds only for texts drawn as that file was. On a set of Korean news titles whose training part had
 another mix than its test part, that went wrong: 47% of the accepted answers were wrong where 15% had been
 certified. With labels drawn like the test part it was 15%.
 
-At least 20 labels are needed to train. Give a
-choice's options real descriptions in the questions file: each one is read as an example of its answer,
-which helps most while labels are few. When the
-questions file holds several questions, name one with `--question`. `--split train` uses only the rows
-with that `split`.
+At least 20 labels are needed to train. Give a choice's options real descriptions in the questions file:
+each one is read as an example of its answer, which helps most while labels are few. When the questions
+file holds several questions, name one with `--question`. `--split train` uses only the `--states` rows with
+that `split`.
 
 The summary says what you got:
 
@@ -151,14 +150,14 @@ One decision on one core of a cloud server, NumPy on one thread, by the length o
 
 | Question | File | 60 characters | 1,000 characters | 4,096 characters, the most it reads |
 | --- | --- | --- | --- | --- |
-| Yes/no | 0.5 MB | 0.13 ms | 0.30 ms | 0.9 ms |
-| 7 options | 1.0 MB | 0.16 ms | 0.43 ms | 1.3 ms |
-| 77 options | 3.9 MB | 0.36 ms | 0.84 ms | 2.4 ms |
+| Yes/no, 20,000 labels | 0.8 MB | 0.13 ms | 0.32 ms | 0.9 ms |
+| 7 options, 20,000 labels | 2.3 MB | 0.16 ms | 0.46 ms | 1.2 ms |
+| 77 options, 1,900 labels | 3.9 MB | 0.22 ms | 0.64 ms | 1.7 ms |
 
-These are medians for models of about 1,100 training texts. A file is at most 10 MB. Of a text over 4,096
+These are medians over 150 texts, each at its best of 8 runs. A file is at most 10 MB. Of a text over 4,096
 characters, the first 3,072 and the last 1,024 are read. Running a model needs none of the training
-code. Compiling took 2 seconds for 2,000 labels of a yes/no question, 25 seconds for 50,000 labels with 4 answers,
-and one minute for 8,300 labels with 77 answers, on 4 shared cores.
+code. Compiling takes from a few seconds for 2,000 labels to about a minute and a half for 100,000, on 4 shared
+cores.
 
 ## What is in the file
 

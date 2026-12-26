@@ -543,11 +543,11 @@ class CompiledModel:
     def _scores(self, hashes: np.ndarray, pair: list[float] | None) -> np.ndarray:
         """The outputs before calibration."""
         rows, n = counted(hashes, self._bits)
-        rows = self._row[rows]
-        w = self._counts[np.minimum(n, MAX_COUNT)] * self._weights[rows]
+        rows = self._row.take(rows)
+        w = self._counts.take(np.minimum(n, MAX_COUNT)) * self._weights.take(rows)
         # Whole numbers under 2**53 throughout, so both products are exact in any order of summing.
         length = math.sqrt(float(w @ w)) or 1.0
-        x = (w @ self._table[rows].astype(np.float64)) * self._scales / length
+        x = (w @ self._table.take(rows, axis=0).astype(np.float64)) * self._scales / length
         if pair is not None:
             x += np.array(pair) @ self._pair_table
         z = self._bias.copy()

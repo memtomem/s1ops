@@ -92,8 +92,6 @@ def test_each_file_is_named_and_not_among_the_ones_read(ws: Path, break_it, role
     client = _client(ws)
     before = client.get(URL).json()
     assert "unread_files" not in before
-    path.write_text("", encoding="utf-8")
-    path.unlink()
     break_it(path)
     r = _get(client, URL, path)
     assert r.status_code == 200, r.text
@@ -220,8 +218,6 @@ def test_the_examples_do_not_stand_in_for_an_unread_file(ws: Path, role: str, br
         shutil.move(path, examples / path.name)
     assert _ok(ws)["display"]["files"][kind]
     path = ws / name
-    path.write_text("", encoding="utf-8")
-    path.unlink()
     break_it(path)
     d = _ok(ws)
     assert d["display"]["files"][kind] == [] and _named(d, role, path)
@@ -264,8 +260,8 @@ def test_paths_given_by_name(ws: Path, role: str, param: str) -> None:
     assert _unread(d) == [(role, "b.json"), (role, "a.json")]
 
 
-@pytest.mark.parametrize("role, loader", [("training_manifest", "load_manifest_hashed"), ("training_run", "load_trainrun"), ("promotion", "load_promotion")])
-def test_a_file_gone_since_it_was_found_is_not_left_out(ws: Path, monkeypatch, role: str, loader: str) -> None:
+@pytest.mark.parametrize("role", KINDS)
+def test_a_file_gone_since_it_was_found_is_not_left_out(ws: Path, monkeypatch, role: str) -> None:
     name = {"training_manifest": "training_manifest.json", "training_run": "trainrun.json", "promotion": "promotion.json"}[role]
     real = web_app._optional
 
@@ -345,6 +341,9 @@ def served(built: Path, tmp_path_factory) -> dict[str, dict]:
         out[role] = answer(role, name)
         out[role + "_alone"] = answer(role + "-alone", name, gone=everything)
     out["clean_manifest"] = answer("clean-manifest", KINDS["training_manifest"][0], gone=("records_kev.jsonl",))
+    out["clean_run"] = answer("clean-run", KINDS["training_run"][0], gone=("records_kev.jsonl",))
+    out["every_kind"] = answer("every-kind", *(name for name, _ in KINDS.values()), "policy.json")
+    out["policy"] = answer("policy", "policy.json")
     out["r2_manifest"] = answer("r2-manifest", "training_manifest-r2.json")
     out["r1_run"] = answer("r1-run", "trainrun.json")
     out["records_only"] = answer("records-only", KINDS["promotion"][0], gone=tuple(n for n in everything if not n.startswith("records")))
@@ -425,8 +424,9 @@ def test_the_cards_beside_an_unread_run_record(served) -> None:
     assert "It may be a second run for this name" in with_run and "unknown whether there is one for this model" not in with_run
     assert "unknown whether there is one for this model" in without and "no record" not in without and "none in this workspace" not in without
     assert "no record" in _html(served["read"], ck=BASELINE)
-    # A run record changes no count of trained items.
-    assert HELD_OUT["en"] not in _html(served["read"]) and "Items trained on, at least" not in with_run
+    # A run record changes no count of trained items: what is held out stays so.
+    assert _html(served["clean_run"]).count(HELD_OUT["en"]) == _html(served["clean"]).count(HELD_OUT["en"]) > 0
+    assert "Items trained on, at least" not in with_run
 
 
 @needs_node
@@ -488,6 +488,18 @@ def test_the_exports_name_the_kinds_that_were_not_read(served) -> None:
     assert marked["training_manifest"] == {"all", *(f"groups:{n}" for n in names), *(f"manifests:{n}" for n in names if n != BASELINE)}
     assert marked["training_run"] == {"all", *(f"policies:{n}" for n in names), *(f"promotions:{n}" for n in names)}
     assert marked["promotion"] == {"all", *(f"promotions:{n}" for n in names)}
+
+
+@needs_node
+def test_the_exports_name_every_kind_that_was_not_read(served) -> None:
+    code = """Object.fromEntries(Object.entries(checkpointTables(d)).filter(([, t]) => t.rows.length).map(([id, t]) => {
+      const [header, ...lines] = toCsv(t.spec, t.rows).trim().split("\\r\\n"), names = header.split(",").includes("files_not_read");
+      return [id.replace("checkpoints:", ""), {json: [...new Set(JSON.parse(toJsonRows(t.spec, t.rows)).map(r => r.files_not_read ?? null))], csv: names, lines: lines.length}];
+    }))"""
+    said = {i: t["json"] for i, t in _js(served["every_kind"], code).items() if t["csv"]}
+    assert said["all"] == ["manifest, run, policy, promotion"] and said["promotions:" + R2] == ["run, promotion"]
+    assert said["groups:" + R1] == said["manifests:" + R1] == ["manifest"]
+    assert {i: t["json"] for i, t in _js(served["policy"], code).items() if t["csv"]} == {"all": ["policy"]}
 
 
 @needs_node

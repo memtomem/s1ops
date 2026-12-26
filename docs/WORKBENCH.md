@@ -330,7 +330,7 @@ Below them, the top label disagreement candidates (15 to 100), with how many rec
 
 A dumbbell of each question's primary and shadow accuracy (`jev-1.13.0` vs `kev-1.0` in the demo) over its labeled pairs (the first 30 questions with labeled pairs; the table holds every compared question), a table of every compared question (flip rate, distances, exact McNemar p-values raw and Holm-adjusted, whether the shadow is replaceable and under which guard), and per question its flipped pairs (the report lists up to 50).
 
-With more than six questions the view lists them and opens the one you choose. The judge audit leads with the agreement over every graded item, then per-criterion quadratic-weighted κ, bias and pass agreement against the stated bar. Each row's `judge` and `human` are integers from 0 to 1000, and its `criterion`, if given, is a string; any other row is an error that names it.
+With more than six questions the view lists them and opens the one you choose. The judge audit leads with the agreement over every graded item, then per-criterion quadratic-weighted κ, bias and pass agreement against the stated bar. Each row's `judge` and `human` are integers from 0 to 1000, and its `criterion`, if given, is a string; any other value is refused.
 
 The tables sort, filter and export as CSV or JSON.
 

@@ -139,6 +139,8 @@ def _grade(judge: object = 2, human: object = 1, **rest: object) -> str:
     (_grade(judge=1001), f"row 1: {AT_MOST}"),
     (_grade(human=1001), f"row 1: {AT_MOST}"),
     (_grade(judge=True), f"row 1: {INTEGERS}"),
+    (_grade(judge=2.0), f"row 1: {INTEGERS}"),
+    (_grade(human=1.5), f"row 1: {INTEGERS}"),
     (_grade(criterion=None), f"row 1: {A_STRING}"),
     (_grade(criterion=1), f"row 1: {A_STRING}"),
     (_grade(criterion=False), f"row 1: {A_STRING}"),

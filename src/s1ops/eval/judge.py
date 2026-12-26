@@ -99,7 +99,7 @@ def by_criterion(
     pass_level: int | None = None,
     min_kappa: float = 0.70,
 ) -> dict[str, Agreement]:
-    """`agreement` of each criterion's rows, with its limit on `levels`; no rows is an empty dict."""
+    """`agreement` of each criterion's rows, so more than `MAX_GRADE` + 1 `levels` is a ValueError; no rows is an empty dict."""
     groups: dict[str, tuple[list[int], list[int]]] = defaultdict(lambda: ([], []))
     for criterion, j, r in rows:
         groups[criterion][0].append(j)

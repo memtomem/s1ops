@@ -28,7 +28,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -50,6 +50,7 @@ from s1ops.runtime.compiled import (
     CompiledModel,
     FeatureSpec,
     UnfamiliarInputError,
+    check_features,
     classes_of,
     count_weights,
     counted,
@@ -287,14 +288,14 @@ def _calibrate(Z: np.ndarray, Y: np.ndarray, primitive: str) -> tuple[float, np.
 class CompileResult:
     """What `compile_question` made. `data` is the file; `model` is that file, already loaded."""
 
-    data: bytes
+    data: bytes = field(repr=False)
     model: CompiledModel
     policy: PolicyEntry
     """The policy inside the file, for `save_policies`. Its `source_sha256` is the hash of `records_jsonl`."""
-    manifest: TrainingManifest
+    manifest: TrainingManifest = field(repr=False)
     """Every item the compiler saw, so `--training-manifest` refuses to judge the model on one. Items
     without a label are among `inherited_items`."""
-    records: list[dict[str, Any]]
+    records: list[dict[str, Any]] = field(repr=False)
     """The model's `s1-record/1` rows for the labels kept aside: what the policy was certified on."""
     summary: dict[str, Any]
 
@@ -324,11 +325,21 @@ def _label(row: Mapping[str, Any], number: int, name: str | None, question: Ques
     return label
 
 
-def _number(name: str, value: object, low: float, high: float, shown: str) -> float:
-    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value < high
-    if not ok:
+_OPTIONS = {
+    "error_budget": (CERTIFY_MIN_BUDGET, 1.0, f"in [{CERTIFY_MIN_BUDGET:g}, 1)"),
+    "certify": (0.5, 1.0, "a confidence level in [0.5, 1), such as 0.95"),
+    "certify_share": (0.05, 0.9, "in [0.05, 0.9)"),
+    "refuse_share": (0.0, 0.5, "in [0, 0.5)"),
+    "seed": (0, 2**63, "an integer from 0 to 2**63 - 1"),
+}
+
+
+def check_option(name: str, value: object) -> None:
+    """Refuse (`CompileError`, starting with `name`) a value `compile_question` does not take."""
+    low, high, shown = _OPTIONS[name]
+    kinds = int if name == "seed" else (int, float)
+    if isinstance(value, bool) or not isinstance(value, kinds) or not low <= value < high:
         raise CompileError(f"{name} must be {shown}, got {short_repr(value)}")
-    return float(value)
 
 
 def _bits_for(hashes: Sequence[np.ndarray], columns: int, room: int) -> int:
@@ -367,7 +378,7 @@ def compile_question(
       level `certify` on labels kept aside for it (`certify_threshold`).
     - `certify_share`: the share of the labels kept aside.
     - `refuse_share`: about this share of ordinary texts is refused as unfamiliar.
-    - `seed` decides the splits. `max_bytes` bounds the file.
+    - `seed` decides the splits. `max_bytes` bounds the file. `features` is what is read from a text.
     - `source_sha256`: the hash of the file the rows came from, for the manifest; computed from the
       rows when it is not given.
 
@@ -380,12 +391,14 @@ def compile_question(
     qid, primitive, classes = question_id(task), task.type, classes_of(task)
     if not 2 <= len(classes) <= MAX_COLUMNS:
         raise CompileError(f"the question must have from 2 to {MAX_COLUMNS} answers, got {len(classes)}")
-    error_budget = _number("error_budget", error_budget, CERTIFY_MIN_BUDGET, 1.0, f"in [{CERTIFY_MIN_BUDGET:g}, 1)")
-    certify = _number("certify", certify, 0.5, 1.0, "a confidence level in [0.5, 1), such as 0.95")
-    certify_share = _number("certify_share", certify_share, 0.05, 0.9, "in [0.05, 0.9)")
-    refuse_share = _number("refuse_share", refuse_share, 0.0, 0.5, "in [0, 0.5)")
-    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**63:
-        raise CompileError(f"seed must be an integer from 0 to 2**63 - 1, got {short_repr(seed)}")
+    for option, value in (
+        ("error_budget", error_budget), ("certify", certify), ("certify_share", certify_share), ("refuse_share", refuse_share), ("seed", seed),
+    ):
+        check_option(option, value)
+    check_features(features)
+    # As a command hands them over: `0` and `0.0` are two fingerprints.
+    error_budget, certify = float(error_budget), float(certify)
+    certify_share, refuse_share = float(certify_share), float(refuse_share)
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
         raise CompileError(f"max_bytes must be a positive integer, got {short_repr(max_bytes)}")
 

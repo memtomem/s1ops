@@ -61,7 +61,7 @@ from s1ops.improve.labelaudit import (
     patch_labels,
     pull_labels,
 )
-from s1ops.improve.compiler import MIN_LABELS, compile_question
+from s1ops.improve.compiler import MIN_LABELS, CompileError, check_option, compile_question
 from s1ops.improve.livecheck import MAX_REVIEWED, MIN_ALPHA, SampleKeyError, estimate_accepted, plan, sample_accepted
 from s1ops.improve.policy import (
     CERTIFY_MIN_BUDGET,
@@ -1409,6 +1409,11 @@ def _cmd_trainset_record(args: argparse.Namespace) -> int:
 def _cmd_compile(args: argparse.Namespace) -> int:
     outputs = {"--output": args.output, "--policy-output": args.policy_output, "--manifest-output": args.manifest_output, "--records-output": args.records_output}
     given = {flag: path for flag, path in outputs.items() if path is not None}
+    for option in ("error_budget", "certify", "certify_share", "refuse_share", "seed"):
+        try:
+            check_option(option, getattr(args, option))
+        except CompileError as e:
+            raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
     _refuse_shared_outputs(given, [args.questions, args.states, *([args.unlabeled] if args.unlabeled else [])])
     try:
         tasks = probe_tasks(_question_entries(args.questions), probe_mode=False)

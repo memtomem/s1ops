@@ -254,6 +254,19 @@ class _Header(_Strict):
     training: dict
 
 
+def check_features(spec: FeatureSpec) -> None:
+    """Refuse (`ValueError`) a `FeatureSpec` no file can hold, or one that leaves nothing to judge
+    familiarity on."""
+    try:
+        _Features.model_validate({"hash": HASH_RULE, **asdict(spec)})
+    except ValidationError as e:
+        raise ValueError("features: " + "; ".join(pydantic_errors(e))) from None
+    if spec.char_min > spec.char_max:
+        raise ValueError("features: char_min is over char_max")
+    if not spec.words and not spec.char_min <= FAMILIAR_NGRAM <= spec.char_max:
+        raise ValueError(f"features: words, or character sequences of length {FAMILIAR_NGRAM}, are needed to tell a familiar text")
+
+
 def _array_specs(table: _Table, familiarity: _Familiarity, outputs: int) -> list[tuple[str, str, tuple[int, ...]]]:
     """Every array of the file, in order: name, little-endian type and shape. The header decides them
     all, so nothing about them is taken from the file twice."""

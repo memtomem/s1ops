@@ -5380,7 +5380,9 @@
           <div class="sub">${uiText("{0} Showing {1} of {2} labeled, answered records ({3}). {4}", "{0} 정답이 있는 응답 {2}건 중 {1}건 표시 ({3}). {4}", from, t.rows.length, fmtNum(l.n_total_candidates, 0), topk, left)}</div>
           <div class="panel-block scroll-table">
             ${tableHtml(t.spec, t.rows, tstate)}
-            <div class="calib-note">${uiText("Order: the given labels take turns, each label's records by score, highest first, so rank is not score order. Score = 1 − p(given label) under those probabilities, and 0 when the model's answer is the label.", "정답별로 번갈아 표시하고 각 정답 안에서는 점수가 큰 순으로 정렬합니다. 점수는 1에서 주어진 정답의 확률을 뺀 값이며, 모델 응답이 정답과 같으면 0입니다.")}</div>
+            <div class="calib-note">${l.balance
+              ? uiText("Order: the given labels take turns, each label's records by score, highest first, so rank is not score order.", "정답별로 번갈아 표시하고 각 정답 안에서는 점수가 큰 순으로 정렬합니다.")
+              : uiText("Order: by score, highest first; equal scores by the given label's probability, lowest first.", "점수가 큰 순으로 정렬하고, 점수가 같으면 주어진 정답의 확률이 낮은 순으로 정렬합니다.")} ${uiText("Score = 1 − p(given label) under those probabilities, and 0 when the model's answer is the label.", "점수는 1에서 주어진 정답의 확률을 뺀 값이며, 모델 응답이 정답과 같으면 0입니다.")}</div>
           </div>
         </div>`;
     }

@@ -58,7 +58,8 @@ Parts B (calibration) and E (live accuracy) were run once by scripts that are no
 - Each tool orders the records and its first `k` are its answer. A hit is a record whose label was
   replaced; a label that was wrong before is unknown to the benchmark, so finding it is charged a
   miss, to every tool.
-- s1ops' default order takes the labels in turn (the labels as given, so after the replacement, in
+- `s1ops` is the default order. After 0.26.0 that is the order by score alone for three or more
+  classes, and equal scores go by the label's probability. For two classes, and for every question up to 0.26.0, it takes the labels in turn (the labels as given, so after the replacement, in
   string order), each label giving its most suspect record left. Once a label has no suspect
   left, its turns go to records that agree with it. `nobal` is the order by score
   alone (`balance=False`, `--no-balance`).

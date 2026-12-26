@@ -494,7 +494,7 @@ def test_label_audit_ranks_one_groups_records(cat) -> None:
 def test_label_audit_for_no_matching_group_is_empty_not_an_error(cat) -> None:
     r = cat.get("/api/labelaudit", params={"question_id": "q-none"})
     assert r.status_code == 200
-    assert r.json() == {"n_total_candidates": 0, "skipped": {"no_response": 0, "unlabeled": 0}, "distribution": "calibrated", "top_flags": []}
+    assert r.json() == {"n_total_candidates": 0, "skipped": {"no_response": 0, "unlabeled": 0}, "distribution": "calibrated", "balance": True, "top_flags": []}
 
 
 def test_an_empty_filter_value_is_no_filter(ws) -> None:

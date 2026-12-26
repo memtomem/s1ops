@@ -166,40 +166,63 @@ def disagreement(
     The score is 0 when the recorded answer (`_answer`) is the label, else `1 - p[label]` under
     `temperature`: how little the model believes the given label. The answer is always the recorded one,
     also where calibration favors another class."""
-    record = parse_record(row, line)
+    found = _scored(parse_record(row, line), temperature)
+    return found and found[0]
+
+
+def _scored(record: Record, temperature: Calibration) -> tuple[Flag, float] | None:
+    """`record`'s flag and its label's probability, which orders the flags of one score."""
     if record.model_served is None or record.label is None:
         return None
-    probs = _calibrated(temperature, record)
+    p = _calibrated(temperature, record)[record.label]
     answer = _answer(record)
-    score = 0.0 if answer == record.label else max(0.0, 1.0 - probs[record.label])
-    return Flag(record.dataset, record.item_id, record.question_id, str(record.label), str(answer), score)
+    score = 0.0 if answer == record.label else max(0.0, 1.0 - p)
+    return Flag(record.dataset, record.item_id, record.question_id, str(record.label), str(answer), score), p
+
+
+def default_balance(records: Iterable[Record]) -> bool:
+    """Whether the given labels take turns when the caller does not say: only when no answered, labeled
+    record has more than two classes. On real label errors of a four-label question, which gather in few of
+    the labels, turns lost more than a quarter of the errors found; on some yes/no files going without them cost as much."""
+    return not any(_wide(r) for r in records if r.model_served is not None and r.label is not None)
+
+
+def _wide(record: Record) -> bool:
+    return len(record.classes) > 2
 
 
 def rank_with_skips(
     records: Iterable[Mapping],
     temperature: Calibration = None,
-    balance: bool = True,
+    balance: bool | None = None,
 ) -> tuple[list[Flag], Skipped]:
     """Every answered, labeled record's flag, most suspect first, and how many records were left out.
 
-    By score, equal ones by `item_id`. With `balance` the given labels then take turns, in string
-    order, each giving its highest-scored record left: no label crowds out the others, but a list
-    shorter than the number of labels never reaches the later ones."""
-    flags: list[Flag] = []
+    Without `balance`: by score, equal ones by the label's probability, lowest first, then by `item_id`, so
+    the records that agree with their label (score 0) follow by how little the model believes it.
+    With it: by score, equal ones by `item_id`, and the given labels then take turns, in string order, each
+    giving its highest-scored record left: no label crowds out the others, but a list shorter than the
+    number of labels never reaches the later ones. `None` is `default_balance` of these records."""
+    flags: list[tuple[Flag, float]] = []
+    wide = False
     no_response = unlabeled = 0
     for n, row in enumerate(records, start=1):
-        f = disagreement(row, temperature, n)
+        record = parse_record(row, n)
+        f = _scored(record, temperature)
         if f is None:
-            if row.get("model_served") is None:
+            if record.model_served is None:
                 no_response += 1
             else:
                 unlabeled += 1
             continue
         flags.append(f)
+        wide = wide or _wide(record)
     skipped = Skipped(no_response, unlabeled)
-    ordered = sorted(flags, key=lambda f: (-f.score, f.item_id))
+    if balance is None:
+        balance = not wide
     if not balance:
-        return ordered, skipped
+        return [f for f, _ in sorted(flags, key=lambda fp: (-fp[0].score, fp[1], fp[0].item_id))], skipped
+    ordered = sorted((f for f, _ in flags), key=lambda f: (-f.score, f.item_id))
     by_class: dict[str, list[Flag]] = {}
     for f in ordered:
         by_class.setdefault(f.label, []).append(f)
@@ -215,7 +238,7 @@ def rank_with_skips(
 def rank(
     records: Iterable[Mapping],
     temperature: Calibration = None,
-    balance: bool = True,
+    balance: bool | None = None,
 ) -> list[Flag]:
     return rank_with_skips(records, temperature, balance)[0]
 
@@ -467,7 +490,7 @@ def build_sheet(
     question: QuestionModel | Mapping | None = None,
     fit: Calibration = None,
     seed: int = 0,
-    balance: bool = True,
+    balance: bool | None = None,
 ) -> Sheet:
     """A blind review sheet and its secret key for the records of one question.
 
@@ -476,8 +499,8 @@ def build_sheet(
     label per item across models (`check_sheet_records`), options that are exactly the question's
     answers (`sheet_options`; derived when not given), and a `question` (parsed or its wire
     mapping) that is the records' question in id, primitive and classes (`check_question`).
-    The records are then ranked under `fit` (`rank_with_skips`, class-balanced unless `balance`
-    is false) and the sheet rendered: `k`
+    The records are then ranked under `fit` (`rank_with_skips`, under `balance` or, when it is
+    `None`, `default_balance`; the key records which) and the sheet rendered: `k`
     flagged items and `control_k` random controls, with their states from `text_of`.
 
     The records' raw rows are the source: each is parsed again (`reparse`, which keeps its file in
@@ -501,6 +524,8 @@ def build_sheet(
     except ValueError as e:
         raise SheetInputError(str(e)) from None
     header = sheet_question(question_id, question, eligible[0], chosen)
+    if balance is None:
+        balance = default_balance(eligible)
     flags, _ = rank_with_skips([r.raw for r in eligible], temperature=fit, balance=balance)
     return _render_sheet(flags, text_of, k, control_k, chosen, seed, question_id, header, balance)
 

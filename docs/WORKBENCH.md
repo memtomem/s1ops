@@ -324,7 +324,7 @@ The tables sort, filter and export as CSV or JSON.
 
 per group, a forest of each slice's accuracy against its null baseline (both with their Wilson 95% intervals) and a dumbbell of each tested feature's error rate inside and outside it (each chart draws its first 30 rows, the table holds every one), with Benjamini-Hochberg FDR error slices at a chosen `q` (0.01 to 0.20, default 0.10; the p- and q-values are in the table), both predicting from raw probabilities (`/api/slices?use_calib=true` for the calibrated ones).
 
-Below them, the top label disagreement candidates (15 to 100), with how many records were ranked and left out, and whether the scores are from calibrated (a fit file was read) or raw probabilities. The given labels take turns, as in `s1 labelaudit rank` without `--no-balance` ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). The tables sort, filter and export as CSV or JSON.
+Below them, the top label disagreement candidates (15 to 100), with how many records were ranked and left out, and whether the scores are from calibrated (a fit file was read) or raw probabilities. The order is that of `s1 labelaudit rank` without `--balance` or `--no-balance`, and the note under the table names it ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). The tables sort, filter and export as CSV or JSON.
 
 ### Shadow Compare & Judge Audit
 

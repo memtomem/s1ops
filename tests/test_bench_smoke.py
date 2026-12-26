@@ -156,19 +156,19 @@ def test_each_s1ops_column_ranks_with_its_own_temperature_and_order(tmp_path, no
     case = load_case(_source(_write(tmp_path / "r.jsonl", _sure_rows("val", 40) + _sure_rows("test", 80))))
     rank, calls = labels.rank, []
 
-    def recorded(records, temperature=None, balance=True):
-        calls.append((temperature, balance))
-        return rank(records, temperature, balance=balance)
+    def recorded(records, temperature=None, **order):
+        calls.append((temperature, order))
+        return rank(records, temperature, **order)
 
     monkeypatch.setattr(labels, "rank", recorded)
     rows = labels.measure(case, rates=(0.1,), repeats=1, rivals=False)
     fitted = labels.temperature_of(case)
     assert fitted != 1.0
     assert dict(zip((r["column"] for r in rows), calls)) == {
-        "s1ops": (None, True),
-        "s1ops nobal": (None, False),
-        "s1ops T": (fitted, True),
-        "s1ops T nobal": (fitted, False),
+        "s1ops": (None, {}),  # its own default: an s1ops up to 0.26.0 would read None as False
+        "s1ops nobal": (None, {"balance": False}),
+        "s1ops T": (fitted, {}),
+        "s1ops T nobal": (fitted, {"balance": False}),
     }
 
 

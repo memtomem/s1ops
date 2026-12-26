@@ -148,7 +148,7 @@ s1 labelaudit sheet s1-demo/records.jsonl \
   --top 6 --controls 6
 ```
 
-Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). By default the given labels take turns. When a question has many labels, pass `--no-balance`: with turns, `--top 20` over 77 labels shows one record for each of the first 20 labels and none for the rest. When a file holds questions with different numbers of options, pass `--question`: a label's probability is usually lower among more options, so that question can fill the top.
+Both commands rank the same way ([the score](REFERENCE.md#label-ranking-s1-labelaudit)). A question with three or more options is ranked by score alone; with two, the given labels take turns. `--balance` and `--no-balance` choose the order yourself: with turns, `--top 20` over 77 labels shows one record for each of the first 20 labels and none for the rest. When a file holds questions with different numbers of options, pass `--question`: a label's probability is usually lower among more options, so that question can fill the top.
 
 ### Collect answers
 
@@ -158,7 +158,7 @@ Records of other questions, unlabeled records and items that were not on the she
 
 Nothing is written then. Two sheets of one question cannot be told apart this way, so keep each sheet with its own key. A second run over the patched file changes nothing more (`records_already`). The summary lists each correction by id with its old and new label.
 
-One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
+One reviewer's answer becomes the label, so decide from `estimate` whether that reviewer should; a flagged item is not always one the model disagreed with: agreements follow when `--top` is larger than the number of disagreements, and sooner where the labels take turns, since a label takes its turn also when only agreements are left. `estimate` compares how often the reviewer disagrees with the flagged items' labels and with those of a random sample of the other items.
 
 Labels are checked for the reviewed items only: each of their labeled rows must hold the label the review was of or the reviewer's answer, and any other label is refused, not overwritten. Up to 0.26.0 a label that two models' rows disagreed on was refused for any item of the question.
 

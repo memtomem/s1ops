@@ -45,7 +45,7 @@ from s1ops.eval.judge import by_criterion as judge_by_criterion
 from s1ops.eval.metrics import reliability_counts, reliability_points, routed_confidence
 from s1ops.improve.calibrate import fit_for, fitted_items, load_fits, transform
 from s1ops.improve.checkpoints import checkpoints_report
-from s1ops.improve.labelaudit import LabelAuditInputError, rank_with_skips, read_sheet
+from s1ops.improve.labelaudit import LabelAuditInputError, default_balance, rank_with_skips, read_sheet
 from s1ops.improve.policy import (
     Band,
     CalibInputError,
@@ -1088,7 +1088,7 @@ def create_app(
         if not records:
             return {"top_flags": [], "skipped": {}}
         # One group's records, chosen before ranking, as `s1 labelaudit rank --question --model`
-        # does: the ranking, its class balance, the top k and the skip counts are all the group's.
+        # does: the ranking, whether its labels take turns, the top k and the skip counts are all the group's.
         # An empty value is no filter, as for /api/audit. A served-model filter drops unanswered
         # records, which have no model.
         records = [
@@ -1100,9 +1100,9 @@ def create_app(
         # A fits.json that was read means calibrate, even with no fits in it; a missing one, or one
         # that cannot be read (`unread_files` says so), ranks raw.
         fits, unread = _optional(fit_file, load_fits, "fits")
-        raw_rows = [r.raw for r in records]
+        raw_rows, balance = [r.raw for r in records], default_balance(records)
         try:
-            flags, skipped = rank_with_skips(raw_rows, temperature=fits)
+            flags, skipped = rank_with_skips(raw_rows, temperature=fits, balance=balance)
         except LabelAuditInputError as e:
             raise HTTPException(status_code=400, detail=f"{rec_file.name} vs {fit_file.name}: {e}") from None
         return {
@@ -1111,6 +1111,8 @@ def create_app(
             # What the scores were computed from: the fit file's fits, or, with no fit file, the
             # records' own probabilities.
             "distribution": "calibrated" if fits is not None else "raw",
+            # Whether the given labels take turns, so that rank is not score order.
+            "balance": balance,
             "top_flags": [
                 {
                     "rank": i + 1,

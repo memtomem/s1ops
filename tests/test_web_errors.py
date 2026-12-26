@@ -110,6 +110,17 @@ LONE = "a string holds a lone surrogate (U+D800), which is not a character"
 GRADE = '{"judge": 2, "human": 1}'
 
 
+def _unread_grades(ws) -> str:
+    """Why /api/compare did not read the judge grades; the comparison is there without them."""
+    r = _client(ws).get("/api/compare")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    (entry,) = d["unread_files"]
+    assert (entry["role"], entry["file"]) == ("judge_grades", ws["judge_grades"])
+    assert d["judge"] is None and d["shadow"]["questions"]
+    return entry["detail"]
+
+
 @pytest.mark.parametrize("text, sentence", [
     (GRADE + "\n" + DEEP + "\n", "line 2: not valid JSON: nested too deeply"),
     ("[" * 200_000, "not valid JSON: nested too deeply"),
@@ -118,10 +129,9 @@ GRADE = '{"judge": 2, "human": 1}'
     # A field the route ignores: the rule is the whole row's, as for a record.
     (GRADE + '\n{"judge": 2, "human": 1, "note": "\\ud800"}\n', f"line 2: {LONE}"),
 ], ids=["deep-line", "deep-array", "surrogate-line", "surrogate-array", "surrogate-ignored-field"])
-def test_web_judge_grades_nested_too_deeply_or_with_a_lone_surrogate_are_400(ws, text: str, sentence: str) -> None:
+def test_web_judge_grades_nested_too_deeply_or_with_a_lone_surrogate_are_not_read(ws, text: str, sentence: str) -> None:
     Path(ws["judge_grades"]).write_text(text, encoding="utf-8")
-    r = _client(ws).get("/api/compare")
-    assert (r.status_code, r.json()["detail"]) == (400, f"{ws['judge_grades']}: {sentence}")
+    assert _unread_grades(ws) == f"{ws['judge_grades']}: {sentence}"
 
 
 INTEGERS = "'judge' and 'human' must be non-negative integers"
@@ -156,8 +166,7 @@ def _grade(judge: object = 2, human: object = 1, **rest: object) -> str:
 def test_the_web_and_the_command_refuse_the_same_grade_rows(ws, capsys, text: str, reason: str) -> None:
     path = ws["judge_grades"]
     Path(path).write_text(text, encoding="utf-8")
-    r = _client(ws).get("/api/compare")
-    assert (r.status_code, r.json()["detail"]) == (400, f"{path}: {reason}")
+    assert _unread_grades(ws) == f"{path}: {reason}"
     assert cli_main(["judge", "audit", path]) == 1
     assert capsys.readouterr() == ("", f"s1: {path}: {reason}\n")
 
@@ -168,8 +177,7 @@ def test_a_deeply_nested_criterion_is_refused_whichever_reader_meets_it(ws, caps
     path = ws["judge_grades"]
     Path(path).write_text('{"judge": 2, "human": 1, "criterion": ' + "[" * depth + "]" * depth + "}\n", encoding="utf-8")
     either = [f"{path}: row 1: {A_STRING}", f"{path}: line 1: not valid JSON: nested too deeply"]
-    r = _client(ws).get("/api/compare")
-    assert r.status_code == 400 and r.json()["detail"] in either
+    assert _unread_grades(ws) in either
     assert cli_main(["judge", "audit", path]) == 1
     out, err = capsys.readouterr()
     assert out == "" and err in [f"s1: {e}\n" for e in either]
@@ -185,11 +193,9 @@ def test_the_largest_grade_and_a_missing_or_empty_criterion_are_taken(ws, capsys
     assert json.loads(capsys.readouterr().out) == r.json()["judge"]
 
 
-def test_web_judge_missing_keys_returns_400(ws) -> None:
+def test_web_judge_missing_keys_are_named(ws) -> None:
     Path(ws["judge_grades"]).write_text('{"criterion": "tone", "judge": 2}\n')
-    r = _client(ws).get("/api/compare")
-    assert r.status_code == 400
-    assert "must be non-negative integers" in r.json()["detail"]
+    assert "must be non-negative integers" in _unread_grades(ws)
 
 
 def test_web_compare_without_judge_file_returns_null_judge(ws) -> None:
@@ -252,11 +258,9 @@ def test_index_html_has_no_external_refs() -> None:
 
 
 @pytest.mark.parametrize("row", ['{"judge": -1, "human": 2}', '{"judge": 0, "human": 0}'])
-def test_web_unscorable_judge_grades_return_400(ws, row) -> None:
+def test_web_unscorable_judge_grades_are_named(ws, row) -> None:
     Path(ws["judge_grades"]).write_text(row + "\n")
-    r = _client(ws).get("/api/compare")
-    assert r.status_code == 400
-    assert "judge_grades.jsonl" in r.json()["detail"]
+    assert _unread_grades(ws).startswith(f"{ws['judge_grades']}: ")
 
 
 def test_web_errors_name_the_file_that_is_broken(ws) -> None:

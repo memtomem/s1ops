@@ -11,6 +11,7 @@
       // only once it is on screen: a payload the renderer throws on leaves nothing behind.
       document.getElementById("compare-container").innerHTML = renderCompare(d, ctx.cq ? ctx.cq() : "", ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);
+      return unreadOutcome(d, uiText("Compare", "비교"));
     }
 
     // A view's own picker over the names its report holds (`label` and `allLabel` are the page's
@@ -332,7 +333,8 @@
       const j = d.judge;
       const picker = all.length ? questionPickerHtml("compare-question", all, cq, uiText("All shadow-compared questions", "섀도 비교한 모든 질문")) : "";
 
-      let shadowHtml = "";
+      // A report whose file could not be read is a card in its place, never the words for no file.
+      let shadowHtml = unreadFilesHtml(unreadFiles(d, "compare_records"), uiText("The two models are not compared. The judge audit is a separate report.", "두 모델을 비교하지 못했습니다. 평가자 감사는 별도의 보고서입니다."));
       // Both files present but nothing to pair is not the same as no files.
       if (d.shadow && d.shadow.shared_pairs === 0) {
         shadowHtml = `<div class="card">${uiText("No items shared between the two record files ({0} primary only, {1} shadow only). {2}", "공통 항목이 없습니다 (기본 전용 {0}, 섀도 전용 {1}). {2}", d.shadow.primary_only, d.shadow.shadow_only, esc(answeredOnlyText()))}</div>`;
@@ -344,15 +346,19 @@
           (cq && !open.length ? questionMissingHtml(cq, uiText("shadow comparison", "섀도 비교")) : open.map((q, index) => compareCardHtml(q, {index, focusable: Boolean(cq), tstate})).join(""));
       }
 
-      let judgeHtml = '';
-      if (j && j.overall) {
+      let judgeHtml = unreadFilesHtml(unreadFiles(d, "judge_grades"), uiText("The judge audit is not shown. The comparison is a separate report.", "평가자 감사를 표시하지 못했습니다. 모델 비교는 별도의 보고서입니다."));
+      const audited = Boolean(j && j.overall);
+      if (audited) {
         judgeHtml = judgeCardHtml(j, tstate);
       }
 
-      if (judgeHtml && cq) {
+      if (audited && cq) {
         judgeHtml = `<div class="sub" style="margin:0 0 8px">${uiText("The judge audit covers every graded item; the question filter does not apply to it.", "평가자 감사는 모든 채점 항목을 포함하며 질문 필터가 적용되지 않습니다.")}</div>` + judgeHtml;
       }
-      return (shadowHtml + judgeHtml) ? picker + shadowHtml + judgeHtml :
+      // A file of a role this page does not know: which report it feeds is unknown, so it comes first.
+      const other = unreadFiles(d).filter(x => x.role !== "compare_records" && x.role !== "judge_grades");
+      const otherHtml = unreadFilesHtml(other, uiText("This view may be incomplete without it.", "이 파일이 없어 화면이 불완전할 수 있습니다."));
+      return (otherHtml + shadowHtml + judgeHtml) ? otherHtml + picker + shadowHtml + judgeHtml :
         emptyViewHtml(uiText("No shadow comparison records or judge grades found.", "섀도 비교 기록이나 평가 점수가 없습니다."),
           uiText("The comparison pairs records.jsonl with a second model's answers to the same items (records_kev.jsonl) and needs both. The judge audit reads judge_grades.jsonl, your judge's and people's grades.", "섀도 비교는 records.jsonl과 같은 항목에 대한 다른 모델의 응답(records_kev.jsonl)을 짝지으며 두 파일이 모두 필요합니다. 평가자 감사는 자동 평가와 사람의 점수를 담은 judge_grades.jsonl을 읽습니다."));
     }

@@ -3523,13 +3523,14 @@
     }
 
     // Each route: the rows it fills, its URL and the view setting it is computed under (kept with
-    // the answer and printed from there), and the summaries by row.
+    // the answer and printed from there), and the summaries by row. `rowOf` names the one row a file
+    // feeds, by the file's role, where a route's rows are reports over different files.
     function overviewRoutes() {
       return {
         audit: {rows: ["calib"], url: st => apiUrl("/api/audit", {n_boot: st.nboot}), setting: st => st.nboot, summarize: d => ({calib: calibSummary(d)})},
         lint: {rows: ["lint"], url: () => "/api/lint", setting: () => null, summarize: d => ({lint: lintSummary(d)})},
         slices: {rows: ["slices"], url: st => apiUrl("/api/slices", {fdr_q: st.fdrq}), setting: st => st.fdrq, summarize: d => ({slices: slicesSummary(d)})},
-        compare: {rows: ["compare", "judge"], url: () => "/api/compare", setting: () => null, summarize: compareSummaries},
+        compare: {rows: ["compare", "judge"], url: () => "/api/compare", setting: () => null, summarize: compareSummaries, rowOf: {compare_records: "compare", judge_grades: "judge"}},
         drift: {rows: ["drift"], url: () => "/api/drift", setting: () => null, summarize: d => ({drift: driftSummary(d)})},
         checkpoints: {rows: ["checkpoints"], url: () => "/api/checkpoints", setting: () => null, summarize: d => ({checkpoints: checkpointsSummary(d)})},
       };
@@ -3562,9 +3563,12 @@
       try {
         const data = await fetchJson(def.url(STATE));
         // A report computed without a file it could not read is this row's error, as the refused
-        // request was: counted, it would read as a clean result.
+        // request was: counted, it would read as a clean result. It is every row's where the route
+        // does not say which row the file feeds.
         const unread = unreadFiles(data);
-        if (unread.length) throw Object.assign(new Error(unread[0].detail), {status: 400});
+        const unreadRow = x => Object.entries(def.rowOf || {}).find(([role]) => role === x.role)?.[1];
+        const whole = unread.find(x => !unreadRow(x));
+        if (whole) throw Object.assign(new Error(whole.detail), {status: 400});
         out = def.summarize(data);
         // Keep just the two short summaries, not the report. A language change
         // must not re-run a check or discard its original result and timestamp.
@@ -3580,6 +3584,8 @@
         } finally {
           uiText.language = language;
         }
+        // The whole summary, since the one replaced words the file as missing in both languages.
+        unread.forEach(x => { out[unreadRow(x)] = {state: "error", detail: x.detail, kind: errorKind({status: 400})}; });
       } catch (err) {
         out = Object.fromEntries(def.rows.map(r => [r, {state: "error", detail: err.message, kind: errorKind(err)}]));
       }
@@ -5428,6 +5434,7 @@
       // only once it is on screen: a payload the renderer throws on leaves nothing behind.
       document.getElementById("compare-container").innerHTML = renderCompare(d, ctx.cq ? ctx.cq() : "", ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);
+      return unreadOutcome(d, uiText("Compare", "비교"));
     }
 
     // A view's own picker over the names its report holds (`label` and `allLabel` are the page's
@@ -5749,7 +5756,8 @@
       const j = d.judge;
       const picker = all.length ? questionPickerHtml("compare-question", all, cq, uiText("All shadow-compared questions", "섀도 비교한 모든 질문")) : "";
 
-      let shadowHtml = "";
+      // A report whose file could not be read is a card in its place, never the words for no file.
+      let shadowHtml = unreadFilesHtml(unreadFiles(d, "compare_records"), uiText("The two models are not compared. The judge audit is a separate report.", "두 모델을 비교하지 못했습니다. 평가자 감사는 별도의 보고서입니다."));
       // Both files present but nothing to pair is not the same as no files.
       if (d.shadow && d.shadow.shared_pairs === 0) {
         shadowHtml = `<div class="card">${uiText("No items shared between the two record files ({0} primary only, {1} shadow only). {2}", "공통 항목이 없습니다 (기본 전용 {0}, 섀도 전용 {1}). {2}", d.shadow.primary_only, d.shadow.shadow_only, esc(answeredOnlyText()))}</div>`;
@@ -5761,15 +5769,19 @@
           (cq && !open.length ? questionMissingHtml(cq, uiText("shadow comparison", "섀도 비교")) : open.map((q, index) => compareCardHtml(q, {index, focusable: Boolean(cq), tstate})).join(""));
       }
 
-      let judgeHtml = '';
-      if (j && j.overall) {
+      let judgeHtml = unreadFilesHtml(unreadFiles(d, "judge_grades"), uiText("The judge audit is not shown. The comparison is a separate report.", "평가자 감사를 표시하지 못했습니다. 모델 비교는 별도의 보고서입니다."));
+      const audited = Boolean(j && j.overall);
+      if (audited) {
         judgeHtml = judgeCardHtml(j, tstate);
       }
 
-      if (judgeHtml && cq) {
+      if (audited && cq) {
         judgeHtml = `<div class="sub" style="margin:0 0 8px">${uiText("The judge audit covers every graded item; the question filter does not apply to it.", "평가자 감사는 모든 채점 항목을 포함하며 질문 필터가 적용되지 않습니다.")}</div>` + judgeHtml;
       }
-      return (shadowHtml + judgeHtml) ? picker + shadowHtml + judgeHtml :
+      // A file of a role this page does not know: which report it feeds is unknown, so it comes first.
+      const other = unreadFiles(d).filter(x => x.role !== "compare_records" && x.role !== "judge_grades");
+      const otherHtml = unreadFilesHtml(other, uiText("This view may be incomplete without it.", "이 파일이 없어 화면이 불완전할 수 있습니다."));
+      return (otherHtml + shadowHtml + judgeHtml) ? otherHtml + picker + shadowHtml + judgeHtml :
         emptyViewHtml(uiText("No shadow comparison records or judge grades found.", "섀도 비교 기록이나 평가 점수가 없습니다."),
           uiText("The comparison pairs records.jsonl with a second model's answers to the same items (records_kev.jsonl) and needs both. The judge audit reads judge_grades.jsonl, your judge's and people's grades.", "섀도 비교는 records.jsonl과 같은 항목에 대한 다른 모델의 응답(records_kev.jsonl)을 짝지으며 두 파일이 모두 필요합니다. 평가자 감사는 자동 평가와 사람의 점수를 담은 judge_grades.jsonl을 읽습니다."));
     }

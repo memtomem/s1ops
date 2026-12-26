@@ -4736,6 +4736,7 @@
       if (isStale(ctx)) return;
       document.getElementById("lint-container").innerHTML = renderLint(d, ctx.opts ? ctx.opts() : {});
       if (ctx.keep) ctx.keep(d);
+      return unreadOutcome(d, uiText("Lint", "질문 검사"));
     }
 
     // Where a severity sorts: errors first. A key of the page's rows, never a column, so no export
@@ -4853,7 +4854,7 @@
       const read = d && d.questions_file !== null && d.questions_file !== undefined;
       if (read) add(lintFindingsTable(d));
       add(lintRulesTable(d || {}, read));
-      add(lintProbesTable(d || {}));
+      if (((d && d.probe_audit) || []).length) add(lintProbesTable(d));
       ((d && d.probe_audit) || []).forEach((p, index) => add(lintPointsTable(p, index)));
       return out;
     }
@@ -4961,6 +4962,12 @@
     function lintProbeCardHtml(d, tstate) {
       const probes = d.probe_audit || [];
       const head = `<h3>${uiText("Probe Coherence Audit (Noul vs Yes/No Twin &amp; Polarity Inverse Sum)", "응답 일관성 검사 (선택형과 역문항 비교)")}</h3>`;
+      const unread = unreadFiles(d, "probe_records");
+      if (unread.length) {
+        // Above this card, not the view: the findings do not read the probe file.
+        return unreadFilesHtml(unread, uiText("The question findings do not depend on it.", "질문 정적 검사 결과에는 영향이 없습니다.")) +
+          `<div class="card">${head}<div class="sub">${uiText("The probe records file could not be read: whether it holds a probe group is unknown.", "검사 기록 파일을 읽지 못해 검사 그룹이 있는지 알 수 없습니다.")}</div></div>`;
+      }
       if (!probes.length) {
         return `<div class="card">${head}<div class="sub">${uiText("No probe coherence group: the probe records file is missing or holds no answered record with a ", "검사 기록 파일이 없거나 다음 조건에 맞는 응답이 없습니다 ")}<code>probe_role</code>.</div></div>`;
       }
@@ -5028,11 +5035,17 @@
       if (failures.length) {
         const details = failures.map(([name, err]) => name + ": " + err.message.split(/\r?\n/)[0]).join(". ");
         if (failures.length === 2) return {failure: details};
-        const names = unreadNames(d.labels);
+        const names = unreadNames(slicesUnread(d));
         return {partial: uiText("Partially loaded Slices. Failed to load ", "구간 분석 일부만 표시합니다. 로드 실패 ") + details +
           (names ? uiText(". Not read: ", ". 읽지 못한 파일 ") + names : "")};
       }
-      return unreadOutcome(d.labels, uiText("Slices", "구간 분석"));
+      return unreadOutcome(slicesUnread(d), uiText("Slices", "구간 분석"));
+    }
+
+    // The unread files of both reports, as one response's: the features of /api/slices, the fits of
+    // /api/labelaudit. A report that failed, or was not requested, has none.
+    function slicesUnread(d) {
+      return {unread_files: [...unreadFiles(d.slices), ...unreadFiles(d.labels)]};
     }
 
     // What a rejected request leaves for its card: the message and the status `errorKind` reads,
@@ -5178,8 +5191,10 @@
 
     // A group's two tables, keyed by table id (the view, the table and the group key, so a sort or
     // filter survives a refetch). The percent and verdict columns are the page's text over the
-    // served numbers, which are the export.
-    function slicesGroupTables(g, minN, fdrq, index = 0) {
+    // served numbers, which are the export. `unread` is the features file when it could not be read:
+    // the answerability export says so on its row, whose slice "default" a read file can hold too,
+    // and there is no error-slices table, whose empty export would read as nothing found.
+    function slicesGroupTables(g, minN, fdrq, index = 0, unread = []) {
       const context = tableGroupContext(g, index);
       const key = JSON.stringify([g.question_id, g.model_served, g.primitive]);
       const groupCols = [
@@ -5193,6 +5208,7 @@
         ...ident, slice: m.slice, n: m.n, accuracy_text: pctCi(m.accuracy, m.ci), null_text: pctCi(m.null_accuracy, m.null_ci),
         null_kind: m.null_kind, verdict: answerabilityVerdict(m, minN).text,
         accuracy: m.accuracy, ci: m.ci, null_accuracy: m.null_accuracy, null_ci: m.null_ci, answerable: m.answerable,
+        ...(unread.length ? {features_file: "not read"} : {}),
       }));
       const errors = (g.error_slices || []).map(e => ({
         ...ident, feature: e.feature, slice_n: e.slice_n, slice_errors: e.slice_errors, slice_error_rate: e.slice_error_rate,
@@ -5214,10 +5230,11 @@
             {key: "null_accuracy", name: "null_accuracy", kind: "num", exportOnly: true},
             {key: "null_ci", name: "null_ci", kind: "range", exportOnly: true},
             {key: "answerable", name: "answerable", kind: "text", exportOnly: true},
+            ...(unread.length ? [{key: "features_file", name: "features_file", kind: "text", exportOnly: true}] : []),
           ]},
           rows: answerability,
         },
-        errors: {
+        ...(unread.length ? {} : {errors: {
           spec: {id: "slices:errors:" + key, context, caption: uiText("Error slices (Benjamini-Hochberg, ", "오류 구간 (Benjamini-Hochberg, ") + fdrText(fdrq) + ")", file: `slices-errors-${file}`, columns: [
             ...groupCols,
             {key: "feature", name: uiText("Feature", "특성"), kind: "text"},
@@ -5234,7 +5251,7 @@
             {key: "significant", name: "significant", kind: "text", exportOnly: true},
           ]},
           rows: errors,
-        },
+        }}),
       };
     }
 
@@ -5269,7 +5286,7 @@
         add(groupListTable(d.list, "slices"));
       } else {
         const s = (d && d.slices) || {};
-        (s.groups || []).forEach((g, index) => Object.values(slicesGroupTables(g, s.min_n, d.fdrq, index)).forEach(add));
+        (s.groups || []).forEach((g, index) => Object.values(slicesGroupTables(g, s.min_n, d.fdrq, index, unreadFiles(s, "features"))).forEach(add));
       }
       if (rankingDrawn(d && d.labels)) add(flagsTable(d.labels));
       return out;
@@ -5292,10 +5309,13 @@
       return seen.map(e => `${e.count} × ${answerabilityBadge(e.sample, minN)}`).join(" · ");
     }
 
-    // `o.index` makes the DOM ids of the card unique within the view.
+    // `o.index` makes the DOM ids of the card unique within the view. With `o.unread`, the features
+    // file that could not be read, the card has no chart: a downloaded one would show the lone
+    // "default" lane as a slice, without the view's words.
     function sliceCardHtml(g, o) {
       const slices = g.answerability || [], errors = g.error_slices || [];
-      const tables = slicesGroupTables(g, o.minN, o.fdrq, o.index);
+      const unread = o.unread || [];
+      const tables = slicesGroupTables(g, o.minN, o.fdrq, o.index, unread);
       const ids = {answerability: "slices-answerability-table-" + Number(o.index || 0), errors: "slices-errors-table-" + Number(o.index || 0)};
       const forest = chartFigure({
         legend: svgLegend([
@@ -5326,12 +5346,12 @@
           ${groupLinksHtml(g, "slices")}
           <div class="sub">${uiText("Predictions from {0} probabilities. Answerable: n ≥ {1} and the accuracy CI's lower end above the null CI's upper end.", "{0} 확률로 예측합니다. n ≥ {1}이고 정확도 하한이 귀무 기준 상한보다 높으면 응답 가능합니다.", esc(distributionName(o.dist)), Number(o.minN))}</div>
           <div class="sub" style="margin:6px 0 12px">${uiText("{0} {1}: ", "구간 {0}개 · ", slices.length, slices.length === 1 ? "slice" : "slices")}${answerabilitySummaryHtml(slices, o.minN)}</div>
-          <div class="grid-2">
+          ${unread.length ? `<div class="sub">${uiText("The features file could not be read: these records are not split into slices, and no feature was tested.", "특성 파일을 읽지 못해 구간을 나누지 않았고 특성도 검사하지 않았습니다.")}</div>` : `<div class="grid-2">
             <div>${forest}</div>
             <div>${dumbbell}</div>
-          </div>
+          </div>`}
           <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability, allRows: true}, tables.answerability.rows, o.tstate)}</div>
-          <div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors, allRows: true}, tables.errors.rows, o.tstate)}</div>
+          ${tables.errors ? `<div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors, allRows: true}, tables.errors.rows, o.tstate)}</div>` : ""}
         </div>`;
     }
 
@@ -5381,8 +5401,12 @@
       } else {
         const s = d.slices || {};
         const groups = s.groups || [];
-        const cards = groups.map((g, index) => sliceCardHtml(g, {minN: s.min_n, dist: s.distribution, fdrq: d.fdrq, tstate, index})).join("");
-        slicePart = groups.length ? cards : noLabeledHtml(uiText("No labeled groups found in workspace.", "정답이 있는 그룹이 없습니다."));
+        const unread = unreadFiles(s, "features");
+        const cards = groups.map((g, index) => sliceCardHtml(g, {minN: s.min_n, dist: s.distribution, fdrq: d.fdrq, tstate, index, unread})).join("");
+        const without = groups.length
+          ? uiText("Each group's labeled, answered records are in one slice named default, and no feature was tested.", "그룹마다 정답과 응답이 있는 기록을 default 구간 하나로 묶었고 특성은 검사하지 않았습니다.")
+          : uiText("The slices report is made without it.", "이 파일 없이 구간을 분석했습니다.");
+        slicePart = unreadFilesHtml(unread, without) + (groups.length ? cards : noLabeledHtml(uiText("No labeled groups found in workspace.", "정답이 있는 그룹이 없습니다.")));
       }
       // Each report or its own error card: neither reads the other's files.
       const labelPart = d.labelsError ? errorHtml(d.labelsError, uiText("Blind Label Audit", "블라인드 정답 감사")) : labelAuditCardHtml(d, tstate);

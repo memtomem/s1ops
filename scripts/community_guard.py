@@ -62,6 +62,7 @@ ADDITIONS = {
     "tests/test_web_page_failure.py",
     "tests/test_web_unread_policy.py",
     "tests/test_web_unread_fits.py",
+    "tests/test_web_unread_slices_lint.py",
     "docs/README.md",
     "docs/CLI.md",
     "docs/CONCEPTS.md",

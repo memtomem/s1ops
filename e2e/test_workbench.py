@@ -131,6 +131,26 @@ def test_a_view_over_an_unread_fit_file_is_drawn_and_says_so(page, own_workbench
     assert violations == [], _describe(violations)
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("view, name, card", [
+    ("slices", "features.jsonl", "#slices-container > .card:first-child"),
+    ("lint", "probe_records.jsonl", "#lint-container > .card:nth-child(2)"),  # below the findings, above the probes
+])
+def test_a_view_over_an_unread_input_is_drawn_and_says_so(page, own_workbench, axe_source: str, view: str, name: str, card: str, scheme: str) -> None:
+    url, root = own_workbench
+    (root / name).write_text("{not json", encoding="utf-8")
+    page.emulate_media(color_scheme=scheme)
+    page.goto(f"{url}/#{view}")
+    page.wait_for_function("() => /^(Partially loaded |Loaded |Failed to load )/.test(document.getElementById('loaded-at').textContent)", timeout=30_000)
+    line = page.text_content("#loaded-at")
+    assert line.startswith("Partially loaded ") and name in line, line
+    shown = page.text_content(card)
+    assert "FILE NOT READ" in shown and f"{name}: line 1: not valid JSON" in shown
+    assert page.failed_responses == [] and _js_errors(page) == []
+    violations = _axe(page, axe_source)
+    assert violations == [], _describe(violations)
+
+
 def test_the_nav_walks_every_tab_by_keyboard(page, workbench: str) -> None:
     page.goto(f"{workbench}/#overview")
     _settled(page, CONTAINER["overview"])

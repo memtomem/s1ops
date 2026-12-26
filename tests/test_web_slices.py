@@ -645,7 +645,7 @@ def test_the_settings_are_sent_kept_with_the_answer_and_shown_from_it(client) ->
 @needs_node
 def test_the_title_check_catches_a_title_read_from_the_state(client) -> None:
     groups = _get(client, "/api/groups")["groups"]
-    functions = _mutated("fdrq: d.fdrq, tstate, index}", "fdrq: STATE.fdrq, tstate, index}")
+    functions = _mutated("fdrq: d.fdrq, tstate, index, unread}", "fdrq: STATE.fdrq, tstate, index, unread}")
     out = _shell_run(SETTINGS_STEPS, _view(client, fdrq=0.05, topk=30), functions=functions, groups=groups)
     assert out["rerendered"][:2] == [False, True]
 
@@ -736,13 +736,19 @@ NO_FINALLY_GUARD = (
 @pytest.fixture(scope="module")
 def failing(ws, tmp_path_factory) -> dict:
     """The real 400s of each route: a fit file that was read and holds no fit for the ranked
-    group (which /api/slices never reads; one that cannot be read is no 400, tests/test_web_unread_fits.py) and a features file that is not JSON (which /api/labelaudit never reads)."""
+    group (which /api/slices never reads; one that cannot be read is no 400, tests/test_web_unread_fits.py) and a stored
+    calib that is no probability (which only /api/slices reads)."""
     out = {}
-    for name, broken in (("labels", "fits.json"), ("slices", "features.jsonl")):
+    for name, broken in (("labels", "fits.json"), ("slices", "records.jsonl")):
         root = tmp_path_factory.mktemp(f"broken-{name}")
         for src in Path(ws["records"]).parent.iterdir():
             (root / src.name).write_bytes(src.read_bytes())
-        text = json.dumps({**json.loads((root / broken).read_text(encoding="utf-8")), "fits": []}) if broken == "fits.json" else "not json\n"
+        text = (root / broken).read_text(encoding="utf-8")
+        if broken == "fits.json":
+            text = json.dumps({**json.loads(text), "fits": []})
+        else:
+            first, rest = text.split("\n", 1)
+            text = json.dumps({**json.loads(first), "calib": {"p": 2}}) + "\n" + rest
         (root / broken).write_text(text, encoding="utf-8")
         c = TestClient(create_app(root))
         s, la = c.get("/api/slices"), c.get("/api/labelaudit")
@@ -788,7 +794,7 @@ def test_a_refused_ranking_hides_only_the_ranking(failing) -> None:
 
 
 @needs_node
-def test_a_broken_features_file_hides_only_the_slices(failing) -> None:
+def test_a_refused_slices_report_hides_only_the_slices(failing) -> None:
     payload = {k: failing["slices"][k] for k in ("slices", "labels")}
     out = _shell_run(SETTLE_STEPS, payload)
     assert "<h3>Group:" not in out["html"] and "No labeled groups found" not in out["html"]

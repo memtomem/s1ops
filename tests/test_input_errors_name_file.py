@@ -133,16 +133,14 @@ def test_lint_check_reports_non_utf8_questions_as_jl000(tmp_path: Path, capsys) 
 
 # --- web: a file that exists but cannot be read ----------------------------------------------
 
-# Every workspace file a web endpoint reads through `_load_or_400`, with one endpoint that reads it.
+# Every workspace file whose failed read is a request's 400, with one endpoint that reads it.
 UNREADABLE = [
     ("records", "/api/overview"),
     ("records", "/api/groups"),
     ("policy", "/api/drift"),
     ("records_canary", "/api/drift"),
-    ("features", "/api/slices"),
     ("records_kev", "/api/compare"),
     ("judge_grades", "/api/compare"),
-    ("probe_records", "/api/lint"),
 ]
 
 
@@ -154,6 +152,16 @@ def test_web_directory_in_place_of_a_file_is_400_naming_it(ws, key: str, url: st
     r = _client(ws).get(url)
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == f"{path}: cannot read: Is a directory"
+
+
+@pytest.mark.parametrize("key, url", [("features", "/api/slices"), ("probe_records", "/api/lint")])
+def test_web_directory_in_place_of_a_file_the_view_does_without_is_named_beside_it(ws, key: str, url: str) -> None:
+    path = Path(ws[key])
+    path.unlink()
+    path.mkdir()
+    r = _client(ws).get(url)
+    assert r.status_code == 200, r.text
+    assert [u["detail"] for u in r.json()["unread_files"]] == [f"{path}: cannot read: Is a directory"]
 
 
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads a mode-000 file")

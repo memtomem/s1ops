@@ -1,4 +1,6 @@
-"""Web workbench robustness: malformed workspace files are HTTP 400 naming the file; optional files stay optional."""
+"""Web workbench robustness: a malformed workspace file is HTTP 400 naming the file, or, for a file the
+view works without, is named under `unread_files` (a questions file: a JL000 finding); optional files
+stay optional."""
 
 from __future__ import annotations
 
@@ -83,23 +85,23 @@ def test_web_duplicate_record_returns_400(ws) -> None:
         assert "appears twice" in r.json()["detail"]
 
 
-def test_web_malformed_probe_and_canary_return_400(ws) -> None:
+def test_web_malformed_probe_is_named_and_canary_returns_400(ws) -> None:
     _break_line(ws["probe_records"], 2)
     _break_line(ws["records_canary"], 5)
     client = _client(ws)
     r_lint = client.get("/api/lint")
-    assert r_lint.status_code == 400
-    assert "probe_records.jsonl" in r_lint.json()["detail"]
+    assert r_lint.status_code == 200
+    assert "probe_records.jsonl: line 2: " in r_lint.json()["unread_files"][0]["detail"]
     r_drift = client.get("/api/drift")
     assert r_drift.status_code == 400
     assert "records_canary.jsonl" in r_drift.json()["detail"]
 
 
-def test_web_null_feature_row_returns_400(ws) -> None:
+def test_web_null_feature_row_is_named(ws) -> None:
     _break_line(ws["features"], 1, "null")
     r = _client(ws).get("/api/slices")
-    assert r.status_code == 400
-    assert "line 1: expected a JSON object" in r.json()["detail"]
+    assert r.status_code == 200
+    assert "line 1: expected a JSON object" in r.json()["unread_files"][0]["detail"]
 
 
 def test_web_judge_missing_keys_returns_400(ws) -> None:

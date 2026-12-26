@@ -295,11 +295,11 @@ def test_a_failed_slices_report_beside_an_unread_fit_file_names_both(served) -> 
 const els = {{}};
 const document = {{getElementById: id => (els[id] ??= {{innerHTML: ""}})}};
 const labels = {json.dumps(served["unread"][RANKING])};
-const fetchJson = async url => {{ if (url.startsWith("/api/slices")) throw Object.assign(new Error("features.jsonl: bad"), {{status: 400}}); return labels; }};
+const fetchJson = async url => {{ if (url.startsWith("/api/slices")) throw Object.assign(new Error("records.jsonl: bad"), {{status: 400}}); return labels; }};
 {_all_functions()}
 loadSlicesAndLabels().then(o => process.stdout.write(JSON.stringify(o)));
 """
-    assert _node(js) == {"partial": "Partially loaded Slices. Failed to load Slices: features.jsonl: bad. Not read: fits.json"}
+    assert _node(js) == {"partial": "Partially loaded Slices. Failed to load Slices: records.jsonl: bad. Not read: fits.json"}
 
 
 @needs_node

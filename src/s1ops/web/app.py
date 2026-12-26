@@ -36,7 +36,7 @@ from starlette.requests import HTTPConnection
 
 from s1ops import __version__
 from s1ops.contracts._validation import UNDECODABLE
-from s1ops.contracts.records import GroupKey, Record, has_calib, read_records, select, surrogate_problem
+from s1ops.contracts.records import GroupKey, Record, _row_surrogate_problem, has_calib, read_records, select, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, load_policies
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import CompareInputError, compare_records
@@ -466,19 +466,33 @@ def _is_grade(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+# UTF-8 text holds a surrogate only as an escape, so only rows of a text with one are walked.
+_SURROGATE_ESCAPE = re.compile(r"\\u[dD]")
+
+
 def _load_json_or_jsonl(path: Path) -> list[dict[str, Any]]:
-    """Rows of a JSONL file or JSON array; a missing or empty file is no rows, a non-object row is an error."""
+    """Rows of a JSONL file or JSON array; a missing or empty file is no rows, a non-object row is an error.
+
+    So is a row holding a lone surrogate in any key or value, the rule `read_records` has for a line: a
+    response could not be encoded with one, and which strings it serves is the routes' business.
+    """
     if not _present(path):
         return []
     text = path.read_text(encoding="utf-8")
     if not text.strip():
         return []
     if text.lstrip().startswith("["):
-        data = json.loads(text)
+        try:
+            data = json.loads(text)
+        except RecursionError:
+            raise ValueError("not valid JSON: nested too deeply") from None
         rows = data if isinstance(data, list) else []
+        escaped = _SURROGATE_ESCAPE.search(text) is not None
         for i, row in enumerate(rows):
             if not isinstance(row, dict):
                 raise ValueError(f"element {i}: expected a JSON object")
+            if escaped and (problem := _row_surrogate_problem(row)) is not None:
+                raise ValueError(f"element {i}: {problem}")
         return rows
     out: list[dict[str, Any]] = []
     # read_text already turned \r\n and \r into \n; str.splitlines would also split on \x0b, \x1c
@@ -490,8 +504,12 @@ def _load_json_or_jsonl(path: Path) -> list[dict[str, Any]]:
             row = json.loads(line)
         except json.JSONDecodeError as e:
             raise ValueError(f"line {n}: not valid JSON: {e}") from None
+        except RecursionError:
+            raise ValueError(f"line {n}: not valid JSON: nested too deeply") from None
         if not isinstance(row, dict):
             raise ValueError(f"line {n}: expected a JSON object")
+        if _SURROGATE_ESCAPE.search(line) and (problem := _row_surrogate_problem(row)) is not None:
+            raise ValueError(f"line {n}: {problem}")
         out.append(row)
     return out
 

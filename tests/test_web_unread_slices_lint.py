@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from s1ops import registry
+from s1ops.cli import main as cli_main
 from s1ops.demo import generate_workspace
 from s1ops.web import app as web_app
 from s1ops.web.app import create_app
@@ -120,6 +121,84 @@ def test_features_are_named_without_any_record_too(root: Path) -> None:
     _not_json(root / "features.jsonl")
     d = _client(root).get(SLICES).json()
     assert d["groups"] == [] and [u["role"] for u in d["unread_files"]] == ["features"]
+
+
+DEEP = "[" * 200_000 + "]" * 200_000
+NESTED = "not valid JSON: nested too deeply"
+
+
+def _lone(code: str) -> str:
+    return f"a string holds a lone surrogate (U+{code}), which is not a character"
+
+
+def _as_array(rows: list[dict]) -> str:
+    return "[" + ",\n".join(json.dumps(r) for r in rows) + "]"
+
+
+def _is_unread(root: Path, text: str, sentence: str) -> None:
+    path = root / "features.jsonl"
+    path.unlink()
+    client = _client(root)
+    absent = client.get(SLICES).json()
+    path.write_text(text, encoding="utf-8")
+    r = client.get(SLICES)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got.pop("unread_files") == [{"role": "features", "file": str(path), "detail": f"{path}: {sentence}"}]
+    assert got == absent
+
+
+@pytest.mark.parametrize("text, sentence", [
+    ("{}\n" + DEEP + "\n", f"line 2: {NESTED}"),
+    ('{"item_id": "a", "note": ' + DEEP + "}\n", f"line 1: {NESTED}"),
+    ("[" * 200_000, NESTED),
+    ('[{"item_id": "a", "note": ' + DEEP + "}]", NESTED),
+], ids=["line", "row", "array-open", "array"])
+def test_features_nested_too_deeply_are_an_unread_file(root: Path, text: str, sentence: str) -> None:
+    _is_unread(root, text, sentence)
+
+
+@pytest.mark.parametrize("change, code", [
+    (lambda i, r: r.update(slice="\ud800") if i == 2 else None, "D800"),
+    (lambda i, r: (r.pop("slice", None), r["features"].update(slice="a\udfff")) if i == 2 else None, "DFFF"),
+    (lambda i, r: r["features"].update({"x\ud800": "a"}) if i >= 2 and i % 2 == 0 else None, "D800"),
+    (lambda i, r: r["features"].update(x="\ud800") if i >= 2 and i % 2 == 0 else None, "D800"),
+    # Never served, so these answered as if nothing were wrong; the rule is the whole row's.
+    (lambda i, r: r["features"].update(x="\udc00") if i >= 2 else None, "DC00"),
+    (lambda i, r: r.update(item_id="\ud800") if i == 2 else None, "D800"),
+    (lambda i, r: r.update(note=[{"\ud800": 1}]) if i == 2 else None, "D800"),
+], ids=["slice", "features-slice", "name", "value", "value-of-every-item", "item-id", "nested-unknown-key"])
+@pytest.mark.parametrize("form", ["jsonl", "array", "upper-case"])
+def test_features_with_a_lone_surrogate_are_an_unread_file(root: Path, change, code: str, form: str) -> None:
+    rows = _rows(root / "features.jsonl")
+    for i, r in enumerate(rows):
+        change(i, r)
+    text = _as_array(rows) if form == "array" else "".join(json.dumps(r) + "\n" for r in rows)
+    if form == "upper-case":
+        text = text.replace("\\ud", "\\uD")
+    _is_unread(root, text, ("element 2: " if form == "array" else "line 3: ") + _lone(code))
+
+
+@pytest.mark.parametrize("array", [False, True])
+def test_a_character_outside_ascii_is_kept_however_it_is_written(root: Path, array: bool) -> None:
+    path = root / "features.jsonl"
+    rows = _rows(path)
+    for i, r in enumerate(rows):
+        r["slice"] = "\U0001f600" if i % 2 else "\ud55c"  # an escaped pair, and U+D55C, a Hangul syllable
+    path.write_text(_as_array(rows) if array else "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert "\\ud83d\\ude00" in path.read_text(encoding="utf-8")
+    d = _client(root).get(SLICES).json()
+    assert "unread_files" not in d
+    assert {s["slice"] for g in d["groups"] for s in g["answerability"]} == {"\U0001f600", "\ud55c"}
+
+
+def test_the_cli_still_takes_features_with_a_lone_surrogate(root: Path, capsys) -> None:
+    # It prints ASCII JSON, which can hold the escape.
+    rows = _rows(root / "features.jsonl")
+    rows[2]["slice"] = "\ud800"
+    _write(root / "features.jsonl", rows)
+    assert cli_main(["slice", "answerable", str(root / "records.jsonl"), "--features", str(root / "features.jsonl")]) == 0
+    assert "\\ud800" in capsys.readouterr().out
 
 
 def test_the_refusals_of_the_records_stay_beside_an_unread_features_file(root: Path) -> None:

@@ -49,6 +49,9 @@ def checkpoints_report(
     records: Mapping[str, Sequence[Record]],
     policies: Sequence[PolicyEntry] = (),
     promotions: Sequence[Promotion] = (),
+    *,
+    manifests_complete: bool = True,
+    runs_complete: bool = True,
 ) -> dict:
     """One entry per checkpoint name the inputs hold.
 
@@ -61,6 +64,13 @@ def checkpoints_report(
     per checkpoint, so a checkpoint's count is not the sum of its groups' and never exceeds `n_trained`.
     `promotions` are `s1 promote` reports, listed under their checkpoint in the order given; a
     checkpoint named only by a report is listed with the ones a manifest or a run names.
+
+    `manifests_complete=False` says a manifest is there that could not be read. It may name any
+    checkpoint, so what it could overturn is `None`: every `n_trained`, a `n_trained_hits` of 0 where
+    there is an answered record, and a `manifest_loaded` of false. A positive count stays, as a lower
+    bound, and its `first_trained_hit` is the first one known. `runs_complete=False` says the same of a
+    run record, and leaves a `parent_loaded` of false `None`. `run_matches` stays: which run a policy or
+    a report names beside the one recorded here is so whatever another file holds.
     """
     by_checkpoint: dict[str, list[tuple[TrainingManifest, str]]] = {}
     for manifest, sha256 in manifests:
@@ -81,6 +91,11 @@ def checkpoints_report(
     promoted: dict[str, list[Promotion]] = {}
     for p in promotions:
         promoted.setdefault(p.checkpoint, []).append(p)
+    def counted(hits: Sequence[ItemKey] | None, answered: Sequence[ItemKey]) -> int | None:
+        if hits is None or (not hits and answered and not manifests_complete):
+            return None
+        return len(hits)
+
     named = sorted(set(by_checkpoint) | set(runs) | set(promoted))
     names = named + sorted(set(groups) - set(named))
     out = []
@@ -96,14 +111,14 @@ def checkpoints_report(
                     "primitive": primitive,
                     "n_records": len(items),
                     "n_items": len(set(items)),
-                    "n_trained_hits": None if hits is None else len(hits),
+                    "n_trained_hits": counted(hits, items),
                     "first_trained_hit": list(hits[0]) if hits else None,
                 }
             )
         # Per checkpoint the hits are distinct items too: one answered under two questions, or in
         # two files, is one item it trained on (the rule reads only the key's model).
         answered = [item for items in groups.get(name, {}).values() for item in items]
-        checkpoint_hits = len(trained_hits(("", name, ""), answered, trained)) if known else None
+        checkpoint_hits = counted(trained_hits(("", name, ""), answered, trained) if known else None, answered)
         run = runs.get(name)
         run_row = None
         if run is not None:
@@ -114,9 +129,10 @@ def checkpoints_report(
                 "trainrun_id": run.trainrun_id,
                 # Whether one of this checkpoint's manifests is the file the run was recorded
                 # against, by digest: false when it was exported again since, or is not here.
-                "manifest_loaded": any(sha256 == recorded_against for _, sha256 in by_checkpoint.get(name, [])),
+                "manifest_loaded": any(sha256 == recorded_against for _, sha256 in by_checkpoint.get(name, []))
+                or (False if manifests_complete else None),
                 # Whether the record of the run this one started from is here too; None without a parent.
-                "parent_loaded": None if parent is None else parent["trainrun_id"] in run_ids,
+                "parent_loaded": None if parent is None else parent["trainrun_id"] in run_ids or (False if runs_complete else None),
                 "record": dict(run.doc),
             }
         policy_rows = [
@@ -151,7 +167,7 @@ def checkpoints_report(
             {
                 "checkpoint": name,
                 "n_records": sum(g["n_records"] for g in group_rows),
-                "n_trained": len(trained[name]) if known else None,
+                "n_trained": len(trained[name]) if known and manifests_complete else None,
                 "n_trained_hits": checkpoint_hits,
                 "manifests": [_manifest_row(m, sha256) for m, sha256 in by_checkpoint.get(name, [])],
                 "run": run_row,

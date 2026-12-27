@@ -16,6 +16,7 @@ import pytest
 
 import s1ops
 from s1ops.cli import CliError
+from s1ops.contracts.snapshots import StoreError
 from s1ops.contracts.records import RecordBuildError, RecordError, parse_record
 from s1ops.improve.calibrate import FitApplyError
 from s1ops.improve.holdout import HeldOutItemError
@@ -48,6 +49,7 @@ MADE = [
     DriftInputError(3, "m", "reference"),
     BackendError("timeout", sent=None, retryable=True, retry_after_s=1.5, usage_usd=0.25),
     RegistryError("busy", "m"),
+    StoreError("busy", "m"),
     RoutingInputError(3, "m", None, "r.jsonl"),
     RoutingInputError(3, "m", path="r.jsonl").with_side("current"),
 ]

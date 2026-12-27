@@ -12,6 +12,7 @@ The rival is MAPIE's `BinaryClassificationController`; it is imported only when 
 
 from __future__ import annotations
 
+import inspect
 import warnings
 from collections.abc import Callable, Sequence
 from fractions import Fraction
@@ -26,11 +27,11 @@ BUDGETS = (0.05, 0.10)
 SIZES = (200, 400, 800, 1600)
 REPEATS = 1000
 LEVEL = 0.95
-S1OPS = ("s1ops", "s1ops cp-upper", "s1ops certify")
+S1OPS = ("s1ops", "s1ops cp-upper", "s1ops certify", "s1ops certify count")
 MAPIE = ("mapie", "mapie fixed")
 COLUMNS = (*S1OPS, *MAPIE)
 # The columns that promise a true error within the budget in at least LEVEL of the samples.
-PROMISES = ("s1ops certify", *MAPIE)
+PROMISES = ("s1ops certify", "s1ops certify count", *MAPIE)
 MEASURES = ("over_budget", "wrote", "coverage")
 
 # (confidence, correct, budget, n_classes) -> the threshold, or None to accept nothing
@@ -40,17 +41,21 @@ Rule = Callable[[np.ndarray, np.ndarray, float, int], float | None]
 def _s1ops() -> dict[str, Rule]:
     if not hasattr(s1, "certify_threshold"):
         raise BenchInputError(f"s1ops {s1.__version__} at {s1.__file__} has no certify_threshold: part A needs 0.25.0 or later")
-    return dict(
+    rules = dict(
         zip(
             S1OPS,
             (
                 lambda x, y, budget, n_classes: s1.select_threshold(x, y, budget),
                 lambda x, y, budget, n_classes: s1.select_threshold(x, y, budget, use_cp_upper=True),
                 lambda x, y, budget, n_classes: s1.certify_threshold(x, y, budget, confidence_level=LEVEL, n_classes=n_classes).threshold,
+                lambda x, y, budget, n_classes: s1.certify_threshold(x, y, budget, confidence_level=LEVEL, n_classes=n_classes, method="count").threshold,
             ),
             strict=True,
         )
     )
+    if "method" not in inspect.signature(s1.certify_threshold).parameters:
+        del rules["s1ops certify count"]  # `--source other` may be a release up to 0.27.0, which has one method
+    return rules
 
 
 def _mapie() -> dict[str, Rule]:

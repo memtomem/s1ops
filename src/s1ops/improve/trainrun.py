@@ -25,7 +25,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from s1ops.contracts._validation import UNDECODABLE, pydantic_errors, read_json_file
+from s1ops.contracts._validation import UNDECODABLE, advised, pydantic_errors, read_json_file
 from s1ops.contracts.records import MODEL_NAME, ItemKey, _row_surrogate_problem, surrogate_problem
 from s1ops.improve.trainset import _NAME_RULE, ManifestError, TrainedItemError, TrainingManifest, _item_order
 
@@ -143,10 +143,9 @@ def check_data(manifest: TrainingManifest, items: Iterable[ItemKey], *, data: st
     where = manifest.path or "the manifest"
     unlisted = sorted(have - manifest.trained, key=_item_order)
     if unlisted:
-        raise TrainingDataError(
-            f"{data}: {len(unlisted)} item(s) are not in {where} for {manifest.checkpoint!r}, first {unlisted[0]}; "
-            "--training-manifest would not refuse them, so export the manifest from every row the trainer read"
-        )
+        fact = f"{data}: {len(unlisted)} item(s) are not in {where} for {manifest.checkpoint!r}, first {unlisted[0]}"
+        advice = "; `compare_records(training_manifests=...)` would not refuse them, so build the manifest from every row the trainer read"
+        raise advised(TrainingDataError(fact + advice), "unlisted_data", advice)
     missing = sorted({i.item for i in manifest.items} - have, key=_item_order)
     if missing:
         raise ManifestError(

@@ -250,14 +250,14 @@ def thresholds_table(rows: list[dict], measure: str) -> str:
 def thresholds_summary(rows: list[dict]) -> str:
     """One line per rule over every case, budget and size: the promise first, then the coverage."""
     allowed = 100 * (1 - Fraction(str(thresholds.LEVEL)))
-    out = [f"{'':14} {'worst over %':>13} {f'over {float(allowed):g}% in':>13} {'wrote %':>9} {'coverage %':>11}  promise"]
+    out = [f"{'':19} {'worst over %':>13} {f'over {float(allowed):g}% in':>13} {'wrote %':>9} {'coverage %':>11}  promise"]
     for column in dict.fromkeys(r["column"] for r in rows):
         mine = [r for r in rows if r["column"] == column]
         # Counted, not compared as percents: 50 of 1,000 is the promise kept, whatever 100 * 0.05 is.
         broken = sum(Fraction(round(r["over_budget"] * len(r["thresholds"]) / 100), len(r["thresholds"])) * 100 > allowed for r in mine)
         promise = "none" if column not in thresholds.PROMISES else "broken" if broken else "kept"
         wrote, coverage = (np.mean([r[m] for r in mine]) for m in ("wrote", "coverage"))
-        out.append(f"{column:14} {max(r['over_budget'] for r in mine):13.1f} {f'{broken} of {len(mine)}':>13} {wrote:9.1f} {coverage:11.2f}  {promise}")
+        out.append(f"{column:19} {max(r['over_budget'] for r in mine):13.1f} {f'{broken} of {len(mine)}':>13} {wrote:9.1f} {coverage:11.2f}  {promise}")
     return "\n".join(out)
 
 

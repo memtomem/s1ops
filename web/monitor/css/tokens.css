@@ -1,0 +1,69 @@
+/* Shared design tokens for the s1ops Live Monitor. */
+:root {
+  color-scheme: light;
+  --bg: #f6f8fa;
+  --bg-subtle: #eff2f6;
+  --card: #ffffff;
+  --panel-alt: #f1f4f9;
+  --surface-hover: #f8fafc;
+  --line: #dce2ec;
+  --line-strong: #c8d2e1;
+  --line-subtle: #e7ecf3;
+  --fg: #0b1220;
+  --muted: #4b586e;
+  --blue: #026aa2;
+  --blue-hover: #065986;
+  --blue-text: #ffffff;
+  --tint: #e5f3fc;
+  --info-text: #065986;
+  --green: #087443;
+  --green-text: #065f37;
+  --soft: #e2f5ec;
+  --warning: #b42318;
+  --warning-soft: #fdecea;
+  --focus: #026aa2;
+  --shadow-xs: 0 1px 2px rgba(11, 18, 32, 0.035), 0 0 0 1px rgba(11, 18, 32, 0.015);
+  --shadow-sm: 0 1px 3px rgba(11, 18, 32, 0.06), 0 1px 2px rgba(11, 18, 32, 0.03);
+  --shadow-lg: 0 22px 48px -8px rgba(11, 18, 32, 0.2), 0 6px 16px -4px rgba(11, 18, 32, 0.08);
+  --inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --radius-sm: 7px;
+  --radius-md: 11px;
+  --radius-lg: 14px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --ico-search: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjQ3NDhiIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSI3IiBjeT0iNyIgcj0iNC41Ii8+PHBhdGggZD0iTTEwLjUgMTAuNUwxNCAxNCIvPjwvc3ZnPg==");
+  --ico-chevron: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjQ3NDhiIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDQgNCA0LTQiLz48L3N2Zz4=");
+  --ico-download: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik04IDIuNXY3LjUiLz48cGF0aCBkPSJNNSA3LjVsMyAzIDMtMyIvPjxwYXRoIGQ9Ik0zIDEzaDEwIi8+PC9zdmc+");
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #090c12;
+    --bg-subtle: #0d111a;
+    --card: #101520;
+    --panel-alt: #161d2b;
+    --surface-hover: #1b2436;
+    --line: #222d42;
+    --line-strong: #2f3e59;
+    --line-subtle: #1a2335;
+    --fg: #f0f4fa;
+    --muted: #94a3bd;
+    --blue: #38bdf8;
+    --blue-hover: #67cffb;
+    --blue-text: #04101d;
+    --tint: #0e293f;
+    --info-text: #56c9fa;
+    --green: #34d399;
+    --green-text: #34d399;
+    --soft: #102e28;
+    --warning: #fca5a5;
+    --warning-soft: #2c191d;
+    --focus: #7dd3fc;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.42);
+    --shadow-lg: 0 24px 54px -8px rgba(0, 0, 0, 0.72);
+    --inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --ico-chevron: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOTRhM2I4IiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDQgNCA0LTQiLz48L3N2Zz4=");
+  }
+}

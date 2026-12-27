@@ -74,6 +74,7 @@ CASES = [
     ("records_holdout", ["--certify", "0.95", "--noul-routing", "threshold", "--error-budget", "0.2"], dict(certify=0.95, noul_routing="threshold", error_budget=0.2), {}),
     ("records_holdout", ["--certify", "0.95", "--noul-routing", "threshold", "--error-budget", "0.001"], dict(certify=0.95, noul_routing="threshold", error_budget=0.001), {}),
     ("records_categorical", ["--certify", "0.9", "--error-budget", "0.3"], dict(certify=0.9, error_budget=0.3), {}),
+    ("records_categorical", ["--certify", "0.9", "--certify-method", "count", "--error-budget", "0.3"], dict(certify=0.9, certify_method="count", error_budget=0.3), {}),
 ]
 
 
@@ -343,6 +344,9 @@ def test_what_the_command_refuses_the_function_refuses(tmp_path: Path, capsys, a
         (dict(use_cp_upper=True, cp_alpha=10**400), "cp_alpha must be in (0, 1)"),
         (dict(error_budget=True), "error_budget must be a number"),
         (dict(certify=0.95, noul_routing="threshold", calibrated=True), "certify needs the fit"),
+        (dict(certify=0.95, noul_routing="threshold", certify_method="holm"), "certify_method must be 'shares' or 'count'"),
+        (dict(certify_method="count"), "pass certify with it"),
+        (dict(noul_routing="threshold", certify_method="shares"), "pass certify with it"),
         (dict(fit_sha256=64, calibrated=True), "fit_sha256 must be a string, got int"),
         (dict(use_cp_upper="false"), "use_cp_upper must be True or False, got 'false'"),
         (dict(calibrated="false"), "calibrated must be True or False, got 'false'"),

@@ -226,6 +226,12 @@ print(DecisionStore.verify_backup(snapshot))  # version, revision, attempted, sh
 print(DecisionStore.restore(snapshot, home / "recovered"))
 ```
 
+A database that cannot be used raises `s1ops.StoreError`, here and in every other
+`DecisionStore` call. Its `kind` is `busy` when another process holds the database, which
+is worth another try, and `unusable` when it is damaged, read-only or out of space, which
+is not. An error raised by your own code while the store takes the next row, reads the
+import stream or writes the export reaches you unchanged.
+
 Alternatively, use the Docker CLI with the directory containing `monitor`
 mounted at `/data`. No password file or network access is required.
 

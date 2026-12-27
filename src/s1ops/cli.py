@@ -21,6 +21,7 @@ import sys
 import unicodedata
 import warnings
 from collections import Counter
+from collections.abc import Mapping
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,7 @@ from typing import Any
 from s1ops import __version__
 from s1ops.bridges.langfuse import export_langfuse_file
 from s1ops.bridges.openinference import export_openinference_jsonl
-from s1ops.contracts._validation import UNDECODABLE
+from s1ops.contracts._validation import UNDECODABLE, reworded
 from s1ops.contracts.questions import question_id
 from s1ops.contracts.records import MODEL_NAME, PRIMITIVES, Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, load_policies, save_policies
@@ -66,6 +67,7 @@ from s1ops.improve.labelaudit import (
 from s1ops.improve.compiler import MIN_LABELS, CompileError, check_option, compile_question
 from s1ops.improve.livecheck import MAX_REVIEWED, MIN_ALPHA, SampleKeyError, estimate_accepted, plan, sample_accepted
 from s1ops.improve.policy import (
+    CERTIFY_METHODS,
     CERTIFY_MIN_BUDGET,
     CalibInputError,
     threshold_curve,
@@ -125,6 +127,21 @@ EXIT_ERROR = 1
 EXIT_IN_SAMPLE = 2
 EXIT_MODEL_MISMATCH = 3
 EXIT_DRIFT_CRITICAL = 4
+# The SDK's advice (`_validation.advised`) in the words of the commands, by its key.
+_ADVICE = {
+    "method": ", or select a question this method fits with --question",
+    "in_sample": "; pass --allow-in-sample to override",
+    "unlisted_data": "; --training-manifest would not refuse them, so export the manifest from every row the trainer read",
+    "policy_needs_calib": (
+        "; run `s1 apply` first (`--pass-through-unfitted` keeps records of models it has no fit for), "
+        "or pass `s1 drift` or `s1 export` a `--fit` with a fit for this group"
+    ),
+    "drift_needs_calib": (
+        "; run `s1 apply` on both files, pass a `--fit` with a fit for this record's group, or compare raw probabilities"
+    ),
+    "legacy_ledger": "`s1 ledger migrate {path} <journal> --acknowledge-lost-reservations`",
+}
+_PROMOTE_ADVICE = {**_ADVICE, "method": ""}  # `s1 promote` fits every question and has no --question
 _FIT_APPLY_EXIT = {"in_sample": EXIT_IN_SAMPLE, "model_mismatch": EXIT_MODEL_MISMATCH, "other": EXIT_ERROR}
 
 
@@ -583,6 +600,8 @@ def _check_policy_args(args: argparse.Namespace) -> None:
         raise CliError(f"--error-budget must be a number in [0, 1], got {args.error_budget!r}")
     if args.max_false_pass is not None and not (math.isfinite(args.max_false_pass) and 0.0 <= args.max_false_pass < 1.0):
         raise CliError(f"--max-false-pass must be a number in [0, 1), got {args.max_false_pass!r}")
+    if args.certify is None and args.certify_method is not None:
+        raise CliError("--certify-method says how --certify chooses the threshold; add --certify LEVEL")
     if args.certify is not None:
         if not (math.isfinite(args.certify) and 0.5 <= args.certify < 1.0):
             raise CliError(f"--certify must be a confidence level in [0.5, 1), such as 0.95, got {args.certify!r}")
@@ -691,6 +710,7 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
                 noul_routing="threshold" if by_threshold else "band",
                 band=None if args.band is None else tuple(args.band),
                 certify=args.certify,
+                certify_method=args.certify_method,
                 calibrated=args.use_calib,
                 # Read where it always was: after the threshold, band or cutoff, before the metrics.
                 fit_of=(lambda grp=grp: _tuned_fit_sha256(args.records, grp, tuned[grp.key])) if args.use_calib else (lambda: None),
@@ -1248,12 +1268,11 @@ def _promote_step(name: str, run, skeleton: list[str], **values: Any) -> dict[st
     try:
         return run(step)
     except Exception as e:
-        failure = _failure(e)
+        failure = _failure(e, _PROMOTE_ADVICE)
         if failure is None or (os.environ.get("S1_DEBUG") and not isinstance(e, CliError)):
             raise
         message, code = failure
-        # The steps word a refusal for their own command, whose options `promote` may not have.
-        message = message.replace(", or select a question this method fits with --question", "")
+        # `s1 apply` names an override that `promote` does not have.
         if isinstance(e, FitApplyError) and e.kind == "in_sample":
             message = f"{e.path}: line {e.line}: {e.item} was used to fit this question's calibration; evaluate on items that --cal does not hold for it"
         raise CliError(f"promote: {name}: {message}", code) from None
@@ -2103,7 +2122,7 @@ def _cmd_share(args: argparse.Namespace) -> int:
 
 
 def _cmd_store(args: argparse.Namespace) -> int:
-    import sqlite3
+    from .contracts.snapshots import StoreError
     from .contracts.store import DecisionStore
 
     try:
@@ -2113,7 +2132,7 @@ def _cmd_store(args: argparse.Namespace) -> int:
             print(json.dumps(DecisionStore.verify_backup(args.store_source)))
         else:
             print(DecisionStore.restore(args.store_source, args.store_destination))
-    except sqlite3.Error as exc:
+    except StoreError as exc:
         raise CliError("Cannot read or copy the monitor database. Check integrity, locks and disk space.") from exc
     return EXIT_OK
 
@@ -2199,12 +2218,12 @@ def _cmd_web(args: argparse.Namespace) -> int:
         raise CliError(f"workspace directory not found: {workspace}")
 
     if args.monitor:
+        from s1ops.contracts.snapshots import StoreError
         from s1ops.web.monitor import create_monitor
-        import sqlite3
 
         try:
             app = create_monitor(Path(workspace))
-        except sqlite3.Error:
+        except StoreError:
             raise CliError("Cannot open the local decision store") from None
         serve(app)
         return 0
@@ -2310,7 +2329,7 @@ _H_COST_S1 = "USD cost of one System 1 call"
 _H_COST_SYS2 = "USD cost of escalating one item to System 2 (LLM or human)"
 
 
-_TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sys2", "max_escalation", "max_false_pass", "noul_routing", "certify")
+_TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sys2", "max_escalation", "max_false_pass", "noul_routing", "certify", "certify_method")
 
 
 def _add_tune_options(p: argparse.ArgumentParser) -> None:
@@ -2339,6 +2358,12 @@ def _add_tune_options(p: argparse.ArgumentParser) -> None:
         metavar="LEVEL",
         default=None,
         help="choose the lowest threshold whose true accepted error is shown to be within --error-budget at this confidence level (such as 0.95), counting that many thresholds were tried; if none can be, the policy escalates everything and metrics_on_split.certificate.nearest estimates how many labeled records a new sample needs, when any threshold is near. Per policy, for independent records like those it will route. A noul group needs --noul-routing threshold; not with --use-cp-upper or --max-false-pass",
+    )
+    p.add_argument(
+        "--certify-method",
+        choices=CERTIFY_METHODS,
+        default=None,
+        help="with --certify, how the tries are counted: shares (the default) splits the allowed chance of error over the thresholds in advance; count spends all of it from the first threshold that accepts enough answers and stops at the first that fails, which usually accepts more. The promise is the same; choose before you see either result",
     )
 
 
@@ -2840,21 +2865,27 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(*failure)
 
 
-def _failure(e: Exception) -> tuple[str, int] | None:
-    """The message and exit code of an exception a command may raise; `None` for any other, which is a bug."""
+def command_words(e: Exception, message: str | None = None) -> str:
+    """The message of a library exception (or its end, `message`) with its advice in the commands' words."""
+    return reworded(str(e) if message is None else message, e, _ADVICE)
+
+
+def _failure(e: Exception, advice: Mapping[str, str] = _ADVICE) -> tuple[str, int] | None:
+    """The message and exit code of an exception a command may raise; `None` for any other, which is a bug.
+    `advice` words what the SDK's message says to do."""
     if isinstance(e, CliError):
         return str(e), e.code
     if isinstance(e, ModelServedMismatchError):
         return str(e), EXIT_MODEL_MISMATCH
     if isinstance(e, FitApplyError):
-        return str(e), _FIT_APPLY_EXIT[e.kind]
+        return reworded(str(e), e, advice), _FIT_APPLY_EXIT[e.kind]
     if isinstance(e, (TrainedItemError, HeldOutItemError)):  # each a ValueError: before that branch
-        return str(e), EXIT_IN_SAMPLE
+        return reworded(str(e), e, advice), EXIT_IN_SAMPLE
     if isinstance(e, OSError):
         return _os_error_message(e), EXIT_ERROR
     # ValueError covers RecordError, FitError, LedgerCorrupt and json.JSONDecodeError.
     if isinstance(e, (ValueError, PolicyIntegrityError, BudgetExceeded)):
-        return str(e), EXIT_ERROR
+        return reworded(str(e), e, advice), EXIT_ERROR
     return None
 
 

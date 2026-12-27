@@ -39,6 +39,7 @@ when to trust a prediction and when to ask System 2 for a second look.
 | Turn one question and its labels into a small offline model | [Compile a question](COMPILE.md) |
 | Evaluate an externally trained checkpoint | [Training and promotion](TRAINING.md) |
 | Interpret exit codes or check which APIs can change | [Reference](REFERENCE.md) |
+| Read why a certified threshold keeps its promise | [Proof for `--certify-method count`](CERTIFY_COUNT.md) |
 
 ## Maintain the project
 

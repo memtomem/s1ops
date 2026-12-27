@@ -71,7 +71,9 @@ ADDITIONS = {
     "tests/test_web_unread_fits.py",
     "tests/test_web_unread_slices_lint.py",
     "tests/test_web_unread_compare.py",
+    "tests/test_web_unread_checkpoints.py",
     "docs/README.md",
+    "docs/CERTIFY_COUNT.md",
     "docs/CLI.md",
     "docs/CONCEPTS.md",
     "docs/PROBES.md",
@@ -121,6 +123,8 @@ ADDITIONS = {
     "tests/test_drift_ks.py",
     # Exceptions that survive a worker process.
     "tests/test_error_pickling.py",
+    # Messages in the words of who reads them.
+    "tests/test_message_words.py",
     # The benchmark against other tools: outside the package, the sdist and the image.
     "bench/README.md",
     "bench/PROTOCOL.md",
@@ -139,6 +143,27 @@ ADDITIONS = {
     "tests/test_drift_expected_accuracy.py",
     # Isotonic fits and quadratic kappa without scikit-learn.
     "tests/test_isotonic_fit.py",
+    # What `DecisionStore` raises.
+    "tests/test_store_errors.py",
+    # Modular web design system and multi-surface page sources (Workbench, Monitor, Demo).
+    "web/page/css/tokens.css",
+    "web/page/css/components.css",
+    "web/monitor/parts.txt",
+    "web/monitor/head.html",
+    "web/monitor/css/tokens.css",
+    "web/monitor/css/monitor.css",
+    "web/monitor/body.html",
+    "web/monitor/js/i18n.js",
+    "web/monitor/js/monitor.js",
+    "web/monitor/tail.html",
+    "web/demo/parts.txt",
+    "web/demo/head.html",
+    "web/demo/css/tokens.css",
+    "web/demo/css/demo.css",
+    "web/demo/body.html",
+    "web/demo/js/i18n.js",
+    "web/demo/js/demo.js",
+    "web/demo/tail.html",
 }
 REMOTES = {
     "git@github.com:memtomem/s1ops.git",

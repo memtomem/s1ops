@@ -321,7 +321,7 @@ def test_the_threshold_part_runs_its_s1ops_columns_on_the_demo_without_a_rival(d
         assert r["wrote"] == 100 * float(np.mean([t is not None for t in r["thresholds"]]))
     assert any(r["wrote"] for r in rows)
     # Budgets and sizes draw from generators of their own, so they can run in parallel.
-    assert thresholds.measure(case, budgets=(0.3,), sizes=(150,), repeats=5, rivals=False) == rows[-3:]
+    assert thresholds.measure(case, budgets=(0.3,), sizes=(150,), repeats=5, rivals=False) == rows[-len(thresholds.S1OPS):]
 
 
 def test_measuring_the_threshold_rival_imports_it(demo_data, no_rivals):
@@ -341,25 +341,32 @@ def test_a_threshold_is_judged_on_the_whole_population_by_counts():
     assert thresholds.outcome(np.ones(10), np.arange(10) >= 3, 0.5, 0.3) == (False, 1.0)
 
 
+def test_the_count_column_is_left_out_for_a_release_without_the_method(tmp_path, monkeypatch):
+    case = _two_level_case(tmp_path)
+    assert "s1ops certify count" in {r["column"] for r in thresholds.measure(case, budgets=(0.1,), sizes=(30,), repeats=1, rivals=False)}
+    monkeypatch.setattr(thresholds.s1, "certify_threshold", lambda x, y, budget, *, confidence_level, n_classes: SimpleNamespace(threshold=None))
+    assert [r["column"] for r in thresholds.measure(case, budgets=(0.1,), sizes=(30,), repeats=1, rivals=False)] == list(thresholds.S1OPS[:-1])
+
+
 def test_each_rule_is_given_the_same_samples_and_its_own_settings(tmp_path, monkeypatch):
     case = _two_level_case(tmp_path)
     top, right = case.score.P.max(1), case.score.P.argmax(1) == case.score.y
     seen = []
     monkeypatch.setattr(thresholds.s1, "select_threshold", lambda x, y, budget, **kw: seen.append((x, y, budget, kw)) or 0.9)
-    monkeypatch.setattr(thresholds.s1, "certify_threshold", lambda x, y, budget, **kw: seen.append((x, y, budget, kw)) or SimpleNamespace(threshold=None))
+    monkeypatch.setattr(thresholds.s1, "certify_threshold", lambda x, y, budget, method=None, **kw: seen.append((x, y, budget, kw | {"method": method})) or SimpleNamespace(threshold=None if method is None else 0.5))
     monkeypatch.setattr(thresholds, "_mapie", lambda: {"rival": lambda x, y, budget, k: seen.append((x, y, budget, k)) or 0.5})
     rows = thresholds.measure(case, budgets=(0.1,), sizes=(30,), repeats=2)
     assert [(r["column"], r["thresholds"]) for r in rows] == [
-        ("s1ops", [0.9] * 2), ("s1ops cp-upper", [0.9] * 2), ("s1ops certify", [None] * 2), ("rival", [0.5] * 2)
+        ("s1ops", [0.9] * 2), ("s1ops cp-upper", [0.9] * 2), ("s1ops certify", [None] * 2), ("s1ops certify count", [0.5] * 2), ("rival", [0.5] * 2)
     ]
-    assert [settings for *_, settings in seen] == [{}, {"use_cp_upper": True}, {"confidence_level": 0.95, "n_classes": 4}, 4] * 2
+    assert [settings for *_, settings in seen] == [{}, {"use_cp_upper": True}, {"confidence_level": 0.95, "n_classes": 4, "method": None}, {"confidence_level": 0.95, "n_classes": 4, "method": "count"}, 4] * 2
     rng = np.random.default_rng([30, 10])
     draws = [rng.integers(0, 100, 30) for _ in range(2)]
     for i, (x, y, budget, _) in enumerate(seen):
-        drawn = draws[i // 4]
+        drawn = draws[i // 5]
         assert x.tolist() == top[drawn].tolist() and y.tolist() == right[drawn].tolist() and budget == 0.1
     # Every fifth answer is wrong at both levels, so 0.9 accepts half and is over a budget of 0.1.
-    assert [(r["over_budget"], r["wrote"], r["coverage"]) for r in rows] == [(100, 100, 50), (100, 100, 50), (0, 0, 0), (100, 100, 100)]
+    assert [(r["over_budget"], r["wrote"], r["coverage"]) for r in rows] == [(100, 100, 50), (100, 100, 50), (0, 0, 0), (100, 100, 100), (100, 100, 100)]
 
 
 def test_mapie_controls_the_precision_of_the_answers_at_or_over_a_threshold(monkeypatch):

@@ -132,6 +132,8 @@ ADDITIONS = {
     "tests/test_drift_expected_accuracy.py",
     # Isotonic fits and quadratic kappa without scikit-learn.
     "tests/test_isotonic_fit.py",
+    # What `DecisionStore` raises.
+    "tests/test_store_errors.py",
     # Modular web design system and multi-surface page sources (Workbench, Monitor, Demo).
     "web/page/css/tokens.css",
     "web/page/css/components.css",

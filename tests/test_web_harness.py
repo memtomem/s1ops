@@ -246,6 +246,16 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
     shutil.copytree(root / "w", root / "unread-fits")
     (root / "unread-fits" / "fits.json").write_text("{not json", encoding="utf-8")
     no_fits = TestClient(create_app(workspace_dir=root / "unread-fits"))
+    # Two trained checkpoints, one's manifest, the other's run record (its parent) and a promotion
+    # report not read: each note and line that only such a file brings is drawn.
+    training = root / "unread-training"
+    shutil.copytree(ck, training)
+    shutil.copy(root / "trainrun-r2.json", training)
+    for name in ("training_manifest-r2.json", "trainrun.json", "promotion-x.json"):
+        (training / name).write_text("{not json", encoding="utf-8")
+    no_training = get(TestClient(create_app(workspace_dir=training)), "/api/checkpoints")
+    r1, r2 = (next(c for c in no_training["checkpoints"] if c["checkpoint"] == name) for name in ("tickets-r1", "tickets-r2"))
+    assert (r2["run"]["manifest_loaded"], r2["run"]["parent_loaded"], r1["n_trained"]) == (None, None, None) and r1["n_trained_hits"] > 0
     # A features file, a probe records file, shadow records and judge grades that cannot be read.
     shutil.copytree(root / "w", root / "unread-inputs")
     for name in ("features.jsonl", "probe_records.jsonl", "records_kev.jsonl", "judge_grades.jsonl"):
@@ -261,6 +271,7 @@ def payloads(tmp_path_factory) -> dict[str, dict[str, dict]]:
         "policy-unread": {"/api/simulate-policy": get(unread, "/api/simulate-policy")},
         "drift-unread": {"/api/drift/histograms": get(unread, "/api/drift/histograms")},
         "checkpoints-unread": {"/api/checkpoints": get(unread, "/api/checkpoints")},
+        "checkpoints-unread-inputs": {"/api/checkpoints": no_training},
         "overview": {"/api/overview": get(client, "/api/overview")},
         "audit-noul": {"/api/audit": get(client, "/api/audit")},
         "audit-categorical": {"/api/audit": get(cat, "/api/audit")},
@@ -311,6 +322,7 @@ LOADERS = {
     "policy-unread": "loadPolicy",
     "drift-unread": "loadDrift",
     "checkpoints-unread": "loadCheckpoints",
+    "checkpoints-unread-inputs": "loadCheckpoints",
     "overview": "loadOverview",
     "audit-noul": "loadAudit",
     "audit-categorical": "loadAudit",

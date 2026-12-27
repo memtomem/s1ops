@@ -17,9 +17,9 @@
     // A view's own picker over the names its report holds (`label` and `allLabel` are the page's
     // words), the chosen one selected. A chosen name the report does not hold gets an entry of its
     // own, so the picker never shows "all" as chosen while a card says the name is missing, and
-    // choosing "all" is then a change.
-    function pickerHtml(act, label, names, chosen, allLabel) {
-      const missing = chosen && !names.includes(chosen) ? `<option value="${esc(chosen)}" selected>${uiText("Not found: {0}", "찾을 수 없음 {0}", esc(chosen))}</option>` : "";
+    // choosing "all" is then a change. With `partial`, a file that could not be read may hold it.
+    function pickerHtml(act, label, names, chosen, allLabel, partial = false) {
+      const missing = chosen && !names.includes(chosen) ? `<option value="${esc(chosen)}" selected>${partial ? uiText("Not in the files read: {0}", "읽은 파일에 없음 {0}", esc(chosen)) : uiText("Not found: {0}", "찾을 수 없음 {0}", esc(chosen))}</option>` : "";
       const options = names.map(name => {
         const selected = name === chosen ? " selected" : "";
         return `<option value="${esc(name)}"${selected}>${esc(name)}</option>`;

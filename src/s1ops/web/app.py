@@ -15,6 +15,7 @@ Serves an interactive System 1 LLMOps console on `127.0.0.1`, an Overview and ei
 
 from __future__ import annotations
 
+import errno
 import fnmatch
 import hashlib
 import inspect
@@ -384,6 +385,30 @@ def _optional(path: Path, load: Any, role: str) -> tuple[Any, dict[str, str] | N
         return None, {"role": role, "file": str(path), "detail": str(e.detail)}
 
 
+def _listed(path: Path) -> bool:
+    """`_present`, but a path it refuses is there too: its read (`_read_each`) says why it is not read."""
+    try:
+        return _present(path)
+    except HTTPException:
+        return True
+
+
+def _read_each(paths: Sequence[Path], load: Any, role: str) -> tuple[list[Any], list[Path], list[dict[str, str]]]:
+    """Every file of one kind through `_optional`: the values, the files they came from, and a
+    problem for each other file. One gone since it was found is a problem too, never left out."""
+    values, read, problems = [], [], []
+    for path in paths:
+        value, problem = _optional(path, load, role)
+        if problem is None and value is None:
+            problem = {"role": role, "file": str(path), "detail": f"{path}: cannot read: {os.strerror(errno.ENOENT)}"}
+        if problem is not None:
+            problems.append(problem)
+        else:
+            values.append(value)
+            read.append(path)
+    return values, read, problems
+
+
 def _entry(policies: Sequence[PolicyEntry] | None, key: GroupKey) -> PolicyEntry | None:
     return next((e for e in policies or () if (e.question_id, e.model_served, e.primitive) == key), None)
 
@@ -591,9 +616,10 @@ def create_app(
     def _matching(explicit: Sequence[str | Path] | None, pattern: str) -> list[Path]:
         """The files of one kind there are to read, per request, so a file written since the server
         started shows on Refresh: the paths given, else the workspace's names matching `pattern`
-        (sorted), else those of `examples/data`, the fallback `_resolve` has."""
+        (sorted), else those of `examples/data`, the fallback `_resolve` has. A name the
+        folder lists is one of them whatever is at it by now, for its read (`_read_each`) to name."""
         if explicit is not None:
-            return [Path(p) for p in explicit if _present(Path(p))]
+            return [Path(p) for p in explicit if _listed(Path(p))]
         for folder in (base, base / "examples" / "data"):
             try:
                 names = sorted(n for n in os.listdir(folder) if fnmatch.fnmatchcase(n, pattern))
@@ -604,17 +630,17 @@ def create_app(
             if any(not n.isascii() and UNDECODABLE.search(n) for n in names):
                 # Listed with surrogateescape: neither the response nor an error could name it.
                 raise HTTPException(status_code=400, detail=f"{folder}: a file matching {pattern} has a name that is not UTF-8")
-            found = [folder / n for n in names if _present(folder / n)]
-            if found:
-                return found
+            if names:
+                return [folder / n for n in names]
         return []
 
     def _promotions(explicit: Sequence[str | Path] | None) -> list[Path]:
         """The `s1 promote` reports there are to read, per request: the paths given, else the
         workspace's files named like `promotion.json` and the `promotion.json` of each folder named
-        like `promotion` (sorted by path), else those of `examples/data`, as `_matching` looks."""
+        like `promotion` (sorted by path), else those of `examples/data`, as `_matching` looks. A name
+        that is gone or cannot be inspected is one of them: whether it was a report or a folder is unknown."""
         if explicit is not None:
-            return [Path(p) for p in explicit if _present(Path(p))]
+            return [Path(p) for p in explicit if _listed(Path(p))]
         for folder in (base, base / "examples" / "data"):
             try:
                 names = sorted(n for n in os.listdir(folder) if fnmatch.fnmatchcase(n, PROMOTION_DIR_PATTERN))
@@ -627,12 +653,15 @@ def create_app(
             candidates = []
             for n in names:
                 path = folder / n
-                if not _present(path):
+                try:
+                    mode = os.stat(path).st_mode
+                except OSError:
+                    candidates.append(path)
                     continue
-                if stat.S_ISDIR(os.stat(path).st_mode):
-                    if _present(path / "promotion.json"):
+                if stat.S_ISDIR(mode):
+                    if _listed(path / "promotion.json"):
                         candidates.append(path / "promotion.json")
-                elif fnmatch.fnmatchcase(n, PROMOTION_PATTERN):
+                elif fnmatch.fnmatchcase(n, PROMOTION_PATTERN) or not stat.S_ISREG(mode):
                     candidates.append(path)
             if candidates:
                 return sorted(candidates, key=str)
@@ -1253,11 +1282,14 @@ def create_app(
     @app.get("/api/checkpoints")
     def api_checkpoints() -> dict[str, Any]:
         """Every checkpoint the workspace names: in a training manifest, in a training-run record, or
-        as the `model_served` of a record. Nothing here refuses a trained item; it counts them."""
+        as the `model_served` of a record. Nothing here refuses a trained item; it counts them. A
+        manifest, run record, policy file or promotion report that cannot be read is listed under
+        `unread_files`, and what it could overturn is null, never 0 or false; the record files, and two
+        run records that were read and name one checkpoint for two runs, are a 400."""
         manifest_files = _matching(training_manifest_paths, MANIFEST_PATTERN)
         run_files = _matching(training_run_paths, TRAINRUN_PATTERN)
-        manifests = [_load_or_400(path, load_manifest_hashed, path) for path in manifest_files]
-        loaded = [_load_or_400(path, load_trainrun, path) for path in run_files]
+        manifests, manifest_files, no_manifest = _read_each(manifest_files, load_manifest_hashed, "training_manifest")
+        loaded, run_files, no_run = _read_each(run_files, load_trainrun, "training_run")
         try:
             # The CLI's rule for the records taken (one run per checkpoint, each re-checked), without
             # its refusal of a checkpoint that answered nothing: the view shows that one as it is.
@@ -1273,13 +1305,15 @@ def create_app(
             st = os.stat(f)
             by_file.setdefault((st.st_dev, st.st_ino), f)
         records = {str(f): _load_or_400(f, read_records, f) for f in by_file.values()}
-        policies, unread = _optional(pol_file, load_policies, "policy")
-        promotion_files = _promotions(promotion_paths)
-        promotions = [_load_or_400(path, load_promotion, path) for path in promotion_files]
+        policies, no_policy = _optional(pol_file, load_policies, "policy")
+        promotions, promotion_files, no_promotion = _read_each(_promotions(promotion_paths), load_promotion, "promotion")
+        unread = [*no_manifest, *no_run, *([no_policy] if no_policy is not None else []), *no_promotion]
         return {
-            **checkpoints_report(manifests, runs, records, policies or [], promotions),
-            # A policy file that could not be read: no policy is listed, and it is not among the files read.
-            **({"unread_files": [unread]} if unread is not None else {}),
+            **checkpoints_report(
+                manifests, runs, records, policies or [], promotions, manifests_complete=not no_manifest, runs_complete=not no_run
+            ),
+            # None of these is among the files read, below.
+            **({"unread_files": unread} if unread else {}),
             # For the page only: what was read, and the names the workspace is searched for.
             "display": {
                 "files": {

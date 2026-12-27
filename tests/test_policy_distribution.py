@@ -105,7 +105,7 @@ def test_a_calibrated_policy_refuses_a_record_without_calib(primitive: str, cali
     rec = parse_record(_row(primitive, **({} if calib is None else {"calib": calib})), 5)
     pol = _policy(primitive, calibrated=True)
     for call in (lambda: route_record(pol, rec), lambda: _predict_info(rec, pol)):
-        with pytest.raises(RoutingInputError, match=r"^line 5: policy for q \(m\) was tuned on calibrated probabilities .*`s1 apply`") as exc:
+        with pytest.raises(RoutingInputError, match=r"^line 5: policy for q \(m\) was tuned on calibrated probabilities .*`apply_fits`") as exc:
             call()
         assert exc.value.line == 5 and exc.value.side is None
     # A raw policy routes the raw answer.

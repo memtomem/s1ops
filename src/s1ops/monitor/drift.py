@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy as np
 
-from s1ops.contracts._validation import PicklableError
+from s1ops.contracts._validation import PicklableError, advised
 from s1ops.contracts.records import GroupKey, Record, as_records, has_calib, read_records, reparse, short_repr
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 from s1ops.runtime.routing import RoutingInputError, route_record
@@ -97,13 +97,12 @@ def _compared(records: Sequence[Record], use_calib: bool, side: str) -> list[Rec
         elif has_calib(r.raw, r.primitive):
             out.append(checked)
         else:
-            raise DriftInputError(
-                r.line,
-                "a calibrated comparison needs calibrated probabilities and this record has none; "
-                "run `s1 apply` on both files, pass a `--fit` with a fit for this record's group, "
-                "or compare raw probabilities",
-                side,
+            fact = "a calibrated comparison needs calibrated probabilities and this record has none"
+            advice = (
+                "; calibrate both sides first with `apply_fits` and a fit for this record's group, "
+                "or compare raw probabilities (`use_calib=False`, and no calibrated policy)"
             )
+            raise advised(DriftInputError(r.line, fact + advice, side), "drift_needs_calib", advice)
     return out
 
 

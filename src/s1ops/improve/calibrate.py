@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from s1ops.contracts._validation import PicklableError, pydantic_errors, read_json_file
+from s1ops.contracts._validation import PicklableError, advised, pydantic_errors, read_json_file
 from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, as_records, read_row, reparse, score_levels, without_state
 from s1ops.eval.metrics import EPS, log_loss
 
@@ -177,10 +177,12 @@ def fit_group(group: Group, method: str, split: str, *, source_sha256: str = "",
     if method not in METHODS:
         raise FitError(f"method must be one of {sorted(METHODS)}, got {method!r}")
     if group.primitive not in METHODS[method]:
-        raise FitError(
+        fact = (
             f"{method} is not defined for {group.primitive} (question {group.question_id}); "
-            f"use one of {[m for m, p in METHODS.items() if group.primitive in p]}, or select a question this method fits with --question"
+            f"use one of {[m for m, p in METHODS.items() if group.primitive in p]}"
         )
+        advice = ", or pass a group of a question this method fits"
+        raise advised(FitError(fact + advice), "method", advice)
     if len(np.unique(group.y)) < 2:
         raise FitError(f"{group.question_id} ({group.model_served}): every label is the same class; nothing to fit")
     params, warnings = _fit_params(method, group.primitive, group.P, group.y)
@@ -459,7 +461,8 @@ def apply_fits(
             raise FitApplyError(rec, "other", f"refusing to apply fit: {problem}")
         in_sample = rec.item in in_sample_items[fit.key]
         if in_sample and not allow_in_sample:
-            raise FitApplyError(rec, "in_sample", f"refusing in-sample calibration apply on {rec.item}; pass --allow-in-sample to override")
+            advice = "; use held-out records (only a direct `apply_fits` call takes `allow_in_sample=True`)"
+            raise advised(FitApplyError(rec, "in_sample", f"refusing in-sample calibration apply on {rec.item}{advice}"), "in_sample", advice)
         rows.append(apply_to_record(fit, rec, in_fit_sample=in_sample))
         calibrated += 1
     return AppliedFits([json.dumps(row, sort_keys=True) for row in rows], calibrated, list(passed.values()), sources)

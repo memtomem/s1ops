@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from s1ops.contracts._validation import require_posix
+from s1ops.contracts._validation import advised, require_posix
 
 VERSION = 1
 OUTCOMES = ("measured", "unknown", "unsent")
@@ -405,10 +405,10 @@ class Ledger:
             _one_name(self.path, lockfile)
             state = read(self.path)
             if state.format == "legacy":
-                raise LedgerCorrupt(
-                    f"{self.path} is a settlement-only ledger and is never appended to; start a journal with "
-                    f"`s1 ledger migrate {self.path} <journal> --acknowledge-lost-reservations`"
-                )
+                legacy = str(self.path)
+                advice = f"`s1ops.ledger.journal.migrate({legacy!r}, <journal>, acknowledge_lost_reservations=True)`"
+                fact = f"{legacy} is a settlement-only ledger and is never appended to; start a journal with "
+                raise advised(LedgerCorrupt(fact + advice), "legacy_ledger", advice, path=legacy)
             self.spent = state.spent_usd
             self._open = {r["id"]: r["worst_usd"] for r in state.outstanding}
             self.reserved = math.fsum(self._open.values())

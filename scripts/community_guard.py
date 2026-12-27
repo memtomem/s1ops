@@ -116,6 +116,8 @@ ADDITIONS = {
     "tests/test_drift_ks.py",
     # Exceptions that survive a worker process.
     "tests/test_error_pickling.py",
+    # Messages in the words of who reads them.
+    "tests/test_message_words.py",
     # The benchmark against other tools: outside the package, the sdist and the image.
     "bench/README.md",
     "bench/PROTOCOL.md",

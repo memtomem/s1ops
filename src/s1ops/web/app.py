@@ -1245,8 +1245,10 @@ def create_app(
         return refs, curs, policies, canary_file
 
     def _drift_400(e: RoutingInputError | DriftInputError, canary_file: Path) -> HTTPException:
+        from s1ops.cli import command_words  # the CLI imports this module when it serves, so not at the top
+
         path = rec_file if e.side == "reference" else canary_file
-        return HTTPException(status_code=400, detail=f"{path.name}: line {e.line}: {e.message}")
+        return HTTPException(status_code=400, detail=f"{path.name}: line {e.line}: {command_words(e, e.message)}")
 
     def _drift_report(inputs: tuple[list[Record], list[Record], Any, Path] | None) -> dict[str, Any]:
         if inputs is None:

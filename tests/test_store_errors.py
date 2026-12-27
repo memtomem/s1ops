@@ -110,6 +110,7 @@ def test_the_kind_goes_by_sqlite_s_code(name, kind) -> None:
         raise error
     assert (caught.value.kind, caught.value.__cause__) == (kind, error) and "a file" in str(caught.value)
     assert getattr(caught.value, "sqlite_errorname", None) == name
+    assert [hasattr(caught.value, a) for a in ("sqlite_errorcode", "sqlite_errorname")] == [name is not None] * 2
 
 
 def test_a_damaged_snapshot_with_its_right_name_is_unusable_and_not_restored(tmp_path) -> None:
@@ -339,3 +340,17 @@ def test_the_command_and_the_monitor_say_what_they_said(store, tmp_path, capsys,
     assert main(["store", "backup", str(tmp_path / "monitor"), str(tmp_path / "b")]) == 1
     assert capsys.readouterr().err == "s1: Cannot read or copy the monitor database. Check integrity, locks and disk space.\n"
 
+
+def test_the_monitor_does_not_start_on_a_damaged_store(store, tmp_path, capsys, monkeypatch) -> None:
+    from s1ops.cli import main
+    from s1ops.web import bridge
+
+    monkeypatch.setattr(bridge, "DATA", (tmp_path / "monitor").resolve())  # where a container mounts its workspace
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: pytest.fail("the server was started"))
+    store.path.write_bytes(b"not a database" * 400)
+    key = tmp_path / "bridge.key"
+    key.write_text("ab" * 32)
+    key.chmod(0o600)
+    argv = ["web", "--monitor", "--workspace", str(tmp_path / "monitor"), "--bridge-key-file", str(key), "--host", "0.0.0.0"]
+    assert main(argv) == 1
+    assert capsys.readouterr().err == "s1: Cannot open the local decision store\n"

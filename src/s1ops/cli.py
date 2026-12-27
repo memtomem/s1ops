@@ -18,6 +18,7 @@ import stat
 import sys
 import warnings
 from collections import Counter
+from collections.abc import Mapping
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from typing import Any
 from s1ops import __version__
 from s1ops.bridges.langfuse import export_langfuse_file
 from s1ops.bridges.openinference import export_openinference_jsonl
-from s1ops.contracts._validation import UNDECODABLE
+from s1ops.contracts._validation import UNDECODABLE, reworded
 from s1ops.contracts.records import MODEL_NAME, PRIMITIVES, Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry, load_policies, save_policies
 from s1ops.eval.audit import audit_group
@@ -120,6 +121,21 @@ EXIT_ERROR = 1
 EXIT_IN_SAMPLE = 2
 EXIT_MODEL_MISMATCH = 3
 EXIT_DRIFT_CRITICAL = 4
+# The SDK's advice (`_validation.advised`) in the words of the commands, by its key.
+_ADVICE = {
+    "method": ", or select a question this method fits with --question",
+    "in_sample": "; pass --allow-in-sample to override",
+    "unlisted_data": "; --training-manifest would not refuse them, so export the manifest from every row the trainer read",
+    "policy_needs_calib": (
+        "; run `s1 apply` first (`--pass-through-unfitted` keeps records of models it has no fit for), "
+        "or pass `s1 drift` or `s1 export` a `--fit` with a fit for this group"
+    ),
+    "drift_needs_calib": (
+        "; run `s1 apply` on both files, pass a `--fit` with a fit for this record's group, or compare raw probabilities"
+    ),
+    "legacy_ledger": "`s1 ledger migrate {path} <journal> --acknowledge-lost-reservations`",
+}
+_PROMOTE_ADVICE = {**_ADVICE, "method": ""}  # `s1 promote` fits every question and has no --question
 _FIT_APPLY_EXIT = {"in_sample": EXIT_IN_SAMPLE, "model_mismatch": EXIT_MODEL_MISMATCH, "other": EXIT_ERROR}
 
 
@@ -1229,12 +1245,11 @@ def _promote_step(name: str, run, skeleton: list[str], **values: Any) -> dict[st
     try:
         return run(step)
     except Exception as e:
-        failure = _failure(e)
+        failure = _failure(e, _PROMOTE_ADVICE)
         if failure is None or (os.environ.get("S1_DEBUG") and not isinstance(e, CliError)):
             raise
         message, code = failure
-        # The steps word a refusal for their own command, whose options `promote` may not have.
-        message = message.replace(", or select a question this method fits with --question", "")
+        # `s1 apply` names an override that `promote` does not have.
         if isinstance(e, FitApplyError) and e.kind == "in_sample":
             message = f"{e.path}: line {e.line}: {e.item} was used to fit this question's calibration; evaluate on items that --cal does not hold for it"
         raise CliError(f"promote: {name}: {message}", code) from None
@@ -2647,21 +2662,27 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(*failure)
 
 
-def _failure(e: Exception) -> tuple[str, int] | None:
-    """The message and exit code of an exception a command may raise; `None` for any other, which is a bug."""
+def command_words(e: Exception, message: str | None = None) -> str:
+    """The message of a library exception (or its end, `message`) with its advice in the commands' words."""
+    return reworded(str(e) if message is None else message, e, _ADVICE)
+
+
+def _failure(e: Exception, advice: Mapping[str, str] = _ADVICE) -> tuple[str, int] | None:
+    """The message and exit code of an exception a command may raise; `None` for any other, which is a bug.
+    `advice` words what the SDK's message says to do."""
     if isinstance(e, CliError):
         return str(e), e.code
     if isinstance(e, ModelServedMismatchError):
         return str(e), EXIT_MODEL_MISMATCH
     if isinstance(e, FitApplyError):
-        return str(e), _FIT_APPLY_EXIT[e.kind]
+        return reworded(str(e), e, advice), _FIT_APPLY_EXIT[e.kind]
     if isinstance(e, (TrainedItemError, HeldOutItemError)):  # each a ValueError: before that branch
-        return str(e), EXIT_IN_SAMPLE
+        return reworded(str(e), e, advice), EXIT_IN_SAMPLE
     if isinstance(e, OSError):
         return _os_error_message(e), EXIT_ERROR
     # ValueError covers RecordError, FitError, LedgerCorrupt and json.JSONDecodeError.
     if isinstance(e, (ValueError, PolicyIntegrityError, BudgetExceeded)):
-        return str(e), EXIT_ERROR
+        return reworded(str(e), e, advice), EXIT_ERROR
     return None
 
 

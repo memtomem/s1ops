@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from s1ops.contracts._validation import PicklableError
+from s1ops.contracts._validation import PicklableError, advised
 from s1ops.contracts.records import Group, Record, has_calib, reparse, short_repr
 from s1ops.contracts.schemas import PolicyEntry
 
@@ -46,7 +46,10 @@ class RoutingInputError(PicklableError, ValueError):
         super().__init__(f"{where}line {line}: {message}")
 
     def with_side(self, side: str) -> RoutingInputError:
-        return RoutingInputError(self.line, self.message, side, self.path)
+        moved = RoutingInputError(self.line, self.message, side, self.path)
+        if hasattr(self, "_s1ops_advice"):
+            moved._s1ops_advice = self._s1ops_advice
+        return moved
 
 
 @dataclass(frozen=True)
@@ -112,14 +115,12 @@ def policy_distribution(policy: PolicyEntry, record: Record) -> tuple[tuple, tup
     caller parsed the record (one parsed with a looser tolerance can be refused here).
     """
     if policy.calibrated and not has_calib(record.raw, policy.primitive):
-        raise RoutingInputError(
-            record.line,
-            f"policy for {policy.question_id} ({policy.model_served}) was tuned on calibrated "
-            "probabilities and this record has none; run `s1 apply` first "
-            "(`--pass-through-unfitted` keeps records of models it has no fit for), "
-            "or pass `s1 drift` or `s1 export` a `--fit` with a fit for this group",
-            path=record.path,
+        fact = f"policy for {policy.question_id} ({policy.model_served}) was tuned on calibrated probabilities and this record has none"
+        advice = (
+            "; calibrate the records first with `apply_fits` and a fit for this group "
+            "(`pass_through_unfitted=True` keeps records of models it has no fit for)"
         )
+        raise advised(RoutingInputError(record.line, fact + advice, path=record.path), "policy_needs_calib", advice)
     if policy.calibrated and policy.fit_sha256 is not None:
         _check_fit(policy, record)
     parsed = reparse(record, use_calib=policy.calibrated)

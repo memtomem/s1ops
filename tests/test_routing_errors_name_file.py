@@ -65,6 +65,16 @@ CASES = {
 }
 
 
+def _sdk_message(noul: dict, case: str) -> str:
+    """What the SDK's own error says: Python's names where the command line has options."""
+    if case != "no-calib":
+        return CASES[case][1](noul)
+    return (
+        f"{_name(noul)} was tuned on calibrated probabilities and this record has none; calibrate the records first with "
+        "`apply_fits` and a fit for this group (`pass_through_unfitted=True` keeps records of models it has no fit for)"
+    )
+
+
 def _row(noul: dict, case: str) -> dict:
     calib, _ = CASES[case]
     return noul if calib is None else {**noul, "calib": calib}
@@ -99,7 +109,7 @@ def test_cli_export_names_the_records_file(tmp_path: Path, capsys, noul: dict, f
 
 @pytest.mark.parametrize("case", list(CASES))
 def test_sdk_routing_names_the_file_of_a_record_read_from_one(tmp_path: Path, noul: dict, case: str) -> None:
-    row, pol, message = _row(noul, case), _policy(noul), CASES[case][1](noul)
+    row, pol, message = _row(noul, case), _policy(noul), _sdk_message(noul, case)
     path = _write(tmp_path / "r.jsonl", noul if case == "no-calib" else {**noul, "calib": {"p": 0.6, "fit_sha256": FIT_A}}, row)
     rec = read_records(path)[1]
     for call in (route_record, policy_distribution):

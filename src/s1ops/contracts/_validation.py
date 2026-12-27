@@ -3,7 +3,9 @@
 import json
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
+from typing import TypeVar
 
 from pydantic import ValidationError
 
@@ -23,6 +25,25 @@ class PicklableError:
 
     def __reduce__(self):
         return _restored, (type(self), self.args), self.__dict__
+
+
+_E = TypeVar("_E", bound=BaseException)
+
+
+def advised(error: _E, key: str, advice: str, **values: str) -> _E:
+    """`error`, remembering that its message ends with `advice`, which names Python arguments, and that
+    a command says the same in its own options under `key` (`reworded`). `values` are what that needs."""
+    error._s1ops_advice = (key, advice, values)  # type: ignore[attr-defined]
+    return error
+
+
+def reworded(message: str, error: BaseException, words: Mapping[str, str]) -> str:
+    """`message`, which ends as `error`'s does, with its advice in `words`. The error is not changed,
+    and a message without such advice comes back as it is."""
+    key, advice, values = getattr(error, "_s1ops_advice", ("", "", {}))
+    if not advice or not message.endswith(advice):
+        return message
+    return message.removesuffix(advice) + words[key].format(**values)
 
 
 def require_posix(feature: str) -> None:

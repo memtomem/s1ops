@@ -30,7 +30,7 @@ RULES: dict[str, Rule] = {
     for r in [
         Rule("JL000", "error", "file or question does not parse", "Fix the shape so the question schema accepts it.", None),
         Rule("JL001", "error", "Choice option count outside 2..255", "Keep 2 to 255 options: split a larger set into rounds of <= 254 plus a catch-all and merge winners in code.", "R§3"),
-        Rule("JL002", "warning", "no room for a reserved catch-all slot", "Keep options at 255 minus the slots your caller appends (e.g. none_of_the_above), or set --reserved-slots.", "R§8"),
+        Rule("JL002", "warning", "no room for a reserved catch-all slot", "Keep options at 255 minus the slots your caller appends (e.g. none_of_the_above), or set `LintConfig(reserved_slots=...)`.", "R§8"),
         Rule("JL003", "error", "Score levels outside 2..10", "Use 2 to 10 ordered levels; put finer distinctions in code.", "R§3"),
         Rule("JL010", "warning", "negation inside a Noul", "Ask a Choice with the negated case as its own option (e.g. asserted / negated / hypothetical).", "R§6"),
         Rule("JL011", "warning", "double negation", "Rephrase positively; if the negated case matters, make it an explicit Choice option.", "R§11"),

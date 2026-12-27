@@ -1453,6 +1453,8 @@ def _cmd_compile(args: argparse.Namespace) -> int:
 
     numbers = [i for i, r in enumerate(live, start=1) if asked(r)]
     rows, live = [r for r in rows if asked(r)], [r for r in live if asked(r)]
+    if args.certify_states and not live:  # else the certificate would quietly come from --states
+        raise CliError(f"{args.certify_states}: no row asks the question {name!r}")
     try:
         made = compile_question(
             named[name],

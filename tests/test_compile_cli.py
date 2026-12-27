@@ -257,5 +257,7 @@ def test_certified_on_live_states(ws, tmp_path, capsys) -> None:
     team = _jsonl(tmp_path / "team.jsonl", [{**r, "questions": ["refund"]} for r in rows()])
     several = ["compile", ws / "two.json", "--question", "refund", "--states", team, "-o", tmp_path / "m.s1c"]
     assert _refused(capsys, *several, "--certify-states", blank).startswith(f"{blank}: row 2 has no label")
+    unasked = _jsonl(tmp_path / "unasked.jsonl", [other])
+    assert _refused(capsys, *several, "--certify-states", unasked) == f"{unasked}: no row asks the question 'refund'"
     empty = _jsonl(tmp_path / "empty.jsonl", [])
     assert _refused(capsys, *base, "--certify-states", empty) == f"{empty}: holds no state rows to certify on"

@@ -403,14 +403,25 @@ def test_rows_it_cannot_use_are_refused(change, message) -> None:
         ({"max_bytes": 1000}, "max_bytes is too small"),
         ({"features": FeatureSpec(char_min=3, char_max=2)}, "char_min is over"),
         ({"features": FeatureSpec(char_max=9)}, "char_max"),
-        ({"teacher": [{"item_id": 1}]}, "schema"),
+        ({"teacher": [{"item_id": 1}]}, "teacher: line 1: .*schema"),
         ({"unlabeled": [{"item_id": "item-3", "state": "x"}]}, "unlabeled: row 1 is the same item"),
         ({"unlabeled": [{"item_id": "u"}]}, "unlabeled: row 1 is missing"),
     ],
 )
 def test_options_it_cannot_use_are_refused(options, message) -> None:
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(CompileError, match=message):
         compile_question(QUESTIONS["noul"], rows(n=40), **options)
+
+
+def test_rows_that_are_no_states_are_refused() -> None:
+    given = rows(n=40)
+    with pytest.raises(CompileError, match="row 41 is the same item as row 1"):
+        compile_question(QUESTIONS["noul"], [*given, given[0]])
+
+
+def test_one_row_to_certify_on_is_kept_and_certifies_nothing() -> None:
+    result = compile_question(QUESTIONS["noul"], rows(n=40), certify_rows=_live(n=1))
+    assert result.summary["certify_rows"] == result.summary["certified_on"] == 1 and not result.summary["certified"]
 
 
 @pytest.mark.parametrize(

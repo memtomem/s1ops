@@ -40,7 +40,7 @@ from typing import Any
 import numpy as np
 
 from s1ops.contracts.questions import QuestionModel, question_id
-from s1ops.contracts.records import Record, as_records, build_record, canonical_state, label_problem, select, short_repr
+from s1ops.contracts.records import Record, RecordError, as_records, build_record, canonical_state, label_problem, select, short_repr
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.policy import CERTIFY_MIN_BUDGET
 from s1ops.improve.recipe import DIRECTION_LABELS, FEW_LABELS, OPTION_WEIGHT, PENALTIES, RECIPE, TEACHER_WEIGHT, Trained, learn_directions, train
@@ -456,7 +456,10 @@ def compile_question(
         ("error_budget", error_budget), ("certify", certify), ("certify_share", certify_share), ("refuse_share", refuse_share), ("seed", seed),
     ):
         check_option(option, value)
-    check_features(features)
+    try:
+        check_features(features)
+    except ValueError as e:
+        raise CompileError(str(e)) from None
     # As a command hands them over: `0` and `0.0` are two fingerprints.
     error_budget, certify = float(error_budget), float(certify)
     certify_share, refuse_share = float(certify_share), float(refuse_share)
@@ -464,7 +467,10 @@ def compile_question(
         raise CompileError(f"max_bytes must be a positive integer, got {short_repr(max_bytes)}")
 
     given, extra = list(rows), list(unlabeled)
-    check_states(given)
+    try:
+        check_states(given)
+    except ValueError as e:
+        raise CompileError(str(e)) from None
     try:
         check_states(extra)
     except ValueError as e:
@@ -512,8 +518,9 @@ def compile_question(
     if live:
         held = np.array([row[0] in is_live for row in labeled])
         kept = np.flatnonzero(held)
-        few = _held_out(families[kept], _CORRECT_SHARE, draw)
-        corrects, kept = kept[few], kept[~few]
+        if len(kept) > 1:  # a fifth of one row would be the row
+            few = _held_out(families[kept], _CORRECT_SHARE, draw)
+            corrects, kept = kept[few], kept[~few]
         fit = np.flatnonzero(~np.isin(families[:n], families[:n][held]))
     else:
         held = _held_out(families[:n], min(certify_share, kept_at_most(error_budget) / n), draw)
@@ -724,7 +731,11 @@ def _descriptions(task: QuestionModel) -> list[str]:
 def _taught(teacher, qid: str, primitive: str, classes: tuple, blank: set, labeled: set) -> tuple[str | None, dict]:
     """The model that gave the teacher's answers, and its probabilities in the order of `classes` by item."""
     model, out = None, {}
-    for r in as_records(teacher):
+    try:
+        records = list(as_records(teacher))
+    except RecordError as e:
+        raise CompileError(f"teacher: {e}") from None
+    for r in records:
         if r.model_served is None:
             continue
         if (r.question_id, r.primitive) != (qid, primitive) or set(r.classes) != set(classes):

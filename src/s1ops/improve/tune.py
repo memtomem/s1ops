@@ -18,6 +18,7 @@ from s1ops.contracts.records import Group, surrogate_problem
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.eval.metrics import routed_confidence, top_label
 from s1ops.improve.policy import (
+    CERTIFY_METHODS,
     CERTIFY_MIN_BUDGET,
     DevRecord,
     NearestThreshold,
@@ -73,6 +74,7 @@ def _check_options(
     noul_routing: str,
     band: tuple[float, float] | None,
     certify: float | None,
+    certify_method: str | None,
     calibrated: bool,
     source_sha256: str,
     trainrun_id: str | None,
@@ -109,6 +111,10 @@ def _check_options(
         raise ValueError(f"max_false_pass must be a number in [0, 1), got {max_false_pass!r}")
     by_threshold = noul_routing == "threshold"
     noul = group.primitive == "noul"
+    if certify_method is not None and (not isinstance(certify_method, str) or certify_method not in CERTIFY_METHODS):
+        raise ValueError(f"certify_method must be 'shares' or 'count', got {certify_method!r}")
+    if certify is None and certify_method is not None:
+        raise ValueError("certify_method says how certify chooses the threshold; pass certify with it")
     if certify is not None:
         if not (number(certify) and 0.5 <= certify < 1.0):
             raise ValueError(f"certify must be a confidence level in [0.5, 1), such as 0.95, got {certify!r}")
@@ -158,6 +164,7 @@ def tune_policy(
     noul_routing: str = "band",
     band: tuple[float, float] | None = None,
     certify: float | None = None,
+    certify_method: str | None = None,
     calibrated: bool = False,
     fit_sha256: str | None = None,
     source_sha256: str = "",
@@ -182,7 +189,8 @@ def tune_policy(
 
     `error_budget` is 0.10 when it is not given, but for a `band`. `use_cp_upper` judges the budget, or `max_false_pass`, by its Clopper-Pearson upper bound at
     `cp_alpha`, at each candidate on its own. `certify` (a confidence level such as 0.95) chooses the
-    threshold with `certify_threshold` instead and records `metrics_on_split.certificate`.
+    threshold with `certify_threshold` instead and records `metrics_on_split.certificate`;
+    `certify_method` is that function's `method` (`"shares"` when it is not given).
     `cost_s1` and `cost_sys2` price the F1 band's sweep.
 
     The group does not say which distribution it holds, so the rest is the caller's word:
@@ -240,6 +248,7 @@ def tune_policy(
         noul_routing=noul_routing,
         band=band,
         certify=certify,
+        certify_method=certify_method,
         calibrated=calibrated,
         fit_of=lambda: fit_sha256,
         source_sha256=source_sha256,
@@ -260,6 +269,7 @@ def compile_policy(
     noul_routing: str,
     band: tuple[float, float] | None,
     certify: float | None,
+    certify_method: str | None,
     calibrated: bool,
     fit_of: Callable[[], str | None],
     source_sha256: str,
@@ -284,6 +294,7 @@ def compile_policy(
         noul_routing=noul_routing,
         band=band,
         certify=certify,
+        certify_method=certify_method,
         calibrated=calibrated,
         source_sha256=source_sha256,
         trainrun_id=trainrun_id,
@@ -314,7 +325,7 @@ def compile_policy(
         conf, correct, _ = routed_confidence(group.primitive, group.P, group.y)
     certified = None
     if certify is not None:
-        certified = certify_threshold(conf, correct, error_budget, confidence_level=float(certify), n_classes=len(group.classes))
+        certified = certify_threshold(conf, correct, error_budget, confidence_level=float(certify), n_classes=len(group.classes), method=certify_method or "shares")
         tau = certified.threshold
     elif no_budget:
         tau = None
@@ -368,6 +379,8 @@ def compile_policy(
             "thresholds_tested": certified.thresholds_tested,
             "min_accepted": certified.min_accepted,
         }
+        if certified.method != "shares":  # no name: the rule every certificate up to 0.27.0 is from
+            metrics["certificate"]["method"] = certified.method
         if certified.threshold is None:
             metrics["certificate"]["nearest"] = _nearest_shown(certified.nearest, group.n)
     return replace(policy, metrics_on_split=metrics)

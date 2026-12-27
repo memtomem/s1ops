@@ -61,6 +61,7 @@ from s1ops.improve.labelaudit import (
 )
 from s1ops.improve.livecheck import MAX_REVIEWED, MIN_ALPHA, SampleKeyError, estimate_accepted, plan, sample_accepted
 from s1ops.improve.policy import (
+    CERTIFY_METHODS,
     CERTIFY_MIN_BUDGET,
     CalibInputError,
     threshold_curve,
@@ -564,6 +565,8 @@ def _check_policy_args(args: argparse.Namespace) -> None:
         raise CliError(f"--error-budget must be a number in [0, 1], got {args.error_budget!r}")
     if args.max_false_pass is not None and not (math.isfinite(args.max_false_pass) and 0.0 <= args.max_false_pass < 1.0):
         raise CliError(f"--max-false-pass must be a number in [0, 1), got {args.max_false_pass!r}")
+    if args.certify is None and args.certify_method is not None:
+        raise CliError("--certify-method says how --certify chooses the threshold; add --certify LEVEL")
     if args.certify is not None:
         if not (math.isfinite(args.certify) and 0.5 <= args.certify < 1.0):
             raise CliError(f"--certify must be a confidence level in [0.5, 1), such as 0.95, got {args.certify!r}")
@@ -672,6 +675,7 @@ def _policy(args: argparse.Namespace) -> dict[str, Any]:
                 noul_routing="threshold" if by_threshold else "band",
                 band=None if args.band is None else tuple(args.band),
                 certify=args.certify,
+                certify_method=args.certify_method,
                 calibrated=args.use_calib,
                 # Read where it always was: after the threshold, band or cutoff, before the metrics.
                 fit_of=(lambda grp=grp: _tuned_fit_sha256(args.records, grp, tuned[grp.key])) if args.use_calib else (lambda: None),
@@ -2138,7 +2142,7 @@ _H_COST_S1 = "USD cost of one System 1 call"
 _H_COST_SYS2 = "USD cost of escalating one item to System 2 (LLM or human)"
 
 
-_TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sys2", "max_escalation", "max_false_pass", "noul_routing", "certify")
+_TUNE_OPTIONS = ("error_budget", "use_cp_upper", "cp_alpha", "cost_s1", "cost_sys2", "max_escalation", "max_false_pass", "noul_routing", "certify", "certify_method")
 
 
 def _add_tune_options(p: argparse.ArgumentParser) -> None:
@@ -2167,6 +2171,12 @@ def _add_tune_options(p: argparse.ArgumentParser) -> None:
         metavar="LEVEL",
         default=None,
         help="choose the lowest threshold whose true accepted error is shown to be within --error-budget at this confidence level (such as 0.95), counting that many thresholds were tried; if none can be, the policy escalates everything and metrics_on_split.certificate.nearest estimates how many labeled records a new sample needs, when any threshold is near. Per policy, for independent records like those it will route. A noul group needs --noul-routing threshold; not with --use-cp-upper or --max-false-pass",
+    )
+    p.add_argument(
+        "--certify-method",
+        choices=CERTIFY_METHODS,
+        default=None,
+        help="with --certify, how the tries are counted: shares (the default) splits the allowed chance of error over the thresholds in advance; count spends all of it from the first threshold that accepts enough answers and stops at the first that fails, which usually accepts more. The promise is the same; choose before you see either result",
     )
 
 

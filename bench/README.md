@@ -38,7 +38,8 @@ Part B (calibration) was run once by a script that is not here yet; its row in t
   A repeat without a threshold accepts nothing: within the budget, coverage 0.
 - `s1ops` is `select_threshold`, the rule under `s1 policy tune`, and `cp-upper` the same with
   `--use-cp-upper`; neither makes a promise. `certify` is `certify_threshold` at 0.95, the rule under
-  `--certify 0.95` (for noul, both with `--noul-routing threshold`). `mapie` is `BinaryClassificationController` for precision at the same level with its
+  `--certify 0.95` (for noul, both with `--noul-routing threshold`), and `certify count` the same with
+  `method="count"`; a release up to 0.27.0 has no such column. `mapie` is `BinaryClassificationController` for precision at the same level with its
   defaults, and `mapie fixed` the same with `fixed_sequence`, its candidates from high to low. MAPIE
   1.6.0 checks how the error moves along them on the sample and can turn the order around, such as
   when nothing reaches 0.99; it did so in none of the 80,000 samples of the results.

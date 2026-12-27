@@ -107,13 +107,17 @@ CERTIFY_MIN_BUDGET = 1e-6
 millions of answers, and the counts leave the range the binomial test is exact in."""
 
 
+CERTIFY_METHODS = ("shares", "count")
+"""How `certify_threshold` spends its error level: split over the thresholds before the data is seen, or whole
+from the first threshold that accepts enough answers."""
+
 _PLAN_POWER = 0.8
 _PLAN_MAX_ACCEPTED = 10**6
 
 
 @dataclass(frozen=True)
 class NearestThreshold:
-    """The threshold a failed `certify_threshold` is estimated to need the fewest records to show.
+    """The threshold a failed `certify_threshold` is estimated to need the fewest records to show, taken on its own.
 
     A plan, not evidence: `accepted_needed` rests on the same few answers that failed."""
 
@@ -140,13 +144,19 @@ class CertifiedThreshold:
     errors: int
     min_accepted: int
     """The fewest accepted answers, all of them right, that certify a threshold. With fewer above
-    every threshold no certificate is possible; having this many does not promise one."""
+    every threshold no certificate is possible; having this many does not promise one. Under
+    `method="count"` it is also how many a threshold must accept for the tests to start there."""
     nearest: NearestThreshold | None = None
     """Only when nothing was certified, and `None` then too if no threshold is under the budget with
     one error more, or each is estimated to need over a million accepted answers."""
+    method: str = "shares"
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        """The fields, with `method` only when it is not `"shares"`, the one rule up to 0.27.0."""
+        shown = asdict(self)
+        if self.method == "shares":
+            del shown["method"]
+        return shown
 
 
 def _certify_shares(m: int) -> np.ndarray:
@@ -175,19 +185,21 @@ def _fewest_right(levels, budget: float) -> np.ndarray:
 
 
 def _nearest_threshold(
-    grid: np.ndarray, accepted: np.ndarray, errors: np.ndarray, budget: float, levels: np.ndarray
+    grid: np.ndarray, accepted: np.ndarray, errors: np.ndarray, budget: float, levels: np.ndarray, at_least: np.ndarray | int = 0
 ) -> NearestThreshold | None:
     """The candidate that needs the fewest records, by the textbook sample size of a one-sided test of
     a proportion (normal approximation), which is a little high at ordinary budgets. One error and one right answer
     more than were seen keep a threshold that accepted a handful, all right, from looking perfect. Each
-    candidate is tested at its own level, and planned at least the answers that level takes."""
+    candidate is tested at its own level, and planned at least the answers that level takes, and `at_least`."""
     from scipy.stats import norm
 
     rates = (errors + 1) / (accepted + 2)
     near = np.flatnonzero((accepted > 0) & (rates < budget))
+    floor = np.broadcast_to(at_least, accepted.shape)[near]
     rates, accepted, errors, levels = rates[near], accepted[near], errors[near], levels[near]
     spread = norm.isf(levels) * math.sqrt(budget * (1 - budget)) + norm.isf(1 - _PLAN_POWER) * np.sqrt(rates * (1 - rates))
     needed = np.maximum(np.ceil((spread / (budget - rates)) ** 2), _fewest_right(levels, budget))
+    needed = np.maximum(needed, floor)
     within = needed <= _PLAN_MAX_ACCEPTED
     if not within.any():
         return None
@@ -202,6 +214,7 @@ def certify_threshold(
     *,
     confidence_level: float = 0.95,
     n_classes: int = 2,
+    method: str = "shares",
 ) -> CertifiedThreshold:
     """The lowest threshold whose true accepted error is at most `budget`, at `confidence_level`.
 
@@ -214,8 +227,10 @@ def certify_threshold(
 
     The candidates are fixed before the data is seen: every 0.01 from `1 / n_classes` (rounded
     down), the least a top answer can have, to 1. Each is tested against "its error exceeds
-    `budget`" with an exact binomial test, from the highest down (the fallback procedure of Wiens
-    and Dmitrienko, 2005). Each test owns a share of `1 - confidence_level` fixed in advance
+    `budget`" with an exact binomial test, from the highest down. `method` says how.
+
+    `"shares"` is the fallback procedure of Wiens
+    and Dmitrienko (2005). Each test owns a share of `1 - confidence_level` fixed in advance
     (`_certify_shares`), and one that passes hands the whole level it was
     tested at to the next.
 
@@ -224,6 +239,14 @@ def certify_threshold(
     since that one failed and handed nothing on. Which thresholds are bad is a fact about the model, not
     the sample, so these runs of shares are fixed, do not overlap, and sum to at most
     `1 - confidence_level` (up to rounding, about 1e-15), whatever the tests' dependence.
+
+    `"count"` starts at the highest threshold that accepts at least `min_accepted` of these answers, tests at
+    the whole `1 - confidence_level`, and stops at the first failure. `min_accepted` is 1.5 times the fewest
+    right answers that pass, rounded up, so it depends on `budget` and `confidence_level` alone. The start depends on the
+    records, but only on their confidences, and the bound still holds, whatever the relation of
+    confidence to error: docs/CERTIFY_COUNT.md has the proof. It usually accepts more than `"shares"`, most of all with few
+    records, but one failure ends it where `"shares"` goes on. Choosing the
+    method by which of the two gives the better threshold is one of the choices the bound does not count.
 
     A level under 0.5 is refused: it would be no assurance, and it could pass a threshold whose
     error on these very records is over the budget, which no level from 0.5 up does.
@@ -237,6 +260,8 @@ def certify_threshold(
         raise ValueError(f"confidence_level must be in [0.5, 1), got {confidence_level!r}")
     if isinstance(n_classes, bool) or not isinstance(n_classes, int) or n_classes < 2:
         raise ValueError(f"n_classes must be an integer of at least 2, got {n_classes!r}")
+    if not isinstance(method, str) or method not in CERTIFY_METHODS:
+        raise ValueError(f"method must be 'shares' or 'count', got {method!r}")
     confidence, correct = _confidence_and_correct(confidence, correct)
     from scipy.stats import binom
 
@@ -249,6 +274,8 @@ def certify_threshold(
     errors = wrong_below[-1] - wrong_below[below]
     # With nothing accepted this is P(Bin(0, budget) <= 0) = 1, which never passes.
     p_values = binom.cdf(errors, accepted, budget)
+    if method == "count":
+        return _certify_by_count(grid, accepted, errors, p_values, budget, float(confidence_level))
 
     levels = (1.0 - confidence_level) * _certify_shares(len(grid))
     chosen, handed = None, 0.0
@@ -266,6 +293,40 @@ def certify_threshold(
         errors=0 if chosen is None else int(errors[chosen]),
         min_accepted=int(_fewest_right(levels.max(), budget)),
         nearest=_nearest_threshold(grid, accepted, errors, budget, levels) if chosen is None else None,
+    )
+
+
+def _certify_by_count(
+    grid: np.ndarray, accepted: np.ndarray, errors: np.ndarray, p_values: np.ndarray, budget: float, confidence_level: float
+) -> CertifiedThreshold:
+    """`certify_threshold(method="count")`, from the counts at each threshold of `grid`, highest first."""
+    level = 1.0 - confidence_level
+    fewest = int(_fewest_right(level, budget))
+    start_at = (3 * fewest + 1) // 2  # 1.5 times it, rounded up
+    enough = np.flatnonzero(accepted >= start_at)
+    start = int(enough[0]) if len(enough) else len(grid)
+    chosen, tested = None, 0
+    for i in range(start, len(grid)):
+        tested += 1
+        if p_values[i] > level:
+            break
+        chosen = i
+    nearest = None
+    if chosen is None:
+        # Below the start nothing was tested, and one that would have passed alone needs no more records.
+        # The approximation can plan for no more answers than just failed, at a budget near 1.
+        seen = slice(0, start + 1)
+        at_least = np.maximum(start_at, accepted[seen] + 1)
+        nearest = _nearest_threshold(grid[seen], accepted[seen], errors[seen], budget, np.full(len(at_least), level), at_least)
+    return CertifiedThreshold(
+        threshold=None if chosen is None else float(grid[chosen]),
+        confidence_level=confidence_level,
+        thresholds_tested=tested,
+        accepted=0 if chosen is None else int(accepted[chosen]),
+        errors=0 if chosen is None else int(errors[chosen]),
+        min_accepted=start_at,
+        nearest=nearest,
+        method="count",
     )
 
 

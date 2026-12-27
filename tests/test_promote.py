@@ -131,9 +131,10 @@ def test_promote_is_the_documented_commands(ws: dict, tmp_path: Path, capsys) ->
     assert _without_wall_clock(_rows(str(out / "candidate_eval_calibrated.jsonl"))) == _without_wall_clock(_rows(str(hand / "candidate_eval_calibrated.jsonl")))
 
 
-def test_the_tune_and_fit_options_are_the_commands_own(ws: dict, tmp_path: Path, capsys) -> None:
+@pytest.mark.parametrize("how", [["--use-cp-upper", "--cp-alpha", "0.2"], ["--certify", "0.9", "--certify-method", "count"]])
+def test_the_tune_and_fit_options_are_the_commands_own(ws: dict, tmp_path: Path, capsys, how: list[str]) -> None:
     out = tmp_path / "promotion"
-    options = ["--error-budget", "0.02", "--noul-routing", "threshold", "--use-cp-upper", "--cp-alpha", "0.2"]
+    options = ["--error-budget", "0.02", "--noul-routing", "threshold", *how]
     assert _promote(ws, out, "--method", "platt", *options) == 0
     report = _json_out(capsys)
     assert {g["method"] for g in report["fit"]["groups"]} == {"platt"}
@@ -142,6 +143,7 @@ def test_the_tune_and_fit_options_are_the_commands_own(ws: dict, tmp_path: Path,
     assert _without_wall_clock(json.loads(hand.read_text())) == _without_wall_clock(json.loads((out / "policy.json").read_text()))
     (policy,) = load_policies(out / "policy.json")
     assert (policy.mode, policy.error_budget, policy.calibrated) == ("error_budget", 0.02, True)
+    assert policy.metrics_on_split.get("certificate", {}).get("method") == ("count" if "--certify" in how else None)
 
 
 def test_a_bad_tune_option_is_refused_as_policy_tune_refuses_it(ws: dict, tmp_path: Path, capsys) -> None:

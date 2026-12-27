@@ -20,7 +20,7 @@ from s1ops.ledger.journal import Ledger
 from s1ops.ledger.journal import read as journal_read
 from s1ops.monitor.backends import CompiledBackend
 from s1ops.monitor.runner import BackendError, run_batch
-from s1ops.runtime.compiled import CompiledModel, FeatureSpec, load_compiled, text_hashes
+from s1ops.runtime.compiled import CompiledModel, FeatureSpec, TrafficMonitor, load_compiled, text_hashes
 from s1ops.runtime.routing import routed_metrics
 
 TOPICS = [
@@ -190,13 +190,42 @@ def test_two_copies_of_one_text_are_always_found() -> None:
     assert all(families[i] == families[i + len(texts)] for i in range(len(texts)))
 
 
-def test_near_copies_stay_on_one_side() -> None:
+def test_no_near_copy_of_a_kept_row_is_trained_on() -> None:
     given = rows(n=160)
     copies = [{**r, "item_id": f"copy-{r['item_id']}", "state": r["state"].upper() + "."} for r in given]
     result = compile_question(QUESTIONS["noul"], given + copies, error_budget=0.1)
-    kept = {r["item_id"] for r in result.records}
-    assert kept and all((f"copy-{i}" in kept) == (i in kept) for i in (r["item_id"] for r in given))
-    assert result.model.training["near_copy_families"] <= 160
+    kept = {r["item_id"].removeprefix("copy-") for r in result.records}
+    assert result.summary["certified_on"] == 128 and result.model.training["near_copy_families"] <= 160
+    assert result.summary["trained_on"] <= 2 * (160 - len(kept))
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_a_text_repeated_very_often_is_certified_on_as_often(live) -> None:
+    """More than half of the texts are one, and its label is close to a coin toss: a certificate without it would
+    promise 5% where every second accepted answer to it is wrong."""
+    def drawn(n: int, seed: int, item: str) -> list[dict]:
+        r = random.Random(seed)
+        return [
+            {"item_id": f"{item}{i}", "state": "thank you for the message" + "!" * r.randint(1, 3), "label": r.random() < 0.6} if r.random() < 0.55 else {**row, "item_id": f"{item}{i}"}
+            for i, row in enumerate(rows(n=n, start=seed * 1000))
+        ]
+
+    result = compile_question(QUESTIONS["noul"], drawn(600, 1, "t"), certify_rows=drawn(400, 2, "l") if live else None)
+    repeated = {r["item_id"] for r in [*drawn(600, 1, "t"), *drawn(400, 2, "l")] if r["state"].startswith("thank")}
+    share = np.mean([r["item_id"] in repeated for r in result.records])
+    assert 0.45 < share < 0.65
+    fresh = drawn(600, 3, "f")
+    accepted = [(d.predicted, r["label"]) for r in fresh if not (d := result.model.decide(r["state"])).escalated]
+    assert not accepted or np.mean([a != b for a, b in accepted]) <= 0.08
+    traffic = TrafficMonitor(result.model)
+    assert not any([traffic.update(result.model.decide(r["state"])) for r in fresh])
+
+
+def test_every_row_has_the_same_chance_to_be_drawn() -> None:
+    rng = np.random.default_rng(0)
+    times = sum(compiler._drawn(10, 0.2, rng).astype(int) for _ in range(5000))
+    assert times.sum() == 10_000 and np.abs(times - 1000).max() < 150
+    assert [int(compiler._drawn(n, 0.2, rng).sum()) for n in (1, 4, 5, 15, 160)] == [0, 0, 1, 3, 32]
 
 
 def test_copies_of_one_text_cannot_be_checked() -> None:
@@ -279,6 +308,8 @@ def test_the_mix_shift_is_the_ratio_of_the_shares() -> None:
         (lambda: [_live()[0], rows()[0]], "row 2 is the same item as one of the other rows"),
         (lambda: [{**_live()[0], "label": "yes"}], "row 1: "),
         (lambda: [{"item_id": "x"}], "row 1 is missing"),
+        (lambda: [], "no row asks this question"),
+        (lambda: [{**_live()[0], "questions": ["refund"]}], "row 1: has 'questions'; pass name"),
     ],
 )
 def test_live_rows_it_cannot_use_are_refused(live, message) -> None:
@@ -294,7 +325,7 @@ def test_what_cannot_be_certified_escalates_everything() -> None:
     assert result.policy.threshold is None and result.summary["certified"] is False and result.summary["accepted"] == 0
     needed = result.summary["labels_needed"]
     nearest = result.policy.metrics_on_split["certificate"]["nearest"]
-    assert needed == (None if nearest is None else pytest.approx(nearest["records_needed"] / 0.8, abs=1))  # a fifth calibrates
+    assert needed == (None if nearest is None else pytest.approx(nearest["records_needed"] / 0.8 * result.summary["certified_on"] / (result.summary["certified_on"] - result.summary["unfamiliar"]), abs=1))  # a fifth calibrates
     assert "The least that can ever do" in result.summary["note"] if needed is None else needed > 24
     d = result.model.decide(rows(n=1)[0]["state"])
     assert (d.action, d.reason) == ("ESCALATE", "unsure") and d.answer is not None
@@ -304,6 +335,14 @@ def test_the_labels_needed_count_the_ones_that_calibrate() -> None:
     result = compile_question(QUESTIONS["noul"], rows(n=300), certify_rows=_live(n=60), error_budget=0.03)
     nearest = result.policy.metrics_on_split["certificate"]["nearest"]
     assert result.summary["labels_needed"] * 0.8 == pytest.approx(nearest["records_needed"], abs=1)
+
+
+def test_the_labels_needed_count_the_ones_it_does_not_answer() -> None:
+    strange = [{"item_id": f"s{i}", "state": f"Der schnelle braune Fuchs springt {i}", "label": False} for i in range(60)]
+    result = compile_question(QUESTIONS["noul"], rows(n=300), certify_rows=[*_live(n=60), *strange], error_budget=0.03)
+    shown, nearest = result.summary, result.policy.metrics_on_split["certificate"]["nearest"]
+    assert shown["unfamiliar"] > 30
+    assert shown["labels_needed"] * 0.8 * (1 - shown["unfamiliar"] / shown["certified_on"]) == pytest.approx(nearest["records_needed"], abs=1)
 
 
 def test_the_labels_to_train_on_are_counted_apart_from_the_live_ones() -> None:
@@ -403,6 +442,7 @@ def test_rows_it_cannot_use_are_refused(change, message) -> None:
         ({"max_bytes": 1000}, "max_bytes is too small"),
         ({"features": FeatureSpec(char_min=3, char_max=2)}, "char_min is over"),
         ({"features": FeatureSpec(char_max=9)}, "char_max"),
+        ({"features": None}, "features must be a FeatureSpec, got NoneType"),
         ({"teacher": [{"item_id": 1}]}, "teacher: line 1: .*schema"),
         ({"unlabeled": [{"item_id": "item-3", "state": "x"}]}, "unlabeled: row 1 is the same item"),
         ({"unlabeled": [{"item_id": "u"}]}, "unlabeled: row 1 is missing"),
@@ -419,6 +459,29 @@ def test_rows_that_are_no_states_are_refused() -> None:
         compile_question(QUESTIONS["noul"], [*given, given[0]])
 
 
+def test_a_row_of_another_question_is_not_read() -> None:
+    other = [{**r, "item_id": f"o{i}", "label": "pay", "questions": ["team"]} for i, r in enumerate(rows(n=10, start=700))]
+    given, live = [{**r, "questions": ["refund", "team"]} for r in rows(n=40)], _live(n=40)
+    plain = compile_question(QUESTIONS["noul"], rows(n=40), certify_rows=live)
+    assert compile_question(QUESTIONS["noul"], [*other[:5], *given], certify_rows=[*other[5:], *live], name="refund").data == plain.data
+    with pytest.raises(CompileError, match="certify_rows: no row asks this question"):
+        compile_question(QUESTIONS["noul"], given, certify_rows=other, name="refund")
+    with pytest.raises(CompileError, match="certify_rows: row 6 has no label"):
+        compile_question(QUESTIONS["noul"], given, certify_rows=[*other[:5], {**live[0], "label": None}], name="refund")
+    with pytest.raises(CompileError, match="row 1: 'questions' must be a list"):
+        compile_question(QUESTIONS["noul"], [{**given[0], "questions": "refund"}, *given[1:]], name="refund")
+
+
+def test_few_rows_left_to_train_on() -> None:
+    """All but a few labeled rows are copies of kept ones."""
+    same = [{"item_id": f"s{i}", "state": "thank you for the message", "label": i % 2 == 0} for i in range(40)]
+    for n in range(1, 8):
+        try:
+            assert compile_question(QUESTIONS["noul"], [*same, *rows(n=n)]).summary["trained_on"] <= n
+        except CompileError:
+            pass  # refused in words
+
+
 def test_one_row_to_certify_on_is_kept_and_certifies_nothing() -> None:
     result = compile_question(QUESTIONS["noul"], rows(n=40), certify_rows=_live(n=1))
     assert result.summary["certify_rows"] == result.summary["certified_on"] == 1 and not result.summary["certified"]
@@ -426,7 +489,7 @@ def test_one_row_to_certify_on_is_kept_and_certifies_nothing() -> None:
 
 @pytest.mark.parametrize(
     "question",
-    [{"type": "noul"}, {"type": "choice", "instructions": "x", "criteria": {"only": None}}, {"type": "score", "instructions": "x", "criteria": []}, {"type": "noul", "instructions": "\ud800"}],
+    [{"type": "noul"}, {"type": "choice", "instructions": "x", "criteria": {"only": None}}, {"type": "choice", "instructions": "x", "criteria": {"a": None, "": None}}, {"type": "score", "instructions": "x", "criteria": []}, {"type": "noul", "instructions": "\ud800"}],
 )
 def test_a_question_it_cannot_compile_is_refused(question) -> None:
     with pytest.raises(CompileError):
@@ -504,8 +567,8 @@ def test_a_helper_is_asked_once_and_helps() -> None:
         asked.append(texts)
         return _topics(texts)
 
-    helped = compile_question(QUESTIONS["noul"], given, unlabeled=pool, helper=helper)
-    alone = compile_question(QUESTIONS["noul"], given)
+    helped = compile_question(QUESTIONS["noul"], given, unlabeled=pool, helper=helper, seed=3)
+    alone = compile_question(QUESTIONS["noul"], given, seed=3)  # one of the draws that are not enough alone
     assert len(asked) == 1 and len(asked[0]) == 300 + helped.summary["trained_on"]
     assert not {given[int(r["item_id"].split("-")[1])]["state"] for r in helped.records} & set(asked[0])  # none kept for the certificate
     assert helped.model.training["helper"] is True and alone.model.training["helper"] is False
@@ -627,6 +690,7 @@ def test_a_teacher_adds_what_the_labels_lack() -> None:
     [
         (lambda t: [*t, *_taught("noul", [{"item_id": "nobody"}])], r"item \('default', 'nobody'\), which no row holds"),
         (lambda t: [*t, t[0]], "is answered twice"),
+        (lambda t: [{**t[0], "state_sha256": state_sha256("another text")}, *t[1:]], r"line 1 answered another text of item \('default', 'u0'\)"),
         (lambda t: [*t[1:], {**t[0], "model_served": "open-2"}], "more than one model: open-1 and open-2"),
         (lambda t: _taught("noul", [{"item_id": "u0"}], question={"type": "noul", "instructions": "else?"}), "answers another question"),
     ],
@@ -635,6 +699,15 @@ def test_a_teacher_it_cannot_use_is_refused(change, message) -> None:
     pool = [{"item_id": f"u{i}", "state": r["state"]} for i, r in enumerate(rows(n=5, start=900))]
     with pytest.raises(CompileError, match="teacher: .*" + message):
         compile_question(QUESTIONS["noul"], rows(n=40), unlabeled=pool, teacher=change(_taught("noul", pool)))
+
+
+def test_a_teachers_records_are_read_one_at_a_time() -> None:
+    def records():
+        yield from _taught("noul", [{"item_id": "nobody"}])
+        raise AssertionError("read past the record it refuses")
+
+    with pytest.raises(CompileError, match="which no row holds"):
+        compile_question(QUESTIONS["noul"], rows(n=40), teacher=records())
 
 
 def test_a_teachers_word_on_a_labeled_or_unanswered_row_changes_nothing() -> None:

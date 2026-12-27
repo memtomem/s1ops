@@ -1461,7 +1461,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             [_compile_row(r, name) for r in rows],
             unlabeled=[{k: r[k] for k in ("dataset", "item_id", "state") if k in r} for r in unlabeled],
             teacher=taught,
-            certify_rows=[_compile_row(r, name) for r in live],
+            certify_rows=[_compile_row(r, name) for r in live] if args.certify_states else None,
             error_budget=args.error_budget,
             certify=args.certify,
             certify_share=args.certify_share,
@@ -1483,8 +1483,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     if args.manifest_output:
         save_manifest(made.manifest, args.manifest_output)
     if args.records_output:
-        with open(args.records_output, "w", encoding="utf-8") as f:
-            f.write(made.records_jsonl)
+        Path(args.records_output).write_bytes(made.records_jsonl.encode("utf-8"))  # the bytes the policy's hash is of
     print(json.dumps({"written": {flag[2:]: path for flag, path in given.items()}, "question": name, **made.summary}, indent=2, sort_keys=True))
     return 0
 
@@ -1497,20 +1496,28 @@ def _compile_row(row: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
-    """Refuse, before anything is read, two outputs that are one file and an output that is an input."""
+    """Refuse, before anything is read, two outputs that are one file or pipe and an output that is an input.
+    Paths are compared as they are opened, through `Path`, which drops a `/.` at the end."""
     def same(a: str, b: str) -> bool:
         try:
-            return os.path.samefile(a, b)
+            return os.path.samefile(Path(a), Path(b))
         except OSError:
-            return os.path.realpath(a) == os.path.realpath(b)
+            return os.path.realpath(Path(a)) == os.path.realpath(Path(b))
+
+    def kept(path: str) -> bool:  # not a terminal or /dev/null, which can be both or take several
+        try:
+            mode = os.stat(Path(path)).st_mode
+        except OSError:
+            return True
+        return stat.S_ISREG(mode) or stat.S_ISFIFO(mode)
 
     flags = list(outputs)
     for i, flag in enumerate(flags):
         for other in inputs:
-            if os.path.isfile(other) and same(outputs[flag], other):
+            if kept(other) and same(outputs[flag], other):
                 raise CliError(f"{flag} {outputs[flag]} is the same file as {other}")
         for before in flags[:i]:
-            if same(outputs[flag], outputs[before]) and not (os.path.exists(outputs[flag]) and not os.path.isfile(outputs[flag])):
+            if kept(outputs[flag]) and same(outputs[flag], outputs[before]):
                 raise CliError(f"{flag} {outputs[flag]} is the same file as {before}")
 
 

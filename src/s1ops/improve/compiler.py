@@ -8,7 +8,7 @@ The one place where s1ops trains a model. `compile_question` takes a question an
 What it does, in order:
 
 1. Keeps labels aside for the certificate: the `certify_rows` given for it, best drawn from live
-   traffic, or else a part of the labeled rows. Texts that are near copies of each other stay on one side.
+   traffic, or else a random part of the labeled rows. A near copy of one is not trained on.
 2. Trains on the larger part (`improve/recipe.py`, the one place that decides how a model is trained), with each
    answer's own description as one more example, the unlabeled texts, and another model's answers to
    them when they are given (`teacher`).
@@ -40,7 +40,7 @@ from typing import Any
 import numpy as np
 
 from s1ops.contracts.questions import QuestionModel, question_id
-from s1ops.contracts.records import Record, RecordError, as_records, build_record, canonical_state, label_problem, select, short_repr
+from s1ops.contracts.records import Record, RecordError, as_records, build_record, canonical_state, label_problem, select, short_repr, state_sha256
 from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.policy import CERTIFY_MIN_BUDGET
 from s1ops.improve.recipe import DIRECTION_LABELS, FEW_LABELS, OPTION_WEIGHT, PENALTIES, RECIPE, TEACHER_WEIGHT, Trained, learn_directions, train
@@ -235,20 +235,12 @@ def near_copies(texts_hashes: Sequence[np.ndarray], *, alike: float = 0.7, seed:
     return np.array([find(i) for i in range(n)])
 
 
-def _held_out(families: np.ndarray, share: float, rng: np.random.Generator) -> np.ndarray:
-    """Which rows are kept for the certificate: whole families in a random order, up to `share` of the
-    rows. A family that would overshoot it by more than a tenth goes to training."""
-    n = len(families)
-    names, sizes = np.unique(families, return_counts=True)
-    target = share * n
-    chosen, total = [], 0
-    for i in rng.permutation(len(names)):
-        if total >= target:
-            break
-        if total + sizes[i] <= max(1.1 * target, target + 1):
-            chosen.append(names[i])
-            total += int(sizes[i])
-    return np.isin(families, chosen)
+def _drawn(n: int, share: float, rng: np.random.Generator) -> np.ndarray:
+    """Which of `n` rows are in a random draw of `share` of them. Every row has the same chance, whatever its
+    copies: leaving a text out for being frequent would certify the policy on other texts than it will see."""
+    out = np.zeros(n, dtype=bool)
+    out[rng.permutation(n)[: int(round(share * n, 6))]] = True
+    return out
 
 
 def _targets(y: np.ndarray, classes: int, primitive: str) -> np.ndarray:
@@ -357,6 +349,22 @@ class CompileResult:
             f.write(self.data)
 
 
+def _asking(rows: Sequence[Mapping[str, Any]], name: str | None) -> list[tuple[int, Mapping[str, Any]]]:
+    """The rows that ask the question `name`, each with its number: all but those whose `questions` leave it out."""
+    out = []
+    for i, row in enumerate(rows, start=1):
+        asked = row.get("questions")
+        if asked is not None:
+            if not isinstance(asked, (list, tuple)) or not all(isinstance(q, str) for q in asked):
+                raise CompileError(f"row {i}: 'questions' must be a list of question names")
+            if name is None:
+                raise CompileError(f"row {i}: has 'questions'; pass name, the question's name in them")
+            if name not in asked:
+                continue
+        out.append((i, row))
+    return out
+
+
 def _label(row: Mapping[str, Any], number: int, name: str | None, question: QuestionModel) -> Any:
     if "label" in row and "labels" in row:
         raise CompileError(f"row {number}: carry 'label' or 'labels', not both")
@@ -407,7 +415,7 @@ def compile_question(
     unlabeled: Iterable[Mapping[str, Any]] = (),
     teacher: Iterable[Record | Mapping[str, Any]] = (),
     helper: Callable[[list[str]], np.ndarray] | None = None,
-    certify_rows: Iterable[Mapping[str, Any]] = (),
+    certify_rows: Iterable[Mapping[str, Any]] | None = None,
     name: str | None = None,
     error_budget: float = 0.05,
     certify: float = 0.95,
@@ -422,7 +430,7 @@ def compile_question(
 
     `rows` are the states rows `s1 probe` reads: `item_id`, `state` (a string, or a JSON object or
     array), an optional `dataset`, and a `label`, or `labels` by question name with this question's
-    `name`. A row without a label, and every row of `unlabeled`, shows which words go together (with up to
+    `name`. A row whose `questions` leave this one out is not read. A row without a label, and every row of `unlabeled`, shows which words go together (with up to
     `DIRECTION_LABELS` labels), how rare each is, and what an ordinary text looks like. `teacher` holds
     one other model's records of this question (`s1 probe` writes them) on rows without a label: the new
     model learns from its probabilities, and is judged on your labels alone. Whether that model's terms allow it is yours to check.
@@ -436,7 +444,8 @@ def compile_question(
     - `error_budget`: at most this share of accepted answers may be wrong, shown at the confidence
       level `certify` on labels kept aside for it (`certify_threshold`).
     - `certify_share`: without `certify_rows`, the share of the labels kept aside for the certificate, up
-      to `kept_at_most(error_budget)` labels.
+      to `kept_at_most(error_budget)` labels. They are drawn at random, and near copies of them are not
+      trained on either, so a file of many copies leaves fewer rows to train on.
     - `refuse_share`: about this share of ordinary texts is refused as unfamiliar; with N texts to learn
       from, at least 1 in N + 1. 0 refuses only a text with nothing to read, or far longer than any seen.
     - `seed` decides the splits. `max_bytes` bounds the file. `features` is what is read from a text.
@@ -456,6 +465,8 @@ def compile_question(
         ("error_budget", error_budget), ("certify", certify), ("certify_share", certify_share), ("refuse_share", refuse_share), ("seed", seed),
     ):
         check_option(option, value)
+    if not isinstance(features, FeatureSpec):
+        raise CompileError(f"features must be a FeatureSpec, got {type(features).__name__}")
     try:
         check_features(features)
     except ValueError as e:
@@ -469,8 +480,10 @@ def compile_question(
     given, extra = list(rows), list(unlabeled)
     try:
         check_states(given)
+        asking = _asking(given, name)
     except ValueError as e:
         raise CompileError(str(e)) from None
+    given = [r for _, r in asking]
     try:
         check_states(extra)
     except ValueError as e:
@@ -479,19 +492,23 @@ def compile_question(
     for i, r in enumerate(extra, start=1):
         if (r.get("dataset", "default"), str(r["item_id"])) in both:
             raise CompileError(f"unlabeled: row {i} is the same item as one of rows")
-    live = list(certify_rows)
+    live = [] if certify_rows is None else list(certify_rows)
     try:
         check_states(live)
-        live_labels = [_label(row, i, name, task) for i, row in enumerate(live, start=1)]
+        live_asking = _asking(live, name)
+        live_labels = [_label(row, i, name, task) for i, row in live_asking]
     except ValueError as e:
         raise CompileError(f"certify_rows: {e}") from None
+    live = [r for _, r in live_asking]
+    if certify_rows is not None and not live:  # else the certificate would quietly come from `rows`
+        raise CompileError("certify_rows: no row asks this question")
     both |= {(r.get("dataset", "default"), str(r["item_id"])) for r in extra}
-    for i, (r, label) in enumerate(zip(live, live_labels), start=1):
+    for (i, r), label in zip(live_asking, live_labels):
         if label is None:
             raise CompileError(f"certify_rows: row {i} has no label; leaving some out would make the rest no random draw")
         if (r.get("dataset", "default"), str(r["item_id"])) in both:
             raise CompileError(f"certify_rows: row {i} is the same item as one of the other rows")
-    labels = [_label(row, i, name, task) for i, row in enumerate(given, start=1)]
+    labels = [_label(row, i, name, task) for i, row in asking]
     # In item order, so the order of the file changes nothing.
     keyed = [((r.get("dataset", "default"), str(r["item_id"])), r["state"], y) for r, y in zip(given, labels)]
     keyed += [((r.get("dataset", "default"), str(r["item_id"])), r["state"], None) for r in extra]
@@ -505,7 +522,7 @@ def compile_question(
         raise CompileError(f"at least {MIN_LABELS} labeled rows are needed to train and check a model, got {n - len(live)}{beside}")
     index = {c: i for i, c in enumerate(classes)}
     y = np.array([index[row[2]] for row in labeled])
-    taught_by, taught = _taught(teacher, qid, primitive, classes, {row[0] for row in blank}, {row[0] for row in labeled})
+    taught_by, taught = _taught(teacher, qid, primitive, classes, {row[0]: row[1] for row in blank}, {row[0] for row in labeled})
     rows_all = labeled + blank
     hashes = [text_hashes(canonical_state(row[1]), features) for row in rows_all]
     if any(len(h) == 0 for h in hashes[:n]):
@@ -518,13 +535,12 @@ def compile_question(
     if live:
         held = np.array([row[0] in is_live for row in labeled])
         kept = np.flatnonzero(held)
-        if len(kept) > 1:  # a fifth of one row would be the row
-            few = _held_out(families[kept], _CORRECT_SHARE, draw)
-            corrects, kept = kept[few], kept[~few]
-        fit = np.flatnonzero(~np.isin(families[:n], families[:n][held]))
+        few = _drawn(len(kept), _CORRECT_SHARE, draw)
+        corrects, kept = kept[few], kept[~few]
     else:
-        held = _held_out(families[:n], min(certify_share, kept_at_most(error_budget) / n), draw)
-        fit, kept = np.flatnonzero(~held), np.flatnonzero(held)
+        held = _drawn(n, min(certify_share, kept_at_most(error_budget) / n), draw)
+        kept = np.flatnonzero(held)
+    fit = np.flatnonzero(~np.isin(families[:n], families[:n][held]))
     if len(kept) == 0 or len(fit) == 0:
         raise CompileError("the labeled rows are near copies of each other, so none can be kept apart to check the model on")
     if len(np.unique(y[fit])) < 2:
@@ -703,7 +719,7 @@ def compile_question(
     if missing:
         summary["answers_never_trained"] = missing
     if policy.threshold is None:
-        summary |= _labels_needed(metrics["certificate"])
+        summary |= _labels_needed(metrics["certificate"], group.n / len(kept))
     return CompileResult(data, model, policy, manifest, records, summary)
 
 
@@ -718,6 +734,8 @@ def _question(question: QuestionModel | Mapping[str, Any]) -> QuestionModel:
         check_questions([task])
     except ValueError as e:
         raise CompileError(str(e)) from None
+    if task.question.type == "choice" and "" in task.question.criteria:
+        raise CompileError("an option of the question has an empty name")
     return task.question
 
 
@@ -728,29 +746,32 @@ def _descriptions(task: QuestionModel) -> list[str]:
     return [name if d is None else d if isinstance(d, str) else json.dumps(d, ensure_ascii=False) for name, d in task.criteria.items()]
 
 
-def _taught(teacher, qid: str, primitive: str, classes: tuple, blank: set, labeled: set) -> tuple[str | None, dict]:
-    """The model that gave the teacher's answers, and its probabilities in the order of `classes` by item."""
+def _taught(teacher, qid: str, primitive: str, classes: tuple, blank: Mapping[tuple, Any], labeled: set) -> tuple[str | None, dict]:
+    """The model that gave the teacher's answers, and its probabilities in the order of `classes` by item.
+    `blank` holds the states without a label, `labeled` the items with one."""
     model, out = None, {}
     try:
-        records = list(as_records(teacher))
+        for r in as_records(teacher):
+            if r.model_served is None:
+                continue
+            if (r.question_id, r.primitive) != (qid, primitive) or set(r.classes) != set(classes):
+                raise CompileError(f"teacher: the record on line {r.line} answers another question than {qid}")
+            if model not in (None, r.model_served):
+                raise CompileError(f"teacher: the records are by more than one model: {model} and {r.model_served}")
+            model = r.model_served
+            if r.item in labeled:
+                continue  # its label says more
+            if r.item not in blank:
+                raise CompileError(f"teacher: the record on line {r.line} is of item {r.item}, which no row holds, so its text is not known")
+            if r.item in out:
+                raise CompileError(f"teacher: item {r.item} is answered twice")
+            sha = r.raw.get("state_sha256")
+            if sha is not None and sha != state_sha256(blank[r.item]):
+                raise CompileError(f"teacher: the record on line {r.line} answered another text of item {r.item} than its row holds")
+            by_class = dict(zip(r.classes, r.probs))
+            out[r.item] = [by_class[c] for c in classes]
     except RecordError as e:
         raise CompileError(f"teacher: {e}") from None
-    for r in records:
-        if r.model_served is None:
-            continue
-        if (r.question_id, r.primitive) != (qid, primitive) or set(r.classes) != set(classes):
-            raise CompileError(f"teacher: the record on line {r.line} answers another question than {qid}")
-        if model not in (None, r.model_served):
-            raise CompileError(f"teacher: the records are by more than one model: {model} and {r.model_served}")
-        model = r.model_served
-        if r.item in labeled:
-            continue  # its label says more
-        if r.item not in blank:
-            raise CompileError(f"teacher: the record on line {r.line} is of item {r.item}, which no row holds, so its text is not known")
-        if r.item in out:
-            raise CompileError(f"teacher: item {r.item} is answered twice")
-        by_class = dict(zip(r.classes, r.probs))
-        out[r.item] = [by_class[c] for c in classes]
     return model, out
 
 
@@ -775,11 +796,12 @@ def _key(value: bool | int | str) -> str:
     return json.dumps(value) if isinstance(value, bool) else str(value)
 
 
-def _labels_needed(certificate: Mapping[str, Any]) -> dict[str, Any]:
-    """How many `certify_rows` to plan for, with the share of them that corrects the calibration: `None` when no
-    threshold came near the budget, since more labels alone may never be enough then."""
+def _labels_needed(certificate: Mapping[str, Any], answered: float) -> dict[str, Any]:
+    """How many `certify_rows` to plan for, with the share of them that corrects the calibration and the ones the
+    model does not answer (`answered` is the share it does): `None` when no threshold came near the budget, since
+    more labels alone may never be enough then."""
     if certificate["nearest"] is not None:
-        return {"labels_needed": math.ceil(round(certificate["nearest"]["records_needed"] / (1 - _CORRECT_SHARE), 6))}
+        return {"labels_needed": math.ceil(round(certificate["nearest"]["records_needed"] / answered / (1 - _CORRECT_SHARE), 6))}
     return {
         "labels_needed": None,
         "note": f"No threshold came near the error budget, so more labels alone may not be enough. The least that can ever do is {certificate['min_accepted']} accepted answers, all of them right. A larger error budget, more training labels or a clearer question may help.",

@@ -180,7 +180,19 @@ def test_no_output_is_an_input_or_another_output(ws, tmp_path, capsys, flag) -> 
     os.link(states, tmp_path / "linked")
     assert "is the same file as" in _refused(capsys, *base, flag, tmp_path / "linked")
     assert _refused(capsys, *base, flag, tmp_path / "." / "m.s1c") == f"{flag} {tmp_path / 'm.s1c'} is the same file as --output"
+    dotted = [str(a) for a in base]
+    dotted[3] += "/."  # `Path`, which opens it, drops this
+    assert _refused(capsys, *dotted, flag, states) == f"{flag} {states} is the same file as {states}/."
     assert states.read_bytes() == before and not (tmp_path / "m.s1c").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+@pytest.mark.parametrize("flag", ["--policy-output", "--manifest-output", "--records-output"])
+def test_one_pipe_is_not_an_output_and_something_else(ws, tmp_path, capsys, flag) -> None:
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+    assert _refused(capsys, "compile", ws / "q.json", "--states", fifo, "-o", tmp_path / "m.s1c", flag, fifo) == f"{flag} {fifo} is the same file as {fifo}"
+    assert _refused(capsys, "compile", ws / "q.json", "--states", ws / "states.jsonl", "-o", fifo, flag, fifo) == f"{flag} {fifo} is the same file as --output"
 
 
 def test_a_probe_asks_only_its_question_as_written(ws, tmp_path, capsys) -> None:

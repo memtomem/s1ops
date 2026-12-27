@@ -117,7 +117,7 @@ def normalize(text: str, spec: FeatureSpec = FeatureSpec()) -> str:
         text = unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
     if not spec.punctuation:
         text = text.translate(_SPACED)
-    text = " ".join(text.split())[: spec.max_chars].rstrip()  # folding can lengthen a text
+    text = " ".join(text.split())[: spec.max_chars + 1].rstrip()  # folding can lengthen a text; 1 is the space between the ends
     return f" {text} " if text else ""
 
 
@@ -165,7 +165,7 @@ def _hashes(normalized: str, spec: FeatureSpec) -> np.ndarray:
         return np.zeros(0, dtype=_U32)
     points = np.frombuffer(normalized.encode("utf-32-le"), dtype="<u4").astype(_U32)
     n = len(points)
-    up, down = _powers(spec.max_chars + 3)
+    up, down = _powers(spec.max_chars + 4)
     # sums[j] - sums[i] is the polynomial of characters i..j-1 times _BASE**i, which `down` takes off.
     sums = np.zeros(n + 1, dtype=_U32)
     np.cumsum((points + _U32(1)) * up[:n], dtype=_U32, out=sums[1:])

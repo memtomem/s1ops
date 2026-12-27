@@ -46,7 +46,8 @@ fifth of it, drawn at random, corrects the calibration for the mix of answers it
 the certificate.
 
 **Without `--certify-states`,** up to 40% of `labeled.jsonl` is kept out of training for the certificate. It
-then holds only for texts drawn as that file was. On a set of Korean news titles whose training part had
+then holds only for texts drawn as that file was. They are drawn at random, and labeled texts that are near
+copies of one are not trained on either, so a file full of copies leaves fewer to train on. On a set of Korean news titles whose training part had
 another mix than its test part, that went wrong: 47% of the accepted answers were wrong where 15% had been
 certified. With labels drawn like the test part it was 15%.
 
@@ -63,7 +64,7 @@ The summary says what you got:
 | `certified`, `threshold` | Whether a threshold could be certified, and which |
 | `accepted_share`, `accepted_error` | How many of the kept texts the policy accepts, and the error among those |
 | `unfamiliar` | Kept texts the model refused to answer. They count as escalated |
-| `labels_needed` | Only when nothing was certified: how many labels to plan for in `--certify-states`, the fifth for the calibration included, or `null` when no threshold came near |
+| `labels_needed` | Only when nothing was certified: how many labels to plan for in `--certify-states`, the fifth for the calibration and the texts it would not answer included, or `null` when no threshold came near |
 | `answers_never_trained` | Answers without a label to train on. The model hardly ever gives them |
 
 When nothing can be certified, the file is written all the same and its policy escalates every answer.
@@ -184,7 +185,8 @@ made.save("refund.s1c")
 made.summary, made.policy, made.manifest, made.records
 ```
 
-`rows` are dictionaries like the lines of the states file. With few labels, `helper=` can add what
+`rows` are dictionaries like the lines of the states file; pass `name=` when they carry `labels` or
+`questions` by question name. `certify_rows` that hold no row of this question are refused. With few labels, `helper=` can add what
 you already know about words: a function that takes a list of texts and returns one vector of numbers for
 each, such as the mean of its word vectors from a language package you have installed. It is called once
 while compiling. The file neither holds it nor needs it. The function sees your texts, so use one that

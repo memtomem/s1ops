@@ -145,6 +145,8 @@ print(result.min_accepted)  # the fewest accepted answers, all right, that could
 
 Since 0.26.0, when `threshold` is `None`, `result.nearest` is the threshold estimated to take the fewest records to certify, or `None` if none is close. The size of a new sample is estimated at `result.nearest.accepted_needed * n / result.nearest.accepted` records, where `n` is how many labeled records you started from, those left out for a tie included. Label that many when `accepted_needed` is at most 10,000. More is rarely practical: if `result.nearest.accepted` is small, the estimate is rough and a larger new sample may show that far fewer are enough; if not, raise the budget or improve the model. `tune_policy` and `s1 policy tune` say so in `certificate.nearest.note`.
 
+After 0.27.0, `method="count"` makes the same promise and usually accepts more answers; [how the two differ](REFERENCE.md#certify-a-threshold-before-automating). Pick one before you see a result. `result.method` says which was used, and `result.nearest` then plans for its threshold alone: another one that fails first still ends the run.
+
 `budget` is from 0.000001 to under 1, and `n_classes` is the number of options the question has (2 for Noul). Leave out a choice or score answer with a tie at the top, since `DecisionGate` escalates it at any threshold.
 
 ## Sync a batch and add labels later
@@ -370,7 +372,8 @@ for p in (0.97, 0.55, 0.02):
 
 Without `noul_routing="threshold"` a noul group gets the F1 escalation band, which `error_budget` does
 not bound; `band=(lo, hi)` writes a band you chose, such as one from the Workbench's simulator (which shows this code filled in, under **Reproduce in Python**), with a budget only when you give `error_budget`, and
-`certify=0.95` [certifies the threshold](REFERENCE.md#certify-a-threshold-before-automating). A choice
+`certify=0.95` [certifies the threshold](REFERENCE.md#certify-a-threshold-before-automating), by the
+`certify_method` you name (`"shares"` or `"count"`). A choice
 or score group is always routed by a threshold (`mode` is `error_budget`), which is `None`, escalating
 everything, when none meets the budget. A `ValueError` names the argument: a number out of its range,
 options that replace each other (`band`, `max_false_pass`, `noul_routing="threshold"`,

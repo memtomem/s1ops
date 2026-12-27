@@ -66,6 +66,7 @@ ADDITIONS = {
     "tests/test_web_unread_compare.py",
     "tests/test_web_unread_checkpoints.py",
     "docs/README.md",
+    "docs/CERTIFY_COUNT.md",
     "docs/CLI.md",
     "docs/CONCEPTS.md",
     "docs/PROBES.md",

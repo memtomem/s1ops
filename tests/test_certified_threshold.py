@@ -458,3 +458,199 @@ def test_a_calibration_a_certificate_cannot_stand_on_is_refused(tmp_path: Path, 
     assert not out.exists()
     # Tuned on the raw probabilities, the calibration plays no part.
     assert _tune(records, out, *CERTIFY) == 0
+
+
+# `method="count"`: the whole level, from the first threshold that accepts enough answers.
+
+
+def _count_reference(conf, correct, budget: Fraction, alpha: Fraction, n_classes: int):
+    """The documented procedure in exact arithmetic: (threshold, thresholds tested)."""
+    fewest = next(n for n in range(1, 10_000) if (1 - budget) ** n <= alpha)
+    chosen, tested = None, 0
+    for i in range(100, 100 // n_classes - 1, -1):
+        kept = [ok for c, ok in zip(conf, correct) if c >= i / 100]
+        n, wrong = len(kept), len(kept) - sum(kept)
+        if n < Fraction(3, 2) * fewest:
+            continue
+        tested += 1
+        if sum(comb(n, k) * budget**k * (1 - budget) ** (n - k) for k in range(wrong + 1)) > alpha:
+            break
+        chosen = i / 100
+    return chosen, tested
+
+
+@pytest.mark.parametrize("n_classes", [2, 3, 7, 101])
+def test_count_matches_the_procedure_in_exact_arithmetic(n_classes: int) -> None:
+    rng = np.random.default_rng(100 + n_classes)
+    found = differs = 0
+    for _ in range(25):
+        n = int(rng.integers(20, 260))
+        conf = rng.integers(100 // n_classes + 1, 101, n) / 100
+        correct = rng.random(n) < 0.84 + 0.14 * conf
+        got = certify_threshold(conf, correct, 0.125, confidence_level=0.875, n_classes=n_classes, method="count")
+        assert (got.threshold, got.thresholds_tested) == _count_reference(conf, correct, Fraction(1, 8), Fraction(1, 8), n_classes)
+        differs += got.threshold != certify_threshold(conf, correct, 0.125, confidence_level=0.875, n_classes=n_classes).threshold
+        if got.threshold is not None:
+            found += 1
+            kept = conf >= got.threshold
+            assert (got.accepted, got.errors, got.nearest) == (kept.sum(), (~correct[kept]).sum(), None)
+    assert 0 < found < 25 and differs
+
+
+@pytest.mark.parametrize("budget", [0.01, 0.05, 0.1, 0.3])
+@pytest.mark.parametrize("level", [0.5, 0.95, 0.999])
+@pytest.mark.parametrize("confidence", [1.0, 0.995, 0.6])
+def test_count_needs_the_same_number_of_right_answers_wherever_they_are(budget: float, level: float, confidence: float) -> None:
+    options = {"confidence_level": level, "method": "count"}
+    need = certify_threshold([], [], budget, **options).min_accepted
+    assert need == math.ceil(1.5 * _fewest_right(1 - level, budget))
+    assert certify_threshold([confidence] * need, [True] * need, budget, **options).threshold == 0.5
+    assert certify_threshold([confidence] * (need - 1), [True] * (need - 1), budget, **options).threshold is None
+
+
+def test_count_stops_at_the_first_failure_and_shares_goes_on() -> None:
+    conf, correct = _sample((40, 10, 0.99), (400, 0, 0.8))
+    got = certify_threshold(conf, correct, 0.10, method="count")
+    assert (got.threshold, got.thresholds_tested, got.min_accepted) == (None, 1, 44)
+    assert certify_threshold(conf, correct, 0.10).threshold == 0.5
+
+
+def test_count_tests_nothing_above_its_start() -> None:
+    # 43 answers at 0.99, one too few to start, hold more errors than any test there would pass.
+    conf, correct = _sample((38, 5, 0.99), (300, 0, 0.8))
+    got = certify_threshold(conf, correct, 0.10, method="count")
+    assert (got.threshold, got.accepted, got.errors, got.thresholds_tested) == (0.5, 343, 5, 31)
+
+
+def _first_eligible_passes(q: list[Fraction], r: list[Fraction], n: int, start_at: int, budget: Fraction, alpha: Fraction) -> Fraction:
+    """The exact chance that the first threshold to accept `start_at` of `n` records passes the test of
+    size exactly `alpha`, randomized at its boundary (it passes at least as often as the real one).
+    Cells from the top down: mass `q`, error rate `r`."""
+
+    def pmf(k: int, m: int, p: Fraction) -> Fraction:
+        return comb(m, k) * p**k * (1 - p) ** (m - k)
+
+    def passes(m: int, wrong: int) -> Fraction:
+        below = sum((pmf(k, m, budget) for k in range(wrong)), Fraction(0))
+        return min(Fraction(1), max(Fraction(0), (alpha - below) / pmf(wrong, m, budget)))
+
+    state, left, total = {(0, 0): Fraction(1)}, Fraction(1), Fraction(0)
+    for mass, rate in zip(q, r):
+        share, left, after = mass / left, left - mass, {}
+        for (m, wrong), chance in state.items():
+            for k in range(n - m + 1):
+                for e in range(k + 1):
+                    step = chance * pmf(k, n - m, share) * pmf(e, k, rate)
+                    if m + k >= start_at:
+                        total += step * passes(m + k, wrong + e)
+                    else:
+                        after[m + k, wrong + e] = after.get((m + k, wrong + e), Fraction(0)) + step
+        state = after
+    return total
+
+
+def test_a_start_that_depends_on_the_records_keeps_the_level() -> None:
+    """The claim of docs/CERTIFY_COUNT.md, without rounding or simulation: where every threshold is at or over
+    the budget, no order of the error rates lets the first one tested pass more often than the level."""
+    half, quarter = Fraction(1, 2), Fraction(1, 4)
+    assert _first_eligible_passes([half, half], [3 * quarter, quarter], 4, 3, half, quarter) == Fraction(31, 128)
+    assert _first_eligible_passes([half, half], [half, half], 4, 3, half, quarter) == quarter
+    # Outside the claim: the first threshold is under the budget, and here passing it is no mistake.
+    assert _first_eligible_passes([half, half], [Fraction(0), Fraction(1)], 4, 3, half, quarter) == Fraction(5, 16)
+
+    rng, budget, alpha, close = np.random.default_rng(20261227), Fraction(1, 5), Fraction(1, 10), 0
+    for _ in range(60):
+        cuts = sorted(rng.choice(np.arange(1, 10), 2, replace=False).tolist())
+        q = [Fraction(b - a, 10) for a, b in zip([0, *cuts], [*cuts, 10])]
+        r, errors, mass = [], Fraction(0), Fraction(0)
+        for m in q:  # as low as chance has it, but never so low that this threshold is under the budget
+            mass += m
+            r.append(min(Fraction(1), max(Fraction(int(rng.integers(0, 5)), 10), (budget * mass - errors) / m)))
+            errors += m * r[-1]
+        got = _first_eligible_passes(q, r, 7, int(rng.integers(2, 6)), budget, alpha)
+        assert got <= alpha
+        close += got > alpha * Fraction(9, 10)
+    assert close
+
+
+def test_count_keeps_the_promise_where_error_swings_and_the_start_moves() -> None:
+    """Every threshold is just over the budget, steps are narrow, and good and bad ones alternate."""
+    rng = np.random.default_rng(20261228)
+    grid = np.arange(100, 49, -1)
+    rate = np.where(np.arange(51) % 2, 0.02, 0.19)
+    rate[-1] = 0.12
+    assert (np.cumsum(rate) / np.arange(1, 52) > 0.10).all()
+    runs, wrong, starts = 2000, 0, set()
+    for _ in range(runs):
+        i = rng.integers(0, 51, 400)
+        got = certify_threshold(grid[i] / 100, rng.random(400) >= rate[i], 0.10, method="count")
+        wrong += got.threshold is not None
+        starts.add(int(np.flatnonzero(np.cumsum(np.bincount(i, minlength=51)) >= got.min_accepted)[0]))
+    assert 0 < wrong <= runs * 0.05 and len(starts) > 3
+
+
+def test_count_plans_from_what_it_tested() -> None:
+    # The start fails. 0.8 alone would have passed, and is no plan: it needs no more records.
+    got = certify_threshold(*_sample((47, 3, 0.99), (900, 10, 0.8)), 0.10, method="count")
+    assert got.threshold is None and got.nearest is not None
+    assert (got.nearest.threshold, got.nearest.accepted, got.nearest.errors) == (0.99, 50, 3)
+    # Too few records to start: every threshold is a candidate, planned at least the number that starts.
+    got = certify_threshold([0.95] * 20, [True] * 20, 0.10, method="count")
+    assert got.nearest is not None and got.nearest.accepted_needed >= got.min_accepted == 44
+    assert certify_threshold([0.9], [True], 0.995, method="count").nearest.accepted_needed == 2
+    # Here the approximation and one answer more than were seen both say two, and the tests start at three.
+    got = certify_threshold([0.9], [True], 0.95, confidence_level=0.96, method="count")
+    assert got.nearest is not None and got.min_accepted == got.nearest.accepted_needed == 3
+
+
+def test_count_never_plans_for_fewer_answers_than_failed() -> None:
+    planned = 0
+    for budget in (0.02, 0.05, 0.1, 0.3, 0.6, 0.9, 0.999):
+        for level in (0.5, 0.8, 0.95, 0.999):
+            for n in (1, 5, 30, 89, 150, 400, 1500):
+                for wrong in {0, 1, round(n * budget / 3), round(n * budget / 2), round(n * budget * 0.9)}:
+                    if wrong > n:
+                        continue
+                    got = certify_threshold(*_sample((n - wrong, wrong, 0.9)), budget, confidence_level=level, method="count")
+                    if got.nearest is not None:
+                        planned += 1
+                        assert got.nearest.accepted_needed > got.nearest.accepted, (budget, level, n, wrong)
+    assert planned > 50
+    got = certify_threshold([0.9] * 100, [True] + [False] * 99, 0.999, method="count")
+    assert got.nearest is not None and got.nearest.accepted_needed == 101
+
+
+@pytest.mark.parametrize("method", ["Count", "", None, True, ["count"]])
+def test_an_unknown_method_is_refused(method) -> None:
+    with pytest.raises(ValueError, match="method must be 'shares' or 'count'"):
+        certify_threshold([0.9], [True], 0.1, method=method)
+
+
+def test_the_policy_names_the_method_only_when_it_is_count(tmp_path: Path) -> None:
+    records, out = _noul(tmp_path / "r.jsonl", (45, 0.8, True)), tmp_path / "policy.json"
+    seen = {}
+    for method in ("shares", "count"):
+        assert _tune(records, out, *CERTIFY, "--certify-method", method) == 0
+        (seen[method],) = load_policies(out)
+    assert _tune(records, out, *CERTIFY) == 0
+    (default,) = load_policies(out)
+    assert default.metrics_on_split == seen["shares"].metrics_on_split and "method" not in default.metrics_on_split["certificate"]
+    assert seen["shares"].threshold is None and seen["count"].threshold == 0.5
+    assert seen["count"].metrics_on_split["certificate"] == {
+        "confidence_level": 0.95, "certified": True, "thresholds_tested": 31, "min_accepted": 44, "method": "count"
+    }  # fmt: skip
+    assert DecisionGate([seen["count"]]).evaluate_noul(question_id=QID, model_served="m", p_raw=0.8).action == "ALLOW"
+
+
+def test_the_default_result_reads_as_it_did() -> None:
+    fields = {"threshold", "confidence_level", "thresholds_tested", "accepted", "errors", "min_accepted", "nearest"}
+    assert set(certify_threshold([0.9], [True], 0.1).as_dict()) == fields
+    assert certify_threshold([0.9], [True], 0.1, method="count").as_dict()["method"] == "count"
+
+
+@pytest.mark.parametrize("method", ["shares", "count"])
+def test_the_method_without_a_level_is_refused(tmp_path: Path, capsys, method: str) -> None:
+    out = tmp_path / "policy.json"
+    assert _tune(_noul(tmp_path / "r.jsonl", (100, 0.9, True)), out, "--noul-routing", "threshold", "--certify-method", method) == 1
+    assert capsys.readouterr().err == "s1: --certify-method says how --certify chooses the threshold; add --certify LEVEL\n"
+    assert not out.exists()

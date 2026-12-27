@@ -253,6 +253,41 @@ Part C by `bench.run labels` before and after, `mean` lines, precision in the to
 | | confusable | 41.4% | 42.1% | 42.1% |
 | 8 yes/no files | both the same | 75.8% | 75.8% | 70.2% |
 
+## Counting from the first threshold with enough answers
+
+`certify_threshold(method="count")`, added after 0.27.0 beside the default, was developed on the ten files of the first run. Its rule, the
+seeds and three criteria were then fixed in a script, and it was compared once, on 2026-12-27, on the 43 and the 8 files of the reruns
+above. **All three were met:** on the 43 files at least 1 point more coverage than the default, and at least MAPIE's `fixed_sequence`; on the yes/no
+files at most 0.5 points less than the default. That script draws its own samples, so its numbers differ a little from this harness's.
+
+| Coverage, promise <= 5% over budget | default (`shares`) | `count` | MAPIE `fixed_sequence` |
+|---|---|---|---|
+| 43 files, 344 settings | 6.80% | 9.42% | 8.17% |
+| the same, worst over budget | 3.0% | 4.7% | 4.2% |
+| 8 yes/no files, 64 settings | 73.96% | 77.83% | 60.34% |
+| the same, worst over budget | 4.8% | 4.8% | 4.6% |
+
+- Against the default, `count` covers over 0.05 points more in 214 of the 408 settings and less in 6, by 4.7 points at most.
+- By sample size on the 43 files, default and `count`: 1.7 and 4.4% at n = 200, 5.0 and 7.9% at 400, 8.6 and 11.3% at 800, 11.9 and 14.1% at 1600.
+- With 20,000 other samples a setting, the most over budget is 3.9%. Those runs are of that script's copy of the rule, which chose
+  the same threshold as `certify_threshold` in 20,000 random samples. The promise rests on
+  [the proof](../docs/CERTIFY_COUNT.md).
+- Neither set was unseen: the default and MAPIE had been read on them, and the 43 files share their items with the ten.
+- Not measured: records that are wrong together. `count` spends more of the 5%, so it has less room for them.
+
+Part A by this harness on the ten files the rule was developed on, so no evidence of its own. Every other rule wrote the same threshold in
+every repeat as on cc64fd2.
+
+| Part A, 80 settings, promise <= 5% over budget | worst over budget | a threshold written | coverage |
+|---|---|---|---|
+| `certify_threshold` at 0.95, default | 2.7% | 33.1% | 17.30% |
+| the same, `method="count"` | 4.5% | 43.0% | 21.67% |
+| MAPIE default (Holm) | 0.1% | 22.8% | 11.31% |
+| MAPIE `fixed_sequence`, high to low | 3.7% | 38.6% | 19.71% |
+
+`count` covers over 0.05 points more than the default in 66 of the 80 settings and less in none; against `fixed_sequence`, more in 58 and
+less in 6, by 2.2 points at most.
+
 ## What this harness reproduces
 
 Parts A, C, D and E, from the checkout or from another copy of s1ops, such as an installed release. The rewrite of part C was held to the scripts of the first run on

@@ -18,6 +18,7 @@ import re
 import shutil
 import stat
 import sys
+import unicodedata
 import warnings
 from collections import Counter
 from contextvars import ContextVar
@@ -1504,6 +1505,11 @@ def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
         except OSError:
             return os.path.realpath(Path(a)) == os.path.realpath(Path(b))
 
+    def alike(a: str, b: str) -> bool:
+        """Two new names some file systems take for one: they differ in letter case, or in how an accent is written."""
+        a, b = (unicodedata.normalize("NFC", os.path.realpath(Path(p))).casefold() for p in (a, b))
+        return a == b
+
     def kept(path: str) -> bool:  # not a terminal or /dev/null, which can be both or take several
         try:
             mode = os.stat(Path(path)).st_mode
@@ -1519,6 +1525,8 @@ def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
         for before in flags[:i]:
             if kept(outputs[flag]) and same(outputs[flag], outputs[before]):
                 raise CliError(f"{flag} {outputs[flag]} is the same file as {before}")
+            if not os.path.exists(Path(outputs[flag])) and not os.path.exists(Path(outputs[before])) and alike(outputs[flag], outputs[before]):
+                raise CliError(f"{flag} {outputs[flag]} and {before} {outputs[before]} differ only in letter case, which can be one file")
 
 
 def _cmd_judge(args: argparse.Namespace) -> int:

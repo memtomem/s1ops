@@ -137,6 +137,7 @@ def test_a_long_text_is_read_by_its_two_ends() -> None:
     assert normalize(text, spec) != normalize(text[:-1], spec)
     assert normalize("a" * 40 + "x", spec) == " " + "a" * 20 + " " + "a" * 9 + "x "  # to its last letter
     assert len(normalize("ß" * 100, spec)) == 33  # folding doubles it; still cut, plus a space at each end and one between
+    assert normalize("ß" + "a" * 40 + "x", spec) == " ss" + "a" * 18 + " " + "a" * 9 + "x "
     longest = "ab " * 5000 + "end"
     assert text_hashes(longest).tolist() == _reference(longest)
     assert normalize("y" * 30, spec) == " " + "y" * 30 + " "

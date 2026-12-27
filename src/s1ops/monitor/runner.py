@@ -331,8 +331,9 @@ def _label_options(question: QuestionModel) -> Collection[Any]:
     return ()
 
 
-def _row_questions(row: Mapping[str, Any], row_num: int, known_names: Collection[Any]) -> set[str] | None:
-    """The question names selected by `row["questions"]`, or `None` when absent/null (every question)."""
+def row_questions(row: Mapping[str, Any], row_num: int, known_names: Collection[Any] | None = None) -> set[str] | None:
+    """The question names selected by `row["questions"]`, or `None` when absent/null (every question). Without
+    `known_names`, a name of no question is not told."""
     qlist = row.get("questions")
     if qlist is None:
         return None
@@ -346,7 +347,7 @@ def _row_questions(row: Mapping[str, Any], row_num: int, known_names: Collection
             raise ValueError(f"row {row_num}: 'questions' entries must be strings, got {type(qname).__name__}")
         if qname in selected:
             raise ValueError(f"row {row_num}: duplicate question {short_repr(qname)} in 'questions'")
-        if qname not in known_names:
+        if known_names is not None and qname not in known_names:
             raise ValueError(f"row {row_num}: unknown question {short_repr(qname)} in 'questions'")
         selected.add(qname)
     return selected
@@ -371,7 +372,7 @@ def check_labels(states: Sequence[Mapping[str, Any]], work_questions: Sequence[P
             labeled_by_name.setdefault(name, []).append(q)
 
     for i, row in enumerate(states, start=1):
-        selected = _row_questions(row, i, known_names)
+        selected = row_questions(row, i, known_names)
         if "label" in row and "labels" in row:
             raise ValueError(f"row {i}: carry 'label' or 'labels', not both")
         raw_labels = row.get("labels")

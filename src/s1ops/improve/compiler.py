@@ -8,7 +8,7 @@ The one place where s1ops trains a model. `compile_question` takes a question an
 What it does, in order:
 
 1. Keeps labels aside for the certificate: the `certify_rows` given for it, best drawn from live
-   traffic, or else a random part of the labeled rows. A near copy of one is not trained on.
+   traffic, or else a random part of the labeled rows. Nothing after this step reads them until 4.
 2. Trains on the larger part (`improve/recipe.py`, the one place that decides how a model is trained), with each
    answer's own description as one more example, the unlabeled texts, and another model's answers to
    them when they are given (`teacher`).
@@ -46,7 +46,7 @@ from s1ops.improve.policy import CERTIFY_MIN_BUDGET
 from s1ops.improve.recipe import DIRECTION_LABELS, FEW_LABELS, OPTION_WEIGHT, PENALTIES, RECIPE, TEACHER_WEIGHT, Trained, learn_directions, train
 from s1ops.improve.trainset import TrainingItem, TrainingManifest, _item_order
 from s1ops.improve.tune import tune_policy
-from s1ops.monitor.runner import check_questions, check_states, probe_tasks
+from s1ops.monitor.runner import check_questions, check_states, probe_tasks, row_questions
 from s1ops.runtime.compiled import (
     HASH_RULE,
     MAX_COLUMNS,
@@ -353,15 +353,11 @@ def _asking(rows: Sequence[Mapping[str, Any]], name: str | None) -> list[tuple[i
     """The rows that ask the question `name`, each with its number: all but those whose `questions` leave it out."""
     out = []
     for i, row in enumerate(rows, start=1):
-        asked = row.get("questions")
-        if asked is not None:
-            if not isinstance(asked, (list, tuple)) or not all(isinstance(q, str) for q in asked):
-                raise CompileError(f"row {i}: 'questions' must be a list of question names")
-            if name is None:
-                raise CompileError(f"row {i}: has 'questions'; pass name, the question's name in them")
-            if name not in asked:
-                continue
-        out.append((i, row))
+        asked = row_questions(row, i)
+        if asked is not None and name is None:
+            raise CompileError(f"row {i}: has 'questions'; pass name, the question's name in them")
+        if asked is None or name in asked:
+            out.append((i, row))
     return out
 
 
@@ -440,12 +436,13 @@ def compile_question(
 
     - `certify_rows`: labeled rows, every one with a label, drawn at random from the texts the model will
       see. Four fifths of them give the certificate and the rest correct the calibration; none is
-      trained on, and neither is a near copy of one. Then all of `rows` is for training.
+      trained on. Then all of `rows` is for training.
     - `error_budget`: at most this share of accepted answers may be wrong, shown at the confidence
       level `certify` on labels kept aside for it (`certify_threshold`).
     - `certify_share`: without `certify_rows`, the share of the labels kept aside for the certificate, up
-      to `kept_at_most(error_budget)` labels. They are drawn at random, and near copies of them are not
-      trained on either, so a file of many copies leaves fewer rows to train on.
+      to `kept_at_most(error_budget)` labels. They are drawn at random, and
+      copies of them in the rest are trained on: as often as live texts repeat, that is what the model
+      will meet. A file in which copies were added holds more of them, and its certificate promises too much.
     - `refuse_share`: about this share of ordinary texts is refused as unfamiliar; with N texts to learn
       from, at least 1 in N + 1. 0 refuses only a text with nothing to read, or far longer than any seen.
     - `seed` decides the splits. `max_bytes` bounds the file. `features` is what is read from a text.
@@ -529,7 +526,6 @@ def compile_question(
         empty = sum(len(h) == 0 for h in hashes[:n])
         raise CompileError(f"{empty} labeled row(s) hold no text once punctuation is taken out; leave them out")
 
-    families = near_copies(hashes, seed=seed)
     draw = np.random.default_rng([seed, 2])
     corrects = np.zeros(0, dtype=np.int64)
     if live:
@@ -540,14 +536,12 @@ def compile_question(
     else:
         held = _drawn(n, min(certify_share, kept_at_most(error_budget) / n), draw)
         kept = np.flatnonzero(held)
-    fit = np.flatnonzero(~np.isin(families[:n], families[:n][held]))
-    if len(kept) == 0 or len(fit) == 0:
-        raise CompileError("the labeled rows are near copies of each other, so none can be kept apart to check the model on")
+    fit = np.flatnonzero(~held)
     if len(np.unique(y[fit])) < 2:
         raise CompileError("the rows to train on hold only one label; label examples of the other answers too")
-    # A near copy of a row kept for the certificate would show the model that row, or a teacher's answer to it.
-    kept_families = set(families[:n][held].tolist())
-    more = np.array([i for i in range(n, len(rows_all)) if len(hashes[i]) and families[i] not in kept_families], dtype=np.int64)
+    # Nothing the model is made from may hang on a kept row, not even to leave a copy of one out: the certificate
+    # would then be given on the texts the model has not met, and fresh ones hold the others too.
+    more = np.array([i for i in range(n, len(rows_all)) if len(hashes[i])], dtype=np.int64)
     asked = np.array([i for i in more if rows_all[i][0] in taught], dtype=np.int64)
 
     # Not from the rows kept for the certificate: one field, or one text among them, would change the model.
@@ -592,9 +586,10 @@ def compile_question(
     # labels one held-out fold says enough.
     penalties = PENALTIES if m >= FEW_LABELS else PENALTIES[-1:]
     options_for = dict(primitive=primitive, directions=directions, seed=seed)
-    folds = _folds(families[fit], FOLDS, np.random.default_rng([seed, 3]))
-    fold_of = dict(zip(families[fit].tolist(), folds.tolist()))
-    group = np.array([*folds, *[-1] * len(options), *(fold_of.get(int(families[i]), -1) for i in asked)])
+    families = near_copies([hashes[i] for i in [*fit, *asked]], seed=seed)
+    folds = _folds(families[:m], FOLDS, np.random.default_rng([seed, 3]))
+    fold_of = dict(zip(families[:m].tolist(), folds.tolist()))
+    group = np.array([*folds, *[-1] * len(options), *(fold_of.get(f, -1) for f in families[m:].tolist())])
     out_of_fold, scored = np.zeros((len(penalties), m, outputs)), np.zeros(m, dtype=bool)
     for f in range(1 if m > _MANY_LABELS else FOLDS):
         out, rest = np.flatnonzero(folds == f), np.flatnonzero(group != f)
@@ -627,7 +622,7 @@ def compile_question(
         "certify_rows": len(live),
         "unlabeled": len(others),
         "labels": {_key(c): int((y == i).sum()) for i, c in enumerate(classes)},
-        "near_copy_families": int(len(np.unique(families[:n]))),
+        "near_copy_families": int(len(np.unique(families[:m]))),
         "answer_descriptions": len(options),
         "teacher": {"model": taught_by, "rows": len(asked)} if len(asked) else None,
         "helper": directions is not None and helper is not None,

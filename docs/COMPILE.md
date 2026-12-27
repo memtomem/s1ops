@@ -40,14 +40,14 @@ s1 compile questions.json --states labeled.jsonl --certify-states live.jsonl -o 
   --policy-output policy.json --manifest-output manifest.json --records-output kept.jsonl
 ```
 
-Nothing in `live.jsonl` is trained on, and a training text that is a copy of one is left out, as are the near
-copies the search finds (it can miss some). A
-fifth of it, drawn at random, corrects the calibration for the mix of answers it shows, and the rest gives
-the certificate.
+Nothing in `live.jsonl` is trained on. A fifth of it, drawn at random, corrects the calibration for the mix
+of answers it shows, and the rest gives the certificate. Draw `live.jsonl` at random from the texts the model
+will see and leave repeated texts in: they are part of that traffic.
 
-**Without `--certify-states`,** up to 40% of `labeled.jsonl` is kept out of training for the certificate. It
-then holds only for texts drawn as that file was. They are drawn at random, and labeled texts that are near
-copies of one are not trained on either, so a file full of copies leaves fewer to train on. On a set of Korean news titles whose training part had
+**Without `--certify-states`,** up to 40% of `labeled.jsonl`, drawn at random, is kept out of training for the
+certificate. It then holds only for texts drawn as that file was. **If you added copies or variants of texts to
+that file, use `--certify-states`:** the kept part holds copies of what the model trained on, so its
+certificate promises too much. Another mix of texts goes wrong too. On a set of Korean news titles whose training part had
 another mix than its test part, that went wrong: 47% of the accepted answers were wrong where 15% had been
 certified. With labels drawn like the test part it was 15%.
 

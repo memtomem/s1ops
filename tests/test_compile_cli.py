@@ -180,6 +180,7 @@ def test_no_output_is_an_input_or_another_output(ws, tmp_path, capsys, flag) -> 
     os.link(states, tmp_path / "linked")
     assert "is the same file as" in _refused(capsys, *base, flag, tmp_path / "linked")
     assert _refused(capsys, *base, flag, tmp_path / "." / "m.s1c") == f"{flag} {tmp_path / 'm.s1c'} is the same file as --output"
+    assert "differ only in letter case" in _refused(capsys, *base, flag, tmp_path / "M.s1c")
     dotted = [str(a) for a in base]
     dotted[3] += "/."  # `Path`, which opens it, drops this
     assert _refused(capsys, *dotted, flag, states) == f"{flag} {states} is the same file as {states}/."

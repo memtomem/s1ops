@@ -117,7 +117,9 @@ def normalize(text: str, spec: FeatureSpec = FeatureSpec()) -> str:
         text = unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
     if not spec.punctuation:
         text = text.translate(_SPACED)
-    text = " ".join(text.split())[: spec.max_chars + 1].rstrip()  # folding can lengthen a text; 1 is the space between the ends
+    text = " ".join(text.split())
+    if len(text) > spec.max_chars + 1:  # folding can lengthen a text; 1 is the space between the ends
+        text = " ".join((text[: spec.head_chars] + " " + text[-spec.tail_chars :]).split())
     return f" {text} " if text else ""
 
 

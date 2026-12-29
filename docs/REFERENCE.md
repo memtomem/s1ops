@@ -282,7 +282,7 @@ These are **beta**: their commands, output and files can still change without su
 
 - **Project registry**: `s1 project`, its SQLite file, and `s1 web --db`, which serves every registered project from one workbench and adds, renames and removes projects from its list.
 - **Compiled models**: [`s1 compile`](COMPILE.md), its options, summary and file (`s1-compiled/1`), `s1 probe --backend compiled` and the `traffic` it prints, and in the SDK `compile_question` with its `helper`, `CompileResult`, `load_compiled`, `CompiledModel`, `CompiledDecision`, `CompiledBackend` and `TrafficMonitor`. An upgrade can ask you to compile again.
-- **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field.
+- **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field. The training functions `s1ops` exports (`build_manifest`, `build_trainrun`, `check_training_overlap` and the rest) are covered by the table above; only the formats of the files they write are beta.
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
 - **Live decision sample**: `s1 policy sample` / `estimate`, the `s1-policy-sample-key/1` key, the `s1-policy-sample/1` report, and `sample_accepted` / `estimate_accepted` in the SDK.
@@ -306,8 +306,8 @@ These are **beta**: their commands, output and files can still change without su
 | `NoCutoffError` | `ValueError` | `tune_policy` with `max_false_pass`, when no cutoff keeps the false-pass rate, or with `use_cp_upper` its upper bound, within it. New in 0.26.0, as the function is |
 | `CompileError` | `ValueError` | `compile_question`, for a question, rows or options it cannot use. New after 0.27.0, as compiled models are |
 | `CompiledModelError`, `UnfamiliarInputError` | `ValueError` | `load_compiled`, for a file that is damaged or no compiled model / `CompiledModel.answer`, for a text unlike the training texts |
-| `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions |
-| `TrainedItemError` | `ValueError` | `compare_records` with a manifest, for an item the checkpoint trained on |
+| `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions; `ManifestError` also by `check_training_overlap`, where it would check nothing |
+| `TrainedItemError` | `ValueError` | `compare_records` with a manifest, and [`check_training_overlap`](TRAINING.md#from-python), for an item the checkpoint trained on |
 | `TrainingDataError` | `ValueError` | `build_trainrun`, for a data item the manifest does not list |
 | `LedgerCorrupt`* (`s1ops.ledger.journal`) | `ValueError` | opening a `Ledger` |
 | `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises) |

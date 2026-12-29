@@ -17,6 +17,7 @@ ADDITIONS = {
     "tests/test_compiler.py",
     "tests/test_compile_cli.py",
     "docs/COMPILE.md",
+    "tests/test_training_overlap.py",
     "tests/test_output_over_input.py",
     "tests/test_web_tune_python.py",
     "tests/test_records_from_rows.py",

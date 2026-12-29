@@ -138,9 +138,76 @@ The option shows a link and checks nothing about leakage: that is `--training-ma
 
 An item is its `(dataset, item_id)` across questions, because the model saw the state and rewording a question changes its `question_id`. Another model's answers on those items pass. A manifest whose checkpoint answered no record in the input file exits 1, which catches a misspelled name; it does not promise that the rows selected include that model, so `--model current-1` on a mixed file checks no candidate row.
 
+### From Python
+
+The same steps with the SDK. They start from the files of [Prepare a checkpoint](#prepare-a-checkpoint): `current.jsonl` holds the current model's answers with a `split` in each row. Write the manifest before training:
+
+```python
+import s1ops as s1
+
+records, source_sha256 = s1.read_records_hashed("current.jsonl")
+built = s1.build_manifest(records, split="train", checkpoint="tickets-r1", source_sha256=source_sha256)
+s1.save_manifest(built.manifest, "training_manifest.json")
+```
+
+After training you have the data file the trainer read, the weights it wrote, and the new checkpoint's answers to the calibration and evaluation items, each in a file of its own:
+
+```python
+import s1ops as s1
+
+manifest, manifest_sha256 = s1.load_manifest_hashed("training_manifest.json")
+run = s1.build_trainrun(manifest, manifest_sha256=manifest_sha256, data="train.jsonl", weights=["out/adapter_model.safetensors"])
+s1.save_trainrun(run, "trainrun.json")
+
+# Check both files before either is used: an item the checkpoint trained on raises `TrainedItemError`.
+cal, cal_sha256 = s1.read_records_hashed("candidate_cal.jsonl")
+held_out = s1.read_records("candidate_eval.jsonl")
+cal_groups = s1.select(cal, allow_model_mismatch=True).groups
+s1.check_training_overlap(cal_groups, [manifest], source="candidate_cal.jsonl")
+s1.check_training_overlap(s1.select(held_out, allow_model_mismatch=True).groups, [manifest], source="candidate_eval.jsonl")
+
+# Fit on the calibration items, then tune on the evaluation items calibrated with that fit.
+fits = [s1.fit_group(group, "temperature", "cal", source_sha256=cal_sha256) for group in cal_groups]
+s1.save_fits(fits, "fits.json")
+applied = s1.apply_fits(held_out, fits)  # before the file is opened: a refusal leaves an earlier one as it was
+with open("candidate_eval_calibrated.jsonl", "w", encoding="utf-8") as f:
+    f.writelines(line + "\n" for line in applied.lines)
+
+calibrated, eval_sha256 = s1.read_records_hashed("candidate_eval_calibrated.jsonl", use_calib=True)
+policies = [
+    s1.tune_policy(
+        group,
+        calibrated=True,
+        fit_sha256=s1.fit_for(fits, group.key).fit_sha256,
+        source_sha256=eval_sha256,
+        # `tune_policy` cannot tell which model a run produced, so compare the names first.
+        trainrun_id=run.trainrun_id if run.checkpoint == group.model_served else None,
+    )
+    for group in s1.select(calibrated, allow_model_mismatch=True).groups
+]
+s1.save_policies(policies, "policy.json")
+```
+
+`check_training_overlap(groups, manifests)` is new after 0.27.0. For the same groups it refuses what `s1 fit`, `s1 audit` and `s1 policy` refuse under `--training-manifest`, with the same message, and returns nothing when no group holds an item its model trained on. A group of a model without a manifest is not checked. It raises `ManifestError` where it would check nothing: no manifest, one that lists no item, or one whose checkpoint answered none of the groups. The command looks for that name in the whole file, this function in the groups you pass.
+
+It covers only the groups you pass, so pass the ones you then use. `check_policies` takes records, not groups, and also scores a record whose served model is not the one requested, which `select` leaves out by default. Before it, check the groups a policy covers. Read the records with the default settings of `read_records`: with `require_answer=False` no answer is kept, so `select` leaves the record out, while `check_policies` reads the row again and scores it.
+
+```python
+import s1ops as s1
+
+records = s1.read_records("new_records.jsonl")
+covered = {(policy.question_id, policy.model_served, policy.primitive) for policy in s1.load_policies("policy.json")}
+groups = [group for group in s1.select(records, allow_model_mismatch=True).groups if group.key in covered]
+s1.check_training_overlap(groups, [s1.load_manifest("training_manifest.json")], source="new_records.jsonl")
+```
+
+To compare two models, give the manifests to `compare_records(..., training_manifests=[path])`: it checks each shared pair, also one without a label, which no group holds.
+
+`sample_accepted` also draws answers without a label, which no group holds, so this check does not cover it; `s1 policy sample` takes no `--training-manifest` either.
+
 ### Limits of the check
 
-- The check runs only in a command given the flag. `s1 apply`, `s1 drift`, `s1 slice`, `s1 labelaudit` and the workbench do not take it, and `s1 policy tune --use-calib` does not look behind a stored `calib`: an `s1 fit` on trained items without the flag, followed by `s1 apply` on clean items, passes a checked `tune`. `fits.json` does not record that a check ran.
+- The check runs only in a command given the flag, or where your code calls it. `s1 apply`, `s1 drift`, `s1 slice`, `s1 labelaudit` and the workbench do not take it, and `s1 policy tune --use-calib` does not look behind a stored `calib`: an `s1 fit` on trained items without the flag, followed by `s1 apply` on clean items, passes a checked `tune`. `fits.json` does not record that a check ran.
 - `s1 trainset record` checks the data file you name, not what the trainer read: pass the file the trainer was given.
 - `--parent` covers ancestors exported through s1ops. A released base checkpoint's training set is unknown here.
 - Identity is exact. A near-duplicate or another item from a trained source is not refused, though it can inflate a score the same way.

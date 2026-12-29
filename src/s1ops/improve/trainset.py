@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from s1ops.contracts._validation import pydantic_errors, read_json_bytes, read_json_file
-from s1ops.contracts.records import MODEL_NAME, GroupKey, ItemKey, Record, RecordError, as_records, _row_surrogate_problem
+from s1ops.contracts.records import MODEL_NAME, Group, GroupKey, ItemKey, Record, RecordError, as_records, _row_surrogate_problem
 
 MANIFEST_SCHEMA = "s1-training-manifest/1"
 
@@ -232,7 +232,12 @@ def _manifest_from_doc(doc: object, path: str | Path) -> TrainingManifest:
 
 
 def load_trained(paths: Sequence[str | Path], served: Iterable[str | None], where: str) -> Trained:
-    """What the manifests at `paths` say each checkpoint trained on; several for one checkpoint add up.
+    """`trained_by_checkpoint` of the manifests at `paths`, each read and bound before the next one."""
+    return trained_by_checkpoint((load_manifest(path) for path in paths), served, where)
+
+
+def trained_by_checkpoint(manifests: Iterable[TrainingManifest], served: Iterable[str | None], where: str | Path) -> Trained:
+    """What `manifests` say each checkpoint trained on; several for one checkpoint add up.
 
     `served` holds the `model_served` of every row in the input named `where`, before any filter.
     A manifest whose checkpoint is not among them is refused: it would be a misspelled name, or a
@@ -240,15 +245,53 @@ def load_trained(paths: Sequence[str | Path], served: Iterable[str | None], wher
     promise the rows a command then selects include that model."""
     names = set(served)
     trained: dict[str, set[ItemKey]] = {}
-    for path in paths:
-        manifest = load_manifest(path)
+    for manifest in manifests:
         if manifest.checkpoint not in names:
             raise ManifestError(
-                f"{path}: checkpoint {manifest.checkpoint!r} answered no record in {where}; "
+                f"{_manifest_name(manifest)}: checkpoint {manifest.checkpoint!r} answered no record in {where}; "
                 f"its answered models are {sorted(n for n in names if n is not None)}"
             )
         trained.setdefault(manifest.checkpoint, set()).update(manifest.trained)
     return {checkpoint: frozenset(items) for checkpoint, items in trained.items()}
+
+
+def _manifest_name(manifest: TrainingManifest) -> str:
+    return "the training manifest" if manifest.path is None else str(manifest.path)
+
+
+def check_training_overlap(
+    groups: Iterable[Group], manifests: Iterable[TrainingManifest], *, source: str | Path = "the records"
+) -> None:
+    """Refuse `groups` that hold an item their model was trained on, as `--training-manifest` does for
+    the groups a command selects (`compare_records` checks its pairs itself, given `training_manifests`).
+
+    Returning means that no item of these groups is one that a manifest given here lists for the
+    group's model, its inherited items included. An item is its `(dataset, item_id)`, whatever the
+    question. Several manifests of one checkpoint add up. A group of a model without a manifest is
+    not checked. `source` names the records in an error.
+
+    Pass the groups that are then used: for `fit_group`, `audit_group` and `tune_policy`, the group
+    itself. `check_policies` takes records, parses each again from its `raw`, and also scores those
+    whose served model is not the requested one. So read them with `read_records` as it is by
+    default (`require_answer=False` keeps no answer, and `select` then drops the record), and check
+    `select(records, allow_model_mismatch=True).groups`, kept to the groups a policy covers.
+    `sample_accepted` also draws unlabeled answers, which no group holds: this
+    does not cover it.
+
+    Raises `TrainedItemError` for a trained item, and `ManifestError` where nothing would be
+    checked: no manifest, one that lists no item, or one whose checkpoint answered none of
+    `groups` (a group without items answers nothing). A manifest built by hand is not validated
+    otherwise; `load_manifest` does that.
+    """
+    groups, manifests = list(groups), list(manifests)
+    if not manifests:
+        raise ManifestError("no training manifest given: nothing would be checked")
+    for manifest in manifests:
+        if not manifest.trained:
+            raise ManifestError(f"{_manifest_name(manifest)}: lists no item for checkpoint {manifest.checkpoint!r}: nothing would be checked")
+    trained = trained_by_checkpoint(manifests, (g.model_served for g in groups if g.items), source)
+    for g in groups:
+        check_not_trained(g.key, g.items, trained, source, dict(zip(g.items, g.lines)))
 
 
 def trained_hits(key: GroupKey, items: Iterable[ItemKey], trained: Trained) -> list[ItemKey]:
@@ -262,7 +305,7 @@ def trained_hits(key: GroupKey, items: Iterable[ItemKey], trained: Trained) -> l
 
 
 def check_not_trained(
-    key: GroupKey, items: Iterable[ItemKey], trained: Trained, where: str, lines: Mapping[ItemKey, int] | None = None
+    key: GroupKey, items: Iterable[ItemKey], trained: Trained, where: str | Path, lines: Mapping[ItemKey, int] | None = None
 ) -> None:
     """Refuse the items of group `key` that its model was trained on (`trained_hits`). `lines` are the
     lines of `where` the items are on; the refusal starts with the first one's, when it is known."""

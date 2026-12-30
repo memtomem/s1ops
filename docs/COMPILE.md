@@ -60,11 +60,12 @@ The summary says what you got:
 
 | Field | Meaning |
 | --- | --- |
-| `accuracy` | The share of right answers on the labels of the certificate, before the policy |
+| `accuracy` | The share of right answers on the labels of the certificate, before the policy, among the texts the model answers |
 | `certified`, `threshold` | Whether a threshold could be certified, and which |
 | `accepted_share`, `accepted_error` | How many of the kept texts the policy accepts, and the error among those |
 | `unfamiliar` | Kept texts the model refused to answer. They count as escalated |
 | `labels_needed` | Only when nothing was certified: how many labels to plan for in `--certify-states`, the fifth for the calibration and the texts it would not answer included, or `null` when no threshold came near |
+| `seed` | What the splits were drawn with. `--seed` with this number repeats the file |
 | `answers_never_trained` | Answers without a label to train on. The model hardly ever gives them |
 
 When nothing can be certified, the file is written all the same and its policy escalates every answer.
@@ -83,6 +84,9 @@ When nothing can be certified, the file is written all the same and its policy e
 - `--certify-share`: without `--certify-states`, how much of the labels is kept out of training for that
   (0.4, and never more than 150 divided by the error budget, or 2,000 if that is more).
 - `--refuse-share`: about how many ordinary texts may be refused as unfamiliar (0.01).
+- `--seed`: only to repeat an earlier file. Without it every run draws a fresh one, and the certificate relies on that:
+  one number used for every file always keeps the same places of the sorted item ids, which is no random draw
+  when ids sort by where a text came from.
 
 ## Use it
 
@@ -113,7 +117,8 @@ s1 policy check fresh_records.jsonl --policy policy.json --tuned-on kept.jsonl -
 
 The model answers only the question it was compiled for, as it was worded then. An unfamiliar text is a
 failed item with the error code `unfamiliar_input`. Its `model_served` is `compiled-` and 12 characters
-of the file's hash, so another file is another model everywhere in s1ops. With the manifest, `s1 fit`,
+of the file's hash, so another file is another model everywhere in s1ops. A probe costs nothing but still
+reserves a tiny amount per row before it asks, so `--cap-usd 0` stops it. With the manifest, `s1 fit`,
 `s1 audit`, `s1 policy` and `s1 compare` refuse to judge it on any item it was compiled from.
 
 A state can be text, or a JSON object or array, which is read as its JSON text. When every state is an
@@ -127,14 +132,16 @@ answers of which more than 5% are wrong. That holds under these conditions:
 - **The labels are drawn at random from the texts the model will see,** and are right. Labels balanced
   by class, or picked because they were hard, make the certificate worthless for live texts whose mix
   is different.
-- **It was one try.** Compiling again with other seeds, options or budgets until one passes is a choice
-  the certificate does not count. New labels for a new try do not have that problem.
+- **It was one try.** Compiling again until one passes is a choice the certificate does not count, whether with
+  other seeds, options or budgets or with new labels: each try has its own 5% chance of a wrong certificate.
+  With new labels you can count it: for at most 5% over two tries, use `--certify 0.975` for both.
 - **The texts stay the same kind.** Two checks watch for that:
   - Each strange text on its own is refused. The rule is the average rarity of its characters and words
     against ordinary texts of its length. It catches another language, gibberish or a far longer text
     well. It catches a text on a neighbouring topic only sometimes.
   - `TrafficMonitor` compares the stream as a whole with the certified texts. While nothing has changed,
-    the chance that it ever raises its alarm is at most 1%. `s1 probe --backend compiled` runs the same
+    the chance that it ever raises its alarm is at most 1%, over the texts and the random numbers that rank equal
+    ones. `s1 probe --backend compiled` runs the same
     check on its batch and prints it under `traffic`.
 
 **On an alarm, escalate everything** and compile again on labels drawn from the new texts.
@@ -172,8 +179,11 @@ a few arrays of numbers. Loading executes nothing and refuses a file that was da
 - It holds the question with its options as you wrote them, the policy, how many labels each answer had,
   and one hash of the items it was compiled from. It holds no item ids; those are in the manifest.
 - The same rows, options, seed and library versions give the same file, whatever the order of the rows.
-  On another machine compiling can give a slightly different file. A file, once written, reads a text the same everywhere, except for characters added to Unicode after a Python
-  version's own tables; its probabilities are rounded to 6 decimals.
+  On another machine compiling can give a slightly different file.
+- A file gives the same probabilities, rounded to 6 decimals, on another machine, but for two cases. Another processor
+  or NumPy build can add numbers in another order, so an answer that lies exactly on a rounding step or on the threshold
+  can come out on the other side of it. And characters added to Unicode after a Python version's own tables can be
+  read differently.
 
 ## From Python
 

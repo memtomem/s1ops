@@ -12,10 +12,9 @@ import pytest
 from s1ops.cli import main as cli_main
 from s1ops.contracts.records import read_records
 from s1ops.contracts.schemas import load_policies
-from s1ops.improve.compiler import compile_question
 from s1ops.improve.trainset import load_manifest
 from s1ops.runtime.compiled import load_compiled
-from tests.test_compiler import QUESTIONS, rows
+from tests.test_compiler import QUESTIONS, compile_question, rows
 
 
 def _jsonl(path: Path, given: list[dict]) -> Path:
@@ -31,7 +30,7 @@ def ws(tmp_path_factory) -> Path:
     _jsonl(root / "states.jsonl", rows())
     _jsonl(root / "fresh.jsonl", [*rows(n=150, start=5000), {"item_id": "odd", "state": "Der schnelle braune Fuchs", "label": False}])
     assert cli_main([
-        "compile", str(root / "q.json"), "--states", str(root / "states.jsonl"), "--error-budget", "0.1", "-o", str(root / "m.s1c"),
+        "compile", str(root / "q.json"), "--states", str(root / "states.jsonl"), "--error-budget", "0.1", "--seed", "0", "-o", str(root / "m.s1c"),
         "--policy-output", str(root / "policy.json"), "--manifest-output", str(root / "manifest.json"), "--records-output", str(root / "kept.jsonl"),
     ]) == 0
     return root
@@ -57,12 +56,33 @@ def _probe(ws: Path, tmp_path: Path, *extra, states: str = "fresh.jsonl", questi
 
 
 def test_the_command_writes_what_the_function_gives(ws, tmp_path, capsys) -> None:
-    code, out, _ = _run(capsys, "compile", ws / "q.json", "--states", ws / "states.jsonl", "--error-budget", "0.1", "-o", tmp_path / "again.s1c")
+    code, out, _ = _run(capsys, "compile", ws / "q.json", "--states", ws / "states.jsonl", "--error-budget", "0.1", "--seed", "0", "-o", tmp_path / "again.s1c")
     made = compile_question(QUESTIONS["noul"], rows(), error_budget=0.1)
     shown = json.loads(out)
     assert code == 0 and (tmp_path / "again.s1c").read_bytes() == (ws / "m.s1c").read_bytes() == made.data
     assert {k: shown[k] for k in made.summary} == made.summary
     assert shown["question"] == "refund" and shown["written"] == {"output": str(tmp_path / "again.s1c")}
+
+
+def test_without_a_seed_the_summary_shows_the_one_that_repeats_the_file(ws, tmp_path, capsys) -> None:
+    base = ["compile", ws / "q.json", "--states", ws / "states.jsonl", "--error-budget", "0.1", "-o"]
+    seed = json.loads(_run(capsys, *base, tmp_path / "a.s1c")[1])["seed"]
+    assert _run(capsys, *base, tmp_path / "b.s1c", "--seed", seed)[0] == 0
+    assert (tmp_path / "a.s1c").read_bytes() == (tmp_path / "b.s1c").read_bytes() != (ws / "m.s1c").read_bytes()
+
+
+@pytest.mark.parametrize("flag", ["--policy-output", "--manifest-output", "--records-output"])
+def test_an_output_that_cannot_be_written_is_refused_before_the_model_is_replaced(ws, tmp_path, capsys, monkeypatch, flag) -> None:
+    (tmp_path / "m.s1c").write_text("the old model")
+    (tmp_path / "folder").mkdir()
+    base = ["compile", ws / "q.json", "--states", ws / "states.jsonl", "-o", tmp_path / "m.s1c", flag]
+    with monkeypatch.context() as m:
+        m.setattr("s1ops.cli.compile_question", lambda *a, **k: pytest.fail("compiled first"))
+        assert _refused(capsys, *base, tmp_path / "folder") == f"{flag} {tmp_path / 'folder'} is a directory"
+        assert "does not exist" in _refused(capsys, *base, tmp_path / "none" / "x.json")
+    monkeypatch.setattr("s1ops.cli._check_writable", lambda *a: None)  # it became a folder meanwhile
+    assert str(tmp_path / "folder") in _refused(capsys, *base, tmp_path / "folder")
+    assert (tmp_path / "m.s1c").read_text() == "the old model"
 
 
 def test_the_files_beside_it_agree_with_it(ws) -> None:
@@ -114,7 +134,7 @@ def test_one_question_of_several(ws, tmp_path, capsys) -> None:
         *({"item_id": r["item_id"], "state": r["state"], "labels": {"refund": r["label"]}} for r in rows()),
         {"item_id": "only-team", "state": "x y z", "questions": ["team"], "labels": {"team": "pay"}},
     ])
-    base = ["compile", ws / "two.json", "--states", states, "--error-budget", "0.1", "-o", tmp_path / "m.s1c"]
+    base = ["compile", ws / "two.json", "--states", states, "--error-budget", "0.1", "--seed", "0", "-o", tmp_path / "m.s1c"]
     assert _refused(capsys, *base) == f"{ws / 'two.json'} holds 2 questions, and a model answers one: pass --question with one of refund, team"
     assert "no question has the name or question_id 'nope'" in _refused(capsys, *base, "--question", "nope")
     model = load_compiled(ws / "m.s1c")

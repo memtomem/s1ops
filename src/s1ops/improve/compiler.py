@@ -20,9 +20,9 @@ What it does, in order:
    threshold can be certified, the policy escalates everything and `summary["labels_needed"]` says
    how many labels to plan for.
 
-The same rows, options, seed and library versions give the same bytes. Training is floating point, so
-another machine or version may give a slightly different file; a file, once written, answers the
-same everywhere.
+The same rows, options, seed and library versions give the same bytes; without a seed a fresh one is drawn
+and written into the file. Training is floating point, so another machine or version may give a slightly
+different file.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
+import secrets
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
@@ -40,8 +42,9 @@ from typing import Any
 import numpy as np
 
 from s1ops.contracts.questions import QuestionModel, question_id
-from s1ops.contracts.records import Record, RecordError, as_records, build_record, canonical_state, label_problem, select, short_repr, state_sha256
+from s1ops.contracts.records import MODEL_NAME, Record, RecordError, as_records, build_record, canonical_state, label_problem, select, short_repr, state_sha256
 from s1ops.contracts.schemas import PolicyEntry
+from s1ops.eval.metrics import noul_routed_label
 from s1ops.improve.policy import CERTIFY_MIN_BUDGET
 from s1ops.improve.recipe import DIRECTION_LABELS, FEW_LABELS, OPTION_WEIGHT, PENALTIES, RECIPE, TEACHER_WEIGHT, Trained, learn_directions, train
 from s1ops.improve.trainset import TrainingItem, TrainingManifest, _item_order
@@ -417,7 +420,7 @@ def compile_question(
     certify: float = 0.95,
     certify_share: float = 0.4,
     refuse_share: float = 0.01,
-    seed: int = 0,
+    seed: int | None = None,
     max_bytes: int = MAX_BYTES,
     features: FeatureSpec = FeatureSpec(),
     source_sha256: str | None = None,
@@ -445,12 +448,16 @@ def compile_question(
       will meet. A file in which copies were added holds more of them, and its certificate promises too much.
     - `refuse_share`: about this share of ordinary texts is refused as unfamiliar; with N texts to learn
       from, at least 1 in N + 1. 0 refuses only a text with nothing to read, or far longer than any seen.
-    - `seed` decides the splits. `max_bytes` bounds the file. `features` is what is read from a text.
+    - `seed` decides the splits. Leave it out: a fresh one is drawn and kept in `summary["seed"]` and the file, and
+      giving that one again repeats the file. The certificate rests on a draw that has nothing to do with the
+      rows. Rows are drawn in item order, so one seed always takes the same places in it: where ids sort by source,
+      a seed that is the same for every file certified too much up to three times as often as promised.
+    - `max_bytes` bounds the file. `features` is what is read from a text.
     - `source_sha256`: the hash of the file the rows came from, for the manifest; computed from the
       rows when it is not given.
 
     The certificate holds for texts drawn as the rows it was given on, labeled as those were, and for one try:
-    compiling again with other options or seeds until one passes is a choice it does not count.
+    compiling again until one passes, with other options, seeds or labels, is a choice it does not count.
     """
     if isinstance(question, Mapping):
         question = dict(question)
@@ -458,6 +465,8 @@ def compile_question(
     qid, primitive, classes = question_id(task), task.type, classes_of(task)
     if not 2 <= len(classes) <= MAX_COLUMNS:
         raise CompileError(f"the question must have from 2 to {MAX_COLUMNS} answers, got {len(classes)}")
+    if seed is None:
+        seed = secrets.randbelow(2**53)  # a number any JSON reader keeps whole
     for option, value in (
         ("error_budget", error_budget), ("certify", certify), ("certify_share", certify_share), ("refuse_share", refuse_share), ("seed", seed),
     ):
@@ -473,6 +482,9 @@ def compile_question(
     certify_share, refuse_share = float(certify_share), float(refuse_share)
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
         raise CompileError(f"max_bytes must be a positive integer, got {short_repr(max_bytes)}")
+
+    if source_sha256 is not None and not (isinstance(source_sha256, str) and re.fullmatch("[0-9a-f]{64}", source_sha256)):
+        raise CompileError("source_sha256 must be 64 lowercase hex characters")
 
     given, extra = list(rows), list(unlabeled)
     try:
@@ -685,7 +697,8 @@ def compile_question(
         inherited_items=others,
     )
     metrics = policy.metrics_on_split
-    correct = int((group.P.argmax(axis=1) == group.y).sum())
+    # As the policy answers: a yes/no answer of exactly 0.5 is true.
+    right = noul_routed_label(group.P, group.y)[1] if primitive == "noul" else group.P.argmax(axis=1) == group.y
     summary: dict[str, Any] = {
         "model": model.name,
         "question_id": qid,
@@ -697,7 +710,7 @@ def compile_question(
         "certify_rows": len(live),
         "unlabeled": len(others),
         "unfamiliar": refused,
-        "accuracy": correct / group.n,
+        "accuracy": int(right.sum()) / group.n,
         "threshold": policy.threshold,
         "certified": policy.threshold is not None,
         "accepted": metrics["accepted"],
@@ -705,6 +718,7 @@ def compile_question(
         "accepted_error": metrics["accepted_error"],
         "error_budget": error_budget,
         "certify": certify,
+        "seed": seed,
     }
     if fields is not None:
         summary["pair_fields"] = len(fields)
@@ -751,6 +765,8 @@ def _taught(teacher, qid: str, primitive: str, classes: tuple, blank: Mapping[tu
                 continue
             if (r.question_id, r.primitive) != (qid, primitive) or set(r.classes) != set(classes):
                 raise CompileError(f"teacher: the record on line {r.line} answers another question than {qid}")
+            if not MODEL_NAME.fullmatch(r.model_served):  # it goes into the file, and could be anything, a text included
+                raise CompileError(f"teacher: the model_served on line {r.line} is not a model name ({MODEL_NAME.pattern})")
             if model not in (None, r.model_served):
                 raise CompileError(f"teacher: the records are by more than one model: {model} and {r.model_served}")
             model = r.model_served

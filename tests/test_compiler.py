@@ -12,7 +12,7 @@ import pytest
 from s1ops.contracts.questions import NoulQuestion, question_id
 from s1ops.contracts.records import build_record, parse_record, select, state_sha256
 from s1ops.improve import compiler, recipe
-from s1ops.improve.compiler import CompileError, FeatureTable, compile_question, near_copies
+from s1ops.improve.compiler import CompileError, FeatureTable, near_copies
 from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
 from s1ops.improve.recipe import Trained, train
 from s1ops.improve.trainset import TrainedItemError, check_not_trained, load_manifest, save_manifest
@@ -34,6 +34,11 @@ QUESTIONS = {
     "choice": {"type": "choice", "instructions": "Which team?", "criteria": {"pay": "Payments", "app": None, "배송": "Delivery"}},
     "score": {"type": "score", "instructions": "How urgent?", "criteria": ["can wait", "today", "now"]},
 }
+
+
+def compile_question(*args, **options):
+    """With one seed, so a test sees the same model every time; `compiler.compile_question` draws a fresh one."""
+    return compiler.compile_question(*args, **{"seed": 0, **options})
 
 
 def rows(kind: str = "noul", n: int = 320, *, start: int = 0, noise: float = 0.0, seed: int = 5) -> list[dict]:
@@ -157,6 +162,41 @@ def test_the_seed_and_the_labels_are_part_of_it(noul) -> None:
     other = compile_question(QUESTIONS["noul"], rows(), error_budget=0.1, seed=1)
     assert other.model.name != noul.model.name
     assert {r["item_id"] for r in other.records} != {r["item_id"] for r in noul.records}
+
+
+def test_each_compile_draws_a_seed_of_its_own_and_that_seed_repeats_it() -> None:
+    a, b = (compiler.compile_question(QUESTIONS["noul"], rows(), error_budget=0.1) for _ in range(2))
+    assert a.summary["seed"] == a.model.training["seed"] != b.summary["seed"]
+    assert {r["item_id"] for r in a.records} != {r["item_id"] for r in b.records}
+    assert compile_question(QUESTIONS["noul"], rows(), error_budget=0.1, seed=a.summary["seed"]).data == a.data
+
+
+def test_ids_that_sort_by_source_do_not_bend_the_certificate() -> None:
+    # A source of 22% of the rows is always answered wrong, and its ids sort first. With the seed fixed at 0
+    # the draw keeps none of the first 14 places: 189 of 1,000 such sets were certified at 21.5%; with fresh seeds, none.
+    certified = 0
+    for trial in range(60):
+        r, given = random.Random(trial), []
+        for i in range(82):
+            wrong, text = r.random() < 0.22, "".join(r.choices("abcdefghijklmnopqrstuvwxyz", k=10))
+            given.append({"item_id": f"{'a' if wrong else 'b'}{i:03}", "state": text + "!" * wrong, "label": not wrong})
+        certified += compiler.compile_question(QUESTIONS["noul"], given, error_budget=0.215, refuse_share=0).summary["certified"]
+    assert certified <= 3
+
+
+def test_accuracy_counts_an_answer_of_one_half_as_the_policy_does() -> None:
+    given = [{"item_id": f"{label}{i}", "state": f"topic{i} word{i}", "label": label} for i in range(20) for label in (True, False)]
+    made = compile_question(QUESTIONS["noul"], given, certify_rows=[{"item_id": "z", "state": "topic1 word1", "label": True}], refuse_share=0)
+    assert made.records[0]["p"] == 0.5 and made.model.decide("topic1 word1").predicted is True
+    assert made.summary["accuracy"] == 1.0
+
+
+def test_a_teacher_named_by_a_text_is_refused_without_showing_it() -> None:
+    text = "Private refund request 4102"
+    record = {"schema": "s1-record/1", "dataset": "default", "item_id": "u", "question_id": question_id(NoulQuestion(**QUESTIONS["noul"])), "primitive": "noul", "model_requested": "t", "model_served": text, "p": 0.9}
+    with pytest.raises(CompileError, match="^teacher: the model_served on line 1 is not a model name") as e:
+        compile_question(QUESTIONS["noul"], rows(), unlabeled=[{"item_id": "u", "state": text}], teacher=[record])
+    assert "4102" not in str(e.value)
 
 
 def test_an_integer_option_is_its_float(noul) -> None:
@@ -459,6 +499,8 @@ def test_rows_it_cannot_use_are_refused(change, message) -> None:
         ({"certify_share": 0.95}, "certify_share must be"),
         ({"refuse_share": -0.1}, "refuse_share must be"),
         ({"seed": -1}, "seed must be"),
+        ({"source_sha256": "bogus"}, "source_sha256 must be"),
+        ({"source_sha256": "A" * 64}, "source_sha256 must be"),
         ({"seed": 1.0}, "seed must be"),
         ({"max_bytes": 0}, "max_bytes must be"),
         ({"max_bytes": 1000}, "max_bytes is too small"),

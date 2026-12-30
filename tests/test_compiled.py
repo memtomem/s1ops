@@ -500,7 +500,28 @@ def test_a_batch_is_judged_by_what_is_in_it_not_by_its_order() -> None:
     for b in ordered:
         in_turn.add(b)
     assert in_turn.alarm and not batch_traffic(model, ordered).alarm
-    assert batch_traffic(model, ordered).as_dict() == batch_traffic(model, ordered).as_dict()
+    # A batch near the alarm: shuffled 50 ways and taken as it comes, 10 orders raised it and 40 did not.
+    near = [traffic_bins(model.decide(t), model.classes) for t in _texts(300, 0)][:200] + [(0, 0, 0)] * 30
+    seen = set()
+    for turn in range(50):
+        random.Random(turn).shuffle(near)
+        seen.add(tuple(batch_traffic(model, near).as_dict().values()))
+    assert len(seen) == 1
+
+
+def test_a_sorted_batch_of_ordinary_texts_raises_few_alarms() -> None:
+    model = _traffic_model(_texts(500, 0))
+    pool = [bin for bin, count in enumerate(model.traffic["confidence"]) for _ in range(count)]
+    alarms = 0
+    for trial in range(400):
+        r = random.Random(trial)
+        # As the certified texts, and both drawn anew: the promise is over both.
+        both = [(b, 0, 0) for b in r.choices(pool, k=400)]
+        model.traffic["confidence"] = [sum(b[0] == i for b in both[:200]) for i in range(len(model.traffic["confidence"]))]
+        for name in ("familiarity", "answer"):
+            model.traffic[name] = [200] + [0] * (len(model.traffic[name]) - 1)
+        alarms += batch_traffic(model, sorted(both[200:])).alarm
+    assert alarms <= 12  # 1% is 4
 
 
 def test_a_monitor_is_for_one_model() -> None:

@@ -1433,10 +1433,14 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     outputs = {"--output": args.output, "--policy-output": args.policy_output, "--manifest-output": args.manifest_output, "--records-output": args.records_output}
     given = {flag: path for flag, path in outputs.items() if path is not None}
     for option in ("error_budget", "certify", "certify_share", "refuse_share", "seed"):
+        if option == "seed" and args.seed is None:
+            continue
         try:
             check_option(option, getattr(args, option))
         except CompileError as e:
             raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
+    for flag, path in given.items():
+        _check_writable(flag, path)
     _refuse_shared_outputs(given, [args.questions, args.states, *(p for p in (args.certify_states, args.unlabeled, args.teacher) if p)])
     try:
         tasks = probe_tasks(_question_entries(args.questions), probe_mode=False)
@@ -1497,13 +1501,13 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         if source == "certify_rows":  # its number in the file, not among the rows of this question
             rest = re.sub(r"^row (\d+)", lambda m: f"row {numbers[int(m[1]) - 1]}", rest)
         raise CliError(f"{where[source]}: {rest}" if where.get(source) else f"{args.states}: {e}") from None
-    made.save(args.output)
     if args.policy_output:
         save_policies([made.policy], args.policy_output)
     if args.manifest_output:
         save_manifest(made.manifest, args.manifest_output)
     if args.records_output:
         Path(args.records_output).write_bytes(made.records_jsonl.encode("utf-8"))  # the bytes the policy's hash is of
+    made.save(args.output)  # last: when another file cannot be written, an earlier model is still there
     print(json.dumps({"written": {flag[2:]: path for flag, path in given.items()}, "question": name, **made.summary}, indent=2, sort_keys=True))
     return 0
 
@@ -1513,6 +1517,19 @@ def _compile_row(row: dict[str, Any], name: str) -> dict[str, Any]:
     out = {k: row[k] for k in ("dataset", "item_id", "state") if k in row}
     out["label"] = row["label"] if "label" in row else (row.get("labels") or {}).get(name)
     return out
+
+
+def _check_writable(flag: str, path: str) -> None:
+    """Refuse an output that cannot be written before the work it would hold is done. It opens nothing, so a
+    disk that fills up or a folder that changes meanwhile still fails at the write."""
+    target = Path(path)
+    if target.is_dir():
+        raise CliError(f"{flag} {path} is a directory")
+    parent = Path(os.path.realpath(target)).parent
+    if not parent.is_dir():
+        raise CliError(f"{flag} {path}: the folder {parent} does not exist")
+    if not os.access(target if target.exists() else parent, os.W_OK):
+        raise CliError(f"{flag} {path} cannot be written")
 
 
 def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
@@ -2677,7 +2694,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--certify", type=float, default=0.95, metavar="LEVEL", help="confidence level, from 0.5 to under 1, at which the kept labels must show the error budget holds; when they cannot, the policy escalates every answer and labels_needed says how many labels to plan for in --certify-states")
     p_cmp.add_argument("--certify-share", type=float, default=0.4, help="without --certify-states, share of the labeled --states rows kept out of training for the certificate, up to 150 / --error-budget rows (at least 2,000)")
     p_cmp.add_argument("--refuse-share", type=float, default=0.01, help="about this share of ordinary texts is refused as unfamiliar rather than answered; 0 refuses only a text with nothing to read, or far longer than any seen")
-    p_cmp.add_argument("--seed", type=int, default=0, help="seed of the split; the same inputs, seed and library versions give the same file")
+    p_cmp.add_argument("--seed", type=int, default=None, help="repeat an earlier file, whose summary shows its seed; without it a fresh one is drawn, which the certificate relies on")
     p_cmp.add_argument("--policy-output", default=None, help="also write the policy as policy.json, for `s1 gate`, `s1 policy check` and `s1 export`")
     p_cmp.add_argument("--manifest-output", default=None, help="also write the training manifest of every item used, for --training-manifest")
     p_cmp.add_argument("--records-output", default=None, help="also write the model's records of the rows kept for the certificate, for `s1 policy check --tuned-on`")

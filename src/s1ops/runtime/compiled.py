@@ -649,7 +649,8 @@ class TrafficMonitor:
     `update(decision)` takes each `CompiledModel.decide` result, in the order the texts came, and returns
     whether the alarm is on; once on, it stays on. It keeps counts only: no text, no item and no label.
     While the texts are drawn as the certified ones were, the chance that it is ever raised, however
-    long it runs, is at most `alpha`.
+    long it runs, is at most `alpha`. That counts the random numbers that rank texts of one bin, which `seed`
+    decides: do not choose it by what it gives.
 
     An alarm says the texts changed, so the certificate no longer covers them: escalate everything, and
     compile again on labels drawn from the new texts. No alarm is no proof. It cannot see answers that
@@ -717,11 +718,15 @@ class TrafficMonitor:
 
 
 def batch_traffic(model: CompiledModel, bins: Iterable[Sequence[int]], *, alpha: float = 0.01) -> TrafficMonitor:
-    """A monitor that has seen a whole batch, in a random order that is the same every time: a file sorted
-    by label or date is judged by what is in it, not by its order."""
-    monitor = TrafficMonitor(model, alpha=alpha)
-    batch = list(bins)
-    random.Random(1).shuffle(batch)
+    """A monitor that has seen a whole batch, in an order of its own: a file sorted by label or date is
+    judged by what is in it, not by its order.
+
+    The order is drawn with the hash of the batch's counts, so it is the same every time and for every order
+    of the file. One fixed shuffle of the sorted batch would put the same places of it first in every batch."""
+    batch = sorted(tuple(b) for b in bins)
+    seed = int.from_bytes(hashlib.sha256(repr((model.name, batch)).encode("utf-8")).digest()[:8], "big")
+    monitor = TrafficMonitor(model, alpha=alpha, seed=seed)
+    random.Random(seed).shuffle(batch)
     for b in batch:
         monitor.add(b)
     return monitor

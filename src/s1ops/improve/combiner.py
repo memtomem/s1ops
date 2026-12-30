@@ -7,7 +7,7 @@ merged model. `apply_combined` merges further records with such a file.
 The promise rests on one split. The labeled items are divided at random:
 
 1. FIT: the weights and the offsets are learned here (`fit_rule`, the one place that
-   decides how), and which sources are used at all.
+   decides how). It prunes no source: a weight is rarely exactly 0, and any other one keeps its source needed.
 2. CERTIFY: the finished file, a fixed function by now, answers these items, and
    `tune_policy(certify=...)` picks the threshold on those answers as it would for any one model.
 
@@ -74,7 +74,7 @@ class Rule:
     """What `fit_rule` learned: a softmax over `sum of weights[m] * log p[m] + offsets`."""
 
     weights: tuple[float, ...]
-    """One for each source; 0 leaves it out, and its answers are then not needed."""
+    """One for each source. A source whose weight is exactly 0 in the file is not needed; `fit_rule` rarely gives that."""
     offsets: tuple[float, ...]
 
 

@@ -48,7 +48,7 @@ The summary says what you got:
 
 | Field | Meaning |
 | --- | --- |
-| `sources` | The weight of each model. One with weight 0 is not needed later |
+| `sources` | The weight of each model. Every model whose weight is not exactly 0 is needed for every item (see below) |
 | `accuracy` | The share of right merged answers among the items kept to certify on, before the policy |
 | `certified`, `threshold` | Whether a threshold could be certified, and which |
 | `accepted_share`, `accepted_error` | How many of the kept items the policy accepts, and the error among those |
@@ -57,6 +57,11 @@ The summary says what you got:
 | `seed` | What the split was drawn with. `--seed` with this number repeats the file |
 
 When no threshold can be certified, the files are written all the same and the policy escalates every answer.
+
+**No model is dropped for you.** Even one that adds nothing rarely gets a weight of exactly 0, and with any other weight every live
+item needs its answer and is escalated without it. A weight near 0 is a reason to ask whether the model is worth its calls, not proof
+that it is not. To go on without it, settle on the remaining models first, set this result aside, and certify once on newly labeled
+items: with `s1 combine fit` for two or more models, with `s1 policy tune --certify` for one.
 
 ## Merge new records
 

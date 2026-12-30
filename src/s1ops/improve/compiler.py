@@ -69,6 +69,7 @@ from s1ops.runtime.compiled import (
     counted,
     encode_compiled,
     field_hash,
+    label_key,
     pair_sides,
     pair_values,
     surprise,
@@ -634,7 +635,7 @@ def compile_question(
         "certified_on": len(kept),
         "certify_rows": len(live),
         "unlabeled": len(others),
-        "labels": {_key(c): int((y == i).sum()) for i, c in enumerate(classes)},
+        "labels": {label_key(c): int((y == i).sum()) for i, c in enumerate(classes)},
         "near_copy_families": int(len(np.unique(families[:m]))),
         "answer_descriptions": len(options),
         "teacher": {"model": taught_by, "rows": len(asked)} if len(asked) else None,
@@ -725,7 +726,7 @@ def compile_question(
         summary["pair_fields"] = len(fields)
     if len(asked):
         summary["teacher"] = training["teacher"]
-    missing = [_key(c) for i, c in enumerate(classes) if not (y[fit] == i).any()]
+    missing = [label_key(c) for i, c in enumerate(classes) if not (y[fit] == i).any()]
     if missing:
         summary["answers_never_trained"] = missing
     if policy.threshold is None:
@@ -802,10 +803,6 @@ def _beside(X, pairs: list[list[float]]):
     from scipy.sparse import csr_matrix, hstack
 
     return hstack([X, csr_matrix(np.array(pairs, dtype=float))], format="csr")
-
-
-def _key(value: bool | int | str) -> str:
-    return json.dumps(value) if isinstance(value, bool) else str(value)
 
 
 def _labels_needed(certificate: Mapping[str, Any], answered: float) -> dict[str, Any]:

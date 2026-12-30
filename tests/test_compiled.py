@@ -11,6 +11,7 @@ import pickle
 import random
 import subprocess
 import sys
+import tracemalloc
 import warnings
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from s1ops.contracts._validation import read_json_bytes
 from s1ops.contracts.questions import parse_wire_question, question_id
 from s1ops.contracts.records import build_record, parse_record
 from s1ops.contracts.schemas import load_policies, save_policies
@@ -42,13 +44,19 @@ from s1ops.runtime.compiled import (
     traffic_bins,
 )
 from s1ops.runtime.gate import DecisionGate
-from tests.test_compiler import fixed_draws  # noqa: F401
+from tests.test_compiler import compile_question, fixed_draws, rows as labeled_rows  # noqa: F401
 
 NOUL = {"type": "noul", "instructions": "Does the customer ask for a refund?"}
 CHOICE = {"type": "choice", "instructions": "Which team?", "criteria": {"결제": "Payments", "app": None, "other": "Else"}}
 SCORE = {"type": "score", "instructions": "How urgent?", "criteria": ["can wait", "today", "now"]}
 QUESTIONS = {"noul": NOUL, "choice": CHOICE, "score": SCORE}
 PINNED = ([803224320, 682374840, 4216063410], "de8afb105dc248f7")
+LABELS = {"noul": ["false", "true"], "choice": ["결제", "app", "other"], "score": ["0", "1", "2"]}
+TRAINING = {
+    "recipe": "hinge/1", "seed": 0, "labeled": 100, "trained_on": 60, "certified_on": 40, "certify_rows": 0, "unlabeled": 0, "labels": {}, "near_copy_families": 60,
+    "answer_descriptions": 0, "teacher": None, "helper": False, "penalty": 0.3, "error_budget": 0.05, "certify": 0.95, "certify_share": 0.4, "refuse_share": 0.01,
+    "items_sha256": "0" * 64, "versions": {"s1ops": "0.27.0", "numpy": "2.5.4", "scipy": "1.18.1"},
+}
 WORDS = ["refund", "money", "login", "crash", "please", "today", "환불", "결제"]
 
 
@@ -193,7 +201,7 @@ def _parts(kind: str = "noul", *, hidden: list[int] | None = None, linear: bool 
             "question_id": question_id(question), "primitive": kind, "mode": "error_budget", "split": "eval", "n": 40,
             "threshold": 0.6, "error_budget": 0.05, "calibrated": False,
         },
-        "training": {"seed": 0},
+        "training": {**TRAINING, "labels": {k: 5 for k in LABELS[kind]}},
     }
     arrays = {
         "used": np.packbits(used, bitorder="little"),
@@ -556,9 +564,9 @@ def test_the_file_names_itself(tmp_path: Path) -> None:
     digest = hashlib.sha256(rest).hexdigest()
     assert first.decode() == f"{COMPILED_SCHEMA} {digest}"
     assert model.name == f"compiled-{digest[:12]}" == model.policy.model_served and model.content_sha256 == digest
-    assert model.size_bytes == len(data) and model.training == {"seed": 0}
+    assert model.size_bytes == len(data) and model.training == {**TRAINING, "labels": {"false": 5, "true": 5}}
     assert encode_compiled(*_parts()) == data
-    assert _model(training={"seed": 1}).name != model.name
+    assert _model(training__seed=1).name != model.name
 
 
 def test_any_changed_or_missing_byte_is_refused(tmp_path: Path) -> None:
@@ -642,6 +650,27 @@ def _with(**over) -> dict:
         ({"policy__calibrated": True}, "calibrated"),
         ({"training": {"note": "\ud800"}}, "surrogate"),
         ({"training": [1]}, "training"),
+        ({"training__state": "a private text"}, "training.state: Extra"),
+        ({"training__item_id": "t1"}, "training.item_id: Extra"),
+        ({"training": {k: v for k, v in TRAINING.items() if k != "penalty"}}, "training.penalty"),
+        ({"training__labeled": True}, "training.labeled"),
+        ({"training__trained_on": -1}, "training.trained_on"),
+        ({"training__seed": 2**63}, "training.seed"),
+        ({"training__helper": 1}, "training.helper"),
+        ({"training__penalty": 0.0}, "training.penalty"),
+        ({"training__certify": "0.95"}, "training.certify"),
+        ({"training__refuse_share": 1.5}, "training.refuse_share"),
+        ({"training__recipe": "a text of words"}, "training.recipe"),
+        ({"training__items_sha256": "A" * 64}, "training.items_sha256"),
+        ({"training__items_sha256": "0" * 64 + "\n"}, "training.items_sha256"),
+        ({"training__teacher": {"model": "please refund my order", "rows": 1}}, "training.teacher.model"),
+        ({"training__teacher": {"model": "open-1", "rows": 1, "state": "x"}}, "training.teacher.state: Extra"),
+        ({"training__versions": {"s1ops": "0.27.0", "numpy": "2.5.4"}}, "training.versions.scipy"),
+        ({"training__versions": {**TRAINING["versions"], "numpy": "2 5"}}, "training.versions.numpy"),
+        ({"training__labels": {"false": 5}}, "training.labels must hold"),
+        ({"training__labels": {"true": 5, "false": 5, "a private text": 5}}, "training.labels must hold"),
+        ({"training__labels": {"true": 5, "false": -5}}, "training.labels must hold"),
+        ({"training__labels": {"true": 5, "false": True}}, "training.labels must hold"),
     ],
 )
 def test_a_header_no_compiler_writes_is_refused(tmp_path: Path, over: dict, message: str) -> None:
@@ -651,6 +680,140 @@ def test_a_header_no_compiler_writes_is_refused(tmp_path: Path, over: dict, mess
     with pytest.raises(CompiledModelError, match=message) as e:
         load_compiled(path)
     assert str(e.value).startswith(f"{path}: ") and "\n" not in str(e.value)
+
+
+def test_a_label_of_another_answer_is_not_shown() -> None:
+    _, arrays = _split(encode_compiled(*_parts()))
+    with pytest.raises(CompiledModelError, match="training.labels must hold") as e:
+        CompiledModel(_sealed(_with(training__labels={"true": 5, "false": 5, "Private refund request 4102": -1}), arrays))
+    assert "4102" not in str(e.value)
+
+
+def test_an_option_without_a_name_is_refused() -> None:
+    header, arrays = _split(encode_compiled(*_parts("choice")))
+    question = {**CHOICE, "criteria": {"": "Payments", "app": None, "other": "Else"}}
+    header |= {"question": question, "question_id": question_id(parse_wire_question(question))}
+    header["policy"]["question_id"] = header["question_id"]
+    header["training"]["labels"] = {"": 5, "app": 5, "other": 5}
+    with pytest.raises(CompiledModelError, match="an option of the question has an empty name"):
+        CompiledModel(_sealed(header, arrays))
+
+
+@pytest.mark.parametrize("at", ["training", "policy", "question"])
+def test_a_number_too_large_for_a_float_is_refused_wherever_it_is(at: str) -> None:
+    header, arrays = _split(encode_compiled(*_parts()))
+    if at == "training":
+        header["training"]["penalty"] = "HUGE"
+    elif at == "policy":
+        header["policy"]["metrics_on_split"] = {"accuracy": "HUGE"}
+    else:
+        header["question"] = {**NOUL, "instructions": [float("inf")]}
+        header["question_id"] = header["policy"]["question_id"] = question_id(parse_wire_question(header["question"]))
+        header["question"]["instructions"] = ["HUGE"]
+    text = json.dumps(header).replace('"HUGE"', "1e400").encode()
+    with pytest.raises(CompiledModelError, match="non-finite number 1e400"):
+        CompiledModel(_sealed(text, arrays))
+
+
+def test_a_long_number_is_not_shown_whole() -> None:
+    with pytest.raises(ValueError, match=r"non-finite number 10{39}\.\.\. is") as e:
+        read_json_bytes(b'{"a": 1' + b"0" * 100_000 + b".0}", "x", refuse_overflow=True)
+    assert len(str(e.value)) < 100
+
+
+def test_other_files_read_such_a_number_as_before() -> None:
+    assert read_json_bytes(b'{"a": 1e400}', "x") == {"a": math.inf}
+
+
+@pytest.mark.parametrize("version", ["2.6.0.dev12345+git20261230." + "abcdef01" * 5, "1.18.1+vendor~1", "2.0.0rc1"])
+def test_any_version_of_a_library_can_be_written(version: str) -> None:
+    versions = {"s1ops": version, "numpy": version, "scipy": version}
+    assert _model(training__versions=versions, training__teacher={"model": "open-1", "rows": 3}).training["versions"] == versions
+
+
+def test_the_largest_questions_still_load() -> None:
+    parts = {"type": "noul", "instructions": ["part"] * 1026}
+    assert CompiledModel(compile_question(parts, labeled_rows(n=40), error_budget=0.4).data).primitive == "noul"
+    many = {"type": "choice", "instructions": "Which?", "criteria": {f"option {i}": None for i in range(1024)}}
+    given = [{**r, "label": f"option {i % 2}"} for i, r in enumerate(labeled_rows(n=40))]
+    model = CompiledModel(compile_question(many, given, error_budget=0.4).data)
+    assert len(model.training["labels"]) == 1024 and len(model.traffic["answer"]) == 1025
+
+
+# --- the table product ------------------------------------------------------------------------------
+
+
+def _wide(columns: int, used_rows: int, chars: int = 8191) -> tuple[CompiledModel, str]:
+    """A small file with many columns and the longest features, and a text that hits every row it uses."""
+    r = random.Random(1)
+    text = " ".join("".join(chr(r.randrange(0x4E00, 0x9000)) for _ in range(3)) for _ in range(chars // 4))
+    spec = {"char_min": 1, "char_max": 8, "word_gap": 16, "prefix_chars": 8, "prefix_gap": 16, "head_chars": chars, "tail_chars": 1}
+    header, arrays = _parts(hidden=[], linear=False)
+    header["features"] |= spec
+    header["table"] |= {"bits": 22, "rows": used_rows, "embedding": columns}
+    hit = np.unique(text_hashes(text, FeatureSpec(**{k: v for k, v in header["features"].items() if k != "hash"})) & np.uint32((1 << 22) - 1))
+    assert len(hit) > used_rows
+    used = np.zeros(1 << 22, dtype=np.uint8)
+    used[hit[:used_rows]] = 1
+    arrays |= {
+        "used": np.packbits(used, bitorder="little"), "weights": np.full(used_rows, 200, dtype=np.uint8), "table": np.full((used_rows, columns), 3, dtype=np.int8),
+        "scales": np.ones(columns, dtype=np.float32), "layer0_w": np.ones((columns, 1), dtype=np.float32), "layer0_b": np.zeros(1, dtype=np.float32),
+    }
+    return CompiledModel(encode_compiled(header, arrays)), text
+
+
+def test_a_wide_table_is_multiplied_in_blocks() -> None:
+    model, text = _wide(256, 32_768)
+    traced = tracemalloc.is_tracing()  # someone may be looking for a leak
+    if not traced:
+        tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        before = tracemalloc.get_traced_memory()[0]
+        model.scores(text)
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        if not traced:
+            tracemalloc.stop()
+    assert peak < 60e6  # the rows as one array of floats take 67 MB
+
+
+def test_features_no_training_text_had_stay_out_of_the_product(monkeypatch) -> None:
+    model, text = _wide(256, 1)
+    seen, blocks = [], compiled._blocks
+    monkeypatch.setattr(compiled, "_blocks", lambda rows, columns: seen.append(len(rows)) or blocks(rows, columns))
+    model.scores(text)
+    assert seen == [1]
+    # In a table that fits one block they stay: taking them out costs a small model more than it saves.
+    small, text = _model(), "refund zxcv 뷁"
+    small.scores(text)
+    assert seen[1:] == [len(counted(text_hashes(text, small.features), small._bits)[0])]
+
+
+@pytest.mark.parametrize("cells", [1, 7, None])
+@pytest.mark.parametrize("hidden", [None, [], [3]])
+@pytest.mark.parametrize("kind", list(QUESTIONS))
+def test_blocks_change_no_bit(kind: str, hidden: list[int] | None, cells: int | None, monkeypatch) -> None:
+    model = _model(kind, hidden=hidden)
+    if cells is not None:
+        monkeypatch.setattr(compiled, "_BLOCK_CELLS", cells)
+    made, blocks = [], compiled._blocks
+    monkeypatch.setattr(compiled, "_blocks", lambda rows, columns: made.append(list(blocks(rows, columns))) or made[-1])
+    for text in [*WORDS, " ".join(WORDS), "refund zxcv 뷁", "zxcv", ""]:
+        rows, n = counted(text_hashes(text, model.features), model._bits)
+        rows = model._row.take(rows)
+        w = model._counts.take(n) * model._weights.take(rows)
+        x = (w @ model._table.take(rows, axis=0).astype(np.float64)) * model._scales / (math.sqrt(float(w @ w)) or 1.0)
+        z = model._bias.copy()
+        if model._linear:
+            z += x[: model._linear]
+        if model._embedding:
+            h = x[model._linear :]
+            for i, (weights, bias) in enumerate(model._layers):
+                h = (h if i == 0 else np.maximum(h, 0.0)) @ weights + bias
+            z += h
+        assert model.scores(text).tobytes() == z.tobytes(), text
+    assert cells is None or max(map(len, made)) > 1
 
 
 @pytest.mark.parametrize("missing", ["question", "features", "table", "calibration", "familiarity", "pair_fields", "traffic", "policy", "training", "question_id"])

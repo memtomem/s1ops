@@ -175,7 +175,7 @@ def test_the_file_comes_back_as_it_was(made, tmp_path: Path) -> None:
     [
         ({"schema": "s1-combined/2"}, "not a s1-combined/1 file"),
         ({"rule": "other/1"}, "rule"),
-        ({"extra": 1}, "extra"),
+        ({"extra": 1}, "extra keys"),
         ({"offsets": [0.0, 0.0, "1"]}, "offsets"),
         ({"floor": 0.0}, "floor"),
         ({"offsets": [0.0]}, "offsets must hold 3 numbers"),
@@ -208,6 +208,28 @@ def test_a_file_no_command_writes_is_refused(over: dict, message: str) -> None:
     with pytest.raises(CombinedModelError, match=message) as e:
         CombinedModel(doc, path="c.json")
     assert str(e.value).startswith("c.json: ")
+
+
+def test_a_crafted_file_gets_a_short_answer_without_an_error_for_each_key(monkeypatch) -> None:
+    long = by_hand()
+    long["k" * 1_000_000] = long.pop("floor")
+    with pytest.raises(CombinedModelError) as e:
+        CombinedModel(long, path="c.json")
+    assert len(str(e.value)) < 1000
+    monkeypatch.setattr("s1ops.runtime.combined._File.model_validate", lambda doc: pytest.fail("validated"))
+    many = {f"k{i}": 1 for i in range(1000)}
+    source = {"model_served": "m0", "weight": 1.0}
+    for doc in (by_hand() | many, by_hand(trained=many), by_hand(sources=[source, source | many])):
+        with pytest.raises(CombinedModelError, match="^c.json: it holds extra keys$"):
+            CombinedModel(doc, path="c.json")
+
+
+def test_option_names_of_several_types_are_an_unreadable_answer() -> None:
+    model = CombinedModel(by_hand())
+    given = answers("choice", [0.5, 0.3, 0.2], [0.5, 0.3, 0.2])
+    given["m0"] = given["m0"] | {"choice": "none", "probabilities": {1: 0.5, "app": 0.5}}
+    d = model.decide(given, _open_policy(model))
+    assert (d.escalated, d.reason) == (True, "source_invalid")
 
 
 @pytest.mark.parametrize("key, value", [("floor", 0.002), ("offsets", [0.2, 0.0, -0.1]), ("fit_items", [["d", "i9"]]), ("question_id", "q-2")])

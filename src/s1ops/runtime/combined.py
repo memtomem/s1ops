@@ -116,6 +116,18 @@ def _classes_problem(primitive: str, classes: Sequence) -> str | None:
     return None if ok else "classes of a score must be ascending levels"
 
 
+def _first_errors(error: ValidationError) -> str:
+    """The first errors, each cut short: a key of a crafted file can be as long as the file."""
+    return "; ".join(e if len(e) <= 200 else f"{e[:200]}..." for e in pydantic_errors(error)[:_SHOWN_ERRORS])
+
+
+def _too_many_keys(doc: Mapping[str, Any]) -> bool:
+    """Whether an object of the file holds more keys than it has fields. Asked first: pydantic makes an error for each."""
+    sources = doc.get("sources")
+    parts = [(doc, _File), (doc.get("trained"), _FitOn), *((s, _Source) for s in (sources[:MAX_SOURCES] if isinstance(sources, list) else []))]
+    return any(isinstance(part, dict) and len(part) > len(fields.model_fields) for part, fields in parts)
+
+
 def _items_problem(items: list) -> str | None:
     for i, item in enumerate(items):
         if not (isinstance(item, list) and len(item) == 2 and isinstance(item[1], str) and item[1] and (item[0] is None or isinstance(item[0], str) and item[0])):
@@ -149,13 +161,13 @@ class CombinedModel:
     def __init__(self, doc: object, *, path: str | Path = "combined model") -> None:
         if not isinstance(doc, dict) or doc.get("schema") != COMBINED_SCHEMA:
             raise CombinedModelError(f"{path}: not a {COMBINED_SCHEMA} file")
-        problem = _row_surrogate_problem(doc)
+        problem = "it holds extra keys" if _too_many_keys(doc) else _row_surrogate_problem(doc)
         if problem is not None:
             raise CombinedModelError(f"{path}: {problem}")
         try:
             file = _File.model_validate(doc)
         except ValidationError as e:
-            raise CombinedModelError(f"{path}: " + "; ".join(pydantic_errors(e)[:_SHOWN_ERRORS])) from None
+            raise CombinedModelError(f"{path}: " + _first_errors(e)) from None
         names = [s.model_served for s in file.sources]
         problem = _classes_problem(file.primitive, file.classes)
         if problem is None and len(set(names)) != len(names):
@@ -206,6 +218,8 @@ class CombinedModel:
             classes, probs = self._parsed(model, answer)
         except RecordError as e:
             raise SourceAnswerError(SOURCE_INVALID, model, e.reason) from None
+        except TypeError:  # option names of several types, which no JSON gives, cannot be listed in a refusal
+            raise SourceAnswerError(SOURCE_INVALID, model, "probabilities must name the options with strings") from None
         by_class = dict(zip(classes, probs))
         if set(by_class) != set(self.classes):
             raise SourceAnswerError(SOURCE_INVALID, model, "answered over other classes than the question this file was fitted for")

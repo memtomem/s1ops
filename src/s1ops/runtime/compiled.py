@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from s1ops.contracts._validation import pydantic_errors, read_json_bytes
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, parse_wire_question, question_id
@@ -321,8 +321,31 @@ def share_as_strange(z: float, tail: Sequence[float], ranks: Sequence[int], text
 # --- the file --------------------------------------------------------------------------------------
 
 
+_SPARE_KEYS = 8
+_MAX_LENGTHS = 64
+
+
+def _too_many_keys(data: object, model: type[BaseModel]) -> str | None:
+    """Why `data` is not worth validating as `model`: pydantic makes an error for each key it does not know."""
+    known = len(model.model_fields)
+    if isinstance(data, dict) and len(data) > known + _SPARE_KEYS:
+        return f"holds {len(data)} keys, where at most {known} are known"
+    return None
+
+
 class _Strict(BaseModel):
+    """A part of the header. pydantic makes one error for each bad item of a list and each unknown key, which
+    for a crafted header came to a gigabyte: so the keys are counted here, and every list has a `max_length`."""
+
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _few_keys(cls, data: Any) -> Any:
+        problem = _too_many_keys(data, cls)
+        if problem is not None:
+            raise ValueError(problem)
+        return data
 
 
 class _Features(_Strict):
@@ -353,7 +376,7 @@ class _Table(_Strict):
 
 class _Calibration(_Strict):
     temperature: float = Field(ge=1e-3, le=1e3)
-    bias: list[float]
+    bias: list[float] = Field(max_length=MAX_COLUMNS)
 
 
 class _Familiarity(_Strict):
@@ -364,9 +387,9 @@ class _Familiarity(_Strict):
     """A text is unfamiliar when at most this share of ordinary texts is as strange."""
     max_features: int = Field(ge=1)
     """A text with more is far longer than any training text, and unfamiliar."""
-    lengths: list[int] = Field(min_length=1, max_length=64)
-    centres: list[float]
-    spreads: list[float]
+    lengths: list[int] = Field(min_length=1, max_length=_MAX_LENGTHS)
+    centres: list[float] = Field(max_length=_MAX_LENGTHS)
+    spreads: list[float] = Field(max_length=_MAX_LENGTHS)
     texts: int = Field(ge=1, le=2**31 - 1)
     kept: int = Field(ge=1, le=4096)
 
@@ -374,9 +397,9 @@ class _Familiarity(_Strict):
 class _Traffic(_Strict):
     """How many texts of the certificate fell into each bin of `TrafficMonitor`'s signals."""
 
-    confidence: list[int]
-    familiarity: list[int]
-    answer: list[int]
+    confidence: list[int] = Field(max_length=MAX_COLUMNS + 1)
+    familiarity: list[int] = Field(max_length=MAX_COLUMNS + 1)
+    answer: list[int] = Field(max_length=MAX_COLUMNS + 1)
 
 
 _Count = Annotated[int, Field(ge=0)]
@@ -828,6 +851,13 @@ def _open(data: bytes, path: str | Path) -> tuple[object, memoryview, str]:
     return header, memoryview(data)[start + 4 + size :], digest
 
 
+def _first_errors(error: ValidationError) -> str:
+    """The first five errors, each cut short, and how many more there are."""
+    found = pydantic_errors(error)
+    shown = "; ".join(e if len(e) <= 200 else f"{e[:200]}..." for e in found[:5])
+    return shown if len(found) <= 5 else f"{shown}; and {len(found) - 5} more"
+
+
 def _checked_header(doc: object, path: str | Path) -> tuple[_Header, QuestionModel]:
     if not isinstance(doc, dict):
         raise CompiledModelError(f"{path}: the header must be a JSON object")
@@ -837,8 +867,12 @@ def _checked_header(doc: object, path: str | Path) -> tuple[_Header, QuestionMod
     try:
         header = _Header.model_validate(doc)
     except ValidationError as e:
-        raise CompiledModelError(f"{path}: " + "; ".join(pydantic_errors(e))) from None
+        raise CompiledModelError(f"{path}: " + _first_errors(e)) from None
     t, f = header.table, header.features
+    # No form of a question has more keys than these, and pydantic would make an error for each.
+    criteria = header.question.get("criteria") if header.question.get("type") == "noul" else None
+    if len(header.question) > 4 or isinstance(criteria, dict) and len(criteria) > 2:
+        raise CompiledModelError(f"{path}: question is not a question s1ops can read")
     try:
         question = parse_wire_question(header.question)
         same = question.wire_dict() == header.question and question_id(question) == header.question_id
@@ -884,17 +918,22 @@ def _checked_policy(header: _Header, primitive: str, name: str, path: str | Path
     """The embedded policy, which leaves out the model's name: the name is made from the file's hash."""
     if {"model_served", "policy_sha256", "created_at"} & set(header.policy):
         raise CompiledModelError(f"{path}: policy must leave out model_served, policy_sha256 and created_at")
+    problem = _too_many_keys(header.policy, _PolicyRow)
+    if problem is not None:
+        raise CompiledModelError(f"{path}: policy: {problem}")
     row = {**header.policy, "model_served": name, "created_at": ""}
     try:
         _PolicyRow.model_validate(row)
-        policy = PolicyEntry(**row)
-        check_policy(policy)
     except ValidationError as e:
-        raise CompiledModelError(f"{path}: policy: " + "; ".join(pydantic_errors(e))) from None
-    except ValueError as e:
-        raise CompiledModelError(f"{path}: {e}") from None
+        raise CompiledModelError(f"{path}: policy: " + _first_errors(e)) from None
+    policy = PolicyEntry(**row)
+    # First: `check_policy` shows the policy's question_id, which in a crafted file can be as long as the file.
     if (policy.question_id, policy.primitive) != (header.question_id, primitive):
         raise CompiledModelError(f"{path}: the policy is for another question than the model")
+    try:
+        check_policy(policy)
+    except ValueError as e:
+        raise CompiledModelError(f"{path}: {e}") from None
     if policy.calibrated:
         raise CompiledModelError(f"{path}: the policy must route the model's own answers (calibrated: false)")
     return policy

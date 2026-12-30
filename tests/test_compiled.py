@@ -51,7 +51,7 @@ CHOICE = {"type": "choice", "instructions": "Which team?", "criteria": {"결제"
 SCORE = {"type": "score", "instructions": "How urgent?", "criteria": ["can wait", "today", "now"]}
 QUESTIONS = {"noul": NOUL, "choice": CHOICE, "score": SCORE}
 PINNED = ([803224320, 682374840, 4216063410], "de8afb105dc248f7")
-LABELS = {"noul": ["false", "true"], "choice": ["결제", "app", "other"], "score": ["0", "1", "2"]}
+LABELS = {"noul": {"false": 60, "true": 40}, "choice": {"결제": 50, "app": 30, "other": 20}, "score": {"0": 50, "1": 30, "2": 20}}
 TRAINING = {
     "recipe": "hinge/1", "seed": 0, "labeled": 100, "trained_on": 60, "certified_on": 40, "certify_rows": 0, "unlabeled": 0, "labels": {}, "near_copy_families": 60,
     "answer_descriptions": 0, "teacher": None, "helper": False, "penalty": 0.3, "error_budget": 0.05, "certify": 0.95, "certify_share": 0.4, "refuse_share": 0.01,
@@ -201,7 +201,7 @@ def _parts(kind: str = "noul", *, hidden: list[int] | None = None, linear: bool 
             "question_id": question_id(question), "primitive": kind, "mode": "error_budget", "split": "eval", "n": 40,
             "threshold": 0.6, "error_budget": 0.05, "calibrated": False,
         },
-        "training": {**TRAINING, "labels": {k: 5 for k in LABELS[kind]}},
+        "training": {**TRAINING, "labels": LABELS[kind]},
     }
     arrays = {
         "used": np.packbits(used, bitorder="little"),
@@ -564,7 +564,7 @@ def test_the_file_names_itself(tmp_path: Path) -> None:
     digest = hashlib.sha256(rest).hexdigest()
     assert first.decode() == f"{COMPILED_SCHEMA} {digest}"
     assert model.name == f"compiled-{digest[:12]}" == model.policy.model_served and model.content_sha256 == digest
-    assert model.size_bytes == len(data) and model.training == {**TRAINING, "labels": {"false": 5, "true": 5}}
+    assert model.size_bytes == len(data) and model.training == {**TRAINING, "labels": {"false": 60, "true": 40}}
     assert encode_compiled(*_parts()) == data
     assert _model(training__seed=1).name != model.name
 
@@ -667,10 +667,12 @@ def _with(**over) -> dict:
         ({"training__teacher": {"model": "open-1", "rows": 1, "state": "x"}}, "training.teacher.state: Extra"),
         ({"training__versions": {"s1ops": "0.27.0", "numpy": "2.5.4"}}, "training.versions.scipy"),
         ({"training__versions": {**TRAINING["versions"], "numpy": "2 5"}}, "training.versions.numpy"),
-        ({"training__labels": {"false": 5}}, "training.labels must hold"),
-        ({"training__labels": {"true": 5, "false": 5, "a private text": 5}}, "training.labels must hold"),
-        ({"training__labels": {"true": 5, "false": -5}}, "training.labels must hold"),
-        ({"training__labels": {"true": 5, "false": True}}, "training.labels must hold"),
+        ({"training__labels": {"false": 100}}, "training.labels must hold"),
+        ({"training__labels": {"true": 40, "false": 50, "a private text": 10}}, "training.labels must hold"),
+        ({"training__labels": {"true": 105, "false": -5}}, "training.labels must hold"),
+        ({"training__labels": {"true": 99, "false": True}}, "training.labels must hold"),
+        ({"training__labels": {"true": 40, "false": 59}}, "training.labels must add up to training.labeled"),
+        ({"training__labeled": 101}, "training.labels must add up to training.labeled"),
     ],
 )
 def test_a_header_no_compiler_writes_is_refused(tmp_path: Path, over: dict, message: str) -> None:
@@ -685,7 +687,7 @@ def test_a_header_no_compiler_writes_is_refused(tmp_path: Path, over: dict, mess
 def test_a_label_of_another_answer_is_not_shown() -> None:
     _, arrays = _split(encode_compiled(*_parts()))
     with pytest.raises(CompiledModelError, match="training.labels must hold") as e:
-        CompiledModel(_sealed(_with(training__labels={"true": 5, "false": 5, "Private refund request 4102": -1}), arrays))
+        CompiledModel(_sealed(_with(training__labels={"true": 40, "false": 61, "Private refund request 4102": -1}), arrays))
     assert "4102" not in str(e.value)
 
 
@@ -694,7 +696,7 @@ def test_an_option_without_a_name_is_refused() -> None:
     question = {**CHOICE, "criteria": {"": "Payments", "app": None, "other": "Else"}}
     header |= {"question": question, "question_id": question_id(parse_wire_question(question))}
     header["policy"]["question_id"] = header["question_id"]
-    header["training"]["labels"] = {"": 5, "app": 5, "other": 5}
+    header["training"]["labels"] = {"": 50, "app": 30, "other": 20}
     with pytest.raises(CompiledModelError, match="an option of the question has an empty name"):
         CompiledModel(_sealed(header, arrays))
 

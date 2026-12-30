@@ -856,6 +856,8 @@ def _checked_header(doc: object, path: str | Path) -> tuple[_Header, QuestionMod
     labels = header.training.labels
     if set(labels) != {label_key(c) for c in classes} or any(type(n) is not int or n < 0 for n in labels.values()):
         raise CompiledModelError(f"{path}: training.labels must hold a count for each answer of the question, and nothing else")
+    if sum(labels.values()) != header.training.labeled:
+        raise CompiledModelError(f"{path}: training.labels must add up to training.labeled")
     if f.char_min > f.char_max:
         raise CompiledModelError(f"{path}: features.char_min is over features.char_max")
     if t.linear not in (0, outputs) or t.linear + t.embedding == 0:

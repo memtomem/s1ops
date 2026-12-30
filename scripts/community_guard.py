@@ -10,6 +10,11 @@ import sys
 BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 # Extend only after a source and distribution review. Never auto-discover new roots.
 ADDITIONS = {
+    "src/s1ops/runtime/combined.py",
+    "src/s1ops/improve/combiner.py",
+    "tests/test_combine.py",
+    "tests/test_combine_cli.py",
+    "docs/COMBINE.md",
     "src/s1ops/runtime/compiled.py",
     "src/s1ops/improve/compiler.py",
     "src/s1ops/improve/recipe.py",

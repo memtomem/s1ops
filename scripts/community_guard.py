@@ -147,6 +147,9 @@ ADDITIONS = {
     "tests/test_bench_smoke.py",
     # `s1 drift --calibrated`'s expected accuracy.
     "tests/test_drift_expected_accuracy.py",
+    # `s1 drift`'s accuracy drop, from the reference side's labels.
+    "src/s1ops/monitor/accuracy_drop.py",
+    "tests/test_drift_accuracy_drop.py",
     # Isotonic fits and quadratic kappa without scikit-learn.
     "tests/test_isotonic_fit.py",
     # What `DecisionStore` raises.

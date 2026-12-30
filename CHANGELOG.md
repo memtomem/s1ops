@@ -9,8 +9,9 @@
 - In Python: `compile_question`, `load_compiled`, `CompiledBackend` and `TrafficMonitor`, which raises an alarm when live texts have changed. It does not see answers that became wrong while the texts look the same.
 - **`s1 combine` merges the answers of several models to one question into one answer, with a policy of its own (beta).** `s1 combine fit` learns a weight for each model on a random 20% of your labeled items and certifies the policy on the rest, which the merge has not seen. Models that make different mistakes can so accept more answers at the same promise about errors. `s1 combine apply` writes the merged records, which `s1 policy check`, `s1 drift`, `s1 audit` and the exports read like any model's. An item that one of the models did not answer gets no merged answer and is escalated. [Combine models](docs/COMBINE.md)
 - In Python: `combine_records`, `apply_combined` and `load_combined`, whose model merges and routes one item at a time.
+- **`s1 drift` says whether accuracy seems to have fallen, when the reference records have labels (beta).** Each question of the report has a new field, `accuracy_drop`, with one entry per model: a verdict, the estimated accuracy of both sides and the numbers behind it. The current records need no labels. It needs 300 labeled reference answers and 100 current ones of the same model, and otherwise says why it did not run. In our final test it raised an alert in 10.0% of comparisons where accuracy had not fallen, against 35.7% for Evidently's default test, and in 77.7% against 74.9% where it had fallen by 5 points or more. It misses most falls of 1 to 3 points (23% against 55%), and its estimate of the drop is too small. A change in what counts as right, with the same probabilities, cannot be seen without new labels. `status`, alerts, exit codes and `--fail-on-critical` do not change. [Accuracy drop](docs/REFERENCE.md#accuracy-drop-from-reference-labels-s1-drift)
 
-Existing commands and files do not change.
+Other than this new field, existing commands and files do not change.
 
 **새로운 점**
 
@@ -19,8 +20,9 @@ Existing commands and files do not change.
 - Python에서는 `compile_question`, `load_compiled`, `CompiledBackend`와, 들어오는 글이 달라지면 경보를 내는 `TrafficMonitor`를 쓸 수 있습니다. 글은 그대로인데 정답이 바뀐 경우는 알아채지 못합니다.
 - **`s1 combine`이 한 질문에 대한 여러 모델의 답을 하나로 합치고, 합친 답에 쓸 정책도 만듭니다(베타).** `s1 combine fit`은 정답이 있는 항목의 20%를 무작위로 골라 모델마다 가중치를 정하고, 여기에 쓰지 않은 나머지 항목으로 정책을 검증합니다. 모델들이 서로 다른 곳에서 틀린다면, 오류에 대한 약속은 그대로 두고 더 많은 답을 받아들일 수 있습니다. `s1 combine apply`가 쓰는 합친 기록은 `s1 policy check`, `s1 drift`, `s1 audit`와 내보내기에서 다른 모델의 기록처럼 읽습니다. 모델 하나라도 답하지 않은 항목은 합친 답 없이 넘깁니다. [여러 모델 합치기(영어)](docs/COMBINE.md)
 - Python에서는 `combine_records`, `apply_combined`와, 항목을 하나씩 합치고 정책까지 적용하는 모델을 읽는 `load_combined`를 쓸 수 있습니다.
+- **기준 기록에 정답이 있으면 `s1 drift`가 정확도가 떨어진 것으로 보이는지 알려 줍니다(베타).** 보고서의 질문마다 `accuracy_drop`이 새로 생겼습니다. 모델별로 판정과 양쪽의 추정 정확도, 판정에 쓴 수치를 담습니다. 현재 기록에는 정답이 없어도 됩니다. 같은 모델의 답이 기준 기록에 정답과 함께 300건, 현재 기록에 100건 있어야 하며, 모자라면 실행하지 않은 이유를 적습니다. 최종 시험에서 정확도가 떨어지지 않은 비교에 경보를 낸 비율은 10.0%(Evidently 기본 검정은 35.7%), 5점 이상 떨어진 비교에서는 77.7%(Evidently는 74.9%)였습니다. 1~3점 하락은 대부분 놓치고(23%, Evidently는 55%), 하락 폭은 실제보다 작게 추정합니다. 확률은 그대로인데 정답의 기준이 바뀐 경우는 새 정답 없이는 알 수 없습니다. `status`와 경고, 종료 코드, `--fail-on-critical`은 바뀌지 않습니다. [정확도 하락(영어)](docs/REFERENCE.md#accuracy-drop-from-reference-labels-s1-drift)
 
-기존 명령과 파일은 바뀌지 않습니다.
+이 새 필드 말고는 기존 명령과 파일이 바뀌지 않습니다.
 
 ## 0.27.0
 

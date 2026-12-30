@@ -55,7 +55,7 @@ from s1ops.runtime.gate import ModelServedMismatchError
 
 MIN_FIT = 20
 """The fewest FIT items that every model answered."""
-FIT_SHARE = 0.3
+FIT_SHARE = 0.2
 FLOOR = 1e-4
 """A probability under this counts as this. A model that rounds to 0 does not mean never."""
 _WEIGHT_RIDGE = 10.0
@@ -82,23 +82,26 @@ def fit_rule(L: np.ndarray, y: np.ndarray) -> Rule:
     """Learn the merge from the FIT items alone.
 
     `L` is items x sources x classes, the log of each probability (at least `FLOOR`); `y` the index of each
-    item's label. First one number: the common scale at which the even mix of the sources fits best. Then a
-    weight for each source and an offset for each class together, by the summed log loss, the weights held
-    near that even mix (`_WEIGHT_RIDGE`) and the offsets near 0 (`_OFFSET_RIDGE`): with few labels the merge stays close to
-    the even mix. A weight can come out under 0, for a source that only repeats another's mistakes.
+    item's label. First the start: the even mix of the sources or one source alone, each with the one scale
+    that fits it best, whichever then fits best (the earlier on a tie). Then a weight for each source and an
+    offset for each class together, by the summed log loss, the weights held near the start (`_WEIGHT_RIDGE`)
+    and the offsets near 0 (`_OFFSET_RIDGE`). The loss is a sum, so the more labels, the less that holds.
+    A weight can come out under 0.
 
     To learn another way, replace this function: nothing else knows how the numbers were found.
     """
     sources = L.shape[1]
-    (scale,), _ = _newton(L.mean(axis=1, keepdims=True), y, np.ones(1), 1.0, None)
-    even = np.full(sources, max(float(scale), 0.05) / sources)
-    weights, offsets = _newton(L, y, even, _WEIGHT_RIDGE, _OFFSET_RIDGE)
+    mixes = np.vstack([np.full(sources, 1.0 / sources), np.eye(sources)])
+    tried = [_newton(np.einsum("nmk,m->nk", L, mix)[:, None, :], y, np.ones(1), 1.0, None) for mix in mixes]
+    best = min(range(len(tried)), key=lambda i: tried[i][2])
+    start = max(float(tried[best][0][0]), 0.05) * mixes[best]
+    weights, offsets, _ = _newton(L, y, start, _WEIGHT_RIDGE, _OFFSET_RIDGE)
     return Rule(tuple(weights.tolist()), tuple((offsets - offsets.mean()).tolist()))
 
 
-def _newton(L: np.ndarray, y: np.ndarray, start: np.ndarray, weight_ridge: float, offset_ridge: float | None) -> tuple[np.ndarray, np.ndarray]:
+def _newton(L: np.ndarray, y: np.ndarray, start: np.ndarray, weight_ridge: float, offset_ridge: float | None) -> tuple[np.ndarray, np.ndarray, float]:
     """The weights and offsets with the least summed log loss plus `weight_ridge / 2 * |w - start|^2` and
-    `offset_ridge / 2 * |b|^2`, by Newton steps halved until the loss falls. The loss is convex, so there is
+    `offset_ridge / 2 * |b|^2`, and that sum, by Newton steps halved until the loss falls. The loss is convex, so there is
     one answer. With no `offset_ridge` the offsets stay 0."""
     n, sources, classes = L.shape
     rows = np.arange(n)
@@ -135,9 +138,9 @@ def _newton(L: np.ndarray, y: np.ndarray, start: np.ndarray, weight_ridge: float
         else:
             break
         w, b, p, fell, now = w + size * dw, b + size * db, q, now - value, value
-        if fell <= 1e-10 * (1 + abs(now)):
+        if fell <= 1e-8 * (1 + abs(now)):
             break
-    return w, b
+    return w, b, now
 
 
 # --- the items ---------------------------------------------------------------------------------------

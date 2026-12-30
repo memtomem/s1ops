@@ -240,7 +240,7 @@ def test_running_a_model_loads_no_training_code(tmp_path: Path) -> None:
 
 def test_the_two_parts_are_all_the_labeled_items_and_share_none(made) -> None:
     held = {(r["dataset"], r["item_id"]) for r in made.records}
-    assert len(held) == 280 and len(made.model.fit_items) == 120 and not held & made.model.fit_items
+    assert len(held) == 320 and len(made.model.fit_items) == 80 and not held & made.model.fit_items
     assert held | made.model.fit_items == {("d", f"i{i}") for i in range(400)}
 
 
@@ -282,9 +282,10 @@ def test_the_fitting_rule_is_given_the_fit_items_alone(monkeypatch) -> None:
     assert made.model.weights == {"m-a": 1.0, "m-b": 0.0, "m-c": 0.5} and made.model.needs == ("m-a", "m-c")
 
 
+@pytest.mark.parametrize("skills", [SKILLS, {"m-a": 0.1, "m-b": 2.5, "m-c": 0.0}], ids=["even", "one far better"])
 @pytest.mark.parametrize("kind", sorted(CLASSES))
-def test_the_fitting_rule_finds_the_least_loss(kind: str) -> None:
-    P, y = drawn(120, kind, 4)
+def test_the_fitting_rule_finds_the_least_loss_from_the_best_start(kind: str, skills: dict) -> None:
+    P, y = drawn(120, kind, 4, skills)
     L = np.log(np.maximum(P, combiner.FLOOR))
     rule = combiner.fit_rule(L, y)
 
@@ -293,9 +294,12 @@ def test_the_fitting_rule_finds_the_least_loss(kind: str) -> None:
         z = np.einsum("nmk,m->nk", L, w) + (b if len(b) else 0.0)
         return float(np.logaddexp.reduce(z, axis=1).sum() - z[np.arange(len(y)), y].sum() + ridges[0] / 2 * ((w - start) ** 2).sum() + ridges[1] / 2 * (b**2).sum())
 
-    scale = minimize(loss, [1.0], args=(L.mean(axis=1, keepdims=True), np.ones(1), (1.0, 0.0)), tol=1e-12).x[0]
+    mixes = [np.full(3, 1 / 3), *np.eye(3)]
+    tried = [minimize(loss, [1.0], args=(np.einsum("nmk,m->nk", L, m)[:, None, :], np.ones(1), (1.0, 0.0)), tol=1e-12) for m in mixes]
+    first = int(np.argmin([t.fun for t in tried]))
+    assert (first == 0) == (skills == SKILLS)
     k = len(CLASSES[kind])
-    best = minimize(loss, np.zeros(3 + k), args=(L, np.full(3, scale / 3), (10.0, 3.0)), tol=1e-12).x
+    best = minimize(loss, np.zeros(3 + k), args=(L, tried[first].x[0] * mixes[first], (10.0, 3.0)), tol=1e-12).x
     assert np.allclose(rule.weights, best[:3], atol=1e-3) and np.allclose(rule.offsets, best[3:] - best[3:].mean(), atol=1e-3)
 
 
@@ -360,9 +364,9 @@ def test_an_item_a_source_did_not_answer() -> None:
     made = combine_records(records, error_budget=0.1, seed=2)
     s = made.summary
     failed = [r for r in made.records if r["model_served"] is None]
-    assert s["fit_incomplete"] + s["unanswered"] == 40 and s["unanswered"] == len(failed) > 0 and s["certified_on"] == 280
+    assert s["fit_incomplete"] + s["unanswered"] == 40 and s["unanswered"] == len(failed) > 0 and s["certified_on"] == 320
     assert {r["error_code"] for r in failed} == {"source_missing"} and all(r["label"] and "probabilities" not in r for r in failed)
-    assert s["accepted_share"] == s["accepted"] / 280 and made.policy.n == 280 - len(failed)
+    assert s["accepted_share"] == s["accepted"] / 320 and made.policy.n == 320 - len(failed)
 
 
 def test_a_failed_call_beside_an_answer_is_a_retry() -> None:

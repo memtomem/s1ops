@@ -17,8 +17,13 @@ you to combine again; see [Stability](REFERENCE.md#stability).
 
 - You have two or more models whose calls together cost less than the next step, such as a small local model, a
   [compiled model](COMPILE.md) and a hosted one. Every live item needs an answer from each of them.
-- They differ. Two versions of one model tend to be wrong together, and merging them adds little.
-- You have labels: a few hundred items, drawn at random from the ones the models will see.
+- They differ. Two versions of one model tend to be wrong together, and merging them adds little. Start with two or
+  three different models; more seldom add much.
+- You have more than a few hundred labeled items, drawn at random from the ones the models will see. The command needs about 100.
+
+**With about 200 labels or fewer, certifying one model you already know is best is usually as good:** it uses every label for the
+certificate ([`s1 policy tune --certify`](REFERENCE.md#certify-a-threshold-before-automating)). At an error budget of 0.05 that can still be so with 400 labels. When one
+model is far better than the others, merging gains little and can lose. And a hard question may certify nothing either way.
 
 If any of the models is hosted, check that its terms allow learning from its answers. s1ops does not check.
 
@@ -34,8 +39,8 @@ s1 combine fit small.jsonl compiled.jsonl other.jsonl -o combined.json \
 The records can be in one file or several; a model is known by its `model_served`. When they hold several questions, name one with
 `--question`. The labeled items are split at random:
 
-- **30% to learn from** (`--fit-share`). They decide a weight for each model and an offset for each answer. With few labels
-  the merge stays close to an even mix of the models.
+- **20% to learn from** (`--fit-share`). They decide a weight for each model and an offset for each answer. With few labels
+  the merge stays close to where it starts: an even mix of the models or one of them alone, whichever fits these items better.
 - **The rest to certify on.** The finished merge answers them, and the policy's threshold is chosen on those answers as
   `s1 policy tune --certify` does for one model.
 
@@ -113,6 +118,10 @@ for a single model ([the proof](CERTIFY_COUNT.md)), under the same conditions:
 | `apply`: a record by a model that is not one of the merge's | `3` |
 
 `apply` leaves out records of other questions and counts them.
+
+There is no training manifest for a merge, because none is needed: `combined.json` lists the items it was learned on, and
+`apply` writes no merged record of one, so `s1 audit`, `s1 fit` or `s1 policy` never see such a record. Only
+`model.answer` and `model.decide` in Python do not check, since they are not told which item they are given.
 
 ## What is in the file
 

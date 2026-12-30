@@ -12,6 +12,7 @@ import random
 import subprocess
 import sys
 import tracemalloc
+import typing
 import warnings
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from pydantic import BaseModel
 
 from s1ops.contracts._validation import read_json_bytes
 from s1ops.contracts.questions import parse_wire_question, question_id
@@ -740,6 +742,117 @@ def test_the_largest_questions_still_load() -> None:
     given = [{**r, "label": f"option {i % 2}"} for i, r in enumerate(labeled_rows(n=40))]
     model = CompiledModel(compile_question(many, given, error_budget=0.4).data)
     assert len(model.training["labels"]) == 1024 and len(model.traffic["answer"]) == 1025
+
+
+# --- a header made to fail in many places ------------------------------------------------------------
+
+MANY = 20_000
+
+
+def _keys(n: int) -> dict[str, int]:
+    return {f"k{i}": 0 for i in range(n)}
+
+
+def _refusal(over: dict, monkeypatch) -> tuple[str, list[int], int]:
+    """The message a header is refused with, how many errors pydantic made each time they were read, and how
+    often the question was parsed."""
+    counts, parsed = [], []
+    errors, parse = compiled.pydantic_errors, compiled.parse_wire_question
+    data = _sealed(_with(**over), _split(encode_compiled(*_parts()))[1])
+    monkeypatch.setattr(compiled, "pydantic_errors", lambda e: counts.append(e.error_count()) or errors(e))
+    monkeypatch.setattr(compiled, "parse_wire_question", lambda raw: parsed.append(1) or parse(raw))
+    with pytest.raises(CompiledModelError) as e:
+        CompiledModel(data, path="m.s1c")
+    assert str(e.value).startswith("m.s1c: ")
+    return str(e.value), counts, len(parsed)
+
+
+@pytest.mark.parametrize("at", [
+    "table__hidden", "calibration__bias", "familiarity__lengths", "familiarity__centres", "familiarity__spreads",
+    "traffic__confidence", "traffic__familiarity", "traffic__answer",
+])
+def test_a_list_of_bad_values_is_one_error(at: str, monkeypatch) -> None:
+    message, counts, _ = _refusal({at: ["x"] * MANY}, monkeypatch)
+    assert counts == [1] and at.replace("__", ".") in message and len(message) < 200
+
+
+@pytest.mark.parametrize("at", ["", "features", "table", "calibration", "familiarity", "traffic", "training", "training.teacher", "training.versions"])
+def test_a_part_with_many_unknown_keys_is_one_error(at: str, monkeypatch) -> None:
+    if at == "training.teacher":
+        over = {"training__teacher": {"model": "open-1", "rows": 1, **_keys(MANY)}}
+    elif at == "training.versions":
+        over = {"training__versions": {**TRAINING["versions"], **_keys(MANY)}}
+    else:
+        over = {at: {**_with()[at], **_keys(MANY)}} if at else _keys(MANY)
+    message, counts, _ = _refusal(over, monkeypatch)
+    assert counts == [1] and f"m.s1c: {at or '(root)'}: " in message and "keys, where at most" in message and len(message) < 200
+
+
+def test_a_policy_with_many_unknown_keys_is_refused_before_it_is_validated(monkeypatch) -> None:
+    message, counts, _ = _refusal({"policy": {**_with()["policy"], **_keys(MANY)}}, monkeypatch)
+    assert counts == [] and message == f"m.s1c: policy: holds {MANY + 8} keys, where at most 17 are known"
+
+
+@pytest.mark.parametrize("question", [{**NOUL, **_keys(MANY)}, {**NOUL, "criteria": _keys(MANY)}, {**NOUL, "criteria": {"true": 1, "false": 0, "x": 0}}])
+def test_a_question_with_keys_none_has_is_not_parsed(question: dict, monkeypatch) -> None:
+    message, _, parsed = _refusal({"question": question}, monkeypatch)
+    assert parsed == 0 and message == "m.s1c: question is not a question s1ops can read"
+
+
+def test_every_part_of_the_header_is_bounded() -> None:
+    """pydantic makes one error for each bad item of a list and each unknown key of a model. A field added
+    without its bound fails here."""
+    plain, seen, todo = set(), set(), [compiled._Header, compiled._PolicyRow]
+    while todo:
+        model = todo.pop()
+        seen.add(model)
+        assert issubclass(model, compiled._Strict) or model is compiled._PolicyRow
+        for name, field in model.model_fields.items():
+            kinds = [field.annotation, *typing.get_args(field.annotation)]
+            if any(k is list or typing.get_origin(k) is list for k in kinds):
+                assert any(getattr(m, "max_length", None) for m in field.metadata), f"{model.__name__}.{name} needs a max_length"
+            if any(k is dict or typing.get_origin(k) is dict for k in kinds):
+                plain.add(f"{model.__name__}.{name}")
+            todo += [k for k in kinds if isinstance(k, type) and issubclass(k, BaseModel) and k not in seen]
+    assert {compiled._Teacher, compiled._Versions, compiled._Traffic} < seen
+    assert plain == {"_Header.question", "_Header.policy", "_Training.labels", "_PolicyRow.metrics_on_split"}
+
+
+def test_only_the_first_errors_are_shown(monkeypatch) -> None:
+    message, counts, _ = _refusal({"traffic__answer": ["x"] * 1025}, monkeypatch)
+    assert counts == [1025] and message.count("traffic.answer.") == 5 and message.endswith("; and 1020 more")
+
+
+def test_a_few_unknown_keys_are_named(monkeypatch) -> None:
+    message, counts, _ = _refusal(_keys(8), monkeypatch)
+    assert counts == [8] and message.startswith("m.s1c: k0: Extra inputs are not permitted; k1: ") and message.endswith("; and 3 more")
+
+
+def test_one_key_more_is_counted(monkeypatch) -> None:
+    message, counts, _ = _refusal(_keys(9), monkeypatch)
+    assert counts == [1] and "holds 19 keys, where at most 10 are known" in message
+
+
+@pytest.mark.parametrize(("total", "validated"), [(25, True), (26, False)])
+def test_a_policy_is_counted_by_all_its_keys(total: int, validated: bool, monkeypatch) -> None:
+    policy = _with()["policy"]
+    message, counts, _ = _refusal({"policy": {**policy, **_keys(total - len(policy))}}, monkeypatch)
+    assert counts == ([total - len(policy)] if validated else [])
+    assert message.startswith("m.s1c: policy: k0: Extra" if validated else "m.s1c: policy: holds 26 keys")
+
+
+@pytest.mark.parametrize("over", [
+    {"k" * 100_000: 1},
+    {"policy": {**_parts()[0]["policy"], "k" * 100_000: 1}},
+    {"policy": {**_parts()[0]["policy"], "question_id": "q" * 100_000, "mode": "escalation_band", "band_lo": 0.8, "band_hi": 0.2}},
+], ids=["header key", "policy key", "policy question_id"])
+def test_a_long_text_is_not_shown_whole(over: dict, monkeypatch) -> None:
+    assert len(_refusal(over, monkeypatch)[0]) < 500
+
+
+def test_the_longest_familiarity_lists_still_load() -> None:
+    model = _model(familiarity__lengths=list(range(1, 65)), familiarity__centres=[2.0] * 64, familiarity__spreads=[1.0] * 64)
+    assert len(model._lengths) == 64
 
 
 # --- the table product ------------------------------------------------------------------------------

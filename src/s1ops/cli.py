@@ -64,6 +64,8 @@ from s1ops.improve.labelaudit import (
     patch_labels,
     pull_labels,
 )
+from s1ops.improve.combiner import FIT_SHARE, CombineError, apply_combined, combine_records, jsonl
+from s1ops.improve.combiner import check_option as check_combine_option
 from s1ops.improve.compiler import MIN_LABELS, CompileError, check_option, compile_question
 from s1ops.improve.livecheck import MAX_REVIEWED, MIN_ALPHA, SampleKeyError, estimate_accepted, plan, sample_accepted
 from s1ops.improve.policy import (
@@ -120,6 +122,7 @@ from s1ops.monitor.runner import (
     probe_tasks,
     run_batch,
 )
+from s1ops.runtime.combined import load_combined
 from s1ops.runtime.gate import DecisionGate, ModelServedMismatchError, PolicyIntegrityError
 
 EXIT_OK = 0
@@ -225,6 +228,7 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
     "cal": ("candidate calibration records file", None),
     "eval": ("candidate evaluation records file", None),
     "compiled_model": ("compiled model", "s1 compile"),
+    "combined": ("combined model", "s1 combine fit"),
     "unlabeled": ("unlabeled states file", None),
     "certify_states": ("states file to certify on", None),
     "teacher": ("teacher's records file", "s1 probe"),
@@ -1519,6 +1523,63 @@ def _compile_row(row: dict[str, Any], name: str) -> dict[str, Any]:
     return out
 
 
+def _cmd_combine(args: argparse.Namespace) -> int:
+    report = {"fit": _combine_fit, "apply": _combine_apply}[args.combine_cmd](args)
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+def _combine_fit(args: argparse.Namespace) -> dict[str, Any]:
+    """What `s1 combine fit` prints, after writing the merged model, its policy and the records it was certified on."""
+    for option in ("error_budget", "certify", "fit_share", "seed"):
+        if option == "seed" and args.seed is None:
+            continue
+        try:
+            check_combine_option(option, getattr(args, option))
+        except CombineError as e:
+            raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
+    outputs = {"--output": args.output, "--policy-output": args.policy_output, "--records-output": args.records_output}
+    given = {flag: path for flag, path in outputs.items() if path is not None}
+    for flag, path in given.items():
+        _check_output(flag, path)
+    _refuse_shared_outputs(given, [*args.records, *(args.training_manifest or [])])
+    records = [r for path in args.records for r in read_records(path)]
+    made = combine_records(
+        records,
+        error_budget=args.error_budget,
+        certify=args.certify,
+        certify_method=args.certify_method,
+        fit_share=args.fit_share,
+        seed=args.seed,
+        question_id=args.question,
+        training_manifests=[load_manifest(path) for path in args.training_manifest or []],
+        source=" and ".join(args.records),
+    )
+    save_policies([made.policy], args.policy_output)
+    if args.records_output:
+        Path(args.records_output).write_bytes(made.records_jsonl.encode("utf-8"))  # the bytes the policy's hash is of
+    made.save(args.output)  # last: when another file cannot be written, an earlier model is still there
+    return {"written": {flag[2:]: path for flag, path in given.items()}, **made.summary}
+
+
+def _combine_apply(args: argparse.Namespace) -> dict[str, Any]:
+    """What `s1 combine apply` prints, after writing one merged record for each item."""
+    _check_output("--output", args.output)
+    model = load_combined(args.combined)
+    done = apply_combined([r for path in args.records for r in read_records(path)], model)
+    Path(args.output).write_bytes(jsonl(done.records).encode("utf-8"))
+    report: dict[str, Any] = {
+        "output": str(args.output),
+        "model": model.name,
+        "items": len(done.records),
+        "merged": len(done.records) - sum(done.unanswered.values()),
+        "unanswered": done.unanswered,
+    }
+    if done.other_questions:
+        report["other_questions"] = done.other_questions
+    return report
+
+
 def _check_output(flag: str, path: str) -> None:
     """Refuse the usual mistakes in an output path before the training: a folder, a folder that is not there, and
     standard output, where the summary goes. Anything else, a link that leads nowhere included, fails at the write."""
@@ -2698,6 +2759,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--manifest-output", default=None, help="also write the training manifest of every item used, for --training-manifest")
     p_cmp.add_argument("--records-output", default=None, help="also write the model's records of the rows kept for the certificate, for `s1 policy check --tuned-on`")
     p_cmp.set_defaults(func=_cmd_compile)
+
+    # combine
+    p_cmb = sub.add_parser("combine", help="(beta) Merge several models' answers to one question into one answer, and certify a policy for it", **_FMT)
+    sub_cmb = p_cmb.add_subparsers(dest="combine_cmd", required=True)
+    p_cf = sub_cmb.add_parser("fit", help="(beta) Learn from labeled records of two or more models how to merge their answers; a random part of the items is kept out of that and certifies the policy", **_FMT)
+    p_cf.add_argument("records", nargs="+", help=f"{_H_RECORDS} of two or more models on the same labeled items, in one file or several")
+    p_cf.add_argument("-o", "--output", required=True, help="combined model to write (s1-combined/1 JSON)")
+    p_cf.add_argument("--policy-output", required=True, help="policy.json to write for the merged model; it escalates everything when no threshold can be certified")
+    p_cf.add_argument("--records-output", default=None, help="also write the merged records of the items kept for the certificate, for `s1 policy check --tuned-on`")
+    p_cf.add_argument("--question", default=None, help="which question to combine, by its question_id; needed when the records hold several")
+    p_cf.add_argument("--error-budget", type=float, default=0.05, help="largest share of accepted answers that may be wrong")
+    p_cf.add_argument("--certify", type=float, default=0.95, metavar="LEVEL", help="confidence level, from 0.5 to under 1, at which the kept items must show the error budget holds; when they cannot, labels_needed says how many labeled items to plan for")
+    p_cf.add_argument("--certify-method", choices=CERTIFY_METHODS, default="count", help="how the threshold is chosen, as in `s1 policy tune --certify-method`; decide before you look at the result")
+    p_cf.add_argument("--fit-share", type=float, default=FIT_SHARE, help="share of the labeled items to learn the merge from; the rest gives the certificate")
+    p_cf.add_argument("--seed", type=int, default=None, help="repeat an earlier file, whose summary shows its seed; without it a fresh one is drawn, which the certificate relies on")
+    p_cf.add_argument("--training-manifest", action="append", default=None, help="training manifest of a source model, repeatable: refuse (exit 2) labeled items that model was trained on")
+    p_cf.set_defaults(func=_cmd_combine)
+    p_ca = sub_cmb.add_parser("apply", help="(beta) Merge the source models' records into one record for each item, which every other command reads as one model's", **_FMT)
+    p_ca.add_argument("records", nargs="+", help=f"{_H_RECORDS} of the source models, in one file or several; an item the merge was learned on exits 2, a model that is no source exits 3")
+    p_ca.add_argument("--combined", required=True, help="combined model from `s1 combine fit`")
+    p_ca.add_argument("-o", "--output", required=True, help="merged records to write; an item without an answer from every model the merge needs is a failed record (source_missing)")
+    p_ca.set_defaults(func=_cmd_combine)
 
     # probe
     p_prb = sub.add_parser("probe", help="Budget-guarded System 1 probe & batch runner", **_FMT)

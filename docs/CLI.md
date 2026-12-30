@@ -8,7 +8,7 @@ for the walkthrough. Files created under `/data` persist in that directory.
 
 ```bash
 mkdir -p s1-scratch
-docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" ghcr.io/memtomem/s1ops-community:0.27.0 sh
+docker run --rm -it --network none --user "$(id -u):$(id -g)" -v "$PWD/s1-scratch:/data" ghcr.io/memtomem/s1ops-community:0.28.0 sh
 ```
 
 Run the examples in order in a scratch directory. The demo generates synthetic data and the

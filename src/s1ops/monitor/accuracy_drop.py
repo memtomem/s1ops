@@ -29,6 +29,10 @@ MIN_REF_LABELED = 300
 """The fewest labeled reference answers the rule was measured with."""
 MIN_REF_LEARNED = 240
 """Of them, the fewest whose option some label names: the test with a fifth of the topics missing from the reference."""
+MIN_REF_PER_OPTION = 3.75
+"""The fewest labeled reference answers for each option of the question. With fewer, an answer is often of an
+option only its own label names, so the answers learned from are right more often than the current ones: at 300
+answers over 150 options, simulations without any change suspected a drop in up to 17 % of draws."""
 MIN_CUR = 100
 """The fewest current answers; the final test had 300 or more."""
 
@@ -49,8 +53,14 @@ def limits() -> dict[str, Any]:
     """The report's `accuracy_drop` block."""
     return {
         "min_drop": MIN_DROP, "z": Z_LIMIT, "ks_alpha": KS_ALPHA,
-        "min_ref_labeled": MIN_REF_LABELED, "min_cur": MIN_CUR,
+        "min_ref_labeled": MIN_REF_LABELED, "min_ref_labeled_per_option": MIN_REF_PER_OPTION, "min_cur": MIN_CUR,
     }  # fmt: skip
+
+
+def answers_of(probs: np.ndarray, noul: bool) -> np.ndarray:
+    """Each row's answer, as a column number: its largest probability, the first of a tie. A noul `p` of exactly
+    0.5 is true, as in `s1 audit` and the gate."""
+    return (probs[:, 1] >= 0.5).astype(int) if noul else probs.argmax(axis=1)
 
 
 def _logit(p: Any) -> Any:
@@ -112,16 +122,16 @@ def named_options(labels: np.ndarray, n_options: int) -> np.ndarray:
     return np.bincount(labels, minlength=n_options) > 0
 
 
-def estimate_drop(ref_probs: np.ndarray, ref_labels: np.ndarray, cur_probs: np.ndarray, ks_p: float) -> Estimate:
+def estimate_drop(ref_probs: np.ndarray, ref_labels: np.ndarray, cur_probs: np.ndarray, ks_p: float, noul: bool = False) -> Estimate:
     """The estimate and the rule, for one model's answers to one question.
 
     Rows are answers and columns options, the same on both sides; labels are column numbers.
-    An answer is its row's largest probability, the first of a tie, so a noul `p` of exactly 0.5 is false here: the
-    rule was tested so, although `s1 audit` and a gate take it as true.
+    `noul` says that the two columns are false and true (`answers_of`). The final test took a noul `p` of exactly
+    0.5 as false; every other row is answered as it was there.
     `ks_p` is the Kolmogorov-Smirnov p of the two sides' drift scores. A reference answer is scored by the
     model of the folds that did not hold it, a current one by the mean of the five. The folds are drawn by
     position from a fixed seed, so the same rows in the same order give the same numbers."""
-    ref_answers, cur_answers = ref_probs.argmax(axis=1), cur_probs.argmax(axis=1)
+    ref_answers, cur_answers = answers_of(ref_probs, noul), answers_of(cur_probs, noul)
     named = named_options(ref_labels, ref_probs.shape[1])
     keep = named[ref_answers]
     features, answers = _features(ref_probs[keep]), ref_answers[keep]

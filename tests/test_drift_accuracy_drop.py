@@ -2,7 +2,7 @@
 side's labels. It is reported beside everything else and changes none of it.
 
 `_as_tested` is the rule of the final test in `docs/REFERENCE.md`, kept in its own words: the package must give
-its numbers. Rows come from seeded generators, and no estimate is pinned, since NumPy's streams may change."""
+its numbers (but for a noul `p` of exactly 0.5, false there and true in the package). Rows come from seeded generators, and no estimate is pinned, since NumPy's streams may change."""
 
 from __future__ import annotations
 
@@ -173,7 +173,7 @@ def test_it_gives_the_numbers_of_the_rule_that_was_tested(primitive: str, unsure
 def test_the_limits_are_the_tested_ones_and_are_reported() -> None:
     assert accuracy_drop.Z_LIMIT == pytest.approx(norm.isf(0.025), abs=1e-12)
     assert audit_drift([], [])["accuracy_drop"] == {
-        "min_drop": 0.015, "z": accuracy_drop.Z_LIMIT, "ks_alpha": 0.025, "min_ref_labeled": 300, "min_cur": 100,
+        "min_drop": 0.015, "z": accuracy_drop.Z_LIMIT, "ks_alpha": 0.025, "min_ref_labeled": 300, "min_ref_labeled_per_option": 3.75, "min_cur": 100,
     }  # fmt: skip
 
 
@@ -265,6 +265,27 @@ def test_the_order_of_the_options_in_a_record_does_not_matter() -> None:
     assert [got[k] for k in ESTIMATES] == pytest.approx([want[k] for k in ESTIMATES], abs=1e-9)
 
 
+def test_a_question_with_many_options_needs_more_labels() -> None:
+    def rows(n: int, k: int, seed: int) -> list[dict]:
+        rng = np.random.default_rng(seed)
+        P = np.exp(rng.normal(size=(n, k)) * 5)
+        P /= P.sum(1, keepdims=True)
+        y = (rng.random(n)[:, None] > P.cumsum(1)).sum(1).clip(max=k - 1)
+        return [
+            {
+                "schema": "s1-record/1", "item_id": f"{seed}-{i}", "question_id": "q", "primitive": "choice", "model_requested": "m",
+                "model_served": "m", "probabilities": {f"o{j}": float(v) for j, v in enumerate(p)}, "choice": f"o{p.argmax()}",
+                "confidence": float(p.max()), "label": f"o{y[i]}",
+            }
+            for i, p in enumerate(P)
+        ]  # fmt: skip
+
+    assert _entry(rows(300, 80, 1), rows(100, 80, 2))["verdict"] != "not_run"
+    few = _entry(rows(300, 81, 1), rows(100, 81, 2))
+    assert few["reason"] == "needs 304 labeled reference answers of this model for 81 options, has 300" and few["n_ref_right"] is None
+    assert _entry(rows(304, 81, 1), rows(100, 81, 2))["verdict"] != "not_run"
+
+
 # --- data that is odd ----------------------------------------------------------------------------------------
 
 
@@ -274,6 +295,17 @@ def test_constant_scores_are_no_drop() -> None:
     y = (np.arange(400) % 4 > 0) * 1
     entry = _entry(_rows("noul", P, y), _rows("noul", P, None, first=400))
     assert entry["verdict"] == "no_drop_seen" and abs(entry["estimated_drop"]) < 0.015 and entry["ks_p_value"] == 1.0
+
+
+def test_a_noul_p_of_exactly_half_is_true_as_everywhere_else() -> None:
+    P, y = _side("noul", 400, 1)
+    P[:60], y[:60] = 0.5, 1
+    ref = _rows("noul", P, y)
+    entry = _entry(ref, _rows("noul", _side("noul", 400, 2)[0], None, first=400))
+    assert entry["n_ref_right"] == int(((P[:, 1] >= 0.5) == y).sum()) == int((P.argmax(1) == y).sum()) + 60
+    # The estimate follows: these rows are the same as ones just over the half, on both sides.
+    over = _rows("noul", np.where(P == 0.5, [0.5 - 1e-12, 0.5 + 1e-12], P), y)
+    assert [_entry(ref, ref)[k] for k in ESTIMATES] == pytest.approx([_entry(over, over)[k] for k in ESTIMATES], abs=1e-6)
 
 
 @pytest.mark.filterwarnings("error")

@@ -336,9 +336,14 @@ def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -
     if ref_probs is None or cur_probs is None or len(classes) < 2:
         out["reason"] = "needs the same two or more options in every record"
         return out
+    needed = math.ceil(accuracy_drop.MIN_REF_PER_OPTION * len(classes))
+    if len(labeled) < needed:
+        out["reason"] = f"needs {needed} labeled reference answers of this model for {len(classes)} options, has {len(labeled)}"
+        return out
+    noul = labeled[0].primitive == "noul"
     column = {c: i for i, c in enumerate(classes)}
     labels = np.array([column[r.label] for r in labeled], dtype=int)
-    answers = ref_probs.argmax(axis=1)
+    answers = accuracy_drop.answers_of(ref_probs, noul)
     learned = accuracy_drop.named_options(labels, len(classes))[answers]
     n_right, n_learned = int((answers == labels).sum()), int(learned.sum())
     out["n_ref_right"], out["n_ref_left_out"] = n_right, len(labeled) - n_learned
@@ -353,7 +358,7 @@ def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -
         return out
     # The labeled reference records only, as the estimate: the rule was tested with every reference record labeled.
     ks_p = ks_test([_primary_score(r) for r in labeled], [_primary_score(r) for r in curs])[1]
-    found = accuracy_drop.estimate_drop(ref_probs, labels, cur_probs, ks_p)
+    found = accuracy_drop.estimate_drop(ref_probs, labels, cur_probs, ks_p, noul)
     out.update(
         verdict="drop_suspected" if found.drop_suspected else "no_drop_seen",
         estimated_accuracy_ref=found.accuracy_ref,

@@ -37,6 +37,7 @@ when to trust a prediction and when to ask System 2 for a second look.
 | Check wording or compare live backends | [Probes and costs](PROBES.md) |
 | Review disagreements and export results | [Review and export](CLI.md#review-and-export) |
 | Turn one question and its labels into a small offline model | [Compile a question](COMPILE.md) |
+| Merge the answers of several models into one | [Combine models](COMBINE.md) |
 | Evaluate an externally trained checkpoint | [Training and promotion](TRAINING.md) |
 | Interpret exit codes or check which APIs can change | [Reference](REFERENCE.md) |
 | Read why a certified threshold keeps its promise | [Proof for `--certify-method count`](CERTIFY_COUNT.md) |

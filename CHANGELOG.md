@@ -7,6 +7,8 @@
 - **`s1 compile` turns one question and your labeled examples into a small model file (beta).** The file is at most 10 MB, answers on a CPU without a network, usually in under a millisecond, and holds the policy that says which answers to accept. The policy is certified on labels kept out of training, best a random draw of live texts (`--certify-states`); when that cannot be shown, it escalates everything and the summary says how many labels to plan for. It works from words and characters, so it suits topics, intents and pairs of records, not questions that need reasoning. This is the one place where s1ops trains a model. [Compile a question](docs/COMPILE.md)
 - **`s1 probe --backend compiled --compiled-model FILE` answers with such a file,** at no cost. A text unlike the training texts gets no answer and the error code `unfamiliar_input`. The summary's `traffic` says when the batch as a whole no longer looks like the texts the policy was certified on.
 - In Python: `compile_question`, `load_compiled`, `CompiledBackend` and `TrafficMonitor`, which raises an alarm when live texts have changed. It does not see answers that became wrong while the texts look the same.
+- **`s1 combine` merges the answers of several models to one question into one answer, with a policy of its own (beta).** `s1 combine fit` learns a weight for each model on a random 30% of your labeled items and certifies the policy on the rest, which the merge has not seen. Models that make different mistakes can so accept more answers at the same promise about errors. `s1 combine apply` writes the merged records, which `s1 policy check`, `s1 drift`, `s1 audit` and the exports read like any model's. An item that one of the models did not answer gets no merged answer and is escalated. [Combine models](docs/COMBINE.md)
+- In Python: `combine_records`, `apply_combined` and `load_combined`, whose model merges and routes one item at a time.
 
 Existing commands and files do not change.
 
@@ -15,6 +17,8 @@ Existing commands and files do not change.
 - **`s1 compile`이 질문 하나와 정답이 달린 예시로 작은 모델 파일을 만듭니다(베타).** 파일은 최대 10MB이고, 네트워크 없이 CPU에서 대개 1밀리초 안에 답하며, 어떤 답을 받아들일지 정하는 정책도 담고 있습니다. 정책은 학습에 쓰지 않은 정답으로 검증하며, 실제로 들어오는 글에서 무작위로 뽑은 정답(`--certify-states`)을 쓰는 것이 가장 좋습니다. 기준을 충족한다고 보일 수 없으면 모든 답을 넘기고, 정답이 몇 개쯤 필요한지 요약에 알려 줍니다. 단어와 글자를 보고 답하므로 주제나 의도 분류, 두 기록의 비교에 맞고, 추론이 필요한 질문에는 맞지 않습니다. s1ops가 모델을 직접 학습시키는 유일한 기능입니다. [질문을 작은 모델로 만들기(영어)](docs/COMPILE.md)
 - **`s1 probe --backend compiled --compiled-model FILE`로 이 파일의 답을 비용 없이 받을 수 있습니다.** 학습한 글과 많이 다른 글에는 답하지 않고 오류 코드 `unfamiliar_input`을 남깁니다. 묶음 전체가 정책을 검증한 글과 달라졌으면 요약의 `traffic`이 알려 줍니다.
 - Python에서는 `compile_question`, `load_compiled`, `CompiledBackend`와, 들어오는 글이 달라지면 경보를 내는 `TrafficMonitor`를 쓸 수 있습니다. 글은 그대로인데 정답이 바뀐 경우는 알아채지 못합니다.
+- **`s1 combine`이 한 질문에 대한 여러 모델의 답을 하나로 합치고, 합친 답에 쓸 정책도 만듭니다(베타).** `s1 combine fit`은 정답이 있는 항목의 30%를 무작위로 골라 모델마다 가중치를 정하고, 여기에 쓰지 않은 나머지 항목으로 정책을 검증합니다. 모델들이 서로 다른 곳에서 틀린다면, 오류에 대한 약속은 그대로 두고 더 많은 답을 받아들일 수 있습니다. `s1 combine apply`가 쓰는 합친 기록은 `s1 policy check`, `s1 drift`, `s1 audit`와 내보내기에서 다른 모델의 기록처럼 읽습니다. 모델 하나라도 답하지 않은 항목은 합친 답 없이 넘깁니다. [여러 모델 합치기(영어)](docs/COMBINE.md)
+- Python에서는 `combine_records`, `apply_combined`와, 항목을 하나씩 합치고 정책까지 적용하는 모델을 읽는 `load_combined`를 쓸 수 있습니다.
 
 기존 명령과 파일은 바뀌지 않습니다.
 

@@ -810,8 +810,10 @@ def test_every_part_of_the_header_is_bounded() -> None:
         for name, field in model.model_fields.items():
             kinds = [field.annotation, *typing.get_args(field.annotation)]
             if any(k is list or typing.get_origin(k) is list for k in kinds):
+                assert field.annotation in (list[int], list[float]), f"{model.__name__}.{name}: a list inside it has no bound"
                 assert any(getattr(m, "max_length", None) for m in field.metadata), f"{model.__name__}.{name} needs a max_length"
             if any(k is dict or typing.get_origin(k) is dict for k in kinds):
+                assert field.annotation is dict, f"{model.__name__}.{name}: pydantic must not check what it holds"
                 plain.add(f"{model.__name__}.{name}")
             todo += [k for k in kinds if isinstance(k, type) and issubclass(k, BaseModel) and k not in seen]
     assert {compiled._Teacher, compiled._Versions, compiled._Traffic} < seen
@@ -820,7 +822,8 @@ def test_every_part_of_the_header_is_bounded() -> None:
 
 def test_only_the_first_errors_are_shown(monkeypatch) -> None:
     message, counts, _ = _refusal({"traffic__answer": ["x"] * 1025}, monkeypatch)
-    assert counts == [1025] and message.count("traffic.answer.") == 5 and message.endswith("; and 1020 more")
+    assert counts == [1025] and message.endswith("; and 1020 more")
+    assert [e.split(": ")[0] for e in message.removeprefix("m.s1c: ").split("; ")[:-1]] == [f"traffic.answer.{i}" for i in range(5)]
 
 
 def test_a_few_unknown_keys_are_named(monkeypatch) -> None:

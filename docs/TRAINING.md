@@ -188,7 +188,7 @@ policies = [
 s1.save_policies(policies, "policy.json")
 ```
 
-`check_training_overlap(groups, manifests)` is new after 0.27.0. For the same groups it refuses what `s1 fit`, `s1 audit` and `s1 policy` refuse under `--training-manifest`, with the same message, and returns nothing when no group holds an item its model trained on. A group of a model without a manifest is not checked. It raises `ManifestError` where it would check nothing: no manifest, one that lists no item, or one whose checkpoint answered none of the groups. The command looks for that name in the whole file, this function in the groups you pass.
+`check_training_overlap(groups, manifests)` is new in 0.28.0. For the same groups it refuses what `s1 fit`, `s1 audit` and `s1 policy` refuse under `--training-manifest`, with the same message, and returns nothing when no group holds an item its model trained on. A group of a model without a manifest is not checked. It raises `ManifestError` where it would check nothing: no manifest, one that lists no item, or one whose checkpoint answered none of the groups. The command looks for that name in the whole file, this function in the groups you pass.
 
 It covers only the groups you pass, so pass the ones you then use. `check_policies` takes records, not groups, and also scores a record whose served model is not the one requested, which `select` leaves out by default. Before it, check the groups a policy covers. Read the records with the default settings of `read_records`: with `require_answer=False` no answer is kept, so `select` leaves the record out, while `check_policies` reads the row again and scores it.
 

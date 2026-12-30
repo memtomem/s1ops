@@ -25,6 +25,7 @@ from s1ops.improve.tune import NoCutoffError
 from s1ops.monitor.drift import DriftInputError
 from s1ops.monitor.runner import BackendError
 from s1ops.registry import RegistryError
+from s1ops.runtime.combined import SourceAnswerError
 from s1ops.runtime.routing import RoutingInputError
 
 RECORD = parse_record(
@@ -50,6 +51,7 @@ MADE = [
     BackendError("timeout", sent=None, retryable=True, retry_after_s=1.5, usage_usd=0.25),
     RegistryError("busy", "m"),
     StoreError("busy", "m"),
+    SourceAnswerError("source_missing", "m", "gave no answer"),
     RoutingInputError(3, "m", None, "r.jsonl"),
     RoutingInputError(3, "m", path="r.jsonl").with_side("current"),
 ]

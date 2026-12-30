@@ -8,8 +8,8 @@
 | --- | --- |
 | `0` | Success |
 | `1` | Usage error, missing or malformed input, no matching groups, `lint check --strict` findings, policy fingerprint mismatch, ledger error, `s1 demo` target not new or empty |
-| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy tune --certify --use-calib` on a record marked `in_fit_sample`, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on, or `s1 policy sample` on a record whose item its policy's fit was fitted on (no override) |
-| `3` | `model_served` mismatch against the fit or policy (`s1 apply` without `--pass-through-unfitted`, `s1 gate`) |
+| `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy tune --certify --use-calib` on a record marked `in_fit_sample`, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on, or `s1 policy sample` on a record whose item its policy's fit was fitted on (no override), or `s1 combine fit --training-manifest` on a labeled item a model trained on, or `s1 combine apply` on an item the merge was learned on (no override) |
+| `3` | `model_served` mismatch against the fit or policy (`s1 apply` without `--pass-through-unfitted`, `s1 gate`), or a record by a model that is not one `s1 combine apply` merges |
 | `4` | `s1 drift --fail-on-critical` found a `CRITICAL` question |
 
 `s1 promote` exits with the code of the step that refused (`2` for a trained item or for calibrating on the evaluation fold, `3` for a `model_served` mismatch), and names the step. Errors print a single `s1: <message>` line on stderr; non-printable characters in it (a newline or an escape sequence inside an id or a path) are written escaped, as `\n` or `\x1b`, while printable text, non-ASCII included, is kept.
@@ -282,6 +282,7 @@ These are **beta**: their commands, output and files can still change without su
 
 - **Project registry**: `s1 project`, its SQLite file, and `s1 web --db`, which serves every registered project from one workbench and adds, renames and removes projects from its list.
 - **Compiled models**: [`s1 compile`](COMPILE.md), its options, summary and file (`s1-compiled/1`), `s1 probe --backend compiled` and the `traffic` it prints, and in the SDK `compile_question` with its `helper`, `CompileResult`, `load_compiled`, `CompiledModel`, `CompiledDecision`, `CompiledBackend` and `TrafficMonitor`. An upgrade can ask you to compile again.
+- **Combined models**: [`s1 combine`](COMBINE.md) `fit` / `apply`, their options, summaries and file (`s1-combined/1`), and in the SDK `combine_records`, `CombineResult`, `apply_combined`, `CombinedRecords`, `load_combined`, `save_combined`, `CombinedModel` and `CombinedDecision`. An upgrade can ask you to combine again.
 - **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field. The training functions `s1ops` exports (`build_manifest`, `build_trainrun`, `check_training_overlap` and the rest) are covered by the table above; only the formats of the files they write are beta.
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.
@@ -306,11 +307,13 @@ These are **beta**: their commands, output and files can still change without su
 | `NoCutoffError` | `ValueError` | `tune_policy` with `max_false_pass`, when no cutoff keeps the false-pass rate, or with `use_cp_upper` its upper bound, within it. New in 0.26.0, as the function is |
 | `CompileError` | `ValueError` | `compile_question`, for a question, rows or options it cannot use. New after 0.27.0, as compiled models are |
 | `CompiledModelError`, `UnfamiliarInputError` | `ValueError` | `load_compiled`, for a file that is damaged or no compiled model / `CompiledModel.answer`, for a text unlike the training texts |
+| `CombineError` | `ValueError` | `combine_records`, `apply_combined`, for records or options they cannot use. New after 0.27.0, as combined models are |
+| `CombinedModelError`, `SourceAnswerError` | `ValueError` | `load_combined`, for a file that was edited or is no combined model / `CombinedModel.answer`, when a source's answer is missing or cannot be read |
 | `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions; `ManifestError` also by `check_training_overlap`, where it would check nothing |
-| `TrainedItemError` | `ValueError` | `compare_records` with a manifest, and [`check_training_overlap`](TRAINING.md#from-python), for an item the checkpoint trained on |
+| `TrainedItemError` | `ValueError` | `compare_records` and `combine_records` with a manifest, and [`check_training_overlap`](TRAINING.md#from-python), for an item the checkpoint trained on; `apply_combined`, for an item the merge was learned on |
 | `TrainingDataError` | `ValueError` | `build_trainrun`, for a data item the manifest does not list |
 | `LedgerCorrupt`* (`s1ops.ledger.journal`) | `ValueError` | opening a `Ledger` |
-| `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises) |
+| `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises); the first also `apply_combined`, for a model that is no source |
 | `BudgetExceeded`*, `LedgerUnusable`* (`s1ops.ledger.journal`) | `RuntimeError` | `Ledger`, `run_batch` |
 | `StoreError` | `sqlite3.OperationalError` | [`DecisionStore`](MONITOR.md#feed-the-monitor), its backup and its restore, for a database that is `busy` or `unusable` (`kind`). Up to 0.27.0 they raised SQLite's own errors |
 | `BackendError` | `RuntimeError` | a `Backend`. `run_batch` records it as a failed call, after the retries you allow (`max_retries`, 0 by default) |

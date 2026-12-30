@@ -53,6 +53,7 @@ if TYPE_CHECKING:
         save_fits,
         transform,
     )
+    from s1ops.improve.combiner import CombinedRecords, CombineError, CombineResult, apply_combined, combine_records
     from s1ops.improve.compiler import CompileError, CompileResult, compile_question
     from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
     from s1ops.improve.livecheck import AcceptedSample, SampleKeyError, estimate_accepted, sample_accepted
@@ -95,6 +96,14 @@ if TYPE_CHECKING:
         DeterministicMockBackend,
         expand_probes,
         run_batch,
+    )
+    from s1ops.runtime.combined import (
+        CombinedDecision,
+        CombinedModel,
+        CombinedModelError,
+        SourceAnswerError,
+        load_combined,
+        save_combined,
     )
     from s1ops.runtime.compiled import (
         CompiledDecision,
@@ -204,6 +213,17 @@ _LAZY = {
     "TrafficMonitor": "s1ops.runtime.compiled",
     "UnfamiliarInputError": "s1ops.runtime.compiled",
     "load_compiled": "s1ops.runtime.compiled",
+    "CombineError": "s1ops.improve.combiner",
+    "CombineResult": "s1ops.improve.combiner",
+    "CombinedRecords": "s1ops.improve.combiner",
+    "apply_combined": "s1ops.improve.combiner",
+    "combine_records": "s1ops.improve.combiner",
+    "CombinedDecision": "s1ops.runtime.combined",
+    "CombinedModel": "s1ops.runtime.combined",
+    "CombinedModelError": "s1ops.runtime.combined",
+    "SourceAnswerError": "s1ops.runtime.combined",
+    "load_combined": "s1ops.runtime.combined",
+    "save_combined": "s1ops.runtime.combined",
     "DecisionGate": "s1ops.runtime.gate",
     "GateDecision": "s1ops.runtime.gate",
     "ModelServedMismatchError": "s1ops.runtime.gate",
@@ -309,6 +329,17 @@ __all__ = [
     "TrafficMonitor",
     "UnfamiliarInputError",
     "load_compiled",
+    "CombineError",
+    "CombineResult",
+    "CombinedRecords",
+    "apply_combined",
+    "combine_records",
+    "CombinedDecision",
+    "CombinedModel",
+    "CombinedModelError",
+    "SourceAnswerError",
+    "load_combined",
+    "save_combined",
     "DecisionGate",
     "GateDecision",
     "ModelServedMismatchError",

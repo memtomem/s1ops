@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-__version__ = "0.27.0"
+__version__ = "0.28.0"
 
 if TYPE_CHECKING:
     from s1ops.contracts.snapshots import StoreError

@@ -525,7 +525,15 @@ def test_one_text_repeated_raises_no_more_alarms_than_promised(judge) -> None:
             monitor.add(b)
         alarms += monitor.alarm
         seeds.add(monitor.seed)
-    assert len(seeds) == 600 and alarms <= 12  # at most 1% are expected, 6
+    # At most 1% are expected, 6; and some, or the ties would not hang on the seed at all.
+    assert len(seeds) == 600 and 0 < alarms <= 12
+
+
+def test_the_order_of_a_batch_and_its_ties_have_generators_of_their_own(monkeypatch) -> None:
+    seeds, made = [], random.Random
+    monkeypatch.setattr(compiled.random, "Random", lambda seed: seeds.append(seed) or made(seed))
+    monitor = batch_traffic(_model(), [(0, 0, 0)])
+    assert len(seeds) == len(set(map(str, seeds))) == 2 and monitor.seed in seeds
 
 
 def test_a_monitor_is_for_one_model() -> None:

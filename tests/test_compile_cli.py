@@ -84,9 +84,7 @@ def test_an_output_that_cannot_be_written_is_refused_before_the_model_is_replace
         assert "does not exist" in _refused(capsys, *base, tmp_path / "none" / "x.json")
         assert "does not exist" in _refused(capsys, *base, f"{tmp_path}/none/../x.json")
         assert "does not exist" in _refused(capsys, *base, f"{tmp_path}/new.json/")
-        (tmp_path / "loop").symlink_to(tmp_path / "loop")
-        assert str(tmp_path / "loop") in _refused(capsys, *base, tmp_path / "loop")
-    monkeypatch.setattr("s1ops.cli._check_writable", lambda *a: None)  # it became a folder meanwhile
+    monkeypatch.setattr("s1ops.cli._check_output", lambda *a: None)  # it became a folder meanwhile
     assert str(tmp_path / "folder") in _refused(capsys, *base, tmp_path / "folder")
     assert (tmp_path / "m.s1c").read_text() == "the old model"
 
@@ -98,6 +96,12 @@ def test_the_summary_is_not_printed_into_an_output(ws, tmp_path, flag) -> None:
     command = [sys.executable, "-m", "s1ops.cli", "compile", str(ws / "q.json"), "--states", str(ws / "states.jsonl"), *outputs]
     done = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
     assert done.returncode == 1 and done.stdout == "" and "is the standard output" in done.stderr
+
+
+def test_a_link_to_a_new_file_is_an_output(ws, tmp_path, capsys) -> None:
+    (tmp_path / "link").symlink_to(tmp_path / "new.s1c")
+    assert _run(capsys, "compile", ws / "q.json", "--states", ws / "states.jsonl", "-o", tmp_path / "link")[0] == 0
+    assert load_compiled(tmp_path / "new.s1c").primitive == "noul"
 
 
 def test_the_files_beside_it_agree_with_it(ws) -> None:
@@ -117,7 +121,7 @@ def test_probe_then_check_then_gate(ws, tmp_path, capsys) -> None:
     code, out, _ = _run(capsys, *_probe(ws, tmp_path, "--compiled-model", ws / "m.s1c", "--no-expand-probes"))
     summary = json.loads(out)
     assert code == 0 and summary["spent_usd"] == 0 and summary["n_records"] == 151 and summary["n_failed"] >= 1
-    assert summary["traffic"] == {"alarm": False, "texts": 151, "alpha": 0.01}
+    assert isinstance(summary["traffic"].pop("seed"), int) and summary["traffic"] == {"alarm": False, "texts": 151, "alpha": 0.01}
     records = read_records(tmp_path / "probe.jsonl")
     model = load_compiled(ws / "m.s1c")
     assert {r.model_served for r in records} == {model.name, None} and records[-1].raw["error_code"] == "unfamiliar_input"

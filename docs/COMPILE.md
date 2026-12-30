@@ -84,7 +84,8 @@ the model finds every kept text unfamiliar, nothing is written and the command s
   the kept labels must make you of it (0.95).
 - `--certify-share`: without `--certify-states`, how much of the labels is kept out of training for that
   (0.4, and never more than 150 divided by the error budget, or 2,000 if that is more).
-- `--refuse-share`: about how many ordinary texts may be refused as unfamiliar (0.01).
+- `--refuse-share`: about how many ordinary texts may be refused as unfamiliar (0.01). With 0, only
+  a text with nothing to read, one far longer than any seen, or a pair of records without a field to compare is refused.
 - `--seed`: only to repeat an earlier file. Without it every run draws a fresh one, and the certificate relies on that:
   one number used for every file always keeps the same places of the sorted item ids, which is no random draw
   when ids sort by where a text came from.
@@ -140,10 +141,14 @@ answers of which more than 5% are wrong. That holds under these conditions:
   - Each strange text on its own is refused. The rule is the average rarity of its characters and words
     against ordinary texts of its length. It catches another language, gibberish or a far longer text
     well. It catches a text on a neighbouring topic only sometimes.
-  - `TrafficMonitor` compares the stream as a whole with the certified texts. While nothing has changed,
-    the chance that it ever raises its alarm is at most 1%, over the texts and the random numbers that rank equal
-    ones, which are drawn afresh for each monitor. A batch near the alarm can raise it in one run and not in the next. `s1 probe --backend compiled` runs the same
-    check on its batch and prints it under `traffic`.
+  - `TrafficMonitor` compares the stream as a whole with the certified texts. While the certified texts and the
+    new ones are **drawn independently from one source**, the chance that a monitor ever raises its alarm is at
+    most 1%. This counts both draws and the random numbers that rank equal texts, which each monitor draws
+    afresh. Texts that come in groups (one thread, one customer or one hour at a time) are not drawn
+    independently: a batch from one group can raise the alarm although the traffic as a whole is the same.
+  - `s1 probe --backend compiled` runs the same check on its batch and prints it under `traffic`. A batch near the
+    alarm can raise it in one run and not in the next; in Python, `CompiledBackend.traffic(seed=...)` with the
+    `seed` printed there repeats the result on the same answers.
 
 **On an alarm, escalate everything** and compile again on labels drawn from the new texts.
 
@@ -200,8 +205,8 @@ made.summary, made.policy, made.manifest, made.records
 `rows` are dictionaries like the lines of the states file; pass `name=` when they carry `labels` or
 `questions` by question name. `certify_rows` that hold no row of this question are refused. With few labels, `helper=` can add what
 you already know about words: a function that takes a list of texts and returns one vector of numbers for
-each, such as the mean of its word vectors from a language package you have installed. It is called once
-while compiling. The file neither holds it nor needs it. The function sees your texts, so use one that
+each, such as the mean of its word vectors from a language package you have installed. It is called at most
+once, while compiling: not for pairs of records, and not with more than 3,000 labels to train on. The file neither holds it nor needs it. The function sees your texts, so use one that
 runs on your machine.
 
 The model is trained by one function, `s1ops.improve.recipe.train`; its docstring says what it is given

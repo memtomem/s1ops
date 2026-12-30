@@ -649,8 +649,10 @@ class TrafficMonitor:
 
     `update(decision)` takes each `CompiledModel.decide` result, in the order the texts came, and returns
     whether the alarm is on; once on, it stays on. It keeps counts only: no text, no item and no label.
-    While the texts are drawn as the certified ones were, the chance that it is ever raised, however
-    long it runs, is at most `alpha`. That is over the texts and the random numbers that rank texts of one bin.
+    While the certified texts and the new ones are independent draws from one source, the chance that a monitor
+    is ever raised, however long it runs, is at most `alpha`. That is over both draws and the random numbers that
+    rank texts of one bin. Texts that come in groups, such as one thread or one customer at a time, are no
+    independent draws, and can raise it more often although the traffic as a whole is the same.
     They come from a fresh `seed`, kept as an attribute; give one only to repeat a run.
 
     An alarm says the texts changed, so the certificate no longer covers them: escalate everything, and
@@ -732,8 +734,8 @@ def batch_traffic(model: CompiledModel, bins: Iterable[Sequence[int]], *, alpha:
 
 
 def load_compiled(path: str | Path) -> CompiledModel:
-    """The model in `path`, checked first: a file that is damaged, cut short, too large or not one that
-    `s1 compile` could have written is a `CompiledModelError` (a `ValueError`) naming the file. Nothing
+    """The model in `path`, checked first: a file that is damaged, cut short, too large or fails a check of its
+    structure is a `CompiledModelError` (a `ValueError`) naming the file. Nothing
     in a file is executed."""
     with open(path, "rb") as f:
         data = f.read(MAX_FILE_BYTES + 1)

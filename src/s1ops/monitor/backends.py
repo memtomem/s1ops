@@ -694,10 +694,11 @@ class CompiledBackend:
         self.model = model if isinstance(model, CompiledModel) else load_compiled(model)
         self._bins: list[tuple[int, int, int]] = []
 
-    def traffic(self, alpha: float = 0.01) -> TrafficMonitor:
+    def traffic(self, alpha: float = 0.01, *, seed: int | None = None) -> TrafficMonitor:
         """Whether the states asked so far, taken as one batch, look like the ones the model's policy was
-        certified on. Three small numbers are kept for each state, and nothing of its text."""
-        return batch_traffic(self.model, self._bins, alpha=alpha)
+        certified on. Three small numbers are kept for each state, and nothing of its text. `seed` repeats an
+        earlier result, whose `seed` it was."""
+        return batch_traffic(self.model, self._bins, alpha=alpha, seed=seed)
 
     def check_question(self, question: QuestionModel) -> None:
         asked = question_id(question)

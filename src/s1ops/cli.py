@@ -1440,7 +1440,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         except CompileError as e:
             raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
     for flag, path in given.items():
-        _check_writable(flag, path)
+        _check_output(flag, path)
     _refuse_shared_outputs(given, [args.questions, args.states, *(p for p in (args.certify_states, args.unlabeled, args.teacher) if p)])
     try:
         tasks = probe_tasks(_question_entries(args.questions), probe_mode=False)
@@ -1519,29 +1519,16 @@ def _compile_row(row: dict[str, Any], name: str) -> dict[str, Any]:
     return out
 
 
-def _check_writable(flag: str, path: str) -> None:
-    """Refuse an output that cannot be written, or that the summary is printed into, before the work it would hold
-    is done. It opens nothing, so what changes meanwhile still fails at the write."""
-    try:
-        found = os.stat(path)  # as given: a link to itself or a file used as a folder is an OSError, which `main` names
-    except FileNotFoundError:
-        folder = os.path.dirname(path) or "."
-        if not os.path.isdir(folder):
-            raise CliError(f"{flag} {path}: the folder {folder} does not exist") from None
-        if not os.access(folder, os.W_OK):
-            raise CliError(f"{flag} {path} cannot be written") from None
-        return
-    if stat.S_ISDIR(found.st_mode):
-        raise CliError(f"{flag} {path} is a directory")
-    if not os.access(path, os.W_OK):
-        raise CliError(f"{flag} {path} cannot be written")
-    try:
-        printed = os.fstat(1)
-    except OSError:  # no standard output
-        return
-    # macOS gives a pipe another identity by its name than by its number.
-    if not stat.S_ISCHR(found.st_mode) and (os.path.samestat(found, printed) or os.path.realpath(path) == "/dev/fd/1"):
+def _check_output(flag: str, path: str) -> None:
+    """Refuse the usual mistakes in an output path before the training: a folder, a folder that is not there, and
+    standard output, where the summary goes. Anything else, a link that leads nowhere included, fails at the write."""
+    if path in ("/dev/stdout", "/dev/fd/1"):
         raise CliError(f"{flag} {path} is the standard output, which the summary is printed to")
+    if os.path.isdir(path):
+        raise CliError(f"{flag} {path} is a directory")
+    folder = os.path.dirname(path) or "."
+    if not os.path.lexists(path) and not os.path.lexists(folder):
+        raise CliError(f"{flag} {path}: the folder {folder} does not exist")
 
 
 def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
@@ -1975,7 +1962,7 @@ def _cmd_probe(args: argparse.Namespace) -> int:
 def _traffic_shown(backend: CompiledBackend) -> dict[str, Any]:
     """Whether the batch still looks like the texts the model's policy was certified on."""
     seen = backend.traffic()
-    shown: dict[str, Any] = {"alarm": seen.alarm, "texts": seen.texts, "alpha": seen.alpha}
+    shown: dict[str, Any] = {"alarm": seen.alarm, "texts": seen.texts, "alpha": seen.alpha, "seed": seen.seed}
     if seen.alarm:
         shown["signal"] = seen.signal
         shown["note"] = (
@@ -2705,7 +2692,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--error-budget", type=float, default=0.05, help="largest share of accepted answers that may be wrong")
     p_cmp.add_argument("--certify", type=float, default=0.95, metavar="LEVEL", help="confidence level, from 0.5 to under 1, at which the kept labels must show the error budget holds; when they cannot, the policy escalates every answer and labels_needed says how many labels to plan for in --certify-states")
     p_cmp.add_argument("--certify-share", type=float, default=0.4, help="without --certify-states, share of the labeled --states rows kept out of training for the certificate, up to 150 / --error-budget rows (at least 2,000)")
-    p_cmp.add_argument("--refuse-share", type=float, default=0.01, help="about this share of ordinary texts is refused as unfamiliar rather than answered; 0 refuses only a text with nothing to read, or far longer than any seen")
+    p_cmp.add_argument("--refuse-share", type=float, default=0.01, help="about this share of ordinary texts is refused as unfamiliar rather than answered; 0 refuses only a text with nothing to read, or far longer than any seen, and a pair of records without a field to compare")
     p_cmp.add_argument("--seed", type=int, default=None, help="repeat an earlier file, whose summary shows its seed; without it a fresh one is drawn, which the certificate relies on")
     p_cmp.add_argument("--policy-output", default=None, help="also write the policy as policy.json, for `s1 gate`, `s1 policy check` and `s1 export`")
     p_cmp.add_argument("--manifest-output", default=None, help="also write the training manifest of every item used, for --training-manifest")

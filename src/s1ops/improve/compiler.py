@@ -434,8 +434,8 @@ def compile_question(
     one other model's records of this question (`s1 probe` writes them) on rows without a label: the new
     model learns from its probabilities, and is judged on your labels alone. Whether that model's terms allow it is yours to check.
     `helper` gives each of a list of texts a vector of numbers, such as the mean of its words' vectors from
-    a language package you have. It is asked while compiling only, with up to `DIRECTION_LABELS` labels, and
-    is worth the most when labels are fewest; the file neither holds nor needs it.
+    a language package you have. It is asked while compiling only, with up to `DIRECTION_LABELS` labels to train on
+    and not for pairs of records, and is worth the most when labels are fewest; the file neither holds nor needs it.
 
     - `certify_rows`: labeled rows, every one with a label, drawn at random from the texts the model will
       see. Four fifths of them give the certificate and the rest correct the calibration; none is
@@ -447,7 +447,8 @@ def compile_question(
       copies of them in the rest are trained on: as often as live texts repeat, that is what the model
       will meet. A file in which copies were added holds more of them, and its certificate promises too much.
     - `refuse_share`: about this share of ordinary texts is refused as unfamiliar; with N texts to learn
-      from, at least 1 in N + 1. 0 refuses only a text with nothing to read, or far longer than any seen.
+      from, at least 1 in N + 1. 0 refuses only a text with nothing to read, or far longer than any
+      seen, and for a model of pairs a pair without a field to compare.
     - `seed` decides the splits. Leave it out: a fresh one is drawn and kept in `summary["seed"]` and the file, and
       giving that one again repeats the file. The certificate rests on a draw that has nothing to do with the
       rows. Rows are drawn in item order, so one seed always takes the same places in it: where ids sort by source,

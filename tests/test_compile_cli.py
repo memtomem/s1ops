@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,7 +16,7 @@ from s1ops.contracts.records import read_records
 from s1ops.contracts.schemas import load_policies
 from s1ops.improve.trainset import load_manifest
 from s1ops.runtime.compiled import load_compiled
-from tests.test_compiler import QUESTIONS, compile_question, rows
+from tests.test_compiler import QUESTIONS, compile_question, fixed_draws, rows  # noqa: F401
 
 
 def _jsonl(path: Path, given: list[dict]) -> Path:
@@ -80,9 +82,22 @@ def test_an_output_that_cannot_be_written_is_refused_before_the_model_is_replace
         m.setattr("s1ops.cli.compile_question", lambda *a, **k: pytest.fail("compiled first"))
         assert _refused(capsys, *base, tmp_path / "folder") == f"{flag} {tmp_path / 'folder'} is a directory"
         assert "does not exist" in _refused(capsys, *base, tmp_path / "none" / "x.json")
+        assert "does not exist" in _refused(capsys, *base, f"{tmp_path}/none/../x.json")
+        assert "does not exist" in _refused(capsys, *base, f"{tmp_path}/new.json/")
+        (tmp_path / "loop").symlink_to(tmp_path / "loop")
+        assert str(tmp_path / "loop") in _refused(capsys, *base, tmp_path / "loop")
     monkeypatch.setattr("s1ops.cli._check_writable", lambda *a: None)  # it became a folder meanwhile
     assert str(tmp_path / "folder") in _refused(capsys, *base, tmp_path / "folder")
     assert (tmp_path / "m.s1c").read_text() == "the old model"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs /dev/stdout")
+@pytest.mark.parametrize("flag", ["-o", "--records-output"])
+def test_the_summary_is_not_printed_into_an_output(ws, tmp_path, flag) -> None:
+    outputs = ["-o", "/dev/stdout"] if flag == "-o" else ["-o", str(tmp_path / "m.s1c"), flag, "/dev/stdout"]
+    command = [sys.executable, "-m", "s1ops.cli", "compile", str(ws / "q.json"), "--states", str(ws / "states.jsonl"), *outputs]
+    done = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    assert done.returncode == 1 and done.stdout == "" and "is the standard output" in done.stderr
 
 
 def test_the_files_beside_it_agree_with_it(ws) -> None:

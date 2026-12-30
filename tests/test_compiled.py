@@ -42,6 +42,7 @@ from s1ops.runtime.compiled import (
     traffic_bins,
 )
 from s1ops.runtime.gate import DecisionGate
+from tests.test_compiler import fixed_draws  # noqa: F401
 
 NOUL = {"type": "noul", "instructions": "Does the customer ask for a refund?"}
 CHOICE = {"type": "choice", "instructions": "Which team?", "criteria": {"결제": "Payments", "app": None, "other": "Else"}}
@@ -479,7 +480,7 @@ def test_the_alarm_is_rare_on_the_same_traffic_and_quick_on_another() -> None:
     monitor = TrafficMonitor(model)
     raised = [monitor.update(model.decide(t)) for t in _texts(200, 3, ["refund", "zxcv", "qwer", "tyui"])]
     assert raised[-1] and raised.index(True) + 1 == monitor.alarm_at < 100 and monitor.signal in compiled.SIGNALS
-    assert monitor.as_dict() == {"alarm": True, "alarm_at": monitor.alarm_at, "signal": monitor.signal, "texts": 200, "alpha": 0.01}
+    assert monitor.as_dict() == {"alarm": True, "alarm_at": monitor.alarm_at, "signal": monitor.signal, "texts": 200, "alpha": 0.01, "seed": monitor.seed}
 
 
 def test_a_change_that_comes_late_is_seen() -> None:
@@ -500,28 +501,31 @@ def test_a_batch_is_judged_by_what_is_in_it_not_by_its_order() -> None:
     for b in ordered:
         in_turn.add(b)
     assert in_turn.alarm and not batch_traffic(model, ordered).alarm
-    # A batch near the alarm: shuffled 50 ways and taken as it comes, 10 orders raised it and 40 did not.
+    # A batch near the alarm: with one seed the order of the file decides nothing, with fresh ones the alarm varies.
     near = [traffic_bins(model.decide(t), model.classes) for t in _texts(300, 0)][:200] + [(0, 0, 0)] * 30
-    seen = set()
+    seen, drawn = set(), set()
     for turn in range(50):
         random.Random(turn).shuffle(near)
-        seen.add(tuple(batch_traffic(model, near).as_dict().values()))
-    assert len(seen) == 1
+        seen.add(tuple(batch_traffic(model, near, seed=7).as_dict().values()))
+        drawn.add(batch_traffic(model, near).alarm)
+    assert len(seen) == 1 and drawn == {True, False}
+    fresh = batch_traffic(model, near)
+    assert batch_traffic(model, near, seed=fresh.seed).as_dict() == fresh.as_dict()
 
 
-def test_a_sorted_batch_of_ordinary_texts_raises_few_alarms() -> None:
-    model = _traffic_model(_texts(500, 0))
-    pool = [bin for bin, count in enumerate(model.traffic["confidence"]) for _ in range(count)]
-    alarms = 0
-    for trial in range(400):
-        r = random.Random(trial)
-        # As the certified texts, and both drawn anew: the promise is over both.
-        both = [(b, 0, 0) for b in r.choices(pool, k=400)]
-        model.traffic["confidence"] = [sum(b[0] == i for b in both[:200]) for i in range(len(model.traffic["confidence"]))]
-        for name in ("familiarity", "answer"):
-            model.traffic[name] = [200] + [0] * (len(model.traffic[name]) - 1)
-        alarms += batch_traffic(model, sorted(both[200:])).alarm
-    assert alarms <= 12  # 1% is 4
+@pytest.mark.parametrize("judge", ["batch", "stream"])
+def test_one_text_repeated_raises_no_more_alarms_than_promised(judge) -> None:
+    # Every batch is the same, so only the random numbers can keep the promise: a fixed seed alarms always or never.
+    model, alarms = _traffic_model(_texts(20, 0)[:1] * 100), 0
+    same = [traffic_bins(model.decide(_texts(20, 0)[0]), model.classes)] * 141
+    seeds = set()
+    for _ in range(600):
+        monitor = batch_traffic(model, same) if judge == "batch" else TrafficMonitor(model)
+        for b in same if judge == "stream" else ():
+            monitor.add(b)
+        alarms += monitor.alarm
+        seeds.add(monitor.seed)
+    assert len(seeds) == 600 and alarms <= 12  # at most 1% are expected, 6
 
 
 def test_a_monitor_is_for_one_model() -> None:

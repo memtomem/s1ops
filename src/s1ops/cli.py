@@ -1520,16 +1520,28 @@ def _compile_row(row: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def _check_writable(flag: str, path: str) -> None:
-    """Refuse an output that cannot be written before the work it would hold is done. It opens nothing, so a
-    disk that fills up or a folder that changes meanwhile still fails at the write."""
-    target = Path(path)
-    if target.is_dir():
+    """Refuse an output that cannot be written, or that the summary is printed into, before the work it would hold
+    is done. It opens nothing, so what changes meanwhile still fails at the write."""
+    try:
+        found = os.stat(path)  # as given: a link to itself or a file used as a folder is an OSError, which `main` names
+    except FileNotFoundError:
+        folder = os.path.dirname(path) or "."
+        if not os.path.isdir(folder):
+            raise CliError(f"{flag} {path}: the folder {folder} does not exist") from None
+        if not os.access(folder, os.W_OK):
+            raise CliError(f"{flag} {path} cannot be written") from None
+        return
+    if stat.S_ISDIR(found.st_mode):
         raise CliError(f"{flag} {path} is a directory")
-    parent = Path(os.path.realpath(target)).parent
-    if not parent.is_dir():
-        raise CliError(f"{flag} {path}: the folder {parent} does not exist")
-    if not os.access(target if target.exists() else parent, os.W_OK):
+    if not os.access(path, os.W_OK):
         raise CliError(f"{flag} {path} cannot be written")
+    try:
+        printed = os.fstat(1)
+    except OSError:  # no standard output
+        return
+    # macOS gives a pipe another identity by its name than by its number.
+    if not stat.S_ISCHR(found.st_mode) and (os.path.samestat(found, printed) or os.path.realpath(path) == "/dev/fd/1"):
+        raise CliError(f"{flag} {path} is the standard output, which the summary is printed to")
 
 
 def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:

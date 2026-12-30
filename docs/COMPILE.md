@@ -68,7 +68,8 @@ The summary says what you got:
 | `seed` | What the splits were drawn with. `--seed` with this number repeats the file |
 | `answers_never_trained` | Answers without a label to train on. The model hardly ever gives them |
 
-When nothing can be certified, the file is written all the same and its policy escalates every answer.
+When no threshold can be certified, the file is written all the same and its policy escalates every answer. When
+the model finds every kept text unfamiliar, nothing is written and the command says so.
 
 ### Options that help
 
@@ -133,7 +134,7 @@ answers of which more than 5% are wrong. That holds under these conditions:
   by class, or picked because they were hard, make the certificate worthless for live texts whose mix
   is different.
 - **It was one try.** Compiling again until one passes is a choice the certificate does not count, whether with
-  other seeds, options or budgets or with new labels: each try has its own 5% chance of a wrong certificate.
+  other seeds, options or budgets or with new labels: each try can be a wrong certificate with a chance of up to 5%.
   With new labels you can count it: for at most 5% over two tries, use `--certify 0.975` for both.
 - **The texts stay the same kind.** Two checks watch for that:
   - Each strange text on its own is refused. The rule is the average rarity of its characters and words
@@ -141,7 +142,7 @@ answers of which more than 5% are wrong. That holds under these conditions:
     well. It catches a text on a neighbouring topic only sometimes.
   - `TrafficMonitor` compares the stream as a whole with the certified texts. While nothing has changed,
     the chance that it ever raises its alarm is at most 1%, over the texts and the random numbers that rank equal
-    ones. `s1 probe --backend compiled` runs the same
+    ones, which are drawn afresh for each monitor. A batch near the alarm can raise it in one run and not in the next. `s1 probe --backend compiled` runs the same
     check on its batch and prints it under `traffic`.
 
 **On an alarm, escalate everything** and compile again on labels drawn from the new texts.
@@ -177,7 +178,8 @@ a few arrays of numbers. Loading executes nothing and refuses a file that was da
   hashes. A hash is no encryption: someone with the file can test whether a word they guess was common
   in the training texts. Treat it like the model it is, not like public data.
 - It holds the question with its options as you wrote them, the policy, how many labels each answer had,
-  and one hash of the items it was compiled from. It holds no item ids; those are in the manifest.
+  and one hash of the items it was compiled from. It holds no item ids; those are in the manifest. With `--teacher` it also holds that model's name as its records give it, so do not put a
+  text or a person's name there.
 - The same rows, options, seed and library versions give the same file, whatever the order of the rows.
   On another machine compiling can give a slightly different file.
 - A file gives the same probabilities, rounded to 6 decimals, on another machine, but for two cases. Another processor

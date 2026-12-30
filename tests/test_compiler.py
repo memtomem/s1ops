@@ -41,6 +41,12 @@ def compile_question(*args, **options):
     return compiler.compile_question(*args, **{"seed": 0, **options})
 
 
+@pytest.fixture(autouse=True)
+def fixed_draws(monkeypatch) -> None:
+    """The fresh seeds, drawn from one sequence in every run, so no test passes or fails by chance."""
+    monkeypatch.setattr("secrets.randbelow", random.Random(0).randrange)
+
+
 def rows(kind: str = "noul", n: int = 320, *, start: int = 0, noise: float = 0.0, seed: int = 5) -> list[dict]:
     r = random.Random(f"{seed}:{start}")
     out = []

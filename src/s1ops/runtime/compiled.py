@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import random
+import secrets
 import unicodedata
 import zlib
 from bisect import bisect_left, bisect_right
@@ -649,8 +650,8 @@ class TrafficMonitor:
     `update(decision)` takes each `CompiledModel.decide` result, in the order the texts came, and returns
     whether the alarm is on; once on, it stays on. It keeps counts only: no text, no item and no label.
     While the texts are drawn as the certified ones were, the chance that it is ever raised, however
-    long it runs, is at most `alpha`. That counts the random numbers that rank texts of one bin, which `seed`
-    decides: do not choose it by what it gives.
+    long it runs, is at most `alpha`. That is over the texts and the random numbers that rank texts of one bin.
+    They come from a fresh `seed`, kept as an attribute; give one only to repeat a run.
 
     An alarm says the texts changed, so the certificate no longer covers them: escalate everything, and
     compile again on labels drawn from the new texts. No alarm is no proof. It cannot see answers that
@@ -662,7 +663,7 @@ class TrafficMonitor:
     ranks' histogram as it grows; the alarm is one of them having multiplied its stake by
     `3 / alpha` (Ville's inequality). Not for several threads at once."""
 
-    def __init__(self, model: CompiledModel, *, alpha: float = 0.01, seed: int = 0) -> None:
+    def __init__(self, model: CompiledModel, *, alpha: float = 0.01, seed: int | None = None) -> None:
         if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0.0 < alpha < 1.0:
             raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
         self.model_served, self._classes = model.name, model.classes
@@ -675,7 +676,8 @@ class TrafficMonitor:
         self._totals = [sum(c) for c in self._counts]
         self._bettors: list[list[list]] = [[] for _ in SIGNALS]
         self._next, self._round = 1, 0
-        self._random = random.Random(seed).random  # breaks ties between texts in one bin
+        self.seed = secrets.randbelow(2**53) if seed is None else seed
+        self._random = random.Random(self.seed).random  # breaks ties between texts in one bin
 
     @property
     def alarm(self) -> bool:
@@ -714,19 +716,16 @@ class TrafficMonitor:
                 self.alarm_at, self.signal = self.texts, SIGNALS[i]
 
     def as_dict(self) -> dict[str, Any]:
-        return {"alarm": self.alarm, "alarm_at": self.alarm_at, "signal": self.signal, "texts": self.texts, "alpha": self.alpha}
+        return {"alarm": self.alarm, "alarm_at": self.alarm_at, "signal": self.signal, "texts": self.texts, "alpha": self.alpha, "seed": self.seed}
 
 
-def batch_traffic(model: CompiledModel, bins: Iterable[Sequence[int]], *, alpha: float = 0.01) -> TrafficMonitor:
-    """A monitor that has seen a whole batch, in an order of its own: a file sorted by label or date is
-    judged by what is in it, not by its order.
-
-    The order is drawn with the hash of the batch's counts, so it is the same every time and for every order
-    of the file. One fixed shuffle of the sorted batch would put the same places of it first in every batch."""
-    batch = sorted(tuple(b) for b in bins)
-    seed = int.from_bytes(hashlib.sha256(repr((model.name, batch)).encode("utf-8")).digest()[:8], "big")
+def batch_traffic(model: CompiledModel, bins: Iterable[Sequence[int]], *, alpha: float = 0.01, seed: int | None = None) -> TrafficMonitor:
+    """A monitor that has seen a whole batch in a random order: a file sorted by label or date is judged
+    by what is in it, not by its order. A batch near the alarm can raise it in one run and not in another; the
+    result's `seed` repeats a run, whatever order the file is in then."""
     monitor = TrafficMonitor(model, alpha=alpha, seed=seed)
-    random.Random(seed).shuffle(batch)
+    batch = sorted(tuple(b) for b in bins)
+    random.Random(f"order:{monitor.seed}").shuffle(batch)
     for b in batch:
         monitor.add(b)
     return monitor

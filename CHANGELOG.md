@@ -1,26 +1,66 @@
 # Community changelog
 
-## Unreleased
+## 0.28.0
+
+This release adds two beta commands: `s1 compile` makes a small offline model from one question and your labels, and `s1 combine` merges the answers of several models. s1ops no longer installs scikit-learn, and a broken monitor database raises a new exception. Read the first list before you upgrade.
+
+**What changes for existing users**
+
+- **scikit-learn, and the packages only it needed (such as joblib), are no longer installed with s1ops.** If your program uses one of them and relied on s1ops to bring it in, add it to your own dependencies. SciPy 1.12 is now the oldest supported version (was 1.11). Isotonic fits from records and judge kappas came out the same on the versions we tested. An isotonic fit of a `Group` you build by hand with float32 probabilities is now computed in float64, which can change its calibration map.
+- **`DecisionStore` raises `StoreError` when the database is busy or cannot be used,** where it raised SQLite's own errors. `StoreError` is a `sqlite3.OperationalError`, so code that catches that, `sqlite3.DatabaseError` or `sqlite3.Error` still works. If you retry on every `OperationalError`, you now also retry on a damaged file: retry only when `kind` is `"busy"`.
+- **If you call the Workbench API yourself, a broken optional file may no longer be a 400.** `/api/compare` (shadow records, judge grades) and `/api/checkpoints` (training manifests, run records, promotion reports) now answer 200 and list the file in `unread_files`. In `/api/checkpoints`, a value the unread file could overturn is `null`, while a positive `n_trained_hits` stays and means "at least". Affected tables you export from Checkpoints then have a `files_not_read` column. Record files that `/api/checkpoints` reads, and the `records.jsonl` that `/api/compare` compares with the shadow records, are still a 400 when they cannot be read.
+- **Error messages of the SDK name Python arguments instead of command-line options.** Exception types and attribute names have not changed, but code that compares the text of a message sees new words. The command line prints what it printed, except for lint rule JL002, below.
+- **Two shortened options are now refused as ambiguous:** `--certify` cut short, such as `--cert`, because `--certify-method` now exists, and `s1 probe --c` for `--cap-usd`, because of `--compiled-model`. Write them out.
 
 **What is new**
 
-- **`s1 compile` turns one question and your labeled examples into a small model file (beta).** The file is at most 10 MB, answers on a CPU without a network, usually in under a millisecond, and holds the policy that says which answers to accept. The policy is certified on labels kept out of training, best a random draw of live texts (`--certify-states`); when that cannot be shown, it escalates everything and the summary says how many labels to plan for. It works from words and characters, so it suits topics, intents and pairs of records, not questions that need reasoning. This is the one place where s1ops trains a model. [Compile a question](docs/COMPILE.md)
-- **`s1 probe --backend compiled --compiled-model FILE` answers with such a file,** at no cost. A text unlike the training texts gets no answer and the error code `unfamiliar_input`. The summary's `traffic` says when the batch as a whole no longer looks like the texts the policy was certified on.
-- In Python: `compile_question`, `load_compiled`, `CompiledBackend` and `TrafficMonitor`, which raises an alarm when live texts have changed. It does not see answers that became wrong while the texts look the same.
-- **`s1 combine` merges the answers of several models to one question into one answer, with a policy of its own (beta).** `s1 combine fit` learns a weight for each model on a random 20% of your labeled items and certifies the policy on the rest, which the merge has not seen. Models that make different mistakes can so accept more answers at the same promise about errors. `s1 combine apply` writes the merged records, which `s1 policy check`, `s1 drift`, `s1 audit` and the exports read like any model's. An item that one of the models did not answer gets no merged answer and is escalated. [Combine models](docs/COMBINE.md)
+- **`s1 compile` turns one question and your labeled examples into a small model file (beta).** The file is at most 10 MB, answers on a CPU without a network, usually in under a millisecond, and holds the policy that says which answers to accept. The policy is certified on labels kept out of training, best a random draw of live texts (`--certify-states`); when that cannot be shown, it escalates everything, and the summary estimates how many labels to plan for or says why more labels alone may not be enough. It works from words and characters, so it suits topics, intents and pairs of records, not questions that need reasoning. This is the one place where s1ops trains a model. [Compile a question](docs/COMPILE.md)
+- **`s1 probe --backend compiled --compiled-model FILE` answers with such a file,** at no cost. Add `--no-expand-probes` for a yes/no question. A text unlike the training texts gets no answer and the error code `unfamiliar_input`. The summary's `traffic` says when the batch as a whole no longer looks like the texts the policy was certified on.
+- In Python: `compile_question`, `load_compiled`, `CompiledBackend` and `TrafficMonitor`, which raises an alarm when live texts no longer look like the certified ones. It can miss a small or slow change, and it does not see answers that became wrong while the texts look the same.
+- **`s1 combine` merges the answers of several models to one question into one answer, with a policy of its own (beta).** `s1 combine fit` learns a weight for each model on a random 20% of your labeled items and certifies the policy on the rest, which the merge has not seen. Models that make different mistakes can so accept more answers at the same promise about errors. `s1 combine apply` writes the merged records, which `s1 policy check`, `s1 drift`, `s1 audit` and the exports read like any model's. An item that a model with a nonzero weight did not answer gets no merged answer and is escalated. [Combine models](docs/COMBINE.md)
 - In Python: `combine_records`, `apply_combined` and `load_combined`, whose model merges and routes one item at a time.
+- **`s1 policy tune --certify LEVEL --certify-method count` usually accepts more answers with the same promise.** It gains most with few labeled records. On 43 benchmark files it accepted 9.4% of answers on average, where the default accepted 6.8%. Over those files and eight more with yes/no questions, it accepted fewer in 6 of 408 settings (by more than 0.05 points). Choose the method before you see a result: trying both and keeping the better one is not covered by the promise. The policy's `certificate` then holds `"method": "count"`. `s1 promote` takes the option too. In Python: `tune_policy(group, certify=0.95, certify_method="count")` and `certify_threshold(confidence, correct, budget, method="count")`. As before, certifying a yes/no question with `s1 policy tune`, `s1 promote` or `tune_policy()` also needs `--noul-routing threshold` (`noul_routing="threshold"` in Python). [Proof](docs/CERTIFY_COUNT.md)
+- **`check_training_overlap(groups, manifests)` brings the check of `--training-manifest` to Python.** It refuses groups that hold an item their model was trained on, by the manifests you pass; a model without one is not checked. Call it before `fit_group`, `audit_group` or `tune_policy`. `load_manifest_hashed`, `ManifestBuild` and `TrainingItem` can now be imported from `s1ops`. [From Python](docs/TRAINING.md#from-python)
+- **The Workbench, the Live Monitor and the browser demo have a new look** with one set of light and dark colors. Keyboard focus and Windows high-contrast mode are easier to follow.
 
-Existing commands and files do not change.
+**What is fixed**
+
+- **Compare and Checkpoints open when one of their optional files is broken.** A card names the file and the reason, and the rest is shown. While a training manifest is unread, no checkpoint is called held out.
+- In the Live Monitor, a click on **More datasets** or **Previous datasets** is no longer lost when the page refreshes before the list arrives.
+- Lint rule JL002 recommended `--reserved-slots`, an option that never existed. It now names `LintConfig(reserved_slots=...)`.
+- The Korean upgrade guide now has two steps it left out: make the backup, and compare the data before you resume writes.
+
+The monitor's store does not change. See the [installation and upgrade guide](docs/WORKBENCH.md#install-and-upgrade).
+
+베타 명령 두 개가 추가된 릴리스입니다. `s1 compile`은 질문 하나와 정답으로 오프라인에서 쓰는 작은 모델을 만들고, `s1 combine`은 여러 모델의 답을 합칩니다. 이제 scikit-learn을 함께 설치하지 않으며, 모니터 데이터베이스에 문제가 있으면 새 예외가 발생합니다. 업그레이드하기 전에 첫 목록을 읽어 주세요.
+
+**기존 사용자에게 달라지는 점**
+
+- **s1ops를 설치해도 scikit-learn과 scikit-learn에만 필요하던 패키지(joblib 등)가 함께 설치되지 않습니다.** s1ops를 통해 설치된 이 패키지들을 쓰던 프로그램은 의존성에 직접 추가해야 합니다. 지원하는 가장 낮은 SciPy 버전은 1.12입니다(이전 1.11). 테스트한 버전에서는 기록으로 만든 isotonic 보정과 judge의 kappa가 이전과 같았습니다. float32 확률로 직접 만든 `Group`의 isotonic 보정은 이제 float64로 계산하므로 결과가 달라질 수 있습니다.
+- **데이터베이스가 사용 중이거나 쓸 수 없는 상태이면 `DecisionStore`가 SQLite의 오류 대신 `StoreError`를 냅니다.** `StoreError`는 `sqlite3.OperationalError`의 하위 클래스이므로 이 예외나 `sqlite3.DatabaseError`, `sqlite3.Error`를 잡는 코드는 그대로 동작합니다. 모든 `OperationalError`에 재시도하는 코드라면 이제 손상된 파일에도 재시도하게 됩니다. `kind`가 `"busy"`일 때만 재시도하세요.
+- **Workbench API를 직접 호출한다면, 선택 파일이 깨져도 400이 아닐 수 있습니다.** `/api/compare`(shadow 기록, judge grades)와 `/api/checkpoints`(학습 매니페스트, 학습 실행 기록, 승격 보고서)가 이제 200으로 답하고 그 파일을 `unread_files`에 적습니다. `/api/checkpoints`에서는 읽지 못한 파일 때문에 뒤집힐 수 있는 값이 `null`이 되고, 0보다 큰 `n_trained_hits`는 그대로 남아 "적어도 이만큼"을 뜻합니다. 이때 체크포인트 화면에서 내보낸 표 가운데 영향을 받는 표에는 `files_not_read` 열이 생깁니다. `/api/checkpoints`가 읽는 기록 파일이나 `/api/compare`가 shadow 기록과 비교할 `records.jsonl`을 읽을 수 없으면 여전히 400입니다.
+- **SDK의 오류 메시지가 명령줄 옵션 대신 Python 인자를 알려 줍니다.** 예외 종류와 속성 이름은 그대로지만, 메시지 문구를 비교하는 코드에는 영향이 있습니다. 명령줄에 나오는 문구는 아래의 lint 규칙 JL002를 빼면 그대로입니다.
+- **줄여 쓴 옵션 두 가지를 이제 거부합니다.** `--certify-method`가 생겨 `--cert`처럼 줄인 `--certify`를, `--compiled-model`이 생겨 `--cap-usd`를 줄인 `s1 probe --c`를 구분할 수 없기 때문입니다. 줄이지 말고 전부 적어 주세요.
 
 **새로운 점**
 
-- **`s1 compile`이 질문 하나와 정답이 달린 예시로 작은 모델 파일을 만듭니다(베타).** 파일은 최대 10MB이고, 네트워크 없이 CPU에서 대개 1밀리초 안에 답하며, 어떤 답을 받아들일지 정하는 정책도 담고 있습니다. 정책은 학습에 쓰지 않은 정답으로 검증하며, 실제로 들어오는 글에서 무작위로 뽑은 정답(`--certify-states`)을 쓰는 것이 가장 좋습니다. 기준을 충족한다고 보일 수 없으면 모든 답을 넘기고, 정답이 몇 개쯤 필요한지 요약에 알려 줍니다. 단어와 글자를 보고 답하므로 주제나 의도 분류, 두 기록의 비교에 맞고, 추론이 필요한 질문에는 맞지 않습니다. s1ops가 모델을 직접 학습시키는 유일한 기능입니다. [질문을 작은 모델로 만들기(영어)](docs/COMPILE.md)
-- **`s1 probe --backend compiled --compiled-model FILE`로 이 파일의 답을 비용 없이 받을 수 있습니다.** 학습한 글과 많이 다른 글에는 답하지 않고 오류 코드 `unfamiliar_input`을 남깁니다. 묶음 전체가 정책을 검증한 글과 달라졌으면 요약의 `traffic`이 알려 줍니다.
-- Python에서는 `compile_question`, `load_compiled`, `CompiledBackend`와, 들어오는 글이 달라지면 경보를 내는 `TrafficMonitor`를 쓸 수 있습니다. 글은 그대로인데 정답이 바뀐 경우는 알아채지 못합니다.
-- **`s1 combine`이 한 질문에 대한 여러 모델의 답을 하나로 합치고, 합친 답에 쓸 정책도 만듭니다(베타).** `s1 combine fit`은 정답이 있는 항목의 20%를 무작위로 골라 모델마다 가중치를 정하고, 여기에 쓰지 않은 나머지 항목으로 정책을 검증합니다. 모델들이 서로 다른 곳에서 틀린다면, 오류에 대한 약속은 그대로 두고 더 많은 답을 받아들일 수 있습니다. `s1 combine apply`가 쓰는 합친 기록은 `s1 policy check`, `s1 drift`, `s1 audit`와 내보내기에서 다른 모델의 기록처럼 읽습니다. 모델 하나라도 답하지 않은 항목은 합친 답 없이 넘깁니다. [여러 모델 합치기(영어)](docs/COMBINE.md)
+- **`s1 compile`이 질문 하나와 정답이 달린 예시로 작은 모델 파일을 만듭니다(베타).** 파일은 최대 10MB이고, 네트워크 없이 CPU에서 대개 1밀리초 안에 답하며, 어떤 답을 받아들일지 정하는 정책도 담고 있습니다. 정책은 학습에 쓰지 않은 정답으로 검증하며, 실제로 들어오는 글에서 무작위로 뽑은 정답(`--certify-states`)을 쓰는 것이 가장 좋습니다. 기준을 충족한다고 보일 수 없으면 모든 답을 넘기고, 정답이 몇 개쯤 필요한지 또는 정답을 늘리는 것만으로 부족할 수 있는 이유를 요약에 알려 줍니다. 단어와 글자를 보고 답하므로 주제나 의도 분류, 두 기록의 비교에 맞고, 추론이 필요한 질문에는 맞지 않습니다. s1ops가 모델을 직접 학습시키는 유일한 기능입니다. [질문을 작은 모델로 만들기(영어)](docs/COMPILE.md)
+- **`s1 probe --backend compiled --compiled-model FILE`로 이 파일의 답을 비용 없이 받을 수 있습니다.** 예/아니요 질문에는 `--no-expand-probes`를 함께 쓰세요. 학습한 글과 많이 다른 글에는 답하지 않고 오류 코드 `unfamiliar_input`을 남깁니다. 묶음 전체가 정책을 검증한 글과 달라졌으면 요약의 `traffic`이 알려 줍니다.
+- Python에서는 `compile_question`, `load_compiled`, `CompiledBackend`와, 들어오는 글이 정책을 검증한 글과 달라 보이면 경보를 내는 `TrafficMonitor`를 쓸 수 있습니다. 작거나 느린 변화는 놓칠 수 있고, 글은 그대로인데 정답이 바뀐 경우는 알아채지 못합니다.
+- **`s1 combine`이 한 질문에 대한 여러 모델의 답을 하나로 합치고, 합친 답에 쓸 정책도 만듭니다(베타).** `s1 combine fit`은 정답이 있는 항목의 20%를 무작위로 골라 모델마다 가중치를 정하고, 여기에 쓰지 않은 나머지 항목으로 정책을 검증합니다. 모델들이 서로 다른 곳에서 틀린다면, 오류에 대한 약속은 그대로 두고 더 많은 답을 받아들일 수 있습니다. `s1 combine apply`가 쓰는 합친 기록은 `s1 policy check`, `s1 drift`, `s1 audit`와 내보내기에서 다른 모델의 기록처럼 읽습니다. 가중치가 0이 아닌 모델 가운데 하나라도 답하지 않은 항목은 합친 답 없이 넘깁니다. [여러 모델 합치기(영어)](docs/COMBINE.md)
 - Python에서는 `combine_records`, `apply_combined`와, 항목을 하나씩 합치고 정책까지 적용하는 모델을 읽는 `load_combined`를 쓸 수 있습니다.
+- **`s1 policy tune --certify LEVEL --certify-method count`는 같은 약속을 지키면서 대개 더 많은 답을 받아들입니다.** 정답이 있는 기록이 적을 때 효과가 가장 큽니다. 벤치마크 파일 43개에서 받아들인 답이 평균 9.4%로, 기본 방식의 6.8%보다 많았습니다. 예/아니요 파일 8개를 더한 설정 408가지 중 6가지에서는 더 적었습니다(0.05%p 넘게 차이 난 경우). 방식은 결과를 보기 전에 정하세요. 둘 다 해 보고 더 나은 쪽을 고르면 약속이 성립하지 않습니다. 이 방식으로 만든 정책의 `certificate`에는 `"method": "count"`가 적힙니다. `s1 promote`에서도 쓸 수 있습니다. Python에서는 `tune_policy(group, certify=0.95, certify_method="count")`와 `certify_threshold(confidence, correct, budget, method="count")`를 쓰세요. `s1 policy tune`, `s1 promote`, `tune_policy()`로 예/아니요 질문을 검증할 때는 지금처럼 `--noul-routing threshold`(Python에서는 `noul_routing="threshold"`)도 필요합니다. [증명(영어)](docs/CERTIFY_COUNT.md)
+- **`check_training_overlap(groups, manifests)`로 `--training-manifest`의 검사를 Python에서도 할 수 있습니다.** 넘겨준 매니페스트를 기준으로 모델이 학습한 항목이 든 그룹을 거부하며, 매니페스트가 없는 모델은 검사하지 않습니다. `fit_group`, `audit_group`, `tune_policy`보다 먼저 호출하세요. `load_manifest_hashed`, `ManifestBuild`, `TrainingItem`도 이제 `s1ops`에서 가져올 수 있습니다. [Python에서 쓰기(영어)](docs/TRAINING.md#from-python)
+- **Workbench, 라이브 모니터, 브라우저 데모의 디자인이 바뀌었습니다.** 세 화면이 같은 밝은 색과 어두운 색을 쓰고, 키보드 포커스와 Windows 고대비 모드가 더 잘 보입니다.
 
-기존 명령과 파일은 바뀌지 않습니다.
+**고친 점**
+
+- **비교와 체크포인트 화면이 선택 파일 하나가 깨져 있어도 열립니다.** 파일 이름과 이유를 카드로 알려 주고 나머지를 보여 줍니다. 읽지 못한 학습 매니페스트가 있으면 어떤 체크포인트도 학습에 쓰지 않은 데이터로 평가했다고 표시하지 않습니다.
+- 라이브 모니터에서 목록이 오기 전에 화면이 새로 고쳐져도 **다음 데이터셋**과 **이전 데이터셋** 클릭이 사라지지 않습니다.
+- lint 규칙 JL002가 있지도 않은 `--reserved-slots` 옵션을 권하던 것을 고쳤습니다. 이제 `LintConfig(reserved_slots=...)`를 안내합니다.
+- 한국어 업그레이드 안내에 빠져 있던 두 단계, 백업 만들기와 쓰기를 다시 시작하기 전의 데이터 비교를 넣었습니다.
+
+모니터 저장소는 바뀌지 않습니다. [설치 및 업그레이드](docs/WORKBENCH.md#install-and-upgrade)
 
 ## 0.27.0
 

@@ -28,18 +28,18 @@ import secrets
 import unicodedata
 import zlib
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from s1ops.contracts._validation import pydantic_errors, read_json_bytes
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, parse_wire_question, question_id
-from s1ops.contracts.records import StateValue, _row_surrogate_problem, canonical_state, probability_total
+from s1ops.contracts.records import MODEL_NAME, StateValue, _row_surrogate_problem, canonical_state, probability_total
 from s1ops.contracts.schemas import PolicyEntry, _PolicyRow, check_policy
 from s1ops.runtime.routing import route
 
@@ -379,6 +379,49 @@ class _Traffic(_Strict):
     answer: list[int]
 
 
+_Count = Annotated[int, Field(ge=0)]
+_Share = Annotated[float, Field(ge=0.0, le=1.0)]
+_Word = Annotated[str, Field(pattern=r"^[!-~]+$")]
+"""Visible ASCII without a space, as a version or a rule's name is."""
+
+
+class _Teacher(_Strict):
+    model: str = Field(pattern=f"^(?:{MODEL_NAME.pattern})$")
+    rows: _Count
+
+
+class _Versions(_Strict):
+    s1ops: _Word
+    numpy: _Word
+    scipy: _Word
+
+
+class _Training(_Strict):
+    """What `compile_question` says of how the model was made. Nothing computes with it. The keys, types and
+    plain ranges are checked, not that the values are ones the compiler takes or that they are true."""
+
+    recipe: _Word
+    seed: int = Field(ge=0, lt=2**63)
+    labeled: _Count
+    trained_on: _Count
+    certified_on: _Count
+    certify_rows: _Count
+    unlabeled: _Count
+    labels: dict
+    """Checked by `_checked_header`, which knows the answers: an error here would show a key of the file."""
+    near_copy_families: _Count
+    answer_descriptions: _Count
+    teacher: _Teacher | None
+    helper: bool
+    penalty: float = Field(gt=0.0)
+    error_budget: _Share
+    certify: _Share
+    certify_share: _Share
+    refuse_share: _Share
+    items_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    versions: _Versions
+
+
 class _Header(_Strict):
     question_id: str
     question: dict
@@ -390,7 +433,7 @@ class _Header(_Strict):
     """How many fields of a pair of records are compared; 0 for a model of ordinary texts."""
     traffic: _Traffic
     policy: dict
-    training: dict
+    training: _Training
 
 
 def check_features(spec: FeatureSpec) -> None:
@@ -437,6 +480,11 @@ def classes_of(question: QuestionModel) -> tuple:
     return tuple(range(len(question.criteria)))
 
 
+def label_key(value: bool | int | str) -> str:
+    """An answer as a key of a JSON object: `"true"`, `"0"`, or an option's name."""
+    return json.dumps(value) if isinstance(value, bool) else str(value)
+
+
 def encode_compiled(header: Mapping[str, Any], arrays: Mapping[str, np.ndarray]) -> bytes:
     """The bytes of a compiled file. The first line names the schema and the SHA-256 of everything
     after it; then the length of the header (4 bytes, little-endian), the header as JSON, and the
@@ -478,6 +526,16 @@ class CompiledDecision:
         return asdict(self)
 
 
+_BLOCK_CELLS = 1 << 20
+"""Numbers of the table turned into floats at once, 8 MB of them: a file may be small and its table wide."""
+
+
+def _blocks(rows: np.ndarray, columns: int) -> Iterator[slice]:
+    """`rows` in parts of at most `_BLOCK_CELLS` numbers of the table, or of one row."""
+    step = max(1, _BLOCK_CELLS // columns)
+    return (slice(i, i + step) for i in range(0, len(rows), step))
+
+
 class CompiledModel:
     """A model read by `load_compiled`. It holds no state between calls, so threads can share one."""
 
@@ -490,7 +548,7 @@ class CompiledModel:
         self.question_id: str = header.question_id
         self.primitive: str = self.question.type
         self.classes = classes_of(self.question)
-        self.training: dict[str, Any] = header.training
+        self.training: dict[str, Any] = header.training.model_dump()
         self.size_bytes = len(data)
         self.features = FeatureSpec(**header.features.model_dump(exclude={"hash"}))
         self.policy = _checked_policy(header, self.question.type, self.name, path)
@@ -548,9 +606,18 @@ class CompiledModel:
         rows, n = counted(hashes, self._bits)
         rows = self._row.take(rows)
         w = self._counts.take(np.minimum(n, MAX_COUNT)) * self._weights.take(rows)
-        # Whole numbers under 2**53 throughout, so both products are exact in any order of summing.
         length = math.sqrt(float(w @ w)) or 1.0
-        x = (w @ self._table.take(rows, axis=0).astype(np.float64)) * self._scales / length
+        # The table's sums are of whole numbers and stay under 2**53, so they are exact in any order and in any
+        # blocks. (The length's can pass it, but only with features far wider than the default.)
+        columns = self._table.shape[1]
+        if len(rows) * columns > _BLOCK_CELLS:
+            # A feature no training text had is a row of zeros. Leaving those out bounds the work by the file's size.
+            known = rows.nonzero()[0]
+            rows, w = rows.take(known), w.take(known)
+        x = np.zeros(columns)
+        for part in _blocks(rows, columns):
+            x += w[part] @ self._table.take(rows[part], axis=0).astype(np.float64)
+        x = x * self._scales / length
         if pair is not None:
             x += np.array(pair) @ self._pair_table
         z = self._bias.copy()
@@ -736,7 +803,8 @@ def batch_traffic(model: CompiledModel, bins: Iterable[Sequence[int]], *, alpha:
 def load_compiled(path: str | Path) -> CompiledModel:
     """The model in `path`, checked first: a file that is damaged, cut short, too large or fails a check of its
     structure is a `CompiledModelError` (a `ValueError`) naming the file. Nothing
-    in a file is executed."""
+    in a file is executed. The checks say that a file is whole and well formed, not who made it or that its
+    answers are right."""
     with open(path, "rb") as f:
         data = f.read(MAX_FILE_BYTES + 1)
     return CompiledModel(data, path=path)
@@ -756,7 +824,7 @@ def _open(data: bytes, path: str | Path) -> tuple[object, memoryview, str]:
     size = int.from_bytes(data[start : start + 4], "little")
     if len(data) < start + 4 or size > MAX_HEADER_BYTES or start + 4 + size > len(data):
         raise CompiledModelError(f"{path}: the header's length is not one a {COMPILED_SCHEMA} file has")
-    header = read_json_bytes(data[start + 4 : start + 4 + size], path, CompiledModelError)
+    header = read_json_bytes(data[start + 4 : start + 4 + size], path, CompiledModelError, refuse_overflow=True)
     return header, memoryview(data)[start + 4 + size :], digest
 
 
@@ -782,6 +850,14 @@ def _checked_header(doc: object, path: str | Path) -> tuple[_Header, QuestionMod
     outputs = 1 if question.type == "noul" else n
     if n < 2 or n > MAX_COLUMNS:
         raise CompiledModelError(f"{path}: the question must have from 2 to {MAX_COLUMNS} answers, got {n}")
+    classes = classes_of(question)
+    if question.type == "choice" and "" in classes:
+        raise CompiledModelError(f"{path}: an option of the question has an empty name")
+    labels = header.training.labels
+    if set(labels) != {label_key(c) for c in classes} or any(type(n) is not int or n < 0 for n in labels.values()):
+        raise CompiledModelError(f"{path}: training.labels must hold a count for each answer of the question, and nothing else")
+    if sum(labels.values()) != header.training.labeled:
+        raise CompiledModelError(f"{path}: training.labels must add up to training.labeled")
     if f.char_min > f.char_max:
         raise CompiledModelError(f"{path}: features.char_min is over features.char_max")
     if t.linear not in (0, outputs) or t.linear + t.embedding == 0:

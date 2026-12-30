@@ -1,6 +1,7 @@
 """Shared helpers for turning malformed input into one-line messages that name their file."""
 
 import json
+import math
 import os
 import re
 from collections.abc import Mapping
@@ -73,6 +74,13 @@ def _non_finite(name: str) -> float:
     raise _NonFinite(name)
 
 
+def _in_range(text: str) -> float:
+    value = float(text)
+    if math.isinf(value):
+        raise _NonFinite(text if len(text) <= 40 else f"{text[:40]}...")
+    return value
+
+
 def read_json_file(path: str | Path, error: type[ValueError] = ValueError) -> object:
     """The JSON document in `path`. A malformed file raises `error` with a message that starts
     with the path: invalid UTF-8, invalid JSON, or a non-finite constant (`NaN`, `Infinity`),
@@ -83,11 +91,12 @@ def read_json_file(path: str | Path, error: type[ValueError] = ValueError) -> ob
     return read_json_bytes(data, path, error)
 
 
-def read_json_bytes(data: bytes, path: str | Path, error: type[ValueError] = ValueError) -> object:
+def read_json_bytes(data: bytes, path: str | Path, error: type[ValueError] = ValueError, *, refuse_overflow: bool = False) -> object:
     """`read_json_file` over bytes already read from `path`, for a caller that also hashes them:
-    a FIFO has only the one read."""
+    a FIFO has only the one read. `refuse_overflow` also refuses a number such as `1e400`, which Python reads as
+    infinity, wherever it is; without it only a field that is validated does."""
     try:
-        return json.loads(data.decode("utf-8"), parse_constant=_non_finite)
+        return json.loads(data.decode("utf-8"), parse_constant=_non_finite, parse_float=_in_range if refuse_overflow else None)
     except UnicodeDecodeError as e:
         raise error(f"{path}: not valid UTF-8: {e}") from None
     except _NonFinite as e:

@@ -4,9 +4,10 @@ A small logistic model learns, from the labeled reference answers of one model, 
 given its probabilities and the option it names. The current answers are then scored by that model; none of
 their labels is read. `audit_drift` reports the outcome per question and model and does nothing with it.
 
-The rule and its constants were frozen before the final test in `docs/REFERENCE.md`: do not tune them on those
-files again. One thing changed after it: a reference answer whose option no label names is scored too, as a current
-one is, since leaving it out of one side alone made an unchanged file look worse than itself.
+The final test in `docs/REFERENCE.md` was of an earlier rule. This one learns an effect for each option where that
+one took the option's accuracy without the answer itself, which told the model the answer it was to learn; it
+takes the standard error from both sides together, and scores both sides alike. It needs a test of its own, on
+records it was not developed on, before a claim is made for it.
 """
 
 from __future__ import annotations
@@ -19,13 +20,12 @@ import numpy as np
 
 FOLDS = 5
 RIDGE = 3.0
-SMOOTHING = 10.0
-"""An option's accuracy on the reference counts as many answers more, at the overall accuracy."""
 MIN_DROP = 0.015
 """A smaller estimated drop is never a suspicion."""
 Z_LIMIT = 1.959963984540054
 KS_ALPHA = 0.025
-"""The limits on z (one-sided 2.5 %) and on the KS p add up to at most 5 % false alarms when nothing changed."""
+"""Each limit is 2.5 % on its own (z one-sided), so about 5 % false alarms together when nothing changed. The one on
+z is an approximation; `docs/REFERENCE.md` has what was measured."""
 MIN_REF_LABELED = 300
 """The fewest labeled reference answers the rule was measured with."""
 MIN_REF_LEARNED = 240
@@ -47,7 +47,7 @@ class Estimate:
     accuracy_cur: float
     drop: float
     z: float | None
-    """The drop over its standard error; `None` when the estimates of each side are all equal."""
+    """The drop over its standard error; `None` when all the estimates, of both sides, are equal."""
 
 
 def limits() -> dict[str, Any]:
@@ -85,47 +85,52 @@ def _features(probs: np.ndarray) -> np.ndarray:
 
 
 class _RightModel:
-    """Ridge logistic regression: is the answer right? The option answered enters as its own accuracy,
-    smoothed, and without the answer itself while fitting."""
+    """Ridge logistic regression: is the answer right? From the features, and an effect of the option answered
+    that starts at none, so an option seen seldom, or never, says little or nothing."""
 
-    def __init__(self, features: np.ndarray, answers: np.ndarray, right: np.ndarray, named: np.ndarray) -> None:
-        n = np.bincount(answers, minlength=len(named))
-        n_right = np.bincount(answers, right, minlength=len(named))
-        p = np.clip(right.mean(), 0.02, 0.98)
-        self.named = named
-        self.option = _logit(np.clip((n_right + SMOOTHING * p) / (n + SMOOTHING), 0.02, 0.98))
-        others = (n_right[answers] - right + SMOOTHING * p) / (n[answers] - 1 + SMOOTHING)
-        x = np.column_stack([features, _logit(np.clip(others, 0.02, 0.98))])
-        self.mean, self.scale = x.mean(axis=0), x.std(axis=0) + 1e-6
-        self.low, self.high = x.min(axis=0), x.max(axis=0)
-        x = np.column_stack([(x - self.mean) / self.scale, np.ones(len(x))])
-        penalty = RIDGE * np.eye(x.shape[1])
-        penalty[-1, -1] = 1e-6
-        w = np.zeros(x.shape[1])
-        w[-1] = _logit(p)
+    def __init__(self, features: np.ndarray, answers: np.ndarray, right: np.ndarray, n_options: int) -> None:
+        self.low, self.high = features.min(axis=0), features.max(axis=0)
+        self.mean, self.scale = features.mean(axis=0), features.std(axis=0) + 1e-6
+        x = self._inputs(features)
+        penalty = np.full(x.shape[1], RIDGE)
+        penalty[-1] = 1e-6
 
-        def loss(w: np.ndarray) -> float:
-            z = x @ w
-            return float(np.logaddexp(0, z).sum() - right @ z + w @ penalty @ w / 2)
+        def by_option(values: np.ndarray) -> np.ndarray:
+            return np.bincount(answers, values, minlength=n_options)
 
-        # Newton's method. A full step can overshoot when nearly every answer is right, so one that makes the
-        # loss worse (by more than rounding) is halved until it does not.
-        now = loss(w)
+        def loss(w: np.ndarray, u: np.ndarray) -> float:
+            z = x @ w + u[answers]
+            return float(np.logaddexp(0, z).sum() - right @ z + (penalty @ w**2 + RIDGE * u @ u) / 2)
+
+        # Newton's method. The options' block of the Hessian is diagonal, so it is eliminated: the cost grows with
+        # the rows and the options, not their product. A full step can overshoot when nearly every answer is
+        # right, so one that makes the loss worse (by more than rounding) is halved until it does not.
+        w, u = np.zeros(x.shape[1]), np.zeros(n_options)
+        w[-1] = _logit(np.clip(right.mean(), 0.02, 0.98))
+        now = loss(w, u)
         for _ in range(100):
-            q = _sigmoid(x @ w)
-            hessian = (x * (q * (1 - q) + 1e-9)[:, None]).T @ x + penalty
-            step = np.linalg.solve(hessian, x.T @ (right - q) - penalty @ w)
-            while (after := loss(w + step)) > now + 1e-9 * (1 + abs(now)) and np.abs(step).max() >= 1e-6:
-                step = step / 2
-            w, now = w + step, after
-            if np.abs(step).max() < 1e-6:
+            q = _sigmoid(x @ w + u[answers])
+            v = q * (1 - q) + 1e-9
+            slope_w, slope_u = x.T @ (right - q) - penalty * w, by_option(right - q) - RIDGE * u
+            diagonal = by_option(v) + RIDGE
+            cross = np.column_stack([by_option(v * column) for column in x.T])
+            shared = cross / diagonal[:, None]
+            step_w = np.linalg.solve((x * v[:, None]).T @ x + np.diag(penalty) - cross.T @ shared, slope_w - shared.T @ slope_u)
+            step_u = slope_u / diagonal - shared @ step_w
+            size = max(np.abs(step_w).max(), np.abs(step_u).max())
+            while (after := loss(w + step_w, u + step_u)) > now + 1e-9 * (1 + abs(now)) and size >= 1e-6:
+                step_w, step_u, size = step_w / 2, step_u / 2, size / 2
+            w, u, now = w + step_w, u + step_u, after
+            if size < 1e-6:
                 break
-        self.w = w
+        self.w, self.u = w, u
+
+    def _inputs(self, features: np.ndarray) -> np.ndarray:
+        scaled = (np.clip(features, self.low, self.high) - self.mean) / self.scale
+        return np.column_stack([scaled, np.ones(len(features))])
 
     def __call__(self, features: np.ndarray, answers: np.ndarray) -> np.ndarray:
-        x = np.clip(np.column_stack([features, self.option[answers]]), self.low, self.high)
-        x[~self.named[answers], -1] = self.mean[-1]  # an option no reference label names says nothing
-        return _sigmoid(((x - self.mean) / self.scale) @ self.w[:-1] + self.w[-1])
+        return _sigmoid(self._inputs(features) @ self.w + self.u[answers])
 
 
 def named_options(labels: np.ndarray, n_options: int) -> np.ndarray:
@@ -138,8 +143,7 @@ def estimate_drop(ref_probs: np.ndarray, ref_labels: np.ndarray, cur_probs: np.n
     """The estimate and the rule, for one model's answers to one question.
 
     Rows are answers and columns options, the same on both sides; labels are column numbers.
-    `noul` says that the two columns are false and true (`answers_of`). The final test took a noul `p` of exactly
-    0.5 as false; every other row is answered as it was there.
+    `noul` says that the two columns are false and true (`answers_of`).
     `ks_p` is the Kolmogorov-Smirnov p of the two sides' drift scores. A reference answer is scored by the
     model of the folds that did not hold it; a current one, and a reference one that no fold holds because no
     label names its option, by the mean of the five. The folds are drawn by
@@ -155,16 +159,19 @@ def estimate_drop(ref_probs: np.ndarray, ref_labels: np.ndarray, cur_probs: np.n
     cur_features = _features(cur_probs)
     for k in range(FOLDS):
         held = fold == k
-        model = _RightModel(features[~held], answers[~held], right[~held], named)
+        model = _RightModel(features[~held], answers[~held], right[~held], len(named))
         held_out[held] = model(features[held], answers[held])
         left_out.append(model(ref_features[~keep], ref_answers[~keep]))
         cur.append(model(cur_features, cur_answers))
     ref, now = np.concatenate([held_out, np.mean(left_out, axis=0)]), np.mean(cur, axis=0)
     accuracy_ref, accuracy_cur = float(ref.mean()), float(now.mean())
     drop = accuracy_ref - accuracy_cur
-    error = float(np.sqrt(ref.var(ddof=1) / len(ref) + now.var(ddof=1) / len(now)))
-    z = drop / error if error > 0 else None
-    suspected = drop >= MIN_DROP and (z is None or z >= Z_LIMIT or ks_p <= KS_ALPHA)
+    # Under "nothing changed" both sides have one spread, so it is taken from both. A few current answers alone can
+    # hold none of a rare kind, and then look surer of their mean than they are.
+    both = np.concatenate([ref, now])
+    error = float(np.sqrt(both.var(ddof=1) * (1 / len(ref) + 1 / len(now))))
+    z = drop / error if np.ptp(both) > 1e-12 else None
+    suspected = z is not None and drop >= MIN_DROP and (z >= Z_LIMIT or ks_p <= KS_ALPHA)
     return Estimate(suspected, accuracy_ref, accuracy_cur, drop, z)
 
 

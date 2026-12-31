@@ -1,9 +1,8 @@
 """`s1 drift`'s `accuracy_drop`: whether a model's accuracy seems to have fallen, learned from the reference
 side's labels. It is reported beside everything else and changes none of it.
 
-`_as_tested` is the rule of the final test in `docs/REFERENCE.md`, kept in its own words: the package must give
-its numbers (but for a noul `p` of exactly 0.5, false there and true in the package, and for reference answers no
-label names, which the test left out of the reference estimate: `both_sides=True` scores them as the package does). Rows come from seeded generators, and no estimate is pinned, since NumPy's streams may change."""
+`_in_other_words` is the rule written a second time, with a column for each option and SciPy's minimizer: the
+package must give its numbers. Rows come from seeded generators, and no estimate is pinned, since NumPy's streams may change."""
 
 from __future__ import annotations
 
@@ -15,6 +14,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from scipy.optimize import minimize
+from scipy.special import expit
 from scipy.stats import ks_2samp, norm
 
 from s1ops.cli import main as cli_main
@@ -31,13 +32,10 @@ KEYS = [
 ESTIMATES = KEYS[3:8]
 
 
-# --- the rule as it was tested -------------------------------------------------------------------------------
+# --- the rule in other words ---------------------------------------------------------------------------------
 
 
-def _as_tested(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool, both_sides: bool = False) -> dict:
-    def lg(p):
-        return np.log(p / (1 - p))
-
+def _in_other_words(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool) -> dict:
     def features(P):
         s = np.sort(P, 1)
         return np.column_stack([
@@ -46,51 +44,40 @@ def _as_tested(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool, both_s
             -(P * np.log(P + 1e-9)).sum(1),
         ])
 
-    def correct(F, a, c, C, seen):
-        N, T, p, k = np.bincount(a, minlength=C), np.bincount(a, c, minlength=C), np.clip(c.mean(), 0.02, 0.98), 10.0
-        by_option = lg(np.clip((T + k * p) / (N + k), 0.02, 0.98))
-        X = np.column_stack([F, lg(np.clip((T[a] - c + k * p) / (N[a] - 1 + k), 0.02, 0.98))])
-        mu, sd, lo, hi = X.mean(0), X.std(0) + 1e-6, X.min(0), X.max(0)
-        X = np.column_stack([(X - mu) / sd, np.ones(len(a))])
-        w = np.zeros(5)
-        w[-1] = lg(p)
-        R = 3.0 * np.eye(5)
-        R[-1, -1] = 1e-6
-        for _ in range(25):
-            q = 1 / (1 + np.exp(-np.clip(X @ w, -30, 30)))
-            d = np.linalg.solve((X * (q * (1 - q) + 1e-9)[:, None]).T @ X + R, X.T @ (c - q) - R @ w)
-            w += d
-            if abs(d).max() < 1e-6:
-                break
+    def fitted(F, a, c):
+        mu, sd, lo, hi = F.mean(0), F.std(0) + 1e-6, F.min(0), F.max(0)
 
-        def score(F, a):
-            Z = np.clip(np.column_stack([F, by_option[a]]), lo, hi)
-            Z[~seen[a], 3] = mu[3]
-            return 1 / (1 + np.exp(-np.clip(((Z - mu) / sd) @ w[:-1] + w[-1], -30, 30)))
+        def inputs(F, a):
+            return np.column_stack([(F.clip(lo, hi) - mu) / sd, np.eye(Pr.shape[1])[a], np.ones(len(a))])
 
-        return score
+        X = inputs(F, a)
+        R = np.r_[np.full(X.shape[1] - 1, 3.0), 1e-6]
+        best = minimize(
+            lambda w: np.logaddexp(0, X @ w).sum() - c @ (X @ w) + (R * w * w).sum() / 2,
+            np.zeros(X.shape[1]),
+            jac=lambda w: X.T @ (expit(X @ w) - c) + R * w,
+            method="BFGS",
+            options={"gtol": 1e-7, "maxiter": 2000},
+        )
+        return lambda F, a: expit(inputs(F, a) @ best.x)
 
-    C, a, b = Pr.shape[1], Pr.argmax(1), Pc.argmax(1)
-    seen = np.bincount(y, minlength=C) > 0
-    ok = seen[a]
-    F_out, a_out, out = features(Pr)[~ok], a[~ok], []
-    F, a, c = features(Pr)[ok], a[ok], (a[ok] == y[ok]) * 1.0
-    fold, ref, now = np.random.default_rng(0).permutation(len(c)) % 5, np.empty(len(c)), []
+    a, b = Pr.argmax(1), Pc.argmax(1)
+    learned = np.flatnonzero(np.isin(a, y))
+    fold, ref, now = np.random.default_rng(0).permutation(len(learned)) % 5, np.zeros(len(a)), np.zeros(len(b))
     for k in range(5):
-        t = fold != k
-        m = correct(F[t], a[t], c[t], C, seen)
-        ref[~t] = m(F[~t], a[~t])
-        now.append(m(features(Pc), b))
-        out.append(m(F_out, a_out))
-    if both_sides:
-        ref = np.concatenate([ref, np.mean(out, 0)])
-    q = np.mean(now, 0)
-    d, se = ref.mean() - q.mean(), np.sqrt(ref.var(ddof=1) / len(ref) + q.var(ddof=1) / len(q))
+        train, held = learned[fold != k], learned[fold == k]
+        score = fitted(features(Pr)[train], a[train], (a[train] == y[train]) * 1.0)
+        everywhere = score(features(Pr), a)
+        ref += np.where(np.isin(np.arange(len(a)), learned), 0, everywhere / 5)
+        ref[held] = everywhere[held]
+        now += score(features(Pc), b) / 5
+    d, spread = ref.mean() - now.mean(), np.concatenate([ref, now]).std(ddof=1)
+    z = d / (spread * math.sqrt(1 / len(ref) + 1 / len(now)))
     p = ks_2samp(*((P[:, 1] if noul else P.max(1)) for P in (Pr, Pc))).pvalue
     return {
-        "alert": bool(d >= 0.015 and (d / se >= norm.isf(0.025) or p <= 0.025)),
-        "estimated_accuracy_ref": ref.mean(), "estimated_accuracy_cur": q.mean(), "estimated_drop": d, "z": d / se, "ks_p_value": p,
-        "left_out": int((~ok).sum()),
+        "alert": bool(d >= 0.015 and (z >= norm.isf(0.025) or p <= 0.025)),
+        "estimated_accuracy_ref": ref.mean(), "estimated_accuracy_cur": now.mean(), "estimated_drop": d, "z": z, "ks_p_value": p,
+        "left_out": len(a) - len(learned),
     }  # fmt: skip
 
 
@@ -162,21 +149,21 @@ def _pair(primitive: str = "choice", *, n: int = 400, unsure: float = 0.3, seed:
 
 @pytest.mark.parametrize("primitive", ["noul", "choice", "score"])
 @pytest.mark.parametrize("unsure", [0.3, 0.45, 0.9])
-def test_it_gives_the_numbers_of_the_rule_that_was_tested(primitive: str, unsure: float) -> None:
+def test_it_gives_the_numbers_of_the_rule_in_other_words(primitive: str, unsure: float) -> None:
     P, y = _side(primitive, 420, 3)
     if primitive == "choice":
         y = np.where(y == 2, 0, y)  # no label names the third option, so its answers are left out
     ref, cur = _rows(primitive, P, y), _rows(primitive, _side(primitive, 350, 4, unsure=unsure)[0], None, first=1000)
-    want, got = _as_tested(_matrix(ref, primitive), y, _matrix(cur, primitive), primitive == "noul", both_sides=True), _entry(ref, cur)
+    want, got = _in_other_words(_matrix(ref, primitive), y, _matrix(cur, primitive), primitive == "noul"), _entry(ref, cur)
     for key in ESTIMATES:
-        assert got[key] == pytest.approx(want[key], rel=0, abs=1e-9), key
+        assert got[key] == pytest.approx(want[key], rel=0, abs=1e-5), key
     assert (got["verdict"] == "drop_suspected") == want["alert"]
     assert (got["n_ref_left_out"], got["n_ref_labeled"], got["n_cur"]) == (want["left_out"], 420, 350)
     assert (got["n_ref_left_out"] > 0) == (primitive == "choice")
     assert got["n_ref_right"] == int((P.argmax(1) == y).sum())
 
 
-def test_the_limits_are_the_tested_ones_and_are_reported() -> None:
+def test_the_limits_are_reported() -> None:
     assert accuracy_drop.Z_LIMIT == pytest.approx(norm.isf(0.025), abs=1e-12)
     assert audit_drift([], [])["accuracy_drop"] == {
         "min_drop": 0.015, "z": accuracy_drop.Z_LIMIT, "ks_alpha": 0.025, "min_ref_labeled": 300, "min_ref_labeled_per_option": 3.75,
@@ -195,12 +182,13 @@ def test_many_more_unsure_answers_are_a_suspected_drop_and_fewer_are_not(primiti
 
 @pytest.mark.parametrize(
     ("drop", "z", "ks_p", "suspected"),
-    [(0.0151, 1.9601, 1.0, True), (0.0149, 50.0, 0.0, False), (0.02, 1.95, 0.0251, False), (0.02, 1.95, 0.025, True), (-0.2, -9.0, 0.0, False)],
+    [(0.0151, 1.9601, 1.0, True), (0.0149, 20.0, 0.0, False), (0.02, 1.95, 0.0251, False), (0.02, 1.95, 0.025, True), (-0.2, -9.0, 0.0, False)],
 )
 def test_a_drop_needs_the_floor_and_one_of_the_two_tests(monkeypatch, drop: float, z: float, ks_p: float, suspected: bool) -> None:
     # Scores of mean 0.5 and 0.5 - drop whose spread gives z; the model itself is replaced.
     n, base = 400, 0.5
-    spread = abs(drop) / abs(z) / math.sqrt(2 / (n - 1))
+    # Both sides together vary by spread**2 + (drop / 2)**2.
+    spread = math.sqrt((drop / z) ** 2 / (2 / n) * (2 * n - 1) / (2 * n) - (drop / 2) ** 2)
 
     class Scores:
         def __init__(self, *a) -> None: ...
@@ -231,13 +219,68 @@ def test_answers_no_label_names_are_no_drop_when_nothing_changed() -> None:
     assert entry["n_ref_left_out"] == 150 and entry["verdict"] == "no_drop_seen" and abs(entry["estimated_drop"]) < 0.01
 
 
-def test_the_fit_converges_where_full_newton_steps_do_not() -> None:
+@pytest.mark.parametrize("n_unsure", [2, 6, 12])
+def test_the_fit_is_at_its_minimum_where_full_newton_steps_run_away(n_unsure: int) -> None:
+    """Only the unsure answers are wrong, so the two kinds come apart at once."""
+    P = np.array([[0.6, 0.4]] * n_unsure + [[0.99, 0.01]] * (500 - n_unsure))
+    answers, right = np.zeros(500, dtype=int), (P[:, 0] > 0.9).astype(float)
+    features = accuracy_drop._features(P)
+    model = accuracy_drop._RightModel(features, answers, right, 2)
+    wrong_by = right - model(features, answers)
+    assert np.abs(model._inputs(features).T @ wrong_by - np.array([3.0, 3.0, 3.0, 1e-6]) * model.w).max() < 1e-4
+    assert np.abs(np.bincount(answers, wrong_by, minlength=2) - 3.0 * model.u).max() < 1e-4
+
+
+def test_the_fit_of_nearly_all_right_answers_gives_their_accuracy() -> None:
     p, y = np.array([0.6] * 6 + [0.99] * 294), np.array([0] * 6 + [1] * 294)
     P = np.column_stack([1 - p, p])
-    # Every estimate is near the share that is right (98 %); full steps ended at 66 %.
+    # The first version of the fit ended at 66 % here.
     entry = _entry(_rows("noul", P, y), _rows("noul", P, None, first=300))
     assert entry["n_ref_right"] == 294
     assert entry["estimated_accuracy_ref"] == pytest.approx(0.98, abs=0.01) and entry["estimated_accuracy_cur"] == pytest.approx(0.98, abs=0.01)
+
+
+def _noul(p, y, *, first: int = 0) -> list[dict]:
+    return _rows("noul", np.column_stack([1 - np.asarray(p, float), p]), y, first=first)
+
+
+def test_the_estimate_is_the_labeled_accuracy_when_one_option_is_always_answered() -> None:
+    """The option's accuracy without the answer itself once told the model the answer: 91 % for these 75 %."""
+    rng = np.random.default_rng(1)
+    for p in (np.full(400, 0.25), rng.uniform(0.02, 0.4, 400)):
+        y = np.arange(400) % 4 == 0
+        entry = _entry(_noul(p, y), _noul(p, None, first=400))
+        assert entry["n_ref_right"] == 300
+        assert entry["estimated_accuracy_ref"] == pytest.approx(0.75, abs=0.01) and entry["estimated_accuracy_cur"] == pytest.approx(0.75, abs=0.01)
+
+
+def test_a_rare_kind_of_answer_missing_from_few_current_ones_is_no_drop() -> None:
+    """3 of 100 are expected; a file without one says nothing, although its own estimates do not vary."""
+    rare = np.arange(3000) % 31 == 0
+    entry = _entry(_noul(np.where(rare, 0.99, 0.6), rare.astype(int)), _noul(np.full(100, 0.6), None, first=3000))
+    assert entry["estimated_drop"] > accuracy_drop.MIN_DROP and 1 < entry["z"] < accuracy_drop.Z_LIMIT
+    assert entry["verdict"] == "no_drop_seen"
+
+
+def test_equal_estimates_have_no_z_whatever_rounding_makes_of_their_mean(monkeypatch) -> None:
+    monkeypatch.setattr(accuracy_drop, "_RightModel", lambda *a: lambda features, answers: np.full(len(features), 0.9269946067901887))
+    P = np.tile([0.25, 0.75], (355, 1))
+    found = accuracy_drop.estimate_drop(P, (np.arange(355) < 275).astype(int), P, 0.0, True)
+    assert found.z is None and not found.drop_suspected
+
+
+def test_an_option_that_is_often_wrong_and_answered_more_is_a_drop() -> None:
+    """Every answer is equally sure, so only the option answered tells."""
+    def side(share: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
+        rng = np.random.default_rng(seed)
+        a = np.where(rng.random(600) < share, 3, rng.integers(3, size=600))
+        P = np.full((600, 4), 0.1)
+        P[np.arange(600), a] = 0.7
+        return P, np.where(rng.random(600) < np.where(a == 3, 0.4, 0.95), a, (a + 1) % 4)
+
+    ref = _rows("choice", *side(0.1, 1))
+    assert _entry(ref, _rows("choice", side(0.3, 2)[0], None, first=600))["verdict"] == "drop_suspected"
+    assert _entry(ref, _rows("choice", side(0.1, 3)[0], None, first=600))["verdict"] == "no_drop_seen"
 
 
 # --- when it does not run ------------------------------------------------------------------------------------
@@ -363,7 +406,7 @@ def test_a_noul_p_of_exactly_half_is_true_as_everywhere_else() -> None:
 
 
 @pytest.mark.filterwarnings("error")
-def test_estimates_without_a_spread_have_no_z(monkeypatch) -> None:
+def test_sides_that_differ_but_do_not_vary_have_a_z(monkeypatch) -> None:
     class Flat:
         def __init__(self, *a) -> None: ...
 
@@ -372,7 +415,7 @@ def test_estimates_without_a_spread_have_no_z(monkeypatch) -> None:
 
     monkeypatch.setattr(accuracy_drop, "_RightModel", Flat)
     entry = _entry(*_pair())
-    assert (entry["z"], entry["estimated_drop"], entry["verdict"]) == (None, 0.25, "drop_suspected")
+    assert (entry["estimated_drop"], entry["verdict"]) == (0.25, "drop_suspected") and 20 < entry["z"] < 30
 
 
 def test_the_same_items_on_both_sides_are_no_drop() -> None:

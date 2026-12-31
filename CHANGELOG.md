@@ -1,18 +1,54 @@
 # Community changelog
 
-## Unreleased
+## 0.29.0
+
+This release fixes damage to the monitor's store on Docker Desktop: with 0.28.0 and earlier, a container that only watched a store could damage it while Python on the computer wrote. It also adds a beta estimate in `s1 drift` of whether accuracy has fallen, and an option that fails a build when a policy is not shown to keep its error budget. Upgrade the SDK and the image together, and read the first list before you upgrade.
+
+**What changes for existing users**
+
+- **On Docker Desktop, one side writes a monitor store and the other only reads it.** The first side that begins a write or an import keeps the store, even when that write then fails, as an import does on a row it cannot read. After that, a write from the other side raises `StoreError` with the new `kind` `other_writer`, and an import in the monitor's page is refused with a message that says where to import. Import files and make backups on the side that writes: if that is Python on your computer, use `store.import_file(...)` there. To change sides, stop every process that uses the store, on both sides and the monitor too, then call `DecisionStore.take_over(directory)` on the side that will write. The side is named in a new file, `decisions.sqlite3-writer`, next to the database. The name is macOS, Docker Desktop or the kernel's own, such as Linux, so two systems with the same name, such as two Linux virtual machines, are not kept apart. [Start locally](docs/MONITOR.md#start-locally)
+- **The side that does not write reads with limits.** A read that a write lands in is repeated, and a store that is written without a pause can answer `busy` after 10 to 20 seconds: try again. A write that is begun and undone during such a read is not noticed. It can spoil that one answer, never the file, so export where the store is written, or while nothing writes it, when an export has to be exact. An export from a side that is not the store's writer is written to a temporary file first: allow disk space for a large one. [Export a report](docs/MONITOR.md#export-a-report)
+- **Upgrade the SDK and the image together.** A 0.28.0 container still damages a store that a newer SDK writes, so stop the monitor and every writer before you switch. A store that 0.28.0 wrote needs no upgrade, and reading it makes no side its writer. A store that still needs an earlier version's upgrade gets it at its first open, which is a write: open it first on the side that will write. If 0.28.0 or earlier was killed during a write, the first open can wait 10 seconds and then answer `busy`, with a message that a write is in progress or was cut short. When no process uses the store, repair it with the two calls the guide shows. [Upgrade a local monitor](docs/MONITOR.md#upgrade-a-local-monitor)
+- **A store needs a file system with hard links,** as a backup already did. A new store is built under a scratch name and linked into place, and so is the file that names the writing side, at the first write to a store you already have. Without hard links that write raises `StoreError` with `kind` `unusable`.
 
 **What is new**
 
 - **`s1 drift` says whether accuracy seems to have fallen, when the reference records have labels (beta).** Each question of the report has a new field, `accuracy_drop`, with one entry per model: a verdict, the estimated accuracy of both sides and the numbers behind it. The current records need no labels. It needs at least 300 labeled reference answers (more for a question with over 80 options) and 100 current ones of the same model, and says why when it does not run. In our final test (news categories, four models) it suspected a drop in 11.1% of comparisons where accuracy had fallen by less than 1 point or not at all, against alerts in 41.4% for Evidently's default test, and in 82.7% against 80.0% where it had fallen by 5 points or more. It misses many smaller falls, and its estimate of the drop is not the size of the fall. If another model answers under the same name, its verdict can be wrong in either direction. A change in what counts as right, with the same probabilities, cannot be seen without new labels. `status`, alerts, exit codes and `--fail-on-critical` do not change. [Accuracy drop](docs/REFERENCE.md#accuracy-drop-from-reference-labels-s1-drift)
+- In Python, `audit_drift` returns the same field for each question. The report's new top-level `accuracy_drop` holds the limits the verdicts were made with.
+- **`s1 policy check --require-budget` fails a build when a policy is not shown to keep its error budget.** It prints the same report and then exits `5` unless `meets_budget` is `true` for every policy in it, with one line that names each other policy and why. A `null` verdict fails too: a policy with no error budget, no labeled record or no accepted record is not shown to keep one. A run that finds no policy or no labeled record at all prints no report and exits `1`, as before, and the refusals that exit `2` are unchanged. Without the option the command exits `0` whatever the verdict is, as before. [Held-out policy check](docs/REFERENCE.md#held-out-policy-check-s1-policy-check)
+- **A new guide, [Run the checks in CI](docs/CI.md),** shows this check and `s1 drift --fail-on-critical` as GitHub Actions jobs, with an optional step that posts to a webhook you choose. s1ops itself sends nothing.
 
-Other than this new field, existing commands and files do not change.
+**What is fixed**
+
+- **Watching a monitor store from a Docker Desktop container no longer damages it.** With 0.28.0 and earlier, a container that only read the store while Python on the computer wrote it took the write in progress for one that a crash had cut short, and undid it. In our test on macOS, with batches of 25,000 rows, the database was damaged in 3 of 3 runs. The 0.28.0 guide said that watching only reads, after a test in which the store had stayed intact. The side that does not write now opens the store read-only and waits while a write is in progress: in the same test the database stayed intact in 2 of 2 runs. A second side that tries to write, which damaged the database too, is now refused. With 0.28.0 or earlier, stop the monitor before you write from your computer.
+- **The Workbench's Drift view shows N/A, not 0, for the PSI and JSD of a question with no answered record on a side,** in its table, its card and its exports (`null` in JSON, an empty cell in CSV). Sorted by PSI or JSD, such a question now comes last. The PSI and JSD that `s1 drift` and `/api/drift` report do not change.
+- The Checkpoints view no longer says that weights differ when only the run ids differ. Its two notes now say that the weights may differ.
+
+The monitor's database keeps its format. See the [installation and upgrade guide](docs/WORKBENCH.md#install-and-upgrade).
+
+Docker Desktop에서 모니터 저장소가 손상되던 문제를 고친 릴리스입니다. 0.28.0까지는 내 컴퓨터의 Python이 기록하는 동안 컨테이너가 저장소를 지켜보기만 해도 손상될 수 있었습니다. `s1 drift`가 정확도 하락을 추정하는 베타 기능과, 정책이 오류 예산을 지킨다고 확인되지 않으면 빌드를 실패시키는 옵션도 추가했습니다. SDK와 이미지를 함께 업그레이드하고, 그 전에 첫 목록을 읽어 주세요.
+
+**기존 사용자에게 달라지는 점**
+
+- **Docker Desktop에서는 한쪽만 모니터 저장소에 기록하고, 다른 쪽은 읽기만 합니다.** 먼저 기록이나 파일 가져오기를 시작한 쪽이 계속 기록하며, 읽을 수 없는 행 때문에 가져오기가 실패한 경우처럼 그 기록이 실패하더라도 마찬가지입니다. 그 뒤 다른 쪽에서 기록하면 `kind`가 새 값 `other_writer`인 `StoreError`가 발생하고, 모니터 화면의 가져오기는 거부되며 어디서 가져와야 하는지 알려 줍니다. 파일 가져오기와 백업은 기록하는 쪽에서 하세요. 내 컴퓨터의 Python이 기록한다면 거기서 `store.import_file(...)`을 쓰면 됩니다. 기록하는 쪽을 바꾸려면 양쪽에서 이 저장소를 쓰는 프로그램을 모니터까지 모두 멈춘 뒤, 새로 기록할 쪽에서 `DecisionStore.take_over(directory)`를 호출하세요. 어느 쪽이 기록하는지는 데이터베이스 옆의 새 파일 `decisions.sqlite3-writer`에 남습니다. 이름은 macOS, Docker Desktop, 또는 Linux 같은 커널 이름이므로, Linux 가상 머신 두 대처럼 이름이 같은 두 곳 사이에서는 막아 주지 않습니다. [한국어 빠른 시작](docs/MONITOR.md#한국어-빠른-시작)
+- **기록하지 않는 쪽의 읽기에는 한계가 있습니다.** 읽는 도중 기록이 들어오면 다시 읽으며, 쉬지 않고 기록하는 저장소에서는 10~20초 뒤 `busy`로 답할 수 있습니다. 그때는 다시 시도하세요. 읽는 도중 시작됐다가 취소된 기록은 알아채지 못합니다. 그 답 하나가 틀릴 수 있을 뿐 파일은 상하지 않으므로, 정확해야 하는 내보내기는 기록하는 쪽에서 하거나 기록이 없을 때 하세요. 저장소에 기록하는 쪽이 아닌 곳에서 내보내면 먼저 임시 파일에 쓰므로, 큰 내보내기에는 디스크 공간을 남겨 두세요. [보고서 내보내기(영어)](docs/MONITOR.md#export-a-report)
+- **SDK와 이미지를 함께 업그레이드하세요.** 새 SDK가 기록하는 저장소도 0.28.0 컨테이너가 읽으면 손상되므로, 버전을 바꾸기 전에 모니터와 기록하는 프로그램을 모두 멈추세요. 0.28.0이 기록한 저장소는 업그레이드가 필요 없고, 읽기만 해서는 어느 쪽도 기록하는 쪽이 되지 않습니다. 더 이전 버전의 업그레이드가 남아 있는 저장소는 처음 열 때 업그레이드되는데, 이것도 기록이므로 앞으로 기록할 쪽에서 먼저 여세요. 0.28.0 이하가 기록 도중 강제 종료된 저장소는 처음 열 때 10초를 기다린 뒤 `busy`로 답할 수 있으며, 기록이 진행 중이거나 중간에 끊겼다고 알려 줍니다. 저장소를 쓰는 프로그램이 없다면 안내서에 있는 호출 두 개로 복구하세요. [모니터 업그레이드(영어)](docs/MONITOR.md#upgrade-a-local-monitor)
+- **저장소에는 하드 링크를 지원하는 파일 시스템이 필요합니다.** 기존에도 백업에는 하드 링크가 필요했습니다. 새 저장소는 임시 이름으로 만든 뒤 제자리에 링크하고, 기록하는 쪽을 적는 파일도 이미 있는 저장소에 처음 기록할 때 같은 방식으로 만듭니다. 하드 링크가 없으면 그 기록에서 `kind`가 `unusable`인 `StoreError`가 발생합니다.
 
 **새로운 점**
 
 - **기준 기록에 정답이 있으면 `s1 drift`가 정확도가 떨어진 것으로 보이는지 알려 줍니다(베타).** 보고서의 질문마다 `accuracy_drop`이 새로 생겼습니다. 모델별로 판정과 양쪽의 추정 정확도, 판정에 쓴 수치를 담습니다. 현재 기록에는 정답이 없어도 됩니다. 같은 모델의 답이 기준 기록에 정답과 함께 300건(선택지가 80개를 넘으면 더 많이), 현재 기록에 100건 있어야 하며, 모자라면 실행하지 않은 이유를 적습니다. 최종 시험(뉴스 분류, 모델 4개)에서 정확도가 떨어지지 않았거나 1점 미만으로 떨어진 비교에 하락을 의심한 비율은 11.1%(Evidently 기본 검정의 경보는 41.4%), 5점 이상 떨어진 비교에서는 82.7%(Evidently는 80.0%)였습니다. 더 작은 하락은 많이 놓치고, 추정한 하락 폭을 실제 크기로 보면 안 됩니다. 같은 이름으로 다른 모델이 답하면 판정이 어느 쪽으로든 틀릴 수 있습니다. 확률은 그대로인데 정답의 기준이 바뀐 경우는 새 정답 없이는 알 수 없습니다. `status`와 경고, 종료 코드, `--fail-on-critical`은 바뀌지 않습니다. [정확도 하락(영어)](docs/REFERENCE.md#accuracy-drop-from-reference-labels-s1-drift)
+- Python에서는 `audit_drift`가 질문마다 같은 필드를 돌려줍니다. 보고서 최상위에 새로 생긴 `accuracy_drop`에는 판정에 쓴 기준값이 들어 있습니다.
+- **`s1 policy check --require-budget`는 정책이 오류 예산을 지킨다고 확인되지 않으면 빌드를 실패시킵니다.** 같은 보고서를 출력한 뒤, 보고서의 정책 중 하나라도 `meets_budget`이 `true`가 아니면 종료 코드 `5`로 끝나고, 그런 정책과 이유를 한 줄로 알려 줍니다. `null` 판정도 실패입니다. 오류 예산이 없거나, 정답이 있는 기록이 없거나, 받아들인 기록이 없는 정책은 예산을 지킨다고 확인된 것이 아니기 때문입니다. 정책이나 정답이 있는 기록을 하나도 찾지 못하면 지금처럼 보고서 없이 `1`로 끝나고, `2`로 끝나는 거부도 그대로입니다. 이 옵션이 없으면 지금처럼 판정과 상관없이 `0`으로 끝납니다. [보류 데이터로 정책 검사(영어)](docs/REFERENCE.md#held-out-policy-check-s1-policy-check)
+- **새 안내서 [CI에서 검사 실행하기(영어)](docs/CI.md)**가 이 검사와 `s1 drift --fail-on-critical`을 GitHub Actions 작업으로 보여 줍니다. 원하는 웹훅으로 알리는 단계도 선택해서 넣을 수 있으며, s1ops가 직접 보내는 것은 없습니다.
 
-이 새 필드 말고는 기존 명령과 파일이 바뀌지 않습니다.
+**고친 점**
+
+- **Docker Desktop 컨테이너에서 모니터 저장소를 지켜봐도 더 이상 손상되지 않습니다.** 0.28.0까지는 내 컴퓨터의 Python이 기록하는 동안 읽기만 하던 컨테이너가, 진행 중인 기록을 강제 종료로 끊긴 기록으로 잘못 보고 되돌렸습니다. macOS에서 25,000행씩 기록한 시험에서는 3번 중 3번 데이터베이스가 손상되었습니다. 0.28.0 안내서는 저장소가 온전했던 시험을 근거로, 지켜보는 것은 읽기만 한다고 안내했습니다. 이제 기록하지 않는 쪽은 저장소를 읽기 전용으로 열고 기록이 진행되는 동안 기다립니다. 같은 시험에서 데이터베이스는 2번 중 2번 온전했습니다. 두 번째로 기록을 시도하는 쪽도 손상의 원인이었는데, 이제 거부합니다. 0.28.0 이하에서는 내 컴퓨터에서 기록하기 전에 모니터를 멈추세요.
+- **Workbench의 드리프트 화면이 한쪽에 답한 기록이 없는 질문의 PSI와 JSD를 0이 아니라 "해당 없음"(영어 화면에서는 N/A)으로 보여 줍니다.** 표와 카드, 내보낸 파일(JSON에서는 `null`, CSV에서는 빈 칸)이 모두 그렇습니다. PSI나 JSD로 정렬하면 이런 질문은 이제 맨 뒤에 옵니다. `s1 drift`와 `/api/drift`가 내는 PSI와 JSD 값은 바뀌지 않습니다.
+- 체크포인트 화면이 실행 id만 다를 때 가중치가 다르다고 하던 것을 고쳤습니다. 두 안내문 모두 이제 가중치가 다를 수 있다고 설명합니다.
+
+모니터 데이터베이스의 형식은 바뀌지 않습니다. [설치 및 업그레이드](docs/WORKBENCH.md#install-and-upgrade)
 
 ## 0.28.0
 

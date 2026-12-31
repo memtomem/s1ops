@@ -307,6 +307,17 @@ def _expected_accuracy(records: Sequence[Record], use_calib: bool) -> float | No
     return round(float(np.asarray([max(r.probs) for r in records], dtype=float).mean()), 6)
 
 
+def _ks_p(ref_scores: Sequence[float], cur_scores: Sequence[float]) -> float:
+    """`ks_test`'s p. Where the caller turned SciPy's fallback warning into an error, the approximation SciPy
+    falls back to is asked for by name, so a field that only informs never ends a report."""
+    from scipy.stats import ks_2samp
+
+    try:
+        return float(ks_2samp(ref_scores, cur_scores).pvalue)
+    except RuntimeWarning:
+        return float(ks_2samp(ref_scores, cur_scores, method="asymp").pvalue)
+
+
 def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -> dict[str, Any]:
     """One model's entry of `accuracy_drop`, from its answered records of one question on both sides."""
     labeled = [r for r in refs if r.label is not None]
@@ -331,15 +342,15 @@ def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -
         out["reason"] = f"needs {accuracy_drop.MIN_CUR} current answers of this model, has {len(curs)}"
         return out
     classes = labeled[0].classes
-    ref_probs = accuracy_drop.option_matrix(classes, [(r.classes, r.probs) for r in labeled])
-    cur_probs = accuracy_drop.option_matrix(classes, [(r.classes, r.probs) for r in curs])
-    if ref_probs is None or cur_probs is None or len(classes) < 2:
+    if len(classes) < 2 or not accuracy_drop.same_options(classes, (r.classes for side in (labeled, curs) for r in side)):
         out["reason"] = "needs the same two or more options in every record"
         return out
     needed = math.ceil(accuracy_drop.MIN_REF_PER_OPTION * len(classes))
     if len(labeled) < needed:
         out["reason"] = f"needs {needed} labeled reference answers of this model for {len(classes)} options, has {len(labeled)}"
         return out
+    ref_probs = accuracy_drop.option_matrix(classes, [(r.classes, r.probs) for r in labeled])
+    cur_probs = accuracy_drop.option_matrix(classes, [(r.classes, r.probs) for r in curs])
     noul = labeled[0].primitive == "noul"
     column = {c: i for i, c in enumerate(classes)}
     labels = np.array([column[r.label] for r in labeled], dtype=int)
@@ -357,7 +368,7 @@ def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -
         out["reason"] = f"the reference answers it learns from are all {'right' if n_right else 'wrong'}, so nothing tells right from wrong"
         return out
     # The labeled reference records only, as the estimate: the rule was tested with every reference record labeled.
-    ks_p = ks_test([_primary_score(r) for r in labeled], [_primary_score(r) for r in curs])[1]
+    ks_p = _ks_p([_primary_score(r) for r in labeled], [_primary_score(r) for r in curs])
     found = accuracy_drop.estimate_drop(ref_probs, labels, cur_probs, ks_p, noul)
     out.update(
         verdict="drop_suspected" if found.drop_suspected else "no_drop_seen",

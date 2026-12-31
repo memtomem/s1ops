@@ -2,12 +2,14 @@
 side's labels. It is reported beside everything else and changes none of it.
 
 `_as_tested` is the rule of the final test in `docs/REFERENCE.md`, kept in its own words: the package must give
-its numbers (but for a noul `p` of exactly 0.5, false there and true in the package). Rows come from seeded generators, and no estimate is pinned, since NumPy's streams may change."""
+its numbers (but for a noul `p` of exactly 0.5, false there and true in the package, and for reference answers no
+label names, which the test left out of the reference estimate: `both_sides=True` scores them as the package does). Rows come from seeded generators, and no estimate is pinned, since NumPy's streams may change."""
 
 from __future__ import annotations
 
 import json
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +34,7 @@ ESTIMATES = KEYS[3:8]
 # --- the rule as it was tested -------------------------------------------------------------------------------
 
 
-def _as_tested(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool) -> dict:
+def _as_tested(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool, both_sides: bool = False) -> dict:
     def lg(p):
         return np.log(p / (1 - p))
 
@@ -71,6 +73,7 @@ def _as_tested(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool) -> dic
     C, a, b = Pr.shape[1], Pr.argmax(1), Pc.argmax(1)
     seen = np.bincount(y, minlength=C) > 0
     ok = seen[a]
+    F_out, a_out, out = features(Pr)[~ok], a[~ok], []
     F, a, c = features(Pr)[ok], a[ok], (a[ok] == y[ok]) * 1.0
     fold, ref, now = np.random.default_rng(0).permutation(len(c)) % 5, np.empty(len(c)), []
     for k in range(5):
@@ -78,6 +81,9 @@ def _as_tested(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool) -> dic
         m = correct(F[t], a[t], c[t], C, seen)
         ref[~t] = m(F[~t], a[~t])
         now.append(m(features(Pc), b))
+        out.append(m(F_out, a_out))
+    if both_sides:
+        ref = np.concatenate([ref, np.mean(out, 0)])
     q = np.mean(now, 0)
     d, se = ref.mean() - q.mean(), np.sqrt(ref.var(ddof=1) / len(ref) + q.var(ddof=1) / len(q))
     p = ks_2samp(*((P[:, 1] if noul else P.max(1)) for P in (Pr, Pc))).pvalue
@@ -161,7 +167,7 @@ def test_it_gives_the_numbers_of_the_rule_that_was_tested(primitive: str, unsure
     if primitive == "choice":
         y = np.where(y == 2, 0, y)  # no label names the third option, so its answers are left out
     ref, cur = _rows(primitive, P, y), _rows(primitive, _side(primitive, 350, 4, unsure=unsure)[0], None, first=1000)
-    want, got = _as_tested(_matrix(ref, primitive), y, _matrix(cur, primitive), primitive == "noul"), _entry(ref, cur)
+    want, got = _as_tested(_matrix(ref, primitive), y, _matrix(cur, primitive), primitive == "noul", both_sides=True), _entry(ref, cur)
     for key in ESTIMATES:
         assert got[key] == pytest.approx(want[key], rel=0, abs=1e-9), key
     assert (got["verdict"] == "drop_suspected") == want["alert"]
@@ -173,7 +179,8 @@ def test_it_gives_the_numbers_of_the_rule_that_was_tested(primitive: str, unsure
 def test_the_limits_are_the_tested_ones_and_are_reported() -> None:
     assert accuracy_drop.Z_LIMIT == pytest.approx(norm.isf(0.025), abs=1e-12)
     assert audit_drift([], [])["accuracy_drop"] == {
-        "min_drop": 0.015, "z": accuracy_drop.Z_LIMIT, "ks_alpha": 0.025, "min_ref_labeled": 300, "min_ref_labeled_per_option": 3.75, "min_cur": 100,
+        "min_drop": 0.015, "z": accuracy_drop.Z_LIMIT, "ks_alpha": 0.025, "min_ref_labeled": 300, "min_ref_labeled_per_option": 3.75,
+        "min_ref_learned": 240, "min_cur": 100,
     }  # fmt: skip
 
 
@@ -215,6 +222,24 @@ def test_no_change_is_rarely_suspected() -> None:
     assert hits <= 9  # at a true rate of 5 %, more than 9 of 60 has a chance under 0.1 %
 
 
+def test_answers_no_label_names_are_no_drop_when_nothing_changed() -> None:
+    """They were once left out of the reference estimate alone, so a file was suspected against itself."""
+    cells = [((0.95, 0.04, 0.01, 0), 0, 620), ((0.95, 0.04, 0.01, 0), 1, 30), ((0.45, 0.55, 0, 0), 0, 180), ((0.45, 0.55, 0, 0), 1, 20), ((0.45, 0, 0.55, 0), 0, 150)]
+    P, y = np.array([p for p, _, n in cells for _ in range(n)]), np.array([label for _, label, n in cells for _ in range(n)])
+    order = np.random.default_rng(0).permutation(len(P))
+    entry = _entry(_rows("choice", P[order], y[order]), _rows("choice", P[order], None, first=5000))
+    assert entry["n_ref_left_out"] == 150 and entry["verdict"] == "no_drop_seen" and abs(entry["estimated_drop"]) < 0.01
+
+
+def test_the_fit_converges_where_full_newton_steps_do_not() -> None:
+    p, y = np.array([0.6] * 6 + [0.99] * 294), np.array([0] * 6 + [1] * 294)
+    P = np.column_stack([1 - p, p])
+    # Every estimate is near the share that is right (98 %); full steps ended at 66 %.
+    entry = _entry(_rows("noul", P, y), _rows("noul", P, None, first=300))
+    assert entry["n_ref_right"] == 294
+    assert entry["estimated_accuracy_ref"] == pytest.approx(0.98, abs=0.01) and entry["estimated_accuracy_cur"] == pytest.approx(0.98, abs=0.01)
+
+
 # --- when it does not run ------------------------------------------------------------------------------------
 
 
@@ -253,6 +278,35 @@ def test_records_with_other_options_are_not_compared() -> None:
     ref, cur = _pair()
     cur[5]["probabilities"]["e"] = 0.0
     assert _entry(ref, cur)["reason"] == "needs the same two or more options in every record"
+
+
+def test_no_matrix_is_built_for_records_with_other_options(monkeypatch) -> None:
+    monkeypatch.setattr(accuracy_drop, "option_matrix", lambda *a: pytest.fail("built"))
+    ref, cur = _pair()
+    ref[0]["probabilities"] = {f"o{j}": 1 / 1000 for j in range(1000)}
+    ref[0] |= {"choice": "o0", "confidence": 1 / 1000, "label": "o0"}
+    assert _entry(ref, cur)["reason"] == "needs the same two or more options in every record"
+
+
+def test_a_tie_goes_by_the_option_order_of_the_first_labeled_record() -> None:
+    P = np.full((400, 4), 0.25)
+    ref, cur = _rows("choice", P, np.repeat(range(4), [160, 120, 80, 40])), _rows("choice", P, None, first=400)
+    for r in ref[1::2]:
+        r["probabilities"] = dict(reversed(r["probabilities"].items()))
+    for rows, first in ((ref, "b"), (ref[1:], "c")):
+        assert _entry(rows, cur)["n_ref_right"] == sum(r["label"] == first for r in rows)
+
+
+def test_a_caller_that_makes_warnings_errors_still_gets_the_report() -> None:
+    half = lambda p: np.column_stack([1 - np.array(p), p])  # noqa: E731
+    ref = _rows("noul", half([0.6] * 300), np.arange(300) % 2) + _rows("noul", half([0.7]), None, first=300)
+    cur = _rows("noul", half([0.6] * 299 + [0.7]), None, first=400)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        want = _entry(ref, cur)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _entry(ref, cur) == want
 
 
 def test_the_order_of_the_options_in_a_record_does_not_matter() -> None:

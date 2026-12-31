@@ -159,7 +159,7 @@ def test_each_note_follows_its_served_fact(payloads) -> None:
     assert _notes(cards[BASELINE]) == ["TRAINING SET UNKNOWN"]
     r1, r2 = _by_name(full)[R1], _by_name(full)[R2]
     assert "2 item(s) among its answered records are in its training set, first <span class=\"mono\">d / t0</span> in records_kev.jsonl" in cards[R1]
-    assert f"names {r1['run']['trainrun_id']}, and the record here is {r2['run']['trainrun_id']}" in cards[R2]
+    assert f"names {r1['run']['trainrun_id']}, and the record here is {r2['run']['trainrun_id']}: another run, so its weights may differ." in cards[R2]
     # Without the parent's record and with the manifest exported again.
     o = _by_name(orphan)
     assert (o[R2]["run"]["manifest_loaded"], o[R2]["run"]["parent_loaded"], o[R1]["run"]) == (False, False, None)

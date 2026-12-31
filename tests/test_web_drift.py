@@ -476,6 +476,24 @@ def test_current_split_with_empty_reference_draws_current_models_only(payloads) 
     assert "NaN" not in svg and "Infinity" not in svg
 
 
+@needs_node
+@pytest.mark.parametrize("empty", [("n_ref_answered",), ("n_cur_answered",), ("n_ref_answered", "n_cur_answered")])
+def test_a_shift_nobody_measured_is_not_zero(payloads, empty) -> None:
+    d = json.loads(json.dumps(payloads["noul"]))
+    q = d["report"]["questions"][0]
+    q["psi"] = q["js_divergence"] = 0.0  # as the report serves them for an empty side
+    measured = _js(f'driftTables({json.dumps(d)}, {{}})["drift:questions"].rows')[0]
+    assert (measured["psi"], measured["js_divergence"]) == (0, 0)
+    card = _cards(_render(d))[0]
+    assert "PSI = 0.0000" in card and "JS Divergence: 0.0000" in card
+    for side in empty:
+        q[side] = 0
+    row = _js(f'driftTables({json.dumps(d)}, {{}})["drift:questions"].rows')[0]
+    assert (row["psi"], row["js_divergence"]) == (None, None)
+    card = _cards(_render(d))[0]
+    assert "PSI = N/A" in card and "JS Divergence: N/A" in card
+
+
 # --- Korean --------------------------------------------------------------------------------------
 
 # What the Korean view keeps in English: served ids and status codes, primitives, file formats and

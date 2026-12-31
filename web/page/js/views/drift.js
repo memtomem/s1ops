@@ -32,6 +32,12 @@
       return typeof v === "number" && Number.isFinite(v) ? String(v) + " ms" : uiText("N/A", "해당 없음");
     }
 
+    // PSI and JSD compare the two sides: with no answered record on one, nothing was measured, and the
+    // report's 0 is a placeholder.
+    function shiftStat(q, value) {
+      return q.n_ref_answered > 0 && q.n_cur_answered > 0 ? value : null;
+    }
+
     // A side's statistic of its answered records, or null when it has none: the report serves
     // zeros for the quantiles and entropy of an empty side, which are not measurements.
     function sideStat(q, side, value) {
@@ -78,7 +84,7 @@
         ...(unread && unread.length ? {policy_file: "not read"} : {}),
         i, severity: driftSeverity(q.status), status: q.status, question_id: q.question_id, primitive: q.primitive,
         n_ref: q.n_ref, n_cur: q.n_cur, n_ref_answered: q.n_ref_answered, n_cur_answered: q.n_cur_answered,
-        psi: q.psi, psi_p_value: q.psi_p_value, js_divergence: q.js_divergence,
+        psi: shiftStat(q, q.psi), psi_p_value: q.psi_p_value, js_divergence: shiftStat(q, q.js_divergence),
         ks_statistic: q.ks_statistic === undefined ? null : q.ks_statistic, ks_p_value: q.ks_p_value === undefined ? null : q.ks_p_value,
         failure_rate_ref: q.failure_rate_ref, failure_rate_cur: q.failure_rate_cur,
         escalation_rate_ref: q.escalation_rate_ref, escalation_rate_cur: q.escalation_rate_cur,
@@ -521,8 +527,8 @@
             <div class="grid-4">
               <div>
                 <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(distributionName(d.distribution)))}</div>
-                <div class="kpi">PSI = ${q.psi.toFixed(4)}</div>
-                <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, q.js_divergence.toFixed(4))}</span>
+                <div class="kpi">PSI = ${fmtNum(shiftStat(q, q.psi), 4)}</div>
+                <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, fmtNum(shiftStat(q, q.js_divergence), 4))}</span>
                 <div class="sub">KS D = ${fmtNum(q.ks_statistic, 6)} · p = ${fmtP(q.ks_p_value, 6)}</div>
               </div>
               <div>

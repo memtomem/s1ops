@@ -165,6 +165,8 @@ const t = checkpointPromotionsTable(c);
 process.stdout.write(JSON.stringify({{
   rows: t.rows.map(r => [r.file, r.verdict, r.n_replaceable, r.n_questions, r.drift_critical, r.names]),
   notes: checkpointNotes(c).map(n => [n.cls, n.name]),
+  words: checkpointNotes(c).map(n => n.html).join(" "),
+  korean: (uiText.language = "ko", checkpointNotes(c).map(n => n.html).join(" ")),
 }}));
 """
     out = _node(js)
@@ -173,4 +175,6 @@ process.stdout.write(JSON.stringify({{
         ["promotion.json", "Not replaceable", 1, 2, 1, None],
     ]
     assert ["badge-err", "PROMOTION NAMES ANOTHER RUN"] in out["notes"]
+    assert "another run, so the weights may differ." in out["words"]  # only the ids are compared
+    assert "서로 다른 실행이므로 가중치가 다를 수 있습니다." in out["korean"] and "다른 가중치를 검사" not in out["korean"]
     assert out["notes"].count(["badge-warn", "NOT REPLACEABLE"]) == 1

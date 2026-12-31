@@ -15,6 +15,7 @@ ADDITIONS = {
     "tests/test_combine.py",
     "tests/test_combine_cli.py",
     "docs/COMBINE.md",
+    "docs/CI.md",
     "src/s1ops/runtime/compiled.py",
     "src/s1ops/improve/compiler.py",
     "src/s1ops/improve/recipe.py",

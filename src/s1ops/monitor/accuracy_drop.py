@@ -4,10 +4,8 @@ A small logistic model learns, from the labeled reference answers of one model, 
 given its probabilities and the option it names. The current answers are then scored by that model; none of
 their labels is read. `audit_drift` reports the outcome per question and model and does nothing with it.
 
-The final test in `docs/REFERENCE.md` was of an earlier rule. This one learns an effect for each option where that
-one took the option's accuracy without the answer itself, which told the model the answer it was to learn; it
-takes the standard error from both sides together, and scores both sides alike. It needs a test of its own, on
-records it was not developed on, before a claim is made for it.
+The rule and its constants were frozen before the final test in `docs/REFERENCE.md` (2026-12-31): do not tune them on its
+files, and test again, on others, after a change.
 """
 
 from __future__ import annotations

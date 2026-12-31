@@ -39,7 +39,11 @@ If Python on your computer writes, import files there with `store.import_file(..
 change sides, stop every process that uses the store there, the monitor too, then call
 `DecisionStore.take_over(directory)` on the side that will write. The name of the side is
 in `decisions.sqlite3-writer` next to the database. It tells macOS from a Linux container,
-and not one Linux virtual machine from another.
+and not one Linux virtual machine from another. [Upgrading an older store](#upgrade-a-local-monitor)
+is a write too, so open it first on the side that will write.
+
+A read from the other side that a write lands in is asked again for up to 10 seconds. A store that is
+written without a pause can then answer `busy`, or "Store unavailable" on the page: try again.
 
 **In 0.28.0 and earlier nothing stops this, and watching is not safe either.** In a test on
 macOS, a container that only read the store damaged it while Python on the computer
@@ -143,7 +147,8 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
 통하지 않기 때문입니다. 0.28.0 다음 버전부터는 먼저 기록하거나 가져오기를 시도한 쪽만 계속 기록할 수 있고, 다른 쪽은
 읽기만 합니다. 내 컴퓨터의 Python이 기록한다면 파일도 거기서 `store.import_file(...)`로 가져오세요.
 기록하는 쪽을 바꾸려면 기존 쪽에서 이 저장소를 쓰는 프로그램을 모니터까지 모두 멈춘 뒤, 새로 기록할 쪽에서
-`DecisionStore.take_over(directory)`를 호출하세요.
+`DecisionStore.take_over(directory)`를 호출하세요. 예전 버전의 저장소를 처음 열 때 하는 업그레이드도 기록이므로,
+앞으로 기록할 쪽에서 먼저 여세요. 쉬지 않고 기록하는 동안에는 다른 쪽의 읽기가 10초 뒤 실패할 수 있습니다. 그때는 다시 시도하세요.
 
 **0.28.0까지는 막는 장치가 없고, 화면으로 지켜보기만 해도 안전하지 않습니다.** macOS 시험에서 내
 컴퓨터의 Python이 25,000행씩 기록하는 동안 읽기만 한 컨테이너가 데이터베이스를 손상시켰습니다. 이
@@ -216,6 +221,29 @@ extends the v2 database in one transaction on first open. It reads old answers
 in batches of 64 to populate confidence and correctness. Allow time and disk
 space for indexes and the rollback journal. Older writers lack timestamps,
 so avoid mixing versions. Use the original backup to roll back.
+
+On Docker Desktop the upgrade makes the side that opens the store first its writer. If Python on your
+computer writes the store, open it there with `DecisionStore(directory)` before you start the new monitor.
+
+If 0.28.0 or earlier was killed during a write, the first open waits 10 seconds and then says that a write
+was cut short. Stop every process that uses the store, then repair it on the side that will write:
+
+```python
+from s1ops import DecisionStore
+
+DecisionStore.take_over("monitor")
+DecisionStore("monitor")
+```
+
+If you only use the container, run the same two calls in it, with the directory containing `monitor`
+mounted at `/data`:
+
+```bash
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  --mount type=bind,src="$PWD",dst=/data --entrypoint python \
+  ghcr.io/memtomem/s1ops-community:VERSION \
+  -c 'from s1ops import DecisionStore as S; S.take_over("/data/monitor"); S("/data/monitor")'
+```
 
 On first open of a version 1 DecisionStore, the monitor saves a verified `s1ops-monitor-v1-<sha256>.sqlite3` beside the database,
 then rebuilds the indexes and data in a single transaction. Allow space for

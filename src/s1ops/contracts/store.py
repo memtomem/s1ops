@@ -4,18 +4,20 @@ from __future__ import annotations
 import csv
 import json
 import os
+import shutil
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
+from tempfile import TemporaryFile
 from typing import Any, BinaryIO, TextIO
 
 from ._validation import require_posix
 from . import snapshots
-from .snapshots import (StoreError, _scratch, backup, begin_beside_writer, check_file, claim, connection, restore,
-                        store_errors, take_over, this_side, unchanged, verify_backup, writer_of)
+from .snapshots import (StoreError, _scratch, backup, begin_beside_writer, check_file, claim, connection, let_openings_end,
+                        restore, store_errors, take_over, this_side, verify_backup, writer_of, written_since)
 from .collection import SyncResult, _check, _fills_label, _unique_fields
 from .records import ANSWER_KEYS, Record, RecordError, build_record, parse_record
 
@@ -364,21 +366,46 @@ def _groups(db: sqlite3.Connection, offset: int, limit: int, dataset_id: int | N
         yield group
 
 
+_TORN = 3  # after one second, 3 of 2,438 reads in a container still met the old size
+
+
 def _reread(method):
     """Ask again when a write of the other side cut a read short, as a lock would have made it wait. A torn
-    page reads as a damaged file: that is asked again for a second, then said."""
+    page, or a size the container has not seen grow, reads as a damaged file: asked again for `_TORN` seconds, then said."""
     @wraps(method)
     def run(self, *args, **options):
-        start = time.monotonic()
+        start, torn_since = time.monotonic(), None
         while True:
             try:
                 return method(self, *args, **options)
             except StoreError as error:
                 torn = (getattr(error, "sqlite_errorname", None) or "").startswith("SQLITE_CORRUPT")
-                limit = snapshots.WAIT if error.kind == "busy" else 1 if torn else 0
-                if time.monotonic() - start > limit or self._ours():
+                now = time.monotonic()
+                if torn and torn_since is None:
+                    torn_since = now  # its own clock: the read may have waited for a write before
+                over = now - torn_since > _TORN if torn else error.kind != "busy" or now - start > snapshots.WAIT
+                if over or self._ours():
                     raise
             time.sleep(.02)
+    return run
+
+
+def _staged(method):
+    """An export beside a writer reaches the caller's stream only once it is known to be of one revision."""
+    @_reread
+    def fill(self, stream, args, options):
+        stream.seek(0)
+        stream.truncate()
+        method(self, stream, *args, **options)
+
+    @wraps(method)
+    def run(self, output, *args, **options):
+        if self._ours():
+            return method(self, output, *args, **options)
+        with TemporaryFile("w+", encoding="utf-8", newline="") as stream:
+            fill(self, stream, args, options)
+            stream.seek(0)
+            shutil.copyfileobj(stream, output)
     return run
 
 
@@ -426,6 +453,7 @@ class DecisionStore:
         check_file(self.path)
         if write:
             claim(self.path.parent)
+            let_openings_end()
         ours = write or self._ours()
         with store_errors(self.path, () if theirs is None else theirs), connection(
                 self.path.as_uri() + ("?mode=rw" if ours else "?mode=ro"), uri=True, timeout=snapshots.WAIT) as db:
@@ -447,10 +475,18 @@ class DecisionStore:
                 raise ValueError("Unrecognized decision store")
             if initialize:
                 _prepare_analysis(db)
-            yield db
-            db.commit()
-            if not ours:
-                unchanged(db, seen, self.path)
+            try:
+                yield db
+                db.commit()
+            except Exception as error:  # two revisions in one read can fail anywhere, not in SQLite alone
+                if ours or not written_since(seen, self.path):
+                    raise
+                raise self._written_meanwhile() from error
+            if not ours and written_since(seen, self.path):
+                raise self._written_meanwhile()
+
+    def _written_meanwhile(self) -> StoreError:
+        return StoreError("busy", f"monitor database is busy: {self.path}: it was written while it was read; try again")
 
     def sync(self, rows: Iterable[dict]) -> SyncResult:
         """Write a batch in one transaction. Replays and late labels follow sync_records."""
@@ -504,6 +540,7 @@ class DecisionStore:
                 return None
             return {**summary, "groups": list(_groups(db, offset, limit, dataset_id))}
 
+    @_staged
     def export_records(self, output: TextIO, *, dataset_id: int | None = None) -> None:
         """Stream a canonical snapshot for the original Workbench. Contains individual decisions."""
         theirs: list[BaseException] = []
@@ -517,6 +554,7 @@ class DecisionStore:
             for row in rows:
                 output.write(row[0] + "\n")
 
+    @_staged
     def export_report(self, output: TextIO, format: str = "json", *, dataset_id: int | None = None) -> None:
         """Stream all groups at one revision without including individual decisions."""
         theirs: list[BaseException] = []

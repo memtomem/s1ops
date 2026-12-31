@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import stat
+import threading
 import time
 from tempfile import NamedTemporaryFile
 
@@ -154,32 +155,59 @@ def take_over(directory: str | Path) -> None:
 WAIT = 10  # seconds, for the lock of another process or, beside a writer whose locks are not seen, its write
 
 
-def begin_beside_writer(db: sqlite3.Connection, where: Path) -> int:
+_opening = threading.Lock()
+
+
+def let_openings_end() -> None:
+    """After `claim`, before the writer's lock: closing a file drops every POSIX lock this process holds
+    on it, so a `_counter` that began before the claim ends first, and none begins after it."""
+    with _opening:
+        pass
+
+
+def _counter(path: Path) -> bytes | None:
+    """SQLite's count of committed writes, or `None` while a write is in progress. Read through a new
+    descriptor: a container answered from its cache on one already open, and a commit went unseen."""
+    if os.path.lexists(f"{path}-journal"):
+        return None
+    with _opening:
+        if writer_of(path.parent) == this_side():
+            raise StoreError("busy", f"monitor database is busy: {path}: this side began to write it; try again")
+        with path.open("rb") as stream:
+            stream.seek(24)
+            return stream.read(4)
+
+
+def begin_beside_writer(db: sqlite3.Connection, where: Path) -> bytes:
     """Begin a read once no write is in progress: the lock wait SQLite cannot do across the two sides.
-    Returns what `unchanged` compares."""
+    Returns what `written_since` compares."""
     end = time.monotonic() + WAIT
     while True:
-        db.execute("BEGIN")
-        try:
-            db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
-            return db.execute("PRAGMA data_version").fetchone()[0]
-        except sqlite3.OperationalError as error:
-            if getattr(error, "sqlite_errorname", None) != "SQLITE_READONLY_ROLLBACK":
-                raise
-            if time.monotonic() > end:
-                raise StoreError("busy", f"monitor database is busy: {where}: a write is in progress, or was cut short. "
-                                 "Try again. If no process uses the store, call DecisionStore.take_over(directory) "
-                                 "where you will write, and open it there to repair it") from error
-        db.rollback()
+        cause = None
+        seen = _counter(where)
+        if seen is not None:
+            db.execute("BEGIN")
+            try:
+                db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            except sqlite3.DatabaseError as error:
+                if getattr(error, "sqlite_errorname", None) != "SQLITE_READONLY_ROLLBACK" and not written_since(seen, where):
+                    raise
+                cause = error
+            else:
+                if not written_since(seen, where):  # the first page may be of a write that has not ended
+                    return seen
+            db.rollback()
+        if time.monotonic() > end:
+            raise StoreError("busy", f"monitor database is busy: {where}: a write is in progress, or was cut short. "
+                             "Try again. If no process uses the store, call DecisionStore.take_over(directory) "
+                             "where you will write, and open it there to repair it") from cause
         time.sleep(.02)
 
 
-def unchanged(db: sqlite3.Connection, seen: int, where: Path) -> None:
-    """After such a read: refuse it when a write was committed meanwhile, since it may be half in the
+def written_since(seen: bytes, where: Path) -> bool:
+    """Whether a write was committed, or is in progress, since such a read began: it may be half in the
     answer. One that was begun and undone in between is not seen; it can spoil an answer, not the file."""
-    db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
-    if db.execute("PRAGMA data_version").fetchone()[0] != seen:
-        raise StoreError("busy", f"monitor database is busy: {where}: it was written while it was read; try again")
+    return _counter(where) != seen
 
 
 def _digest(path: Path) -> str:

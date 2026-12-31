@@ -3,6 +3,8 @@ the other one is played here by its name (`this_side`) and by a journal whose wr
 
 from __future__ import annotations
 
+import io
+import json
 import os
 import shutil
 import sqlite3
@@ -244,6 +246,143 @@ def test_a_read_that_a_write_landed_in_is_asked_again(tmp_path, side) -> None:
                 self.path.write_bytes(copy.read_bytes())  # no lock is taken, as from the other side
             return n
     assert read(store) == 7 and taken == [1]
+
+
+def _groups_of(n: int, item: int) -> list[dict]:
+    return [build_record(item_id=f"i{item}", question_id=f"q{g:03}", primitive="noul", model_requested="m",
+                         model_served="m", dataset="d", answer={"p": 0.8}, latency_ms=5) for g in range(n)]
+
+
+@pytest.fixture
+def written_midway(tmp_path, side, monkeypatch):
+    """A store of 200 groups, read from the other side, and two revisions of it to swap in place, with no
+    lock taken: the later one lands after the reader's first group."""
+    store = DecisionStore(tmp_path / "s")
+    store.sync(_groups_of(200, 0))
+    earlier = store.path.read_bytes()
+    for item in range(1, 31):  # past 20 answers a group, the p95 rank of the new count is not in the old index
+        store.sync(_groups_of(200, item))
+    later = store.path.read_bytes()
+    with store.path.open("r+b") as f:
+        f.write(earlier)
+        f.truncate()
+    side("Docker Desktop")
+    writes = []
+    real = store_module._groups
+
+    def groups(*args):
+        for i, group in enumerate(real(*args)):
+            if i == 0 and not writes:
+                writes.append(1)
+                with store.path.open("r+b") as f:
+                    f.write(later)
+            yield group
+    monkeypatch.setattr(store_module, "_groups", groups)
+    return store, writes
+
+
+def test_a_report_of_many_groups_is_of_one_revision(written_midway) -> None:
+    store, writes = written_midway
+    report = store.report(limit=200)
+    assert writes and report["attempted"] == 200 * 31 and {g["answered"] for g in report["groups"]} == {31}
+
+
+@pytest.mark.parametrize("format", ["json", "csv"])
+def test_an_export_beside_a_writer_gives_the_caller_one_revision_once(written_midway, format) -> None:
+    store, writes = written_midway
+    out = io.StringIO()
+    store.export_report(out, format)
+    assert writes
+    if format == "json":
+        report = json.loads(out.getvalue())
+        assert report["attempted"] == 200 * 31 and {g["answered"] for g in report["groups"]} == {31}
+    else:
+        rows = out.getvalue().split("\r\n")[1:-1]
+        assert len(rows) == 200 and all(row.startswith('"31","6200",') for row in rows)
+
+
+def test_an_export_that_never_finds_a_quiet_moment_leaves_the_stream_empty(written_midway, monkeypatch) -> None:
+    store, _ = written_midway
+    monkeypatch.setattr(snapshots, "WAIT", 0)
+    monkeypatch.setattr(store_module, "written_since", lambda seen, where: True)
+    for export in (store.export_report, store.export_records):
+        out = io.StringIO()
+        with pytest.raises(StoreError, match="written while it was read") as caught:
+            export(out)
+        assert caught.value.kind == "busy" and out.getvalue() == ""
+
+
+def test_an_error_of_a_read_that_was_spoiled_is_busy_and_any_other_is_itself(tmp_path, side) -> None:
+    store = DecisionStore(tmp_path)
+    store.sync([_row(1)])
+    side("Docker Desktop")
+    with pytest.raises(TypeError, match="mine"):
+        with store._transaction():
+            raise TypeError("mine")
+    with pytest.raises(StoreError) as caught:
+        with store._transaction():
+            with store.path.open("r+b") as f:
+                f.seek(24)
+                f.write(b"\x7f\0\0\0")
+            raise TypeError("of two revisions")
+    assert caught.value.kind == "busy" and isinstance(caught.value.__cause__, TypeError)
+
+
+def test_a_torn_page_after_a_long_wait_is_still_asked_again(tmp_path, side, monkeypatch) -> None:
+    store = DecisionStore(tmp_path)
+    side("Docker Desktop")
+    clock = [0.0]
+    monkeypatch.setattr(store_module.time, "monotonic", lambda: clock[0])
+    calls = []
+
+    @store_module._reread
+    def read(self):
+        calls.append(1)
+        if len(calls) == 1:
+            clock[0] = 5.0  # it waited this long for a write, then met the page
+        if len(calls) < 3 or damaged:
+            clock[0] += 1.4
+            error = StoreError("unusable", "malformed")
+            error.sqlite_errorname = "SQLITE_CORRUPT"
+            raise error
+        return "read"
+    damaged = False
+    assert read(store) == "read"
+    damaged, calls[:] = True, []
+    with pytest.raises(StoreError, match="malformed"):
+        read(store)
+    assert len(calls) == 4  # 0, 1.4, 2.8 and 4.2 seconds after the first
+
+
+def test_the_caller_s_stream_error_reaches_the_other_side_s_caller(tmp_path, side) -> None:
+    store = DecisionStore(tmp_path)
+    store.sync([_row(1)])
+    side("Docker Desktop")
+
+    class Broken:
+        def write(self, text):
+            raise sqlite3.OperationalError("mine")
+    with pytest.raises(sqlite3.OperationalError, match="^mine$") as caught:
+        store.export_records(Broken())
+    assert not isinstance(caught.value, StoreError)
+
+
+def test_the_file_is_never_opened_beside_this_process_s_own_writer(tmp_path, side) -> None:
+    """Closing it would drop the writer's locks, which belong to the process and not to the descriptor."""
+    store = DecisionStore(tmp_path)
+    store.sync([_row(1)])
+    with pytest.raises(StoreError, match="this side began to write") as caught:
+        snapshots._counter(store.path)
+    assert caught.value.kind == "busy"
+    side("Docker Desktop")
+    DecisionStore.take_over(tmp_path)
+    with snapshots._opening:  # a reader that began before the claim is still at it
+        done = threading.Thread(target=lambda: store.sync([_row(2)]))
+        done.start()
+        done.join(0.3)
+        assert done.is_alive()
+    done.join()
+    assert store.report()["attempted"] == 2
 
 
 @pytest.mark.parametrize("system,release,name", [

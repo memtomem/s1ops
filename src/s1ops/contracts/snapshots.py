@@ -156,35 +156,43 @@ WAIT = 10  # seconds, for the lock of another process or, beside a writer whose 
 
 
 _opening = threading.Lock()
+_UNCLAIMED, _OURS = b"unclaimed", b"ours"
 
 
 def let_openings_end() -> None:
-    """Once this side writes the store, before any lock on it, a reader's too: closing a file drops every
-    POSIX lock this process holds on it. A `_counter` that began before ends first, and none begins after."""
+    """Before a lock on a store this side may have taken over: closing a file drops every POSIX lock this
+    process holds on it, so a `_state` that began before ends first. None begins after the note changed."""
     with _opening:
         pass
 
 
-def _counter(path: Path) -> bytes | None:
-    """SQLite's count of committed writes, or `None` while a write is in progress. Read through a new
-    descriptor: a container answered from its cache on one already open, and a commit went unseen."""
-    try:
+def _state(path: Path) -> bytes | None:
+    """What a read beside a writer compares: SQLite's count of committed writes, or `None` while a write is in
+    progress. The database is opened for it only while the other side holds the note, when no lock of this
+    process matters; until then SQLite's locks hold back a writer of this side, and the note shows one of the other.
+
+    Read through a new descriptor: a container answered from its cache on one already open, and a commit
+    went unseen."""
+    with _opening:
+        owner = writer_of(path.parent)
+        if owner is None:
+            return _UNCLAIMED
+        if owner == this_side():
+            return _OURS
         try:
-            # SQLite's own rule: until this byte is set, no page of the database has been touched. A writer
-            # killed before that leaves such a journal, and its next write clears it.
-            with open(f"{path}-journal", "rb") as journal:
-                if journal.read(1) not in (b"", b"\0"):
-                    return None
-        except FileNotFoundError:
-            pass
-        with _opening:
-            if writer_of(path.parent) == this_side():
-                raise StoreError("busy", f"monitor database is busy: {path}: this side began to write it; try again")
+            try:
+                # SQLite's own rule: until this byte is set, no page of the database has been touched. A writer
+                # killed before that leaves such a journal, and its next write clears it.
+                with open(f"{path}-journal", "rb") as journal:
+                    if journal.read(1) not in (b"", b"\0"):
+                        return None
+            except FileNotFoundError:
+                pass
             with path.open("rb") as stream:
                 stream.seek(24)
                 return stream.read(4)
-    except OSError as error:
-        raise _writer_error(path, error) from error
+        except OSError as error:
+            raise _writer_error(path, error) from error
 
 
 def begin_beside_writer(db: sqlite3.Connection, where: Path) -> bytes:
@@ -193,7 +201,7 @@ def begin_beside_writer(db: sqlite3.Connection, where: Path) -> bytes:
     end = time.monotonic() + WAIT
     while True:
         cause = None
-        seen = _counter(where)
+        seen = _state(where)
         if seen is not None:
             db.execute("BEGIN")
             try:
@@ -216,7 +224,8 @@ def begin_beside_writer(db: sqlite3.Connection, where: Path) -> bytes:
 def written_since(seen: bytes, where: Path) -> bool:
     """Whether a write was committed, or is in progress, since such a read began: it may be half in the
     answer. One that was begun and undone in between is not seen; it can spoil an answer, not the file."""
-    return _counter(where) != seen
+    now = _state(where)
+    return now != seen and (seen, now) != (_UNCLAIMED, _OURS)  # that writer waits for this read's lock
 
 
 def _digest(path: Path) -> str:
@@ -293,6 +302,7 @@ def backup(directory: str | Path, destination: str | Path) -> Path:
     source = Path(directory).absolute() / "decisions.sqlite3"
     check_file(source)
     _refuse_other_side(source.parent)
+    let_openings_end()
     folder = Path(destination).absolute()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if folder.is_symlink():

@@ -376,6 +376,7 @@ def _reread(method):
     def run(self, *args, **options):
         start, torn_since = time.monotonic(), None
         while True:
+            ours = self._ours()
             try:
                 return method(self, *args, **options)
             except StoreError as error:
@@ -384,7 +385,7 @@ def _reread(method):
                 if torn and torn_since is None:
                     torn_since = now  # its own clock: the read may have waited for a write before
                 over = now - torn_since > _TORN if torn else error.kind != "busy" or now - start > snapshots.WAIT
-                if over or self._ours():
+                if over or ours:
                     raise
             time.sleep(.02)
     return run

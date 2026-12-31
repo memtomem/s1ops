@@ -8,6 +8,8 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -367,17 +369,65 @@ def test_the_caller_s_stream_error_reaches_the_other_side_s_caller(tmp_path, sid
     assert not isinstance(caught.value, StoreError)
 
 
-def test_the_file_is_never_opened_beside_this_process_s_own_writer(tmp_path, side) -> None:
-    """Closing it would drop the writer's locks, which belong to the process and not to the descriptor."""
+def _locked_out(path) -> bool:
+    """Whether another process of this side is kept from writing: a lock never stops its own process."""
+    code = ("import sqlite3, sys\ndb = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)\n"
+            "try: db.execute('BEGIN EXCLUSIVE')\nexcept sqlite3.OperationalError: print('locked')")
+    return subprocess.run([sys.executable, "-c", code, str(path)], capture_output=True, text=True, check=True).stdout == "locked\n"
+
+
+@pytest.mark.parametrize("claimed", [True, False])
+def test_a_read_of_this_side_keeps_the_locks_of_the_others_in_its_process(tmp_path, side, claimed) -> None:
+    """Closing the file would drop them all: they belong to the process, not to the descriptor."""
     store = DecisionStore(tmp_path)
-    store.sync([_row(1)])
-    with pytest.raises(StoreError, match="this side began to write") as caught:
-        snapshots._counter(store.path)
+    if claimed:
+        store.sync([_row(1)])
+    with store._transaction():
+        store.report()
+        store.export_records(io.StringIO())
+        DecisionStore(tmp_path)
+        assert _locked_out(store.path)
+    assert not _locked_out(store.path)
+
+
+def test_a_backup_keeps_its_lock_through_a_read_in_its_process(tmp_path, side, monkeypatch) -> None:
+    store = DecisionStore(tmp_path / "s")
+    real, held = snapshots.connection, []
+
+    @contextmanager
+    def reading_meanwhile(target, **options):
+        with real(target, **options) as db:
+            if str(target).endswith(".partial"):  # the copy is about to start, under the reader's lock
+                store.report()
+                held.append(_locked_out(store.path))
+            yield db
+    monkeypatch.setattr(snapshots, "connection", reading_meanwhile)
+    DecisionStore.backup(tmp_path / "s", tmp_path / "b")
+    assert held == [True]
+
+
+def test_a_first_write_of_the_other_side_during_a_read_is_noticed(tmp_path, side) -> None:
+    store = DecisionStore(tmp_path)
+    with pytest.raises(StoreError, match="written while it was read") as caught:
+        with store._transaction():
+            (tmp_path / "decisions.sqlite3-writer").write_text("Docker Desktop\n")
     assert caught.value.kind == "busy"
+
+
+def test_a_first_write_of_this_side_during_a_read_spoils_nothing(tmp_path, side) -> None:
+    store = DecisionStore(tmp_path)
+    with store._transaction() as db:
+        snapshots.claim(tmp_path)  # its write waits for this read's lock
+        assert db.execute("SELECT attempted FROM totals").fetchone()[0] == 0
+
+
+def test_a_lock_after_a_take_over_waits_for_an_opening_that_began_before(tmp_path, side) -> None:
+    store = DecisionStore(tmp_path / "s")
+    store.sync([_row(1)])
     side("Docker Desktop")
-    DecisionStore.take_over(tmp_path)
-    for call in (lambda: store.sync([_row(2)]), store.report):  # a reader's lock would be dropped too
-        with snapshots._opening:  # a reader that began before the claim is still at it
+    DecisionStore.take_over(tmp_path / "s")
+    for call in (lambda: store.sync([_row(2)]), store.report, lambda: store.backup(tmp_path / "s", tmp_path / "b")):
+        with snapshots._opening:
             done = threading.Thread(target=call)
             done.start()
             done.join(0.3)
@@ -400,6 +450,7 @@ def test_a_journal_of_a_write_that_touched_no_page_keeps_nobody_out(tmp_path, si
 
 def test_a_file_that_cannot_be_read_any_more_is_a_store_error(tmp_path, side) -> None:
     store = DecisionStore(tmp_path)
+    store.sync([_row(1)])
     side("Docker Desktop")
     with pytest.raises(StoreError) as caught:
         with store._transaction():

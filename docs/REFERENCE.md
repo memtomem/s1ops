@@ -148,6 +148,57 @@ What was measured, on 2026-12-25: a temperature fit on each file's fit split, th
 
 In the errors draws the estimate was too high by 10.2, 13.3 and 7.3 points on average, and in one noul file the accuracy fell 16.41 points while the estimate rose 0.08. These are resamples of one file, not a change over time, and no score file and no Platt or isotonic fit was measured.
 
+### Accuracy Drop From Reference Labels (`s1 drift`)
+
+*Beta.* A shift in the scores is not a loss: the KS test above also warns when answers got better. When the reference records have labels, each question's `accuracy_drop` says whether **accuracy** seems to have fallen. The current side needs no labels, and one it has is not read. The field is information only: it changes no `status`, alert, note or exit code, and `--fail-on-critical` does not read it.
+
+It is a list with one entry per `model_served` that answered on either side, since what a probability says about being right is learned per model. A model is compared with itself only, so after a rename both names say `not_run`.
+
+| Key | Holds |
+| --- | --- |
+| `model_served` | the model |
+| `verdict` | `drop_suspected`, `no_drop_seen` or `not_run` |
+| `reason` | why it did not run, else `null` |
+| `estimated_accuracy_ref`, `estimated_accuracy_cur`, `estimated_drop` | the estimates for both sides, and the first minus the second |
+| `z` | the estimated drop over its standard error; `null` when all the estimates of both sides are equal (to within 1e-12) |
+| `ks_p_value` | the KS p it used: this model's labeled reference answers against its current ones, so it can differ from the question's own `ks_p_value` |
+| `n_ref_labeled`, `n_ref_right`, `n_cur` | labeled reference answers, how many are right, and current answers |
+| `n_ref_left_out`, `n_cur_left_out` | labeled reference answers, and current ones, that name an option no reference label names; they are not learned from, but count in both estimates |
+
+The estimates, `z` and `ks_p_value` are `null` when it did not run; the counts are given as far as it got. The report's own `accuracy_drop` block holds the limits.
+
+**How it decides.** A small logistic model learns from the labeled reference answers how likely an answer is right, given its probabilities and the option it names. An option answered seldom counts for little. Each reference answer is scored by a model that did not see it (five folds; the mean of the five for one that was not learned from), each current answer by the mean of the five. `z` is the estimated drop over a standard error taken from both sides together. The verdict is `drop_suspected` when the estimated drop is at least 0.015 **and** either `z` is at least 1.96 or `ks_p_value` is at most 0.025. It reads the distribution compared: raw, or calibrated with `--calibrated`. An answer is the largest probability, the first of a tie in the option order of the model's first labeled reference record, and a noul `p` of exactly 0.5 is true, as in `s1 audit` and the gate. The folds follow the order of the reference records, so another order gives slightly different numbers.
+
+**When it runs.** It needs 300 labeled reference answers of the model, the fewest the final test used. On neither side may more than a fifth of the answers name an option that no reference label names: nothing is known of those, so a model that turns to such an option could look as good as before. Among the other reference answers there must be a right and a wrong one. It needs 100 current answers; the final test had at least 300, and a separate check without any change (26 development files, 150 draws each, 300 reference and 100 current records) suspected a drop in 3.3 % of draws, 4.7 % in the worst file. Every labeled reference answer and every current one must have the same options, and there must be at least 3.75 times as many labeled reference answers as options, whichever options they name, so more than 300 from 81 options on: in simulations without any change, 300 answers over 150 options suspected a drop in up to 17 % of draws, and 563 in up to 6 %.
+
+**What it promises, and what it does not.**
+
+- When nothing changed, a false alarm is meant to have a chance of about 5 % at most for each model of each question and each comparison: 2.5 % for each of the two tests. The half that rests on `z` is an approximation, so this is **not a guarantee**: in 40 simulated settings without any change (yes/no, 4, 20 and 77 options, rare kinds of answers, 300 to 5,000 reference and 100 to 1,000 current records, 1,241 draws each) it suspected a drop in 2.0 % of draws on average and 4.0 % in the worst setting; in 8 development files, 200 draws each, in 6 % in the worst file. With 20,000 reference and 100 current records and a rare kind of answer (0.44 %) that alone is wrong, it was 6.5 % of 3,268 draws. It is for records drawn independently, so not for an autocorrelated window or a file that repeats items (1,000 rows a side drawn from 500 items: 18 % of simulated draws), and only if the labeled reference records are like the rest of the reference. If you labeled mostly the sure answers, expect a false alarm: with the sure ones labeled twice as often, every simulated draw had one. If you labeled mostly the unsure ones, such as those a policy escalated, a real fall can stay unseen.
+- When scores or the mix of items changed but accuracy did not fall, there is no such limit; the first row below is what was measured.
+- **`estimated_drop` is not the size of the fall.** It can be far too small: where wrong answers were drawn twice as often, development runs of the earlier rule had a true drop of 14.7 points and an estimate of 3.4. It can also be too large, when answers of one confidence are right less often than the model's curve has it: in a made-up example, 12 points for a true 3.
+- **It is wrong when another model answers under the same name.** It learns what the reference model's probabilities mean, and another model's mean something else. In the final test, a swap that raised accuracy by 10 points was suspected in every draw, and one that cut it by 9 points in at most 1 %; Evidently's test alerted on both in 98 to 100 % of draws. `status` still warns when the scores change: after such a warning, find out whether the model changed before you read this field.
+- **Some falls no method can see without current labels.** If what is right changed while the probabilities look the same (a new policy, a label that now means something else, the same confident mistakes on more items), nothing in the records shows it. `no_drop_seen` is not evidence that accuracy held. To know the accuracy, review a random sample.
+- Failed calls are not counted; the failure rate has its own alert.
+
+**What was measured.** One final test on 2026-12-31, with the rule, the script and the criteria fixed before its records were read, and all criteria met: about 4,000 English news items answered by four models, 200 draws for each combination of model, question, shift and size (300 to 1,000 reference and current records). `choice` is their category among 16. `yes/no` is **derived** from those answers (the probability of one category as `p`, for politics, crime and sports), so no model was asked a yes/no question. The numbers are the share of comparisons with an alert, averaged over the combinations, by how far accuracy truly fell. "Mean confidence fell" is a plain one-sided test at 5 % that needs no label; Evidently is 0.7.23 at its default, on the same scores.
+
+| Question | True change in accuracy | Combinations | `accuracy_drop` | Mean confidence fell | Evidently, default |
+|---|---|---|---|---|---|
+| choice | rose by 1 point or more | 28 | 12.4 % | 13.4 % | 56.0 % |
+| choice | within 1 point | 14 | 8.6 % | 11.0 % | 12.2 % |
+| choice | fell by 1 to 3 points | 4 | 18.8 % | 10.6 % | 82.9 % |
+| choice | fell by 3 to 5 points | 8 | 58.7 % | 21.9 % | 13.8 % |
+| choice | fell by 5 points or more | 42 | 82.7 % | 77.8 % | 80.0 % |
+| yes/no | rose by 1 point or more | 32 | 0.1 % | 9.1 % | 14.8 % |
+| yes/no | within 1 point | 51 | 3.9 % | 11.1 % | 15.2 % |
+| yes/no | fell by 1 to 3 points | 56 | 39.6 % | 48.8 % | 56.9 % |
+| yes/no | fell by 3 to 5 points | 28 | 57.4 % | 54.4 % | 33.7 % |
+| yes/no | fell by 5 points or more | 49 | 79.2 % | 74.2 % | 55.0 % |
+
+With nothing changed it suspected a drop in 4.1 % (`choice`) and 1.4 % (`yes/no`) of draws on average, and 6.0 % in the worst combination. So it is quieter than Evidently where nothing was lost, and finds large falls about as often or more often; it still **misses many small ones**, and the plain test is not far behind on large ones. Read the numbers with care. Evidently's test asks whether the scores changed, which in most combinations they did. All shifts were made, by drawing some items more often or by swapping the model under one name; those by right and wrong answers use labels a monitor would not have. The combinations share items, so they are not independent. No score question, no calibrated comparison, no other language or field and no real change over time was in the test.
+
+An earlier rule had its own final test on 2026-12-30 and was replaced after faults were found in it. The limits on record counts above, and the figures for repeated items and for labels not drawn at random, come from tests of that rule.
+
 ### Out-of-Sample & Model-Mismatch Enforcement (`s1 apply` & `DecisionGate`)
 
 - Attempting to apply a calibration fit to any `(dataset, item_id)` used during `s1 fit` exits with **code `2`**.
@@ -283,6 +334,7 @@ These are **beta**: their commands, output and files can still change without su
 - **Project registry**: `s1 project`, its SQLite file, and `s1 web --db`, which serves every registered project from one workbench and adds, renames and removes projects from its list.
 - **Compiled models**: [`s1 compile`](COMPILE.md), its options, summary and file (`s1-compiled/1`), `s1 probe --backend compiled` and the `traffic` it prints, and in the SDK `compile_question` with its `helper`, `CompileResult`, `load_compiled`, `CompiledModel`, `CompiledDecision`, `CompiledBackend` and `TrafficMonitor`. An upgrade can ask you to compile again.
 - **Combined models**: [`s1 combine`](COMBINE.md) `fit` / `apply`, their options, summaries and file (`s1-combined/1`), and in the SDK `combine_records`, `CombineResult`, `apply_combined`, `CombinedRecords`, `load_combined`, `save_combined`, `CombinedModel` and `CombinedDecision`. An upgrade can ask you to combine again.
+- **Accuracy drop**: `accuracy_drop` in the `s1 drift` / `audit_drift` report, on each question and at the top.
 - **Fine-tuning helpers**: `s1 trainset export` / `record`, the training manifest and training-run record files, `--training-run`, and the workbench's Checkpoints view. `s1 policy tune --training-run` writes `trainrun_id` into each policy whose model a run record names, and a reader at 0.11.1 or earlier refuses a `policy.json` holding that field. The training functions `s1ops` exports (`build_manifest`, `build_trainrun`, `check_training_overlap` and the rest) are covered by the table above; only the formats of the files they write are beta.
 - **Langfuse label pull**: `s1 labelaudit pull`.
 - **Held-out policy check**: `s1 policy check`, its `s1-policy-check/1` report, and `check_policies` / `read_tuned_on` in the SDK.

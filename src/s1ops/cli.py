@@ -2728,7 +2728,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # drift
     p_drf = sub.add_parser("drift", help="Score distribution (PSI, Kolmogorov-Smirnov), quantile, and model_served drift detector", **_FMT)
-    p_drf.add_argument("reference", help=f"baseline {_H_RECORDS}")
+    p_drf.add_argument("reference", help=f"baseline {_H_RECORDS}; its labels, if any, are read for `accuracy_drop` alone, which changes no status")
     p_drf.add_argument("current", help=f"current/canary {_H_RECORDS}")
     p_drf.add_argument("--policy", default=None, help=f"{_H_POLICY_IN}; enables escalation-rate drift")
     p_drf.add_argument("--bins", type=int, default=10, help="histogram bins for PSI and Jensen-Shannon; the Kolmogorov-Smirnov test uses none")

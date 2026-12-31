@@ -11,6 +11,8 @@ per `question_id` without ever requiring ground-truth labels on the current wind
    between reference and current windows or if `model_requested != model_served`.
 5. **Expected accuracy** of each side, from calibrated probabilities alone (`_expected_accuracy`): reported,
    never alerted on.
+6. **Accuracy drop**: where the reference records of a model have labels, whether its accuracy seems to have
+   fallen (`_accuracy_drops`): reported, never alerted on.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import numpy as np
 from s1ops.contracts._validation import PicklableError, advised
 from s1ops.contracts.records import GroupKey, Record, as_records, has_calib, read_records, reparse, short_repr
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
+from s1ops.monitor import accuracy_drop
 from s1ops.runtime.routing import RoutingInputError, route_record
 
 PSI_EPS = 1e-4
@@ -304,6 +307,96 @@ def _expected_accuracy(records: Sequence[Record], use_calib: bool) -> float | No
     return round(float(np.asarray([max(r.probs) for r in records], dtype=float).mean()), 6)
 
 
+def _ks_p(ref_scores: Sequence[float], cur_scores: Sequence[float]) -> float:
+    """`ks_test`'s p. Where the caller turned SciPy's fallback warning into an error, the approximation SciPy
+    falls back to is asked for by name, so a field that only informs never ends a report."""
+    from scipy.stats import ks_2samp
+
+    try:
+        return float(ks_2samp(ref_scores, cur_scores).pvalue)
+    except RuntimeWarning:
+        return float(ks_2samp(ref_scores, cur_scores, method="asymp").pvalue)
+
+
+def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -> dict[str, Any]:
+    """One model's entry of `accuracy_drop`, from its answered records of one question on both sides."""
+    labeled = [r for r in refs if r.label is not None]
+    out: dict[str, Any] = {
+        "model_served": model,
+        "verdict": "not_run",
+        "reason": None,
+        "estimated_accuracy_ref": None,
+        "estimated_accuracy_cur": None,
+        "estimated_drop": None,
+        "z": None,
+        "ks_p_value": None,
+        "n_ref_labeled": len(labeled),
+        "n_ref_right": None,
+        "n_ref_left_out": None,
+        "n_cur": len(curs),
+        "n_cur_left_out": None,
+    }
+    if len(labeled) < accuracy_drop.MIN_REF_LABELED:
+        out["reason"] = f"needs {accuracy_drop.MIN_REF_LABELED} labeled reference answers of this model, has {len(labeled)}"
+        return out
+    if len(curs) < accuracy_drop.MIN_CUR:
+        out["reason"] = f"needs {accuracy_drop.MIN_CUR} current answers of this model, has {len(curs)}"
+        return out
+    classes = labeled[0].classes
+    if len(classes) < 2 or not accuracy_drop.same_options(classes, (r.classes for side in (labeled, curs) for r in side)):
+        out["reason"] = "needs the same two or more options in every record"
+        return out
+    needed = math.ceil(accuracy_drop.MIN_REF_PER_OPTION * len(classes))
+    if len(labeled) < needed:
+        out["reason"] = f"needs {needed} labeled reference answers of this model for {len(classes)} options, has {len(labeled)}"
+        return out
+    ref_probs = accuracy_drop.option_matrix(classes, [(r.classes, r.probs) for r in labeled])
+    cur_probs = accuracy_drop.option_matrix(classes, [(r.classes, r.probs) for r in curs])
+    noul = labeled[0].primitive == "noul"
+    column = {c: i for i, c in enumerate(classes)}
+    labels = np.array([column[r.label] for r in labeled], dtype=int)
+    answers = accuracy_drop.answers_of(ref_probs, noul)
+    named = accuracy_drop.named_options(labels, len(classes))
+    learned = named[answers]
+    n_right, n_learned = int((answers == labels).sum()), int(learned.sum())
+    left_out = len(labeled) - n_learned, int((~named[accuracy_drop.answers_of(cur_probs, noul)]).sum())
+    out["n_ref_right"], (out["n_ref_left_out"], out["n_cur_left_out"]) = n_right, left_out
+    if any(n > accuracy_drop.MAX_LEFT_OUT * total for n, total in zip(left_out, (len(labeled), len(curs)))):
+        out["reason"] = (
+            f"at most {accuracy_drop.MAX_LEFT_OUT:.0%} of either side's answers may name an option that no reference label "
+            f"names; {left_out[0]} of {len(labeled)} reference and {left_out[1]} of {len(curs)} current ones do"
+        )
+        return out
+    if n_right in (0, n_learned):
+        out["reason"] = f"the reference answers it learns from are all {'right' if n_right else 'wrong'}, so nothing tells right from wrong"
+        return out
+    # The labeled reference records only, as the estimate: the rule was tested with every reference record labeled.
+    ks_p = _ks_p([_primary_score(r) for r in labeled], [_primary_score(r) for r in curs])
+    found = accuracy_drop.estimate_drop(ref_probs, labels, cur_probs, ks_p, noul)
+    out.update(
+        verdict="drop_suspected" if found.drop_suspected else "no_drop_seen",
+        estimated_accuracy_ref=found.accuracy_ref,
+        estimated_accuracy_cur=found.accuracy_cur,
+        estimated_drop=found.drop,
+        z=found.z,
+        ks_p_value=ks_p,
+    )
+    return out
+
+
+def _accuracy_drops(refs: Sequence[Record], curs: Sequence[Record]) -> list[dict[str, Any]]:
+    """Whether accuracy seems to have fallen, for each model that answered on either side, by name.
+
+    Never across models, although the question's other numbers pool them: what a probability says about being
+    right is learned per model. A model that answered on one side only has nothing to be compared with, and
+    its entry says so. No label of a current record is read."""
+    sides: dict[str, tuple[list[Record], list[Record]]] = defaultdict(lambda: ([], []))
+    for i, records in enumerate((refs, curs)):
+        for r in records:
+            sides[str(r.model_served)][i].append(r)
+    return [_accuracy_drop(model, *sides[model]) for model in sorted(sides)]
+
+
 def _latency_ms(value: int | float) -> float:
     try:
         return float(value)
@@ -387,6 +480,7 @@ class DriftReport:
     ks_p_value: float | None = None
     expected_accuracy_ref: float | None = None
     expected_accuracy_cur: float | None = None
+    accuracy_drop: list[dict[str, Any]] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -462,6 +556,10 @@ def audit_drift(
     With `use_calib`, `expected_accuracy_ref` / `expected_accuracy_cur` are each side's mean calibrated
     probability of its records' most probable answers (`_expected_accuracy`); without it they are
     `None`. They read no label and no policy, and change no status, alert or note.
+
+    `accuracy_drop` (beta) says for each `model_served` whether its accuracy seems to have fallen
+    (`_accuracy_drops`), on the distribution compared: `verdict` is `drop_suspected`, `no_drop_seen` or
+    `not_run`, with a `reason`. It reads the reference side's labels and changes no status, alert or note.
 
     Records passed in are re-parsed from their `raw` with the default `sum_tol`, validating any
     stored `calib` in both modes, so one the caller parsed without `use_calib` or with a looser
@@ -593,6 +691,7 @@ def audit_drift(
                 ks_p_value=ks_p,
                 expected_accuracy_ref=_expected_accuracy(r_ok, use_calib),
                 expected_accuracy_cur=_expected_accuracy(c_ok, use_calib),
+                accuracy_drop=_accuracy_drops(r_ok, c_ok),
             )
         )
 
@@ -602,6 +701,7 @@ def audit_drift(
         "distribution": "calibrated" if use_calib else "raw",
         "psi_test": psi_test_info(psi_resamples),
         "ks_test": ks_test_info(psi_resamples),
+        "accuracy_drop": accuracy_drop.limits(),
         "summary": {
             "n_questions": len(reports),
             "ok": counts["OK"],

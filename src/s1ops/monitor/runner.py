@@ -40,7 +40,6 @@ from s1ops.contracts.records import (
     label_problem,
     reads_back,
     short_repr,
-    state_sha256,
     surrogate_problem,
 )
 from s1ops.ledger.journal import BudgetExceeded, Ledger, LedgerUnusable, Reservation, token_bound

@@ -365,7 +365,7 @@ def test_a_long_or_extreme_series_is_drawn_inside_its_plot(payloads) -> None:
         "constant near half the largest": [{"step": 0, "loss": 8.5e307}, {"step": 1, "loss": 8.5e307}],
     }
     for name, steps in cases.items():
-        svg = _js(f"stepChartHtml(c, 'loss', steps, ['loss'], 'details')", prelude=f"const c = {json.dumps(c)}; const steps = {json.dumps(steps)};")
+        svg = _js("stepChartHtml(c, 'loss', steps, ['loss'], 'details')", prelude=f"const c = {json.dumps(c)}; const steps = {json.dumps(steps)};")
         points = [p.split(",") for p in re.search(r'<polyline class="line ser-1" points="([^"]+)"', svg).group(1).split(" ")]
         assert len(points) == len(steps), name
         # Inside the plot box: x in [70, 440], y in [14, 184].

@@ -51,6 +51,20 @@ jobs:
           uv run --locked scripts/s1 demo examples/data
           uv run --locked scripts/s1 lint check examples/data/questions.json
 
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      # The rules are in pyproject.toml.
+      - run: uvx ruff@0.17.8 check
+
   windows-import:
     # The SDK installs on Windows, where locks and file modes differ: every export has to import,
     # and what needs POSIX has to say so. The suite itself needs macOS or Linux.

@@ -132,14 +132,15 @@ def claim(directory: Path) -> None:
     if owner != side:
         raise StoreError("other_writer", f"{directory / 'decisions.sqlite3'} is written from {owner}, and this process "
                          f"runs on {side}. File locks do not reach from one to the other, so writing from both "
-                         f"damages the database. Write from {owner}, or stop every process that uses the store there and "
+                         f"damages the database. Write from {owner}, or stop every process that uses the store, on both sides, and "
                          "call DecisionStore.take_over(directory) here")
 
 
 def take_over(directory: str | Path) -> None:
     """Make this side (this computer, or the container) the one that writes the store. First stop every
-    process of the other side that uses it, the monitor included: a read that began there as the
-    writer's may still repair the file, and nothing here can see one."""
+    other process that uses it, on both sides, the monitor included, and let this one's own reads end. A read
+    that began there as the writer's may still repair the file, and one that began here as the other side's
+    holds no lock a new writer would wait for. Nothing here can see either."""
     require_posix("DecisionStore")
     folder = Path(directory).absolute()
     check_file(folder / "decisions.sqlite3")

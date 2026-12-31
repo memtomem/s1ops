@@ -36,7 +36,7 @@ SQLite file locking. Avoid network drives, synced folders and unrelated files.
 computer into the container. After 0.28.0, the first side that tries to write or import keeps the store: the
 other side can only read it, and its writes raise `StoreError` with `kind` `other_writer`.
 If Python on your computer writes, import files there with `store.import_file(...)`. To
-change sides, stop every process that uses the store there, the monitor too, then call
+change sides, stop every process that uses the store, on both sides and the monitor too, then call
 `DecisionStore.take_over(directory)` on the side that will write. The name of the side is
 in `decisions.sqlite3-writer` next to the database. It tells macOS from a Linux container,
 and not one Linux virtual machine from another. [Upgrading an older store](#upgrade-a-local-monitor)
@@ -146,7 +146,7 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
 **Docker Desktop에서는 한쪽만 저장소에 기록합니다.** 파일 잠금이 내 컴퓨터와 컨테이너 사이에서
 통하지 않기 때문입니다. 0.28.0 다음 버전부터는 먼저 기록하거나 가져오기를 시도한 쪽만 계속 기록할 수 있고, 다른 쪽은
 읽기만 합니다. 내 컴퓨터의 Python이 기록한다면 파일도 거기서 `store.import_file(...)`로 가져오세요.
-기록하는 쪽을 바꾸려면 기존 쪽에서 이 저장소를 쓰는 프로그램을 모니터까지 모두 멈춘 뒤, 새로 기록할 쪽에서
+기록하는 쪽을 바꾸려면 양쪽에서 이 저장소를 쓰는 프로그램을 모니터까지 모두 멈춘 뒤, 새로 기록할 쪽에서
 `DecisionStore.take_over(directory)`를 호출하세요. 예전 버전의 저장소를 처음 열 때 하는 업그레이드도 기록이므로,
 앞으로 기록할 쪽에서 먼저 여세요. 쉬지 않고 기록하는 동안에는 다른 쪽의 읽기가 10~20초 뒤 실패할 수 있습니다. 그때는 다시 시도하세요.
 

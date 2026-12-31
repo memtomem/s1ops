@@ -372,7 +372,8 @@ def test_the_caller_s_stream_error_reaches_the_other_side_s_caller(tmp_path, sid
 def _locked_out(path) -> bool:
     """Whether another process of this side is kept from writing: a lock never stops its own process."""
     code = ("import sqlite3, sys\ndb = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)\n"
-            "try: db.execute('BEGIN EXCLUSIVE')\nexcept sqlite3.OperationalError: print('locked')")
+            "try: db.execute('BEGIN EXCLUSIVE')\nexcept sqlite3.OperationalError as e:\n"
+            "    if e.sqlite_errorname != 'SQLITE_BUSY': raise\n    print('locked')")
     return subprocess.run([sys.executable, "-c", code, str(path)], capture_output=True, text=True, check=True).stdout == "locked\n"
 
 

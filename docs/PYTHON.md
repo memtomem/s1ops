@@ -344,9 +344,9 @@ has `None`, and a policy tuned on calibrated probabilities needs records that ca
 
 Only questions with the same `question_id` in both files are compared. An empty `questions` means there
 is none, for example because the wording, an option or their order changed, not that nothing drifted.
-None of this says for sure whether the answers got worse. With 300 labeled reference answers of a model,
-`question["accuracy_drop"]` (beta) [estimates it](REFERENCE.md#accuracy-drop-from-reference-labels-s1-drift), and misses
-most small falls. To know,
+None of this says for sure whether the answers got worse. With enough labeled reference answers of a model (300 or more),
+`question["accuracy_drop"]` (beta) [estimates it](REFERENCE.md#accuracy-drop-from-reference-labels-s1-drift) and can
+miss a small fall. To know,
 [check the policy](#check-a-policy-on-held-out-records) on later records whose answers you know.
 
 ## Tune a policy

@@ -28,8 +28,10 @@ KS_ALPHA = 0.025
 z is an approximation; `docs/REFERENCE.md` has what was measured."""
 MIN_REF_LABELED = 300
 """The fewest labeled reference answers the rule was measured with."""
-MIN_REF_LEARNED = 240
-"""Of them, the fewest whose option some label names: the test with a fifth of the topics missing from the reference."""
+MAX_LEFT_OUT = 0.2
+"""The largest share of either side's answers that may name an option no reference label names. Nothing is known of
+them, so with more, a model that answers such an option ever more often would look as good as before. A fifth is
+the furthest that was tested."""
 MIN_REF_PER_OPTION = 3.75
 """The fewest labeled reference answers for each option of the question. With fewer, an answer is often of an
 option only its own label names, so the answers learned from are right more often than the current ones: at 300
@@ -47,7 +49,7 @@ class Estimate:
     accuracy_cur: float
     drop: float
     z: float | None
-    """The drop over its standard error; `None` when all the estimates, of both sides, are equal."""
+    """The drop over its standard error; `None` when all the estimates, of both sides, are equal to within 1e-12."""
 
 
 def limits() -> dict[str, Any]:
@@ -55,7 +57,7 @@ def limits() -> dict[str, Any]:
     return {
         "min_drop": MIN_DROP, "z": Z_LIMIT, "ks_alpha": KS_ALPHA,
         "min_ref_labeled": MIN_REF_LABELED, "min_ref_labeled_per_option": MIN_REF_PER_OPTION,
-        "min_ref_learned": MIN_REF_LEARNED, "min_cur": MIN_CUR,
+        "max_left_out": MAX_LEFT_OUT, "min_cur": MIN_CUR,
     }  # fmt: skip
 
 
@@ -100,7 +102,9 @@ class _RightModel:
 
         def loss(w: np.ndarray, u: np.ndarray) -> float:
             z = x @ w + u[answers]
-            return float(np.logaddexp(0, z).sum() - right @ z + (penalty @ w**2 + RIDGE * u @ u) / 2)
+            with np.errstate(under="ignore"):  # a sure answer's term is 0, also for a caller that raises on underflow
+                terms = np.logaddexp(0, z)
+            return float(terms.sum() - right @ z + (penalty @ w**2 + RIDGE * u @ u) / 2)
 
         # Newton's method. The options' block of the Hessian is diagonal, so it is eliminated: the cost grows with
         # the rows and the options, not their product. A full step can overshoot when nearly every answer is

@@ -334,6 +334,7 @@ def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -
         "n_ref_right": None,
         "n_ref_left_out": None,
         "n_cur": len(curs),
+        "n_cur_left_out": None,
     }
     if len(labeled) < accuracy_drop.MIN_REF_LABELED:
         out["reason"] = f"needs {accuracy_drop.MIN_REF_LABELED} labeled reference answers of this model, has {len(labeled)}"
@@ -355,13 +356,15 @@ def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -
     column = {c: i for i, c in enumerate(classes)}
     labels = np.array([column[r.label] for r in labeled], dtype=int)
     answers = accuracy_drop.answers_of(ref_probs, noul)
-    learned = accuracy_drop.named_options(labels, len(classes))[answers]
+    named = accuracy_drop.named_options(labels, len(classes))
+    learned = named[answers]
     n_right, n_learned = int((answers == labels).sum()), int(learned.sum())
-    out["n_ref_right"], out["n_ref_left_out"] = n_right, len(labeled) - n_learned
-    if n_learned < accuracy_drop.MIN_REF_LEARNED:
+    left_out = len(labeled) - n_learned, int((~named[accuracy_drop.answers_of(cur_probs, noul)]).sum())
+    out["n_ref_right"], (out["n_ref_left_out"], out["n_cur_left_out"]) = n_right, left_out
+    if any(n > accuracy_drop.MAX_LEFT_OUT * total for n, total in zip(left_out, (len(labeled), len(curs)))):
         out["reason"] = (
-            f"needs {accuracy_drop.MIN_REF_LEARNED} labeled reference answers whose option is the label of some "
-            f"reference record, has {n_learned}"
+            f"at most {accuracy_drop.MAX_LEFT_OUT:.0%} of either side's answers may name an option that no reference label "
+            f"names; {left_out[0]} of {len(labeled)} reference and {left_out[1]} of {len(curs)} current ones do"
         )
         return out
     if n_right in (0, n_learned):

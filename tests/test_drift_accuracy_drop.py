@@ -27,7 +27,7 @@ from s1ops.web.app import create_app
 
 KEYS = [
     "model_served", "verdict", "reason", "estimated_accuracy_ref", "estimated_accuracy_cur", "estimated_drop", "z",
-    "ks_p_value", "n_ref_labeled", "n_ref_right", "n_ref_left_out", "n_cur",
+    "ks_p_value", "n_ref_labeled", "n_ref_right", "n_ref_left_out", "n_cur", "n_cur_left_out",
 ]  # fmt: skip
 ESTIMATES = KEYS[3:8]
 
@@ -59,6 +59,7 @@ def _in_other_words(Pr: np.ndarray, y: np.ndarray, Pc: np.ndarray, noul: bool) -
             method="BFGS",
             options={"gtol": 1e-7, "maxiter": 2000},
         )
+        assert np.abs(best.jac).max() < 1e-4  # `success` is False where rounding ends the search at the minimum
         return lambda F, a: expit(inputs(F, a) @ best.x)
 
     a, b = Pr.argmax(1), Pc.argmax(1)
@@ -150,10 +151,11 @@ def _pair(primitive: str = "choice", *, n: int = 400, unsure: float = 0.3, seed:
 @pytest.mark.parametrize("primitive", ["noul", "choice", "score"])
 @pytest.mark.parametrize("unsure", [0.3, 0.45, 0.9])
 def test_it_gives_the_numbers_of_the_rule_in_other_words(primitive: str, unsure: float) -> None:
-    P, y = _side(primitive, 420, 3)
+    (P, y), Q = _side(primitive, 420, 3), _side(primitive, 350, 4, unsure=unsure)[0]
     if primitive == "choice":
+        P, Q = (M * [1, 1, 0.4, 1] / (M @ [1, 1, 0.4, 1])[:, None] for M in (P, Q))
         y = np.where(y == 2, 0, y)  # no label names the third option, so its answers are left out
-    ref, cur = _rows(primitive, P, y), _rows(primitive, _side(primitive, 350, 4, unsure=unsure)[0], None, first=1000)
+    ref, cur = _rows(primitive, P, y), _rows(primitive, Q, None, first=1000)
     want, got = _in_other_words(_matrix(ref, primitive), y, _matrix(cur, primitive), primitive == "noul"), _entry(ref, cur)
     for key in ESTIMATES:
         assert got[key] == pytest.approx(want[key], rel=0, abs=1e-5), key
@@ -167,7 +169,7 @@ def test_the_limits_are_reported() -> None:
     assert accuracy_drop.Z_LIMIT == pytest.approx(norm.isf(0.025), abs=1e-12)
     assert audit_drift([], [])["accuracy_drop"] == {
         "min_drop": 0.015, "z": accuracy_drop.Z_LIMIT, "ks_alpha": 0.025, "min_ref_labeled": 300, "min_ref_labeled_per_option": 3.75,
-        "min_ref_learned": 240, "min_cur": 100,
+        "max_left_out": 0.2, "min_cur": 100,
     }  # fmt: skip
 
 
@@ -206,8 +208,9 @@ def test_a_drop_needs_the_floor_and_one_of_the_two_tests(monkeypatch, drop: floa
 
 
 def test_no_change_is_rarely_suspected() -> None:
-    hits = sum(_entry(*_pair("choice", n=300, seed=1000 + s))["verdict"] == "drop_suspected" for s in range(60))
-    assert hits <= 9  # at a true rate of 5 %, more than 9 of 60 has a chance under 0.1 %
+    verdicts = [_entry(*_pair("choice", n=300, seed=1000 + s))["verdict"] for s in range(200)]
+    assert "not_run" not in verdicts
+    assert verdicts.count("drop_suspected") <= 20  # at a true rate of 5 %, more has a chance of 0.1 %; at 15 %, of 97 %
 
 
 def test_answers_no_label_names_are_no_drop_when_nothing_changed() -> None:
@@ -314,7 +317,27 @@ def test_answers_no_label_names_are_left_out_until_too_few_are_left() -> None:
     y = np.zeros(400, dtype=int)
     entry = _entry(_rows("choice", P, y), _pair()[1])
     left = int((P.argmax(1) != 0).sum())
-    assert entry["n_ref_left_out"] == left and f"has {400 - left}" in entry["reason"] and entry["reason"].startswith("needs 240 ")
+    assert entry["n_ref_left_out"] == left and f"; {left} of 400 reference and " in entry["reason"]
+
+
+def test_a_model_that_turns_to_an_option_no_label_names_is_not_called_fine() -> None:
+    """Every such answer is wrong, and accuracy falls from 76 to 38 %; what is known of the others did not change."""
+    def rows(n_a: int, n_c: int, y: np.ndarray | None, first: int) -> list[dict]:
+        P = np.full((n_a + n_c, 4), 0.03)
+        P[: n_a, 0] = P[n_a :, 2] = 0.91
+        return _rows("choice", P, y, first=first)
+
+    ref = rows(240, 60, np.repeat([0, 1, 0], [228, 12, 60]), 0)
+    assert _entry(ref, rows(240, 60, None, 999))["verdict"] == "no_drop_seen"  # a fifth is the most
+    entry = _entry(ref, rows(120, 180, None, 999))
+    assert entry["reason"].endswith("60 of 300 reference and 180 of 300 current ones do")
+    assert (entry["n_ref_left_out"], entry["n_cur_left_out"]) == (60, 180)
+
+
+def test_a_caller_that_raises_on_underflow_still_gets_the_report() -> None:
+    p, y = np.repeat([0.7, 0.701, 0.999], [1500, 1500, 1]), np.repeat([0, 1, 1], [1500, 1500, 1])
+    with np.errstate(under="raise"):
+        assert _entry(_noul(p, y), _noul(p, None, first=4000))["verdict"] == "no_drop_seen"
 
 
 def test_records_with_other_options_are_not_compared() -> None:

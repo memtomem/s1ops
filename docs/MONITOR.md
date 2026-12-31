@@ -42,7 +42,7 @@ in `decisions.sqlite3-writer` next to the database. It tells macOS from a Linux 
 and not one Linux virtual machine from another. [Upgrading an older store](#upgrade-a-local-monitor)
 is a write too, so open it first on the side that will write.
 
-A read from the other side that a write lands in is asked again for up to 10 seconds. A store that is
+A read from the other side that a write lands in is asked again for 10 to 20 seconds. A store that is
 written without a pause can then answer `busy`, or "Store unavailable" on the page: try again.
 
 **In 0.28.0 and earlier nothing stops this, and watching is not safe either.** In a test on
@@ -148,7 +148,7 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
 읽기만 합니다. 내 컴퓨터의 Python이 기록한다면 파일도 거기서 `store.import_file(...)`로 가져오세요.
 기록하는 쪽을 바꾸려면 기존 쪽에서 이 저장소를 쓰는 프로그램을 모니터까지 모두 멈춘 뒤, 새로 기록할 쪽에서
 `DecisionStore.take_over(directory)`를 호출하세요. 예전 버전의 저장소를 처음 열 때 하는 업그레이드도 기록이므로,
-앞으로 기록할 쪽에서 먼저 여세요. 쉬지 않고 기록하는 동안에는 다른 쪽의 읽기가 10초 뒤 실패할 수 있습니다. 그때는 다시 시도하세요.
+앞으로 기록할 쪽에서 먼저 여세요. 쉬지 않고 기록하는 동안에는 다른 쪽의 읽기가 10~20초 뒤 실패할 수 있습니다. 그때는 다시 시도하세요.
 
 **0.28.0까지는 막는 장치가 없고, 화면으로 지켜보기만 해도 안전하지 않습니다.** macOS 시험에서 내
 컴퓨터의 Python이 25,000행씩 기록하는 동안 읽기만 한 컨테이너가 데이터베이스를 손상시켰습니다. 이

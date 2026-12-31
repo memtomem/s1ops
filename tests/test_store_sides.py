@@ -376,13 +376,43 @@ def test_the_file_is_never_opened_beside_this_process_s_own_writer(tmp_path, sid
     assert caught.value.kind == "busy"
     side("Docker Desktop")
     DecisionStore.take_over(tmp_path)
-    with snapshots._opening:  # a reader that began before the claim is still at it
-        done = threading.Thread(target=lambda: store.sync([_row(2)]))
-        done.start()
-        done.join(0.3)
-        assert done.is_alive()
-    done.join()
+    for call in (lambda: store.sync([_row(2)]), store.report):  # a reader's lock would be dropped too
+        with snapshots._opening:  # a reader that began before the claim is still at it
+            done = threading.Thread(target=call)
+            done.start()
+            done.join(0.3)
+            assert done.is_alive()
+        done.join()
     assert store.report()["attempted"] == 2
+
+
+def test_a_journal_of_a_write_that_touched_no_page_keeps_nobody_out(tmp_path, side) -> None:
+    """A writer killed before it synced its journal: the header is still zeros, and SQLite ignores it too."""
+    store = DecisionStore(tmp_path)
+    store.sync([_row(1)])
+    journal = tmp_path / "decisions.sqlite3-journal"
+    journal.write_bytes(bytes(4616))
+    side("Docker Desktop")
+    assert DecisionStore(tmp_path).report()["attempted"] == 1 and journal.exists()
+    side("macOS")
+    assert store.sync([_row(2)]).total == 2 and not journal.exists()
+
+
+def test_a_file_that_cannot_be_read_any_more_is_a_store_error(tmp_path, side) -> None:
+    store = DecisionStore(tmp_path)
+    side("Docker Desktop")
+    with pytest.raises(StoreError) as caught:
+        with store._transaction():
+            store.path.rename(tmp_path / "moved")
+    assert caught.value.kind == "unusable" and isinstance(caught.value.__cause__, FileNotFoundError)
+
+
+def test_a_wrong_format_is_said_even_while_the_other_side_writes(tmp_path, side) -> None:
+    store = DecisionStore(tmp_path)
+    _cut_write(store)
+    side("Docker Desktop")
+    with pytest.raises(ValueError, match="Choose csv or json"):
+        store.export_report(io.StringIO(), "xml")
 
 
 @pytest.mark.parametrize("system,release,name", [

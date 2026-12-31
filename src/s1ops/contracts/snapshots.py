@@ -159,8 +159,8 @@ _opening = threading.Lock()
 
 
 def let_openings_end() -> None:
-    """After `claim`, before the writer's lock: closing a file drops every POSIX lock this process holds
-    on it, so a `_counter` that began before the claim ends first, and none begins after it."""
+    """Once this side writes the store, before any lock on it, a reader's too: closing a file drops every
+    POSIX lock this process holds on it. A `_counter` that began before ends first, and none begins after."""
     with _opening:
         pass
 
@@ -168,14 +168,23 @@ def let_openings_end() -> None:
 def _counter(path: Path) -> bytes | None:
     """SQLite's count of committed writes, or `None` while a write is in progress. Read through a new
     descriptor: a container answered from its cache on one already open, and a commit went unseen."""
-    if os.path.lexists(f"{path}-journal"):
-        return None
-    with _opening:
-        if writer_of(path.parent) == this_side():
-            raise StoreError("busy", f"monitor database is busy: {path}: this side began to write it; try again")
-        with path.open("rb") as stream:
-            stream.seek(24)
-            return stream.read(4)
+    try:
+        try:
+            # SQLite's own rule: until this byte is set, no page of the database has been touched. A writer
+            # killed before that leaves such a journal, and its next write clears it.
+            with open(f"{path}-journal", "rb") as journal:
+                if journal.read(1) not in (b"", b"\0"):
+                    return None
+        except FileNotFoundError:
+            pass
+        with _opening:
+            if writer_of(path.parent) == this_side():
+                raise StoreError("busy", f"monitor database is busy: {path}: this side began to write it; try again")
+            with path.open("rb") as stream:
+                stream.seek(24)
+                return stream.read(4)
+    except OSError as error:
+        raise _writer_error(path, error) from error
 
 
 def begin_beside_writer(db: sqlite3.Connection, where: Path) -> bytes:

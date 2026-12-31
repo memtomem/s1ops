@@ -453,8 +453,9 @@ class DecisionStore:
         check_file(self.path)
         if write:
             claim(self.path.parent)
-            let_openings_end()
         ours = write or self._ours()
+        if ours:
+            let_openings_end()
         with store_errors(self.path, () if theirs is None else theirs), connection(
                 self.path.as_uri() + ("?mode=rw" if ours else "?mode=ro"), uri=True, timeout=snapshots.WAIT) as db:
             db.row_factory = sqlite3.Row
@@ -557,6 +558,8 @@ class DecisionStore:
     @_staged
     def export_report(self, output: TextIO, format: str = "json", *, dataset_id: int | None = None) -> None:
         """Stream all groups at one revision without including individual decisions."""
+        if format not in ("json", "csv"):
+            raise ValueError("Choose csv or json")
         theirs: list[BaseException] = []
         output = _Output(output, theirs)
         with self._transaction(theirs=theirs) as db:
@@ -567,7 +570,7 @@ class DecisionStore:
                 for i, group in enumerate(groups):
                     output.write(("," if i else "") + json.dumps(group))
                 output.write("]}\n")
-            elif format == "csv":
+            else:
                 writer = csv.writer(output, quoting=csv.QUOTE_ALL)
                 fields = ("question_id", "model_served", "primitive", "answered", "labeled",
                           "correct", "measured", "accuracy", "p95_ms")
@@ -578,8 +581,6 @@ class DecisionStore:
                     writer.writerow([*map(_csv_safe, summary.values()), *(_csv_safe(group[k]) for k in fields)])
                 if not summary["groups_count"]:
                     writer.writerow([*map(_csv_safe, summary.values()), *([""] * len(fields))])
-            else:
-                raise ValueError("Choose csv or json")
 
     @_reread
     def datasets(self, offset: int = 0) -> dict:

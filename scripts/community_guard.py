@@ -36,6 +36,7 @@ ADDITIONS = {
     "src/s1ops/contracts/store.py",
     "src/s1ops/contracts/snapshots.py",
     "tests/test_store_recovery.py",
+    "tests/test_store_sides.py",
     "src/s1ops/web/monitor.py",
     "src/s1ops/web/static/monitor.html",
     "tests/test_decision_store.py",

@@ -32,22 +32,32 @@ on host loopback. Follow the [bridge precautions](WORKBENCH.md#authenticated-doc
 This container can write to the mounted directory. Use a dedicated local disk with
 SQLite file locking. Avoid network drives, synced folders and unrelated files.
 
-**On Docker Desktop, write from one side at a time.** File locks did not hold between
-your computer and the container in a test on macOS: the SDK on the host and a
-process in the container writing to the same store at once damaged the database. While an
-SDK process on your computer is writing, do not import files in the browser, and stop it
-before you do. Watching the dashboard only reads: the store stayed intact in that test,
-although a check that lands during a write can fail and is repeated. [Back up](#back-up-and-restore) the
-store before you change how it is written.
+**On Docker Desktop, one side writes a store.** File locks do not reach from your
+computer into the container. After 0.28.0, the first side that tries to write or import keeps the store: the
+other side can only read it, and its writes raise `StoreError` with `kind` `other_writer`.
+If Python on your computer writes, import files there with `store.import_file(...)`. To
+change sides, stop every process that uses the store there, the monitor too, then call
+`DecisionStore.take_over(directory)` on the side that will write. The name of the side is
+in `decisions.sqlite3-writer` next to the database. It tells macOS from a Linux container,
+and not one Linux virtual machine from another.
+
+**In 0.28.0 and earlier nothing stops this, and watching is not safe either.** In a test on
+macOS, a container that only read the store damaged it while Python on the computer
+wrote batches of 25,000 rows. With those versions, stop the monitor before you write from
+your computer, or run the writing Python in a container too. Both sides need the newer
+version. [Back up](#back-up-and-restore) the store before you change how it is written.
 
 For a dry run use a fresh directory. Choose **Download sample CSV** and then
 **Import file**. Select that CSV and confirm **Import decisions**. Expect 40
 answers, 80% accuracy and 67 ms p95. Import it again to see 40 unchanged rows.
-Stop the server with Ctrl+C. The database persists, including the sample.
+Stop the server with Ctrl+C. The database persists, including the sample. On Docker Desktop
+the container is then the side that writes that directory, so give the Python example below another one.
 
 ## Feed the monitor
 
-In another terminal with the same SDK, write a batch into that directory.
+In another terminal with the same SDK, write a batch into that directory. On Docker Desktop
+with 0.28.0 or earlier, stop the monitor first and start it again when this has finished
+([why](#start-locally)).
 
 ```python
 from pathlib import Path
@@ -129,10 +139,16 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
 브라우저의 비공개 창에서 `http://127.0.0.1:8776/?lang=ko`를 열고, 사용자 이름 `s1ops`와
 비밀번호 파일의 내용으로 로그인하세요. Ctrl+C로 종료해도 데이터는 폴더에 남습니다.
 
-**Docker Desktop에서는 한 번에 한쪽만 기록하세요.** 내 컴퓨터의 SDK가 기록하는 동안 화면에서
-파일을 가져오면 데이터베이스가 손상될 수 있습니다. SDK 기록을 멈춘 뒤 가져오세요. 화면으로
-지켜보는 것은 읽기만 하며, 같은 시험에서 데이터베이스는 온전했습니다. 다만 기록 중에는 확인이
-가끔 실패했다가 다시 시도될 수 있습니다.
+**Docker Desktop에서는 한쪽만 저장소에 기록합니다.** 파일 잠금이 내 컴퓨터와 컨테이너 사이에서
+통하지 않기 때문입니다. 0.28.0 다음 버전부터는 먼저 기록하거나 가져오기를 시도한 쪽만 계속 기록할 수 있고, 다른 쪽은
+읽기만 합니다. 내 컴퓨터의 Python이 기록한다면 파일도 거기서 `store.import_file(...)`로 가져오세요.
+기록하는 쪽을 바꾸려면 기존 쪽에서 이 저장소를 쓰는 프로그램을 모니터까지 모두 멈춘 뒤, 새로 기록할 쪽에서
+`DecisionStore.take_over(directory)`를 호출하세요.
+
+**0.28.0까지는 막는 장치가 없고, 화면으로 지켜보기만 해도 안전하지 않습니다.** macOS 시험에서 내
+컴퓨터의 Python이 25,000행씩 기록하는 동안 읽기만 한 컨테이너가 데이터베이스를 손상시켰습니다. 이
+버전에서는 내 컴퓨터에서 기록하기 전에 모니터를 멈추거나, 기록하는 Python도 컨테이너에서
+실행하세요. 양쪽 모두 새 버전이어야 합니다.
 
 [시작하기](GETTING_STARTED_KO.md)나 [내 데이터 넣기](YOUR_DATA_KO.md)에서 만든 `records.jsonl`을 그대로
 가져올 수 있습니다. 내 데이터 넣기의 `id,p,label` CSV는 열 이름이 달라 여기로는 가져올 수
@@ -229,11 +245,13 @@ print(DecisionStore.restore(snapshot, home / "recovered"))
 A database that cannot be used raises `s1ops.StoreError`, here and in every other
 `DecisionStore` call. Its `kind` is `busy` when another process holds the database, which
 is worth another try, and `unusable` when it is damaged, read-only or out of space, which
-is not. An error raised by your own code while the store takes the next row, reads the
+is not. It is `other_writer` when [the other side of a Docker Desktop mount](#start-locally)
+writes the store. An error raised by your own code while the store takes the next row, reads the
 import stream or writes the export reaches you unchanged.
 
 Alternatively, use the Docker CLI with the directory containing `monitor`
-mounted at `/data`. No password file or network access is required.
+mounted at `/data`. No password file or network access is required. On Docker Desktop, back up on
+the side that writes the store: if that is Python on your computer, use the example above.
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
@@ -247,7 +265,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
 
 - A live backup captures one committed revision across all datasets. Large
   copies can delay writers. Only the monitor database is included. Keep
-  access credentials separate. Use a local filesystem with hard-link support.
+  access credentials separate. Use a local filesystem with hard-link support, which creating a store needs too.
 - Keep the filename unchanged. Verification checks the SHA-256 digest, SQLite
   integrity, store version and row counts. The digest detects accidental
   corruption. Anyone able to replace a file can also change its name.
@@ -317,7 +335,8 @@ Correct the indicated line and retry. The original source file is never changed.
 ## Export a report
 
 **Export CSV** and **Export JSON** download all groups in the selected scope at one database revision,
-including groups beyond the visible page. Accuracy uses the first highest-probability
+including groups beyond the visible page. (On Docker Desktop, export where the store is written, or while
+nothing writes it, if you need that to be exact: a write that is undone during a read is not noticed from the other side.) Accuracy uses the first highest-probability
 class on labeled answers. p95 is the nearest rank among answered calls with latency.
 A missing metric appears as a dash, a blank CSV cell or JSON null. CSV prefixes
 formula-like identifiers with an apostrophe. Use JSON for exact identifiers.

@@ -8,11 +8,14 @@ import sqlite3
 import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
 from ._validation import require_posix
-from .snapshots import backup, check_file, connection, restore, store_errors, verify_backup
+from . import snapshots
+from .snapshots import (StoreError, _scratch, backup, begin_beside_writer, check_file, claim, connection, restore,
+                        store_errors, take_over, this_side, unchanged, verify_backup, writer_of)
 from .collection import SyncResult, _check, _fills_label, _unique_fields
 from .records import ANSWER_KEYS, Record, RecordError, build_record, parse_record
 
@@ -205,6 +208,36 @@ def _prepare_analysis(db):
             db.execute("UPDATE decisions SET confidence=?,hit=? WHERE id=?", (conf, hit, row["id"]))
 
 
+def _create(path: Path) -> None:
+    """A new store appears whole. Two sides may open one directory at once, and neither waits for the
+    other's lock, so the tables are never made in the file both of them see."""
+    with _scratch(path.parent) as temp:
+        with store_errors(path), connection(temp, isolation_level=None) as db:
+            db.execute("BEGIN IMMEDIATE")
+            for statement in _SCHEMA:
+                db.execute(statement)
+            db.execute("COMMIT")
+            db.row_factory = sqlite3.Row
+            _prepare_analysis(db)
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            pass
+
+
+def _identity(db: sqlite3.Connection) -> tuple[int, int]:
+    return db.execute("PRAGMA application_id").fetchone()[0], db.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _prepared(db: sqlite3.Connection) -> bool:
+    """Whether opening this store has nothing to write."""
+    if _identity(db) != (1395737668, 2):
+        return False
+    if "received" not in {r[1] for r in db.execute("PRAGMA table_info(decisions)")}:
+        return False
+    return not db.execute("SELECT 1 FROM decisions WHERE group_id IS NOT NULL AND confidence IS NULL LIMIT 1").fetchone()
+
+
 _BUCKET = "CASE WHEN confidence IS NULL THEN -1 ELSE min(9,cast(confidence*10 AS INTEGER)) END"
 
 
@@ -331,6 +364,24 @@ def _groups(db: sqlite3.Connection, offset: int, limit: int, dataset_id: int | N
         yield group
 
 
+def _reread(method):
+    """Ask again when a write of the other side cut a read short, as a lock would have made it wait. A torn
+    page reads as a damaged file: that is asked again for a second, then said."""
+    @wraps(method)
+    def run(self, *args, **options):
+        start = time.monotonic()
+        while True:
+            try:
+                return method(self, *args, **options)
+            except StoreError as error:
+                torn = (getattr(error, "sqlite_errorname", None) or "").startswith("SQLITE_CORRUPT")
+                limit = snapshots.WAIT if error.kind == "busy" else 1 if torn else 0
+                if time.monotonic() - start > limit or self._ours():
+                    raise
+            time.sleep(.02)
+    return run
+
+
 class DecisionStore:
     """One trusted local directory per dataset collection. Open a connection per operation.
 
@@ -339,6 +390,7 @@ class DecisionStore:
     backup = staticmethod(backup)
     verify_backup = staticmethod(verify_backup)
     restore = staticmethod(restore)
+    take_over = staticmethod(take_over)
 
     def __init__(self, directory: str | Path):
         require_posix("DecisionStore")
@@ -346,37 +398,59 @@ class DecisionStore:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.upgrade_backup: Path | None = None
         self.path = root / "decisions.sqlite3"
-        try:
-            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            pass
+        if not os.path.lexists(self.path):
+            _create(self.path)
+        for _ in range(100):  # another process that is creating it still holds its scratch name
+            if self.path.lstat().st_nlink == 1:
+                break
+            time.sleep(.01)
         else:
-            os.close(fd)
-        with self._transaction(write=True, initialize=True):
-            pass
+            raise ValueError(f"{self.path} has a second name (a hard link). A process killed while it created the store "
+                             "leaves one beside it that ends in .partial: delete that name and open the store again")
+        if not self._ready():
+            with self._transaction(write=True, initialize=True):
+                pass
+
+    def _ours(self) -> bool:
+        return writer_of(self.path.parent) == this_side()
+
+    @_reread
+    def _ready(self) -> bool:
+        with self._transaction(check=False) as db:
+            return _prepared(db)
 
     @contextmanager
-    def _transaction(self, *, write=False, initialize=False, theirs: list[BaseException] | None = None):
+    def _transaction(self, *, write=False, initialize=False, check=True, theirs: list[BaseException] | None = None):
+        """One side writes a store (`snapshots.claim`), and only that side opens it for writing, even to
+        read: SQLite repairs a file whose writer it cannot see by undoing the write in progress."""
         check_file(self.path)
-        with store_errors(self.path, () if theirs is None else theirs), connection(self.path.as_uri() + "?mode=rw", uri=True, timeout=10) as db:
+        if write:
+            claim(self.path.parent)
+        ours = write or self._ours()
+        with store_errors(self.path, () if theirs is None else theirs), connection(
+                self.path.as_uri() + ("?mode=rw" if ours else "?mode=ro"), uri=True, timeout=snapshots.WAIT) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA trusted_schema=OFF")
-            db.execute("PRAGMA cache_size=-4096")
-            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            identity = db.execute("PRAGMA application_id").fetchone()[0]
-            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if ours:
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            else:
+                seen = begin_beside_writer(db, self.path)
+            db.execute("PRAGMA cache_size=-4096")  # it reads the file, so not before a write beside it has ended
+            identity, version = _identity(db)
             if initialize and not identity and not version and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
                 for statement in _SCHEMA:
                     db.execute(statement)
             elif initialize and (identity, version) == (1395737668, 1):
                 self.upgrade_backup = backup(self.path.parent, self.path.parent)
                 _upgrade(db)
-            elif (identity, version) != (1395737668, 2):
+            elif check and (identity, version) != (1395737668, 2):
                 raise ValueError("Unrecognized decision store")
             if initialize:
                 _prepare_analysis(db)
             yield db
             db.commit()
+            if not ours:
+                unchanged(db, seen, self.path)
 
     def sync(self, rows: Iterable[dict]) -> SyncResult:
         """Write a batch in one transaction. Replays and late labels follow sync_records."""
@@ -418,6 +492,7 @@ class DecisionStore:
             count = total["attempted"] + inserted if dataset_id is None else _dataset(db, dataset_id)["attempted"]
             return SyncResult(inserted, filled, unchanged, count)
 
+    @_reread
     def report(self, *, offset: int = 0, limit: int = 50, since: int | None = None,
                dataset_id: int | None = None) -> dict | None:
         """One consistent page of group metrics. None means the revision has not changed."""
@@ -468,12 +543,14 @@ class DecisionStore:
             else:
                 raise ValueError("Choose csv or json")
 
+    @_reread
     def datasets(self, offset: int = 0) -> dict:
         """Stable IDs, independent of names or filesystem paths."""
         with self._transaction() as db:
             rows = db.execute("SELECT id,name FROM datasets ORDER BY id LIMIT 101 OFFSET ?", (offset,)).fetchall()
             return {"items": [{"id": r[0], "name": json.loads(r[1])} for r in rows[:100]], "more": len(rows) > 100}
 
+    @_reread
     def analysis(self, dataset_id: int, *, seconds: int = 0, threshold: float = .8,
                  search: str = "", failed: bool = False, min_ms: float | None = None) -> dict:
         """Compare adjacent ingestion windows at one read snapshot, with bounded output."""
@@ -493,6 +570,7 @@ class DecisionStore:
                         current=_period(db, filters, threshold, start, end),
                         previous=_period(db, filters, threshold, start-seconds, start) if seconds else None)
 
+    @_reread
     def logs(self, dataset_id: int, *, search: str = "", failed: bool = False,
              min_ms: float | None = None, offset: int = 0, slowest: bool = False,
              through: int | None = None, start: int | None = None, end: int | None = None,
@@ -512,6 +590,7 @@ class DecisionStore:
                               + where + " ORDER BY " + order + " LIMIT 25 OFFSET ?", (*params, offset))
             return {"rows": [dict(row) for row in rows], "total": total, "through": through}
 
+    @_reread
     def trace(self, dataset_id: int, call_id: int, *, offset: int = 0) -> dict:
         """A trace belongs to one dataset. A call without a trace stands alone."""
         with self._transaction() as db:

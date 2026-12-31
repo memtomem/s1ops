@@ -94,7 +94,7 @@ def test_reject_invalid_source(tmp_path, sql):
         db.commit()
     with pytest.raises(ValueError):
         DecisionStore.backup(tmp_path, tmp_path)
-    assert list(tmp_path.iterdir()) == [store.path]
+    assert sorted(tmp_path.iterdir()) == [store.path, tmp_path / "decisions.sqlite3-writer"]
 
 
 def test_no_upgrade_without_backup(tmp_path, monkeypatch):
@@ -102,13 +102,16 @@ def test_no_upgrade_without_backup(tmp_path, monkeypatch):
     with closing(sqlite3.connect(store.path)) as db:
         db.execute("PRAGMA user_version=1")
     before = store.path.read_bytes()
-    def fail(*args):
-        raise OSError("disk full")
+    link = os.link
+    def fail(source, target):  # the backup's own link, not the note of which side writes
+        if target.name.startswith("s1ops-monitor-"):
+            raise OSError("disk full")
+        link(source, target)
     monkeypatch.setattr(os, "link", fail)
     with pytest.raises(OSError, match="disk full"):
         DecisionStore(tmp_path)
     assert store.path.read_bytes() == before
-    assert list(tmp_path.iterdir()) == [store.path]
+    assert sorted(tmp_path.iterdir()) == [store.path, tmp_path / "decisions.sqlite3-writer"]
 
 
 def test_missing_source_and_failed_restore(tmp_path, monkeypatch):

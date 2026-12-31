@@ -48,3 +48,14 @@ def test_upload_and_snapshot(tmp_path, monkeypatch):
     assert json.loads(report.content)["groups"][0]["accuracy"] == 1
     assert client.get("/api/monitor/report/csv").text.count("\n") == 2
     assert client.get("/docs").status_code == 404
+
+
+def test_an_import_into_a_store_the_computer_writes_says_where_to_import(tmp_path):
+    app = monitor.create_monitor(tmp_path)
+    (tmp_path / "decisions.sqlite3-writer").write_text("another side\n")
+    key = secrets.token_hex(32)
+    client = TestClient(SecurityHeaders(BridgeAuth(app, key.encode())), base_url=HOST)
+    client.auth = ("s1ops", key)
+    refused = client.post(POST, content=CSV, headers=HEADERS)
+    assert refused.status_code == 409 and "DecisionStore.import_file" in refused.json()["detail"]
+    assert client.get("/api/monitor").json()["attempted"] == 0

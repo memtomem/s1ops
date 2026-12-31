@@ -2210,6 +2210,8 @@ def _cmd_store(args: argparse.Namespace) -> int:
         else:
             print(DecisionStore.restore(args.store_source, args.store_destination))
     except StoreError as exc:
+        if exc.kind == "other_writer":
+            raise CliError(str(exc)) from exc
         raise CliError("Cannot read or copy the monitor database. Check integrity, locks and disk space.") from exc
     return EXIT_OK
 
@@ -2300,8 +2302,10 @@ def _cmd_web(args: argparse.Namespace) -> int:
 
         try:
             app = create_monitor(Path(workspace))
-        except StoreError:
-            raise CliError("Cannot open the local decision store") from None
+        except StoreError as exc:
+            # Only these two say what to do next.
+            why = f": {exc}" if exc.kind in ("busy", "other_writer") else ""
+            raise CliError(f"Cannot open the local decision store{why}") from None
         serve(app)
         return 0
 

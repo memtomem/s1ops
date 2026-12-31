@@ -90,7 +90,7 @@ store.sync([s1.build_record(
 <h2 id="heading">Import decisions</h2>
 <p id="target"></p>
 <p>Choose a UTF-8 CSV or JSONL file up to 64 MiB. Only import data approved for this local store.</p>
-<p>On Docker Desktop, stop any SDK process on your computer that writes to this store first. Writing from both sides at once can damage the database.</p>
+<p>On Docker Desktop, one side writes a store. If Python on your computer already writes this one, import there with DecisionStore.import_file: this page then only reads it.</p>
 <label for="file">Decision file</label>
 <input type="file" id="file" accept=".csv,.jsonl">
 <details><summary>File format and limits</summary>

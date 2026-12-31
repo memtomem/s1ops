@@ -125,6 +125,8 @@ ADDITIONS = {
     ".github/workflows/cla.yml",
     ".github/workflows/weekly.yml",
     "tests/test_cla_check.py",
+    # The rules that /code-review follows in this repository.
+    "REVIEW.md",
     # `s1 drift`'s Kolmogorov-Smirnov warning.
     "tests/test_drift_ks.py",
     # Exceptions that survive a worker process.

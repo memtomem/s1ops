@@ -810,6 +810,8 @@ const explicit=new URLSearchParams(location.search).get("lang");
 let language=explicit;
 if(explicit===null){
   try{language=localStorage.getItem("s1ops:v1:language");}catch{}
+  // Nothing chosen before in this browser: its own first language, when that is Korean.
+  if(language!=="ko"&&language!=="en")language=/^ko(-|$)/i.test(String((navigator.languages||[])[0]||""))?"ko":"en";
 }
 const labels=[], messages=new Map();
 let paintLogs=null, redrawActivity=null;

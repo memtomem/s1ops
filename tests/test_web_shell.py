@@ -651,3 +651,37 @@ def test_a_first_workspace_is_pointed_at_two_views_and_its_other_files_are_optio
     assert "first-look" not in _js(f"overviewGuide({json.dumps(unlabeled)})")
     full = TestClient(create_app(generate_workspace(tmp_path / "full") and tmp_path / "full")).get("/api/overview").json()
     assert "first-look" not in _js(f"overviewGuide({json.dumps(full)})")
+
+
+# --- the first language --------------------------------------------------------------------------
+
+
+@needs_node
+def test_the_browser_s_first_language_counts_only_when_it_is_korean() -> None:
+    cases = [(["ko-KR", "en-US"], "ko"), (["ko"], "ko"), (["KO-kr"], "ko"), (["en-US", "ko-KR"], "en"), (["kok-IN"], "en"),
+             (["ja", "ko"], "en"), ([], "en"), (None, "en"), ("ko", "en"), ([None], "en")]
+    assert _js("[" + ", ".join(f"browserLanguage({json.dumps(given)})" for given, _ in cases) + "]") == [want for _, want in cases]
+
+
+def _first_language(search: str, stored: object, languages: object, storage_fails: bool = False) -> str:
+    prelude = f"""
+const location = {{search: {json.dumps(search)}}};
+const navigator = {json.dumps({"languages": languages})};
+const localStorage = {{getItem: key => {{
+  if ({json.dumps(storage_fails)}) throw new Error("no storage");
+  return key === "s1ops:v1:language" ? {json.dumps(stored)} : null;
+}}}};"""
+    return _js("initialLanguage()", prelude)
+
+
+@needs_node
+def test_the_first_language_is_the_link_s_then_the_one_chosen_before_then_the_browser_s() -> None:
+    ko, en = ["ko-KR", "en"], ["en-US"]
+    # A link decides, whatever was chosen before and whatever the browser prefers; a value it does not know is English.
+    assert [_first_language(s, stored, ko) for s in ("?lang=en", "?lang=ko", "?lang=xx") for stored in (None, "ko", "en")] == ["en"] * 3 + ["ko"] * 3 + ["en"] * 3
+    # Then the earlier choice, English included: a Korean browser whose user chose English stays in English.
+    assert [_first_language("", stored, langs) for stored in ("ko", "en") for langs in (ko, en)] == ["ko", "ko", "en", "en"]
+    # Then the browser, also where nothing readable was stored or storage is refused.
+    assert [_first_language("", stored, langs) for stored in (None, "", "fr") for langs in (ko, en)] == ["ko", "en"] * 3
+    assert [_first_language("", "en", langs, storage_fails=True) for langs in (ko, en)] == ["ko", "en"]
+    assert _first_language("", None, None) == "en"

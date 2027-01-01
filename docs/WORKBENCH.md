@@ -7,9 +7,13 @@
 Choose **English** or **한국어** in the Workbench header. The choice stays in this browser
 when storage is available. To share a view in a specific language, put `?lang=ko` or
 `?lang=en` before its hash, for example `/?lang=ko#/policy`. An explicit link takes
-precedence over the saved choice. The default is English.
+precedence over the saved choice. With neither, the Workbench and the live monitor start in Korean
+when the browser's first language is Korean, and in English otherwise. The browser demo keeps no
+choice: it starts in the link's language, else in the browser's, each time it is opened.
 
 상단에서 **한국어**를 선택하세요. 언어를 바꿔도 현재 탭과 검토 답변이 유지됩니다.
+링크에 `?lang=`이 없고 전에 고른 언어도 없으면, 브라우저의 첫 번째 언어가 한국어일 때 한국어로 시작합니다.
+브라우저 데모는 고른 언어를 저장하지 않으므로, 열 때마다 링크의 언어나 브라우저의 언어로 시작합니다.
 모델 이름, 질문, 서버 진단 원문과 실행 명령은 원래 표기를 유지합니다. 다만 글자 방향을 바꾸는 제어 문자는
 화면에서 `\u202e` 같은 이스케이프로 보여 주며, 내보낸 파일에는 원래 값이 그대로 들어갑니다.
 질문 검사의 규칙 이름과 수정 방법은 한국어로 표시하고, 표의 필터도 화면에 보이는 한국어로 찾습니다.

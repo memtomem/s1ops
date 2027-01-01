@@ -50,7 +50,7 @@ from s1ops.contracts.schemas import PolicyEntry
 from s1ops.improve.policy import CERTIFY_METHODS, CERTIFY_MIN_BUDGET
 from s1ops.improve.trainset import TrainedItemError, TrainingManifest, _item_order, check_not_trained, trained_by_checkpoint
 from s1ops.improve.tune import tune_policy
-from s1ops.runtime.combined import COMBINED_SCHEMA, MAX_SOURCES, RULE, CombinedModel, SourceAnswerError, content_sha256, save_combined
+from s1ops.runtime.combined import COMBINED_SCHEMA, MAX_CLASSES, MAX_SOURCES, RULE, CombinedModel, SourceAnswerError, content_sha256, save_combined
 from s1ops.runtime.gate import ModelServedMismatchError
 
 MIN_FIT = 20
@@ -344,6 +344,8 @@ def combine_records(
     classes = _classes(primitive, next(r for at in items for r in at.answers.values()))
     if len(classes) < 2:
         raise CombineError("the question must have at least 2 answers")
+    if len(classes) > MAX_CLASSES:  # asked before the fit, whose memory grows with the square of this
+        raise CombineError(f"a question of at most {MAX_CLASSES} answers can be combined, got {len(classes)}")
 
     n = len(items)
     n_fit = round(fit_share * n)

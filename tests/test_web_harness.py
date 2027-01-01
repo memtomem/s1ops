@@ -103,8 +103,8 @@ def test_an_extraction_running_into_top_level_code_is_caught() -> None:
     assert script.count(old) == 1
     overrun = "\"'\": \"&#39;\"}[c]));\n    };\n    if (true) {\n      run(loadAudit, \"calib-container\");\n    }\n"
     mutated = script.replace(old, overrun)
-    assert "run(loadAudit" in dict(_declarations(mutated))["esc"]  # the overrun this guards against
-    assert _whole_problems(mutated) == ["esc"]
+    assert "run(loadAudit" in dict(_declarations(mutated))["escAttr"]  # the overrun this guards against
+    assert _whole_problems(mutated) == ["escAttr"]
 
 
 def test_the_declaration_pattern_needs_the_closing_line_alone() -> None:
@@ -427,12 +427,22 @@ def _own_english(html: str, served: set[str]) -> list[str]:
 _VOCABULARY = {"raw", "calibrated", "before", "after", "reference", "current", "yes", "no", "mean", "accuracy", "n"}
 
 
+def _as_served(payloads, case: str) -> set[str]:
+    """What the Korean check takes as the server's. In the lint view that includes the rule catalog's Korean
+    sentences, whole: they keep what a reader types as written (a question type, an option name, code), and
+    `tests/test_web_lint.py` holds each of them to a sentence written out there, word for word."""
+    served = _served(payloads[case]) - _VOCABULARY
+    if case.startswith("lint"):
+        served |= set(_node(f"{_all_functions()}\nprocess.stdout.write(JSON.stringify(Object.values(lintRuleLabels())));"))
+    return served
+
+
 @needs_node
 @pytest.mark.parametrize("case", sorted(LOADERS))
 def test_the_korean_page_leaves_no_english_of_its_own(payloads, case) -> None:
     functions = _all_functions() + '\nuiText.language = "ko";'
     html = "".join(_render(LOADERS[case], payloads[case], functions=functions))
-    assert _own_english(html, _served(payloads[case]) - _VOCABULARY) == []
+    assert _own_english(html, _as_served(payloads, case)) == []
 
 
 def _mutated(old: str, new: str) -> str:
@@ -674,4 +684,6 @@ def test_the_korean_check_catches_a_word_left_in_english(payloads, case, old, ne
     assert script.count(old) == 1, old
     functions = _all_functions(script=script.replace(old, new)) + '\nuiText.language = "ko";'
     html = "".join(_render(LOADERS[case], payloads[case], functions=functions))
-    assert _own_english(html, _served(payloads[case]) - _VOCABULARY)
+    served = _as_served(payloads, case)
+    assert _own_english("".join(_render(LOADERS[case], payloads[case], functions=_all_functions() + '\nuiText.language = "ko";')), served) == []
+    assert _own_english(html, served)

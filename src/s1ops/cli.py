@@ -2401,7 +2401,7 @@ class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
         return super()._get_help_string(action)
 
 
-_FMT = {"formatter_class": _HelpFormatter}
+_FMT: dict[str, Any] = {"formatter_class": _HelpFormatter}  # typed loosely: it is unpacked into add_parser
 
 _H_QUESTION = "only the group with this question_id"
 _H_MODEL = "only the group with this model_served"

@@ -282,7 +282,7 @@ def test_the_group_list_renders_hostile_identifiers_as_text() -> None:
     (html,) = _list(hostile)
     assert "<img" not in html and ESCAPED in html
     # The check sees a dropped escape in a data attribute and in a cell.
-    for old, new in (('data-${esc(attr)}="${esc(r[key])}"', 'data-${esc(attr)}="${r[key]}"'),
+    for old, new in (('data-${escAttr(attr)}="${escAttr(r[key])}"', 'data-${escAttr(attr)}="${r[key]}"'),
                      ("${esc(cellText(c, r))}</td>", "${cellText(c, r)}</td>")):
         assert "<img" in _list(hostile, functions=_mutated(old, new))[0]
 

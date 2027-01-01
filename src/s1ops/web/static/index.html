@@ -3095,8 +3095,9 @@
       return {page, pages, start, end: st.size ? Math.min(n, start + st.size) : n};
     }
 
-    // A table that a chart names as its details (`allRows`, set where the chart is drawn) holds every
-    // row the chart draws, so it is never paged: each mark keeps its row on the page.
+    // A table that a chart names as its details (`allRows`, set in the spec the view registers, which
+    // a sort or filter reads again) holds every row the chart draws, so it is never paged: each mark
+    // keeps its row on the page.
     function pagedState(spec, st) {
       return spec.allRows ? {...st, page: 0, size: 0} : st;
     }
@@ -4198,7 +4199,7 @@
       }));
       return {
         bins: {
-          spec: {id: "calib:bins:" + key, context, caption: uiText("Reliability bins", "신뢰도 구간"), file: `calibration-bins-${strategy}-${file}`, columns: [
+          spec: {id: "calib:bins:" + key, allRows: true, context, caption: uiText("Reliability bins", "신뢰도 구간"), file: `calibration-bins-${strategy}-${file}`, columns: [
             ...groupCols,
             {key: "strategy", name: "strategy", kind: "text", exportOnly: true},
             {key: "series", name: uiText("Side", "구분"), kind: "text", labels: {before: "보정 전", after: "보정 후"}},
@@ -4350,7 +4351,7 @@
               ${tableHtml(tables.metrics.spec, tables.metrics.rows, tstate)}
               <div class="calib-note">${uiText("Bootstrap: {0} resamples of the group's records (seed {1}); Δ is the paired difference on the same resamples. The ECE badges use equal-mass bins whichever bins the diagram shows.", "그룹 기록을 {0}회 재표집합니다 (시드 {1}). Δ는 동일 표본의 전후 차이입니다. ECE 표시는 항상 동일 표본 수 구간을 사용합니다.", fmtNum(boot.reps, 0), fmtNum(boot.seed, 0))}</div>
             </div>
-            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId, allRows: true}, tables.bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId}, tables.bins.rows, tstate)}</div>
           </div>
         `;
     }
@@ -5162,10 +5163,16 @@
       return uiText("group ", "그룹 ") + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
     }
 
+    // How many of a group's shown items have the other probe's answer: with none, no chart is drawn.
+    function probeAnswered(p, kind) {
+      const key = probeRole(kind).key;
+      return probeShown(p).filter(pt => typeof pt[key] === "number" && Number.isFinite(pt[key])).length;
+    }
+
     // A probe group's shown items. The id holds the group as a JSON pair, for the same reason.
     function lintPointsTable(p, index) {
       return {
-        spec: {id: "lint:points:" + JSON.stringify([p.probe_question, p.model_served]), caption: uiText("Items of ", "항목 ") + probeGroupName(p, index),
+        spec: {id: "lint:points:" + JSON.stringify([p.probe_question, p.model_served]), allRows: ["twin", "inverse"].some(kind => probeAnswered(p, kind) > 0), caption: uiText("Items of ", "항목 ") + probeGroupName(p, index),
           file: "probe-items-" + fileSafe([p.probe_question, p.model_served].join("-")), columns: [
             {key: "dataset", name: uiText("Dataset", "데이터셋"), kind: "text"},
             {key: "item_id", name: uiText("Item ID", "항목 ID"), kind: "text"},
@@ -5250,7 +5257,7 @@
         : "";
       const figure = kind => {
         const role = probeRole(kind);
-        const k = shown.filter(pt => typeof pt[role.key] === "number" && Number.isFinite(pt[role.key])).length;
+        const k = probeAnswered(p, kind);
         const count = uiText("{0} of the {1} items shown have {2} answer.", "표시한 {1}건 중 {0}건에 {2} 응답이 있습니다.", k, shown.length, role.article);
         if (!k) return `<div class="sub">${count}</div>`;
         const where = kind === "twin"
@@ -5265,7 +5272,7 @@
             <div>${figure("twin")}</div>
             <div>${figure("inverse")}</div>
           </div>
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>`;
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>`;
     }
 
     function lintFindingsCardHtml(d, tstate) {
@@ -5550,7 +5557,7 @@
       }));
       return {
         answerability: {
-          spec: {id: "slices:answerability:" + key, context, caption: uiText("Answerability by slice", "구간별 응답 가능성"), file: `slices-answerability-${file}`, columns: [
+          spec: {id: "slices:answerability:" + key, allRows: true, context, caption: uiText("Answerability by slice", "구간별 응답 가능성"), file: `slices-answerability-${file}`, columns: [
             ...groupCols,
             {key: "slice", name: uiText("Slice", "구간"), kind: "text"},
             {key: "n", name: "n", kind: "num", digits: 0},
@@ -5568,7 +5575,7 @@
           rows: answerability,
         },
         ...(unread.length ? {} : {errors: {
-          spec: {id: "slices:errors:" + key, context, caption: uiText("Error slices (Benjamini-Hochberg, ", "오류 구간 (Benjamini-Hochberg, ") + fdrText(fdrq) + ")", file: `slices-errors-${file}`, columns: [
+          spec: {id: "slices:errors:" + key, allRows: true, context, caption: uiText("Error slices (Benjamini-Hochberg, ", "오류 구간 (Benjamini-Hochberg, ") + fdrText(fdrq) + ")", file: `slices-errors-${file}`, columns: [
             ...groupCols,
             {key: "feature", name: uiText("Feature", "특성"), kind: "text"},
             {key: "slice_n", name: uiText("Slice n", "구간 표본 수"), kind: "num", digits: 0},
@@ -5683,8 +5690,8 @@
             <div>${forest}</div>
             <div>${dumbbell}</div>
           </div>`}
-          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability, allRows: true}, tables.answerability.rows, o.tstate)}</div>
-          ${tables.errors ? `<div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors, allRows: true}, tables.errors.rows, o.tstate)}</div>` : ""}
+          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability}, tables.answerability.rows, o.tstate)}</div>
+          ${tables.errors ? `<div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors}, tables.errors.rows, o.tstate)}</div>` : ""}
         </div>`;
     }
 
@@ -5885,7 +5892,7 @@
         };
       });
       return {
-        spec: {id: "compare:questions", caption: uiText("Compared questions", "비교한 질문"), file: "compare-questions", columns: [
+        spec: {id: "compare:questions", allRows: questions.some(hasAccuracies), caption: uiText("Compared questions", "비교한 질문"), file: "compare-questions", columns: [
           {key: "question_id", name: uiText("Question ID", "질문 ID"), kind: "text"},
           {key: "show", name: uiText("Show", "보기"), kind: "button", act: "compare-show", text: uiText("Show", "보기"), labelKey: "question_id", data: {qid: "question_id"}},
           {key: "primitive", name: uiText("Primitive", "예측 방식"), kind: "text"},
@@ -5994,7 +6001,7 @@
           <h3>${uiText("Every compared question", "비교한 모든 질문")}</h3>
           <div class="sub" style="margin:0 0 12px">${uiText("{0} {1} compared: {2} replaceable · {3} not replaceable.\n            {4} pairs answered in both files; {5} answered only in the primary file, {6} only in the shadow file. {7}", "질문 {0}개 비교 · 교체 가능 {2} · 교체 불가 {3}. 양쪽 응답 {4}쌍 · 기본 모델만 {5}건 · 섀도 모델만 {6}건. {7}", all.length, all.length === 1 ? "question" : "questions", replaceable, all.length - replaceable, esc(fmtNum(sh.shared_pairs, 0)), esc(fmtNum(sh.primary_only, 0)), esc(fmtNum(sh.shadow_only, 0)), esc(answeredOnlyText()))}</div>
           ${chart}
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>
           <div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(replaceableRuleText()))}</div>
           ${listed}
         </div>`;
@@ -6316,7 +6323,7 @@
     function driftBinsTable(q, h, context) {
       const ident = {question_id: q.question_id, primitive: q.primitive};
       return {
-        spec: {id: "drift:bins:" + q.question_id, context, caption: uiText("Score bins, reference and current", "기준 및 현재 점수 구간"), file: "drift-bins-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:bins:" + q.question_id, allRows: true, context, caption: uiText("Score bins, reference and current", "기준 및 현재 점수 구간"), file: "drift-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
           {key: "bin", name: uiText("Bin", "구간"), kind: "num", digits: 0},
@@ -6352,7 +6359,7 @@
         row("latency mean (ms)", lr.mean_ms, lc.mean_ms, 2),
       ];
       return {
-        spec: {id: "drift:metrics:" + q.question_id, context, caption: uiText("Reference and current", "기준과 현재"), file: "drift-metrics-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:metrics:" + q.question_id, allRows: true, context, caption: uiText("Reference and current", "기준과 현재"), file: "drift-metrics-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "metric", name: uiText("Statistic", "통계량"), kind: "text", labels: {
               "records": "기록",
@@ -6423,7 +6430,7 @@
     function driftModelBinsTable(q, h, context) {
       const ident = {question_id: q.question_id, primitive: q.primitive};
       return {
-        spec: {id: "drift:model-bins:" + q.question_id, context, caption: uiText("Score bins by served model", "응답 모델별 점수 구간"), file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:model-bins:" + q.question_id, allRows: true, context, caption: uiText("Score bins by served model", "응답 모델별 점수 구간"), file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
           {key: "side", name: uiText("Side", "구분"), kind: "text", labels: {current: "현재", reference: "기준 데이터"}},
@@ -6691,7 +6698,7 @@
         const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;
         const charts = h === undefined ? `<div class="sub">${uiText("Distribution not loaded.", "분포를 불러오지 않았습니다.")}</div>` : driftChartsHtml(q, h, ids);
         const modelCharts = h ? driftModelChartsHtml(q, h, ids) : "";
-        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, allRows: true, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
+        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
             <h3${dq ? ' tabindex="-1"' : ''}>${uiText("Drift Monitor: ", "드리프트 모니터 ")}<span class="badge badge-info badge-id">${esc(q.question_id)}</span>${uiText(" ({0}, ref n={1} vs cur n={2})\n              · ", " ({0}, 기준 n={1} 대 현재 n={2}) · ", esc(q.primitive), q.n_ref, q.n_cur)}<span class="badge ${badgeCls}">${esc(q.status)}</span>
@@ -6723,9 +6730,9 @@
             </div>
             <div class="panel-block">${charts}</div>
             ${modelCharts}
-            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins, allRows: true}, bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins}, bins.rows, tstate)}</div>
             ${modelTableHtml}
-            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics, allRows: true}, metrics.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics}, metrics.rows, tstate)}</div>
           </div>
         `;
       }).join('');
@@ -7403,7 +7410,7 @@
       const values = {checkpoint: c.checkpoint, trainrun_id: c.run ? c.run.trainrun_id : null};
       const ident = Object.fromEntries(identKeys.map(k => [k, values[k]]));
       return {
-        spec: {id: "checkpoints:steps:" + c.checkpoint, caption: uiText("Recorded steps", "기록된 단계"), file: "checkpoint-steps-" + fileSafe(c.checkpoint), columns: [
+        spec: {id: "checkpoints:steps:" + c.checkpoint, allRows: metrics.length > 0, caption: uiText("Recorded steps", "기록된 단계"), file: "checkpoint-steps-" + fileSafe(c.checkpoint), columns: [
           ...identKeys.map(k => ({key: k, name: k, kind: "text", exportOnly: true})),
           {key: "step", name: uiText("Step", "단계"), kind: "num", digits: 0},
           ...metrics.map(m => ({key: m, name: m, kind: "num", digits: metricDigits(steps.map(s => s[m]))})),
@@ -7659,7 +7666,7 @@
         : `${uiText("none in this workspace (", "작업 공간에 없음 (")}<code>s1 trainset record</code>)`;
       const tables = [checkpointGroupsTable(c, partial)];
       if (manifestsAreListed(c, partial)) tables.push(checkpointManifestsTable(c, partial));
-      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps, allRows: true});
+      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps});
       if ((c.policies || []).length) tables.push(checkpointPoliciesTable(c, partial));
       if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c, partial));
       return `

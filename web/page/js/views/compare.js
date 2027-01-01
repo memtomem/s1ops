@@ -135,7 +135,7 @@
         };
       });
       return {
-        spec: {id: "compare:questions", caption: uiText("Compared questions", "비교한 질문"), file: "compare-questions", columns: [
+        spec: {id: "compare:questions", allRows: questions.some(hasAccuracies), caption: uiText("Compared questions", "비교한 질문"), file: "compare-questions", columns: [
           {key: "question_id", name: uiText("Question ID", "질문 ID"), kind: "text"},
           {key: "show", name: uiText("Show", "보기"), kind: "button", act: "compare-show", text: uiText("Show", "보기"), labelKey: "question_id", data: {qid: "question_id"}},
           {key: "primitive", name: uiText("Primitive", "예측 방식"), kind: "text"},
@@ -244,7 +244,7 @@
           <h3>${uiText("Every compared question", "비교한 모든 질문")}</h3>
           <div class="sub" style="margin:0 0 12px">${uiText("{0} {1} compared: {2} replaceable · {3} not replaceable.\n            {4} pairs answered in both files; {5} answered only in the primary file, {6} only in the shadow file. {7}", "질문 {0}개 비교 · 교체 가능 {2} · 교체 불가 {3}. 양쪽 응답 {4}쌍 · 기본 모델만 {5}건 · 섀도 모델만 {6}건. {7}", all.length, all.length === 1 ? "question" : "questions", replaceable, all.length - replaceable, esc(fmtNum(sh.shared_pairs, 0)), esc(fmtNum(sh.primary_only, 0)), esc(fmtNum(sh.shadow_only, 0)), esc(answeredOnlyText()))}</div>
           ${chart}
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>
           <div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(replaceableRuleText()))}</div>
           ${listed}
         </div>`;

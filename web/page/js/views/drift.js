@@ -201,7 +201,7 @@
     function driftBinsTable(q, h, context) {
       const ident = {question_id: q.question_id, primitive: q.primitive};
       return {
-        spec: {id: "drift:bins:" + q.question_id, context, caption: uiText("Score bins, reference and current", "기준 및 현재 점수 구간"), file: "drift-bins-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:bins:" + q.question_id, allRows: true, context, caption: uiText("Score bins, reference and current", "기준 및 현재 점수 구간"), file: "drift-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
           {key: "bin", name: uiText("Bin", "구간"), kind: "num", digits: 0},
@@ -237,7 +237,7 @@
         row("latency mean (ms)", lr.mean_ms, lc.mean_ms, 2),
       ];
       return {
-        spec: {id: "drift:metrics:" + q.question_id, context, caption: uiText("Reference and current", "기준과 현재"), file: "drift-metrics-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:metrics:" + q.question_id, allRows: true, context, caption: uiText("Reference and current", "기준과 현재"), file: "drift-metrics-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "metric", name: uiText("Statistic", "통계량"), kind: "text", labels: {
               "records": "기록",
@@ -308,7 +308,7 @@
     function driftModelBinsTable(q, h, context) {
       const ident = {question_id: q.question_id, primitive: q.primitive};
       return {
-        spec: {id: "drift:model-bins:" + q.question_id, context, caption: uiText("Score bins by served model", "응답 모델별 점수 구간"), file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
+        spec: {id: "drift:model-bins:" + q.question_id, allRows: true, context, caption: uiText("Score bins by served model", "응답 모델별 점수 구간"), file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
           {key: "side", name: uiText("Side", "구분"), kind: "text", labels: {current: "현재", reference: "기준 데이터"}},
@@ -576,7 +576,7 @@
         const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;
         const charts = h === undefined ? `<div class="sub">${uiText("Distribution not loaded.", "분포를 불러오지 않았습니다.")}</div>` : driftChartsHtml(q, h, ids);
         const modelCharts = h ? driftModelChartsHtml(q, h, ids) : "";
-        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, allRows: true, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
+        const modelTableHtml = modelBins ? `<div class="panel-block scroll-table">${tableHtml({...modelBins.spec, domId: ids.modelBins}, modelBins.rows, tstate)}</div>` : "";
         return `
           <div class="card">
             <h3${dq ? ' tabindex="-1"' : ''}>${uiText("Drift Monitor: ", "드리프트 모니터 ")}<span class="badge badge-info badge-id">${esc(q.question_id)}</span>${uiText(" ({0}, ref n={1} vs cur n={2})\n              · ", " ({0}, 기준 n={1} 대 현재 n={2}) · ", esc(q.primitive), q.n_ref, q.n_cur)}<span class="badge ${badgeCls}">${esc(q.status)}</span>
@@ -608,9 +608,9 @@
             </div>
             <div class="panel-block">${charts}</div>
             ${modelCharts}
-            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins, allRows: true}, bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...bins.spec, domId: ids.bins}, bins.rows, tstate)}</div>
             ${modelTableHtml}
-            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics, allRows: true}, metrics.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...metrics.spec, domId: ids.metrics}, metrics.rows, tstate)}</div>
           </div>
         `;
       }).join('');

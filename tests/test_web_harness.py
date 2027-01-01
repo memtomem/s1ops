@@ -578,6 +578,110 @@ process.stdout.write(JSON.stringify([{render}, bodies.join("")]));
                 assert html.count(f'aria-label="{control}: {name}"') == 1
 
 
+# One case per view that draws a chart, and the tables its charts name as their details.
+CHART_TABLES = {
+    "audit-noul": ("calib", {"calib:bins"}),
+    "policy-noul": ("policy", {"policy:bands", "policy:curve"}),
+    "drift": ("drift", {"drift:bins", "drift:metrics", "drift:model-bins"}),
+    "slices": ("slices", {"slices:answerability", "slices:errors"}),
+    "compare": ("compare", {"compare:questions"}),
+    "lint": ("lint", {"lint:points"}),
+    "checkpoints": ("checkpoints", {"checkpoints:steps"}),
+}
+
+
+def _long_tables(view: str, loader: str, routes: dict) -> dict[str, dict]:
+    """Every table the view draws, by id, its rows repeated past one page: the rows and pager shown when
+    drawn, and after a sort and a filter (`refreshTable`, from the table the page then looks up)."""
+    out = _node(f"""
+let policySeq = 0, GROUPS = [], viewData = {{}}, TSTATE = {{}};
+let STATE = {{view: {json.dumps(view)}}};
+const els = {{}};
+const inputs = {json.dumps(_INPUTS)};
+const el = id => (els[id] ??= {{value: inputs[id] ?? "", textContent: "", innerHTML: "", style: {{}}}});
+const routes = {json.dumps(routes)};
+const fetchJson = async url => routes[url.split("?")[0]];
+const parts = {{".tk-body": {{}}, ".tk-count": {{}}, ".tk-pager": {{contains: () => false}}}};
+let boxId = "";
+const document = {{getElementById: el, activeElement: null,
+  querySelectorAll: q => q === ".tk" && boxId ? [{{dataset: {{table: boxId}}, querySelector: s => parts[s], querySelectorAll: () => []}}] : []}};
+{_all_functions()}
+const many = rows => Array(60).fill(rows).flat();
+const count = html => (html.split("<tbody>")[1].match(/<tr>/g) || []).length;
+const drawn = {{}};
+const draw = tableHtml;
+tableHtml = (spec, rows, tstate) => {{
+  const html = draw(spec, many(rows), tstate);
+  drawn[spec.id] = {{domId: spec.domId, rows: rows.length, shown: count(html), pager: html.includes("tk-range")}};
+  return html;
+}};
+const registered = currentTables;
+currentTables = () => Object.fromEntries(Object.entries(registered()).map(([id, t]) => [id, {{...t, rows: many(t.rows)}}]));
+(async () => {{
+  await {loader}({{keep: d => {{ viewData[STATE.view] = d; }}}});
+  const html = Object.values(els).map(e => e.innerHTML).join("");
+  const named = new Set(Array.from(html.matchAll(/aria-details="([^"]+)"/g), m => m[1]));
+  const out = {{}};
+  for (const [id, first] of Object.entries(drawn)) {{
+    if (!first.rows) continue;
+    const t = currentTables()[id];
+    const shown = act => {{
+      boxId = id;
+      parts[".tk-body"].innerHTML = "";
+      act();
+      return [count(parts[".tk-body"].innerHTML), parts[".tk-pager"].innerHTML.includes("tk-range")];
+    }};
+    // Text a row of the table holds, so the filter keeps that row's 60 copies at least.
+    const q = t.spec.columns.map(c => String(t.rows[0][c.key] ?? "")).find(v => v && viewRows(t.spec, t.rows, {{...tableState({{}}, id), q: v}}).length >= 60);
+    const column = t.spec.columns.find(c => !c.exportOnly && c.kind !== "button").key;
+    out[id] = {{
+      charted: named.delete(first.domId), rows: t.rows.length, q: q ?? null,
+      matching: viewRows(t.spec, t.rows, {{...tableState({{}}, id), q: q ?? ""}}).length,
+      drawn: [first.shown, first.pager], sorted: shown(() => sortTable(id, column)), filtered: shown(() => filterTable(id, q ?? "")),
+    }};
+  }}
+  process.stdout.write(JSON.stringify({{tables: out, unmatched: [...named]}}));
+}})();
+""")
+    assert out["unmatched"] == []  # every chart names a table the view drew
+    return out["tables"]
+
+
+@needs_node
+@pytest.mark.parametrize("case", sorted(CHART_TABLES))
+def test_a_charts_table_keeps_every_row_when_drawn_and_after_a_sort_or_filter(payloads, case) -> None:
+    view, expected = CHART_TABLES[case]
+    tables = _long_tables(view, LOADERS[case], payloads[case])
+    assert {":".join(id_.split(":")[:2]) for id_, t in tables.items() if t["charted"]} == expected
+    for id_, t in tables.items():
+        assert t["q"] and t["matching"] >= 60, id_
+        if t["charted"]:
+            assert (t["drawn"], t["sorted"], t["filtered"]) == ([t["rows"], False], [t["rows"], False], [t["matching"], False]), id_
+        else:
+            assert t["drawn"] == t["sorted"] == t["filtered"] == [50, True], id_
+
+
+@needs_node
+@pytest.mark.parametrize("case, table", [("checkpoints", "checkpoints:steps:"), ("compare", "compare:questions"), ("lint", "lint:points:")])
+def test_a_table_whose_chart_has_nothing_to_draw_is_paged(payloads, case, table) -> None:
+    routes = copy.deepcopy(payloads[case])
+    if case == "checkpoints":  # steps that record no metric
+        for c in routes["/api/checkpoints"]["checkpoints"]:
+            if c["run"]:
+                c["run"]["record"]["steps"] = [{"step": s["step"]} for s in c["run"]["record"]["steps"]]
+    elif case == "compare":  # no labeled pair
+        for q in routes["/api/compare"]["shadow"]["questions"]:
+            q["primary_accuracy"] = q["shadow_accuracy"] = None
+    else:  # no twin or inverse answer
+        for p in routes["/api/lint"]["probe_audit"]:
+            for point in p["points"]:
+                point["p_twin_yes"] = point["p_inverse"] = None
+    tables = {id_: t for id_, t in _long_tables(CHART_TABLES[case][0], LOADERS[case], routes).items() if id_.startswith(table)}
+    assert tables
+    for id_, t in tables.items():
+        assert t["charted"] is False and t["drawn"] == t["sorted"] == t["filtered"] == [50, True], id_
+
+
 @needs_node
 @pytest.mark.parametrize("case", ["criterion", "inverse-wording"])
 def test_one_hostile_value_reaches_its_own_cell_escaped_once(payloads, case) -> None:

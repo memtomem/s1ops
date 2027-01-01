@@ -153,10 +153,16 @@
       return uiText("group ", "그룹 ") + (Number(index) + 1) + ": " + [p.probe_question, p.model_served].join(" · ");
     }
 
+    // How many of a group's shown items have the other probe's answer: with none, no chart is drawn.
+    function probeAnswered(p, kind) {
+      const key = probeRole(kind).key;
+      return probeShown(p).filter(pt => typeof pt[key] === "number" && Number.isFinite(pt[key])).length;
+    }
+
     // A probe group's shown items. The id holds the group as a JSON pair, for the same reason.
     function lintPointsTable(p, index) {
       return {
-        spec: {id: "lint:points:" + JSON.stringify([p.probe_question, p.model_served]), caption: uiText("Items of ", "항목 ") + probeGroupName(p, index),
+        spec: {id: "lint:points:" + JSON.stringify([p.probe_question, p.model_served]), allRows: ["twin", "inverse"].some(kind => probeAnswered(p, kind) > 0), caption: uiText("Items of ", "항목 ") + probeGroupName(p, index),
           file: "probe-items-" + fileSafe([p.probe_question, p.model_served].join("-")), columns: [
             {key: "dataset", name: uiText("Dataset", "데이터셋"), kind: "text"},
             {key: "item_id", name: uiText("Item ID", "항목 ID"), kind: "text"},
@@ -241,7 +247,7 @@
         : "";
       const figure = kind => {
         const role = probeRole(kind);
-        const k = shown.filter(pt => typeof pt[role.key] === "number" && Number.isFinite(pt[role.key])).length;
+        const k = probeAnswered(p, kind);
         const count = uiText("{0} of the {1} items shown have {2} answer.", "표시한 {1}건 중 {0}건에 {2} 응답이 있습니다.", k, shown.length, role.article);
         if (!k) return `<div class="sub">${count}</div>`;
         const where = kind === "twin"
@@ -256,7 +262,7 @@
             <div>${figure("twin")}</div>
             <div>${figure("inverse")}</div>
           </div>
-          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId, allRows: true}, t.rows, tstate)}</div>`;
+          <div class="panel-block scroll-table">${tableHtml({...t.spec, domId}, t.rows, tstate)}</div>`;
     }
 
     function lintFindingsCardHtml(d, tstate) {

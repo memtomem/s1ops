@@ -144,7 +144,7 @@
       }));
       return {
         bins: {
-          spec: {id: "calib:bins:" + key, context, caption: uiText("Reliability bins", "신뢰도 구간"), file: `calibration-bins-${strategy}-${file}`, columns: [
+          spec: {id: "calib:bins:" + key, allRows: true, context, caption: uiText("Reliability bins", "신뢰도 구간"), file: `calibration-bins-${strategy}-${file}`, columns: [
             ...groupCols,
             {key: "strategy", name: "strategy", kind: "text", exportOnly: true},
             {key: "series", name: uiText("Side", "구분"), kind: "text", labels: {before: "보정 전", after: "보정 후"}},
@@ -296,7 +296,7 @@
               ${tableHtml(tables.metrics.spec, tables.metrics.rows, tstate)}
               <div class="calib-note">${uiText("Bootstrap: {0} resamples of the group's records (seed {1}); Δ is the paired difference on the same resamples. The ECE badges use equal-mass bins whichever bins the diagram shows.", "그룹 기록을 {0}회 재표집합니다 (시드 {1}). Δ는 동일 표본의 전후 차이입니다. ECE 표시는 항상 동일 표본 수 구간을 사용합니다.", fmtNum(boot.reps, 0), fmtNum(boot.seed, 0))}</div>
             </div>
-            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId, allRows: true}, tables.bins.rows, tstate)}</div>
+            <div class="panel-block">${tableHtml({...tables.bins.spec, domId: binsDomId}, tables.bins.rows, tstate)}</div>
           </div>
         `;
     }

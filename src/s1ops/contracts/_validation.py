@@ -4,11 +4,17 @@ import json
 import math
 import os
 import re
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TypeVar
 
 from pydantic import ValidationError
+
+if sys.version_info >= (3, 12):
+    from typing import TypedDict as TypedDict
+else:  # pydantic reads `typing.TypedDict` only from Python 3.12 on, and a caller may hand these types to it
+    from typing_extensions import TypedDict as TypedDict
 
 
 def _restored(cls: type[BaseException], args: tuple) -> BaseException:

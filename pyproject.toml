@@ -119,7 +119,6 @@ module = [
     "s1ops.contracts.records",
     "s1ops.contracts.store",
     "s1ops.demo",
-    "s1ops.eval.audit",
     "s1ops.eval.compare",
     "s1ops.improve.checkpoints",
     "s1ops.improve.combiner",

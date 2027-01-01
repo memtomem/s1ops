@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         RecordBuildError,
         RecordError,
         Selection,
+        SelectionCounts,
         build_record,
         parse_record,
         read_records,
@@ -40,9 +41,10 @@ if TYPE_CHECKING:
         save_policies,
     )
     from s1ops.eval.audit import AuditReport, FittedAuditReport, audit_group
-    from s1ops.eval.compare import CompareInputError, compare_records
+    from s1ops.eval.compare import CompareInputError, CompareReport, compare_records
     from s1ops.improve.calibrate import (
         AppliedFits,
+        AppliedFitsSummary,
         Fit,
         FitApplyError,
         FitError,
@@ -55,9 +57,9 @@ if TYPE_CHECKING:
     )
     from s1ops.improve.combiner import CombinedRecords, CombineError, CombineResult, apply_combined, combine_records
     from s1ops.improve.compiler import CompileError, CompileResult, compile_question
-    from s1ops.improve.holdout import HeldOutItemError, check_policies, read_tuned_on
-    from s1ops.improve.livecheck import AcceptedSample, SampleKeyError, estimate_accepted, sample_accepted
-    from s1ops.improve.policy import CertifiedThreshold, NearestThreshold, certify_threshold, select_threshold
+    from s1ops.improve.holdout import HeldOutItemError, PolicyCheckReport, check_policies, read_tuned_on
+    from s1ops.improve.livecheck import AcceptedEstimate, AcceptedSample, SampleKeyError, estimate_accepted, sample_accepted
+    from s1ops.improve.policy import CertifiedThreshold, CertifiedThresholdDict, NearestThreshold, certify_threshold, select_threshold
     from s1ops.improve.tune import NoCutoffError, tune_policy
     from s1ops.improve.trainrun import (
         TrainingDataError,
@@ -135,6 +137,7 @@ _LAZY = {
     "Record": "s1ops.contracts.records",
     "RecordError": "s1ops.contracts.records",
     "Selection": "s1ops.contracts.records",
+    "SelectionCounts": "s1ops.contracts.records",
     "DecisionStore": "s1ops.contracts.store",
     "StoreError": "s1ops.contracts.snapshots",
     "SyncResult": "s1ops.contracts.collection",
@@ -157,6 +160,7 @@ _LAZY = {
     "FitError": "s1ops.improve.calibrate",
     "FitApplyError": "s1ops.improve.calibrate",
     "AppliedFits": "s1ops.improve.calibrate",
+    "AppliedFitsSummary": "s1ops.improve.calibrate",
     "apply_fits": "s1ops.improve.calibrate",
     "fit_for": "s1ops.improve.calibrate",
     "fit_group": "s1ops.improve.calibrate",
@@ -164,15 +168,18 @@ _LAZY = {
     "save_fits": "s1ops.improve.calibrate",
     "transform": "s1ops.improve.calibrate",
     "CertifiedThreshold": "s1ops.improve.policy",
+    "CertifiedThresholdDict": "s1ops.improve.policy",
     "NearestThreshold": "s1ops.improve.policy",
     "certify_threshold": "s1ops.improve.policy",
     "select_threshold": "s1ops.improve.policy",
     "NoCutoffError": "s1ops.improve.tune",
     "tune_policy": "s1ops.improve.tune",
     "HeldOutItemError": "s1ops.improve.holdout",
+    "PolicyCheckReport": "s1ops.improve.holdout",
     "check_policies": "s1ops.improve.holdout",
     "read_tuned_on": "s1ops.improve.holdout",
     "AcceptedSample": "s1ops.improve.livecheck",
+    "AcceptedEstimate": "s1ops.improve.livecheck",
     "SampleKeyError": "s1ops.improve.livecheck",
     "estimate_accepted": "s1ops.improve.livecheck",
     "sample_accepted": "s1ops.improve.livecheck",
@@ -232,6 +239,7 @@ _LAZY = {
     "PolicyIntegrityError": "s1ops.runtime.gate",
     "RecordBuildError": "s1ops.contracts.records",
     "CompareInputError": "s1ops.eval.compare",
+    "CompareReport": "s1ops.eval.compare",
     "DriftInputError": "s1ops.monitor.drift",
     "RoutingInputError": "s1ops.runtime.routing",
     "BudgetExceeded": "s1ops.ledger.journal",
@@ -253,6 +261,7 @@ __all__ = [
     "RecordError",
     "Group",
     "Selection",
+    "SelectionCounts",
     "DecisionStore",
     "StoreError",
     "SyncResult",
@@ -271,6 +280,7 @@ __all__ = [
     "FitError",
     "FitApplyError",
     "AppliedFits",
+    "AppliedFitsSummary",
     "apply_fits",
     "fit_group",
     "transform",
@@ -282,15 +292,18 @@ __all__ = [
     "audit_group",
     "compare_records",
     "CertifiedThreshold",
+    "CertifiedThresholdDict",
     "NearestThreshold",
     "certify_threshold",
     "select_threshold",
     "NoCutoffError",
     "tune_policy",
     "HeldOutItemError",
+    "PolicyCheckReport",
     "check_policies",
     "read_tuned_on",
     "AcceptedSample",
+    "AcceptedEstimate",
     "SampleKeyError",
     "estimate_accepted",
     "sample_accepted",
@@ -350,6 +363,7 @@ __all__ = [
     "PolicyIntegrityError",
     "RecordBuildError",
     "CompareInputError",
+    "CompareReport",
     "DriftInputError",
     "RoutingInputError",
     "BudgetExceeded",

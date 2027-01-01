@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from s1ops.contracts._validation import UNDECODABLE, PicklableError
+from s1ops.contracts._validation import UNDECODABLE, PicklableError, TypedDict
 
 SCHEMAS = ("jev-record/1", "s1-record/1")
 DEFAULT_SCHEMA = "jev-record/1"
@@ -888,6 +888,24 @@ class Group:
         return len(self.y)
 
 
+class ModelMismatch(TypedDict):
+    """Labeled answers of one question left out because another model answered than the one asked for."""
+
+    question_id: str
+    model_requested: str
+    model_served: str
+    n: int
+
+
+class SelectionCounts(TypedDict):
+    """What `Selection.as_dict` returns: how many records `select` left out, by reason."""
+
+    no_response: int
+    unlabeled: int
+    other_split: int
+    model_mismatch: list[ModelMismatch]
+
+
 @dataclass
 class Selection:
     """What was kept, and why the rest was not."""
@@ -898,7 +916,7 @@ class Selection:
     other_split: int = 0
     model_mismatch: Counter = field(default_factory=Counter)
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> SelectionCounts:
         return {
             "no_response": self.no_response,
             "unlabeled": self.unlabeled,

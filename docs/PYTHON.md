@@ -249,6 +249,20 @@ The report is a dictionary whose keys are typed, so an editor or a type checker 
 from `s1ops`. The two types are newer than 0.29.0; the dictionary itself is as it was. To add keys of
 your own, copy it first: `mine = dict(report)`.
 
+These results have a type of the same kind, also newer than 0.29.0:
+
+| Call | Type |
+|---|---|
+| `compare_records(...)` | `CompareReport` |
+| `check_policies(...)` | `PolicyCheckReport` |
+| `estimate_accepted(...)` | `AcceptedEstimate` |
+| `apply_fits(...).summary()` | `AppliedFitsSummary` |
+| `select(...).as_dict()` | `SelectionCounts` |
+| `certify_threshold(...).as_dict()` | `CertifiedThresholdDict` |
+
+A key marked `NotRequired` in the type may be missing: look first (`"false_pass" in row`, or
+`row.get("false_pass")`).
+
 | Field | Required | Meaning |
 |---|---|---|
 | `item_id`, `question_id`, `primitive`, `model_requested` | yes | the item (a string), the question as worded (`s1.question_id`), `noul` / `choice` / `score`, the model name sent |

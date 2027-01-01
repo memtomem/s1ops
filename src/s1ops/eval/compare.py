@@ -5,8 +5,9 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired, cast
 
+from s1ops.contracts._validation import TypedDict
 from s1ops.contracts.records import SCHEMAS, read_records, score_levels
 from s1ops.improve.trainrun import TrainRuns, load_trainruns
 from s1ops.improve.trainset import check_not_trained, load_trained
@@ -31,6 +32,70 @@ class Disagreement:
     primary_pred: object = None
     shadow_pred: object = None
     label: object = None
+
+
+class McNemar(TypedDict):
+    """Who alone was right on the pairs where one side was, and the exact two-sided p-value."""
+
+    a_only: int
+    b_only: int
+    p: float
+
+
+class AdjustedMcNemar(McNemar):
+    """A question's test in a `CompareReport`, with the p-value adjusted over its questions (Holm)."""
+
+    p_holm: float
+    significant_05: bool
+
+
+class FlippedItem(TypedDict):
+    """A `Disagreement`'s fields, for a pair the two sides decided differently. The ids and the label are as the
+    record format has them: rows given as dictionaries are not checked for that, and come back as they are."""
+
+    dataset: str | None
+    item_id: str
+    question_id: str
+    primitive: str
+    distance: float
+    flipped: bool
+    primary_pred: bool | int | str
+    shadow_pred: bool | int | str
+    label: bool | int | str | None
+
+
+class QuestionComparison(TypedDict):
+    """One question of a `CompareReport`. The accuracies and the test are `None` without a labeled pair."""
+
+    question_id: str
+    primitive: str
+    primary_model: str
+    shadow_model: str
+    n: int
+    flip_rate: float
+    mean_distance: float
+    max_distance: float
+    n_labeled: int
+    primary_accuracy: float | None
+    shadow_accuracy: float | None
+    accuracy_delta: float | None
+    mcnemar: AdjustedMcNemar | None
+    replaceable: bool
+    flipped_items: list[FlippedItem]
+    """The first 50."""
+    primary_trainrun_id: NotRequired[str | None]
+    """This and `shadow_trainrun_id` only when `training_runs` were given."""
+    shadow_trainrun_id: NotRequired[str | None]
+
+
+class CompareReport(TypedDict):
+    """What `compare_records` returns (`s1-shadow-compare/1`)."""
+
+    schema: str
+    shared_pairs: int
+    primary_only: int
+    shadow_only: int
+    questions: list[QuestionComparison]
 
 
 def _by_level(dist: dict[str, float]) -> dict[int, float]:
@@ -120,7 +185,7 @@ def summarize(disagreements: Iterable[Disagreement]) -> Summary:
     return Summary(len(rows), sum(d.flipped for d in rows) / len(rows), sum(d.distance for d in rows) / len(rows))
 
 
-def mcnemar_exact(a_correct: Sequence[bool], b_correct: Sequence[bool]) -> dict:
+def mcnemar_exact(a_correct: Sequence[bool], b_correct: Sequence[bool]) -> McNemar:
     """Exact two-sided McNemar test on discordant pairs."""
     if len(a_correct) != len(b_correct):
         raise ValueError("paired outcomes must have the same length")
@@ -172,7 +237,7 @@ def compare_records(
     max_accuracy_drop: float = 0.02,
     training_manifests: Sequence[str | Path] = (),
     training_runs: Sequence[str | Path] = (),
-) -> dict:
+) -> CompareReport:
     """Compare two sets of records paired on `(dataset, item_id, question_id)`.
 
     `training_manifests` refuses a compared pair in which a side's model trained on the item
@@ -246,21 +311,26 @@ def compare_records(
         models_a[d.question_id] = str(a.get("model_served"))
         models_b[d.question_id] = str(b.get("model_served"))
 
-    raw_p: dict[str, float] = {}
-    q_reports: list[dict] = []
+    outcomes: dict[str, tuple[list[bool], list[bool]]] = {}  # of each question with a labeled pair
+    tests: dict[str, McNemar] = {}
+    for qid, ds in sorted(by_q.items()):
+        labeled = [d for d in ds if d.label is not None]
+        if labeled:
+            ca, cb = [d.primary_pred == d.label for d in labeled], [d.shadow_pred == d.label for d in labeled]
+            outcomes[qid], tests[qid] = (ca, cb), mcnemar_exact(ca, cb)
+    adjusted = holm({qid: test["p"] for qid, test in tests.items()})
+    q_reports: list[QuestionComparison] = []
     for qid, ds in sorted(by_q.items()):
         s = summarize(ds)
-        labeled = [d for d in ds if d.label is not None]
-        acc_a = acc_b = None
-        mc = None
+        acc_a = acc_b = delta = None
+        mc: AdjustedMcNemar | None = None
+        ca, cb = outcomes.get(qid, ([], []))
         replaceable = s.flip_rate <= max_flip_rate
-        if labeled:
-            ca = [d.primary_pred == d.label for d in labeled]
-            cb = [d.shadow_pred == d.label for d in labeled]
+        if ca:
             acc_a = sum(ca) / len(ca)
             acc_b = sum(cb) / len(cb)
-            mc = mcnemar_exact(ca, cb)
-            raw_p[qid] = mc["p"]
+            delta = acc_b - acc_a
+            mc = {**tests[qid], "p_holm": adjusted[qid], "significant_05": adjusted[qid] < 0.05}
             replaceable = replaceable and ((acc_a - acc_b) <= max_accuracy_drop)
         q_reports.append(
             {
@@ -272,25 +342,20 @@ def compare_records(
                 "flip_rate": s.flip_rate,
                 "mean_distance": s.mean_distance,
                 "max_distance": max(d.distance for d in ds),
-                "n_labeled": len(labeled),
+                "n_labeled": len(ca),
                 "primary_accuracy": acc_a,
                 "shadow_accuracy": acc_b,
-                "accuracy_delta": (acc_b - acc_a) if (acc_a is not None and acc_b is not None) else None,
+                "accuracy_delta": delta,
                 "mcnemar": mc,
-                "replaceable": replaceable,
-                "flipped_items": [asdict(d) for d in ds if d.flipped][:50],
+                "replaceable": bool(replaceable),  # a limit may be a NumPy number
+                "flipped_items": [cast(FlippedItem, asdict(d)) for d in ds if d.flipped][:50],
             }
         )
     if training_runs:
         for rep in q_reports:
-            for side in ("primary", "shadow"):
-                run = runs.get(rep[f"{side}_model"])
-                rep[f"{side}_trainrun_id"] = None if run is None else run.trainrun_id
-    adjusted = holm(raw_p) if raw_p else {}
-    for rep in q_reports:
-        if rep["mcnemar"] is not None:
-            rep["mcnemar"]["p_holm"] = adjusted[rep["question_id"]]
-            rep["mcnemar"]["significant_05"] = adjusted[rep["question_id"]] < 0.05
+            primary_run, shadow_run = runs.get(rep["primary_model"]), runs.get(rep["shadow_model"])
+            rep["primary_trainrun_id"] = None if primary_run is None else primary_run.trainrun_id
+            rep["shadow_trainrun_id"] = None if shadow_run is None else shadow_run.trainrun_id
 
     return {
         "schema": "s1-shadow-compare/1",

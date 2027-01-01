@@ -22,10 +22,11 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, NotRequired, cast
 
 import numpy as np
 
+from s1ops.contracts._validation import TypedDict
 from s1ops.contracts.records import Group, GroupKey, Record, as_records, has_calib, short_repr
 
 
@@ -115,6 +116,29 @@ _PLAN_POWER = 0.8
 _PLAN_MAX_ACCEPTED = 10**6
 
 
+class NearestThresholdDict(TypedDict):
+    """A `NearestThreshold`'s fields."""
+
+    threshold: float
+    accepted: int
+    errors: int
+    accepted_needed: int
+
+
+class CertifiedThresholdDict(TypedDict):
+    """What `CertifiedThreshold.as_dict` returns."""
+
+    threshold: float | None
+    confidence_level: float
+    thresholds_tested: int
+    accepted: int
+    errors: int
+    min_accepted: int
+    nearest: NearestThresholdDict | None
+    method: NotRequired[str]
+    """Left out when it is `"shares"`."""
+
+
 @dataclass(frozen=True)
 class NearestThreshold:
     """The threshold a failed `certify_threshold` is estimated to need the fewest records to show, taken on its own.
@@ -151,9 +175,9 @@ class CertifiedThreshold:
     one error more, or each is estimated to need over a million accepted answers."""
     method: str = "shares"
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> CertifiedThresholdDict:
         """The fields, with `method` only when it is not `"shares"`, the one rule up to 0.27.0."""
-        shown = asdict(self)
+        shown = cast(CertifiedThresholdDict, asdict(self))
         if self.method == "shares":
             del shown["method"]
         return shown

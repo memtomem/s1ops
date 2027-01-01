@@ -1,0 +1,3 @@
+# The maintainer is asked to review every change. Requiring that review before a merge is a rule of the
+# repository (its ruleset), which this file does not set.
+* @memtomem

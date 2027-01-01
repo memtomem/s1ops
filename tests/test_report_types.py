@@ -17,7 +17,23 @@ from s1ops.eval.compare import AdjustedMcNemar, CompareReport, FlippedItem, McNe
 from s1ops.improve.calibrate import AppliedFits, AppliedFitsSummary, UnfittedGroup
 from s1ops.improve.holdout import CheckedPolicy, FalsePass, PolicyCheckReport, UncoveredGroup, check_policies
 from s1ops.improve.livecheck import AcceptedEstimate, WrongDecision, estimate_accepted
+from s1ops.monitor.accuracy_drop import AccuracyDropLimits
+from s1ops.monitor.drift import (
+    AccuracyDrop,
+    DriftAudit,
+    DriftReport,
+    DriftReportDict,
+    DriftSummary,
+    KsTest,
+    LatencySummary,
+    PsiTest,
+    Quantiles,
+    audit_drift,
+)
 from s1ops.improve.policy import CertifiedThreshold, CertifiedThresholdDict, NearestThresholdDict
+from s1ops.runtime.compiled import TrafficMonitor, TrafficReport
+from tests.test_compiled import _model
+from tests.test_drift_accuracy_drop import _pair
 from tests.test_eval_and_calibrate import _holds as _read
 from tests.test_policy_sample import answered, live, parsed, policy, states
 from tests.test_trainrun_shown import BASELINE, R1, _id, _spread, run  # noqa: F401 (a fixture)
@@ -61,12 +77,42 @@ DECLARED = {
         "min_accepted": int, "nearest": NearestThresholdDict | None, "method": NotRequired[str],
     },
     NearestThresholdDict: {"threshold": float, "accepted": int, "errors": int, "accepted_needed": int},
+    DriftAudit: {
+        "schema": str, "distribution": str, "psi_test": PsiTest, "ks_test": KsTest, "accuracy_drop": AccuracyDropLimits,
+        "summary": DriftSummary, "questions": list[DriftReportDict],
+    },
+    PsiTest: {"method": str, "resamples": int, "seed": NotRequired[int], "alpha_warn": NotRequired[float], "alpha_critical": NotRequired[float]},
+    KsTest: {"min_statistic": float, "alpha": float, "alerts": bool},
+    AccuracyDropLimits: {
+        "min_drop": float, "z": float, "ks_alpha": float, "min_ref_labeled": int, "min_ref_labeled_per_option": float,
+        "max_left_out": float, "min_cur": int,
+    },
+    DriftSummary: {"n_questions": int, "ok": int, "warn": int, "critical": int},
+    DriftReportDict: {
+        "question_id": str, "primitive": str, "ref_models": list[str], "cur_models": list[str], "model_drift_detected": bool,
+        "model_mismatch_count_cur": int, "n_ref": int, "n_cur": int, "n_ref_answered": int, "n_cur_answered": int,
+        "failure_rate_ref": float, "failure_rate_cur": float, "psi": float, "psi_p_value": float | None, "js_divergence": float,
+        "quantiles_ref": Quantiles, "quantiles_cur": Quantiles, "mean_entropy_ref": float, "mean_entropy_cur": float,
+        "entropy_delta": float, "escalation_rate_ref": float | None, "escalation_rate_cur": float | None,
+        "latency_ref": LatencySummary, "latency_cur": LatencySummary, "status": str, "alerts": list[str], "notes": list[str],
+        "ks_statistic": float | None, "ks_p_value": float | None, "expected_accuracy_ref": float | None,
+        "expected_accuracy_cur": float | None, "accuracy_drop": list[AccuracyDrop] | None,
+    },
+    Quantiles: {"p10": float, "p50": float, "p90": float, "mean": float},
+    LatencySummary: {"p50_ms": float | None, "p95_ms": float | None, "mean_ms": float | None},
+    AccuracyDrop: {
+        "model_served": str, "verdict": str, "reason": str | None, "estimated_accuracy_ref": float | None,
+        "estimated_accuracy_cur": float | None, "estimated_drop": float | None, "z": float | None, "ks_p_value": float | None,
+        "n_ref_labeled": int, "n_ref_right": int | None, "n_ref_left_out": int | None, "n_cur": int, "n_cur_left_out": int | None,
+    },
+    TrafficReport: {"alarm": bool, "alarm_at": int | None, "signal": str | None, "texts": int, "alpha": float, "seed": int},
 }
 RETURNS = [
     (select(()).as_dict, SelectionCounts), (compare_records, CompareReport), (mcnemar_exact, McNemar), (AppliedFits.summary, AppliedFitsSummary),
     (check_policies, PolicyCheckReport), (estimate_accepted, AcceptedEstimate), (CertifiedThreshold.as_dict, CertifiedThresholdDict),
+    (audit_drift, DriftAudit), (DriftReport.as_dict, DriftReportDict), (TrafficMonitor.as_dict, TrafficReport),
 ]
-EXPORTED = (SelectionCounts, CompareReport, AppliedFitsSummary, PolicyCheckReport, AcceptedEstimate, CertifiedThresholdDict)
+EXPORTED = (SelectionCounts, CompareReport, AppliedFitsSummary, PolicyCheckReport, AcceptedEstimate, CertifiedThresholdDict, DriftAudit, DriftReportDict, TrafficReport)
 
 
 @pytest.fixture(scope="module")
@@ -76,14 +122,19 @@ def ws(tmp_path_factory) -> Path:
     return path
 
 
+def _declared_in(hint) -> list:
+    """The typed dictionary a field holds, alone or inside a list, a `None` union or `NotRequired`."""
+    return [hint] if hint in DECLARED else [kind for part in get_args(hint) for kind in _declared_in(part)]
+
+
 def _in_order(kind, value) -> None:
     """Each dictionary's keys in the order its type declares them, all the way down."""
     assert list(value) == [k for k in DECLARED[kind] if k in value], kind
     for key, hint in DECLARED[kind].items():
-        for inner in (hint, *get_args(hint)):
-            if inner in DECLARED and value.get(key) is not None:
-                for part in value[key] if isinstance(value[key], list) else [value[key]]:
-                    _in_order(inner, part)
+        (inner,) = _declared_in(hint) or (None,)
+        if inner is not None and value.get(key) is not None:
+            for part in value[key] if isinstance(value[key], list) else [value[key]]:
+                _in_order(inner, part)
 
 
 def _holds(kind, value) -> None:
@@ -215,3 +266,40 @@ def test_every_certificate_is_one() -> None:
             assert ("method" in report) == (method == "count")
             shown.append((report["threshold"] is None, report["nearest"] is None))
     assert set(shown) == {(True, False), (False, True)}
+
+
+def test_every_drift_report_is_one(ws) -> None:
+    files = ws / "records.jsonl", ws / "records_canary.jsonl"
+    fits, policies = s1.load_fits(ws / "fits.json"), s1.load_policies(ws / "policy.json")
+    calibrated = [s1.apply_fits(read_records(file), fits, allow_in_sample=True).records for file in (ws / "records.jsonl", ws / "records_holdout.jsonl")]
+    for given, kw in ((files, {}), (files, {"psi_resamples": 0}), (calibrated, {"policies": policies, "use_calib": True})):
+        report = audit_drift(*given, **kw)
+        _holds(DriftAudit, report)
+        assert report["questions"] and ("seed" in report["psi_test"]) == (kw.get("psi_resamples") != 0)
+        for q in report["questions"]:
+            assert (q["escalation_rate_ref"] is None) == (q["expected_accuracy_ref"] is None) == ("use_calib" not in kw)
+    _holds(DriftAudit, audit_drift([], []))
+
+
+@pytest.mark.parametrize("primitive", ["noul", "choice", "score"])
+def test_every_part_of_a_drift_report_is_one_filled_and_empty(primitive) -> None:
+    reference, current = _pair(primitive)
+    timed = [{**row, "latency_ms": 5 + i} for i, row in enumerate(reference)]
+    failed = [{**{k: row[k] for k in ("schema", "item_id", "question_id", "primitive", "model_requested")}, "model_served": None, "error_code": "timeout"} for row in current]
+    full, few, empty = audit_drift(timed, current), audit_drift(timed[:20], current), audit_drift(timed, failed)
+    for report in (full, few, empty):
+        _holds(DriftAudit, report)
+    (q,), (small,), (none,) = full["questions"], few["questions"], empty["questions"]
+    assert q["accuracy_drop"][0]["estimated_drop"] is not None and q["latency_ref"]["p50_ms"] and q["latency_cur"]["p50_ms"] is None
+    assert small["accuracy_drop"][0]["verdict"] == "not_run" and small["accuracy_drop"][0]["reason"]
+    assert none["n_cur_answered"] == 0 and none["ks_statistic"] is none["psi_p_value"] is None
+
+
+def test_every_traffic_report_is_one() -> None:
+    model = _model()
+    monitor = TrafficMonitor(model, alpha=0.5, seed=1)
+    _holds(TrafficReport, monitor.as_dict())
+    for _ in range(500):
+        monitor.update(model.decide("refund"))
+    _holds(TrafficReport, monitor.as_dict())
+    assert monitor.as_dict()["alarm"] and monitor.as_dict()["signal"]

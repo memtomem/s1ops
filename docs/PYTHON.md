@@ -259,9 +259,16 @@ These results have a type of the same kind, also newer than 0.29.0:
 | `apply_fits(...).summary()` | `AppliedFitsSummary` |
 | `select(...).as_dict()` | `SelectionCounts` |
 | `certify_threshold(...).as_dict()` | `CertifiedThresholdDict` |
+| `audit_drift(...)` | `DriftAudit`; each of its `questions` is a `DriftReportDict` |
+| `TrafficMonitor.as_dict()` | `TrafficReport` |
 
 A key marked `NotRequired` in the type may be missing: look first (`"false_pass" in row`, or
 `row.get("false_pass")`).
+
+`build_record` returns a plain `dict`, and `run_batch` a list of them, on purpose: the rows go into a file or back into
+functions such as `select`, and a type checker refuses a typed dictionary where a `dict` is asked for.
+
+What `build_record` takes:
 
 | Field | Required | Meaning |
 |---|---|---|

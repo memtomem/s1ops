@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 
+from s1ops.contracts._validation import TypedDict
+
 FOLDS = 5
 RIDGE = 3.0
 MIN_DROP = 0.015
@@ -50,7 +52,19 @@ class Estimate:
     """The drop over its standard error; `None` when all the estimates, of both sides, are equal to within 1e-12."""
 
 
-def limits() -> dict[str, Any]:
+class AccuracyDropLimits(TypedDict):
+    """The limits `accuracy_drop` was judged by: this module's constants."""
+
+    min_drop: float
+    z: float
+    ks_alpha: float
+    min_ref_labeled: int
+    min_ref_labeled_per_option: float
+    max_left_out: float
+    min_cur: int
+
+
+def limits() -> AccuracyDropLimits:
     """The report's `accuracy_drop` block."""
     return {
         "min_drop": MIN_DROP, "z": Z_LIMIT, "ks_alpha": KS_ALPHA,

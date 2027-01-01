@@ -120,6 +120,10 @@ def browser() -> Iterator[object]:
     channel = os.environ.get("S1_E2E_CHANNEL") or None
     with playwright_api.sync_playwright() as p:
         b = p.chromium.launch(channel=channel)
+        # Each page starts in the browser's language, and a context's is the computer's unless given: English
+        # here, so the tests read the same on every computer. A test of another language names its locale.
+        new_context = b.new_context
+        b.new_context = lambda **options: new_context(**{"locale": "en-US", **options})
         try:
             yield b
         finally:

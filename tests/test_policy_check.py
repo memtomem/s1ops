@@ -16,8 +16,8 @@ from scipy.stats import binom
 
 import s1ops
 from s1ops.cli import main as cli_main
-from s1ops.contracts.records import Record, RecordError, parse_record, read_records
-from s1ops.contracts.schemas import PolicyEntry, load_policies
+from s1ops.contracts.records import Record, RecordError, build_record, parse_record, read_records
+from s1ops.contracts.schemas import PolicyEntry, load_policies, save_policies
 from s1ops.demo import generate_workspace
 from s1ops.improve.calibrate import FitApplyError, load_fits
 from s1ops.improve.holdout import POLICY_CHECK_SCHEMA, HeldOutItemError, check_policies, read_tuned_on
@@ -689,3 +689,66 @@ def test_records_of_no_selected_policy_are_nothing_to_check(ws, capsys, raw_poli
 def test_alpha_outside_the_open_unit_interval_is_refused(ws, capsys, raw_policy, alpha) -> None:
     rc, _, err = _check(capsys, ws["records_holdout"], "--policy", raw_policy, "--tuned-on", ws["records"], f"--alpha={alpha}")
     assert rc == 1 and "--alpha must be in (0, 1)" in err
+
+
+# --- --require-budget --------------------------------------------------------------------------------
+
+
+def _gate(capsys, *argv: object) -> tuple[int, dict, str]:
+    """As `_check`, for a command that prints its report whatever its exit code."""
+    capsys.readouterr()
+    rc = cli_main(["policy", "check", *map(str, argv), "--require-budget"])
+    out, err = capsys.readouterr()
+    return rc, json.loads(out), err
+
+
+def _held_out(path: Path, n: int, wrong: int, p: float = 0.99) -> Path:
+    return _write(path, [
+        build_record(item_id=f"new{i}", question_id="q-new", primitive="noul", model_requested="m", model_served="m",
+                     dataset="new", answer={"p": p}, label=i >= wrong)
+        for i in range(n)
+    ])
+
+
+@pytest.fixture
+def made(tmp_path) -> Path:
+    """A yes/no policy that accepts 0.9 and up within 10% error, tuned on `tuned.jsonl`."""
+    tuned = _write(tmp_path / "tuned.jsonl", [
+        build_record(item_id="t", question_id="q-new", primitive="noul", model_requested="m", model_served="m",
+                     dataset="old", answer={"p": 0.99}, label=True)])
+    policy = _policy(question_id="q-new", model_served="m", source_sha256=_sha(tuned))
+    save_policies([policy], tmp_path / "made.json")
+    return tmp_path
+
+
+@pytest.mark.parametrize("n, wrong, p, code, why", [
+    (29, 0, 0.99, 0, None),
+    (28, 0, 0.99, 5, "0 of 28 accepted are wrong, upper bound 0.101466, budget 0.1"),
+    (29, 1, 0.99, 5, "1 of 29 accepted are wrong"),
+    (29, 0, 0.5, 5, "none of 29 records accepted"),
+])
+def test_require_budget_passes_only_what_was_shown(made, capsys, n, wrong, p, code, why) -> None:
+    held = _held_out(made / "held.jsonl", n, wrong, p)
+    argv = (held, "--policy", made / "made.json", "--tuned-on", made / "tuned.jsonl")
+    plain = _check(capsys, *argv)
+    assert plain[0] == 0 and plain[2] == ""
+    rc, report, err = _gate(capsys, *argv)
+    assert rc == code and report == plain[1]
+    if why is None:
+        assert err == ""
+    else:
+        assert err.startswith("s1: not shown to meet its error budget: q-new (m): ") and why in err and err.count("\n") == 1
+
+
+def test_require_budget_fails_a_policy_without_a_budget_or_a_record_and_names_only_those(made, capsys) -> None:
+    source = _sha(made / "tuned.jsonl")
+    rows = [json.loads(line) for line in (made / "tuned.jsonl").read_text().splitlines()]
+    tuned = _write(made / "tuned.jsonl", rows + [dict(rows[0], question_id=q) for q in ("q-none", "q-empty")])
+    assert _sha(tuned) != source
+    kw = {"model_served": "m", "source_sha256": _sha(tuned)}
+    save_policies([_policy(question_id="q-new", **kw), _policy(question_id="q-none", error_budget=None, **kw),
+                   _policy(question_id="q-empty", **kw)], made / "made.json")
+    held = _held_out(made / "held.jsonl", 40, 0)
+    rc, report, err = _gate(capsys, held, "--policy", made / "made.json", "--tuned-on", tuned)
+    assert rc == 5 and [r["meets_budget"] for r in report["policies"]] == [True, None, None]
+    assert "q-new" not in err and "q-none (m): the policy has no error budget; q-empty (m): no labeled record here" in err

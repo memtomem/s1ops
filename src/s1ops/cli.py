@@ -130,6 +130,7 @@ EXIT_ERROR = 1
 EXIT_IN_SAMPLE = 2
 EXIT_MODEL_MISMATCH = 3
 EXIT_DRIFT_CRITICAL = 4
+EXIT_OVER_BUDGET = 5
 # The SDK's advice (`_validation.advised`) in the words of the commands, by its key.
 _ADVICE = {
     "method": ", or select a question this method fits with --question",
@@ -633,7 +634,24 @@ def _cmd_policy(args: argparse.Namespace) -> int:
     own = {"check": _policy_check, "sample": _policy_sample, "estimate": _policy_estimate}
     report = own.get(args.policy_cmd, _policy)(args)
     print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
+    if args.policy_cmd == "check" and args.require_budget:
+        failed = [f"{row['question_id']} ({row['model_served']}): {_budget_problem(row)}"
+                  for row in report["policies"] if row["meets_budget"] is not True]
+        if failed:
+            return _fail("not shown to meet its error budget: " + "; ".join(failed), EXIT_OVER_BUDGET)
+    return EXIT_OK
+
+
+def _budget_problem(row: dict[str, Any]) -> str:
+    """Why a row of `s1 policy check` does not have `meets_budget: true`, first cause first."""
+    if row["error_budget"] is None:
+        return "the policy has no error budget"
+    if not row["n"]:
+        return "no labeled record here"
+    if not row["accepted"]:
+        return f"none of {row['n']} records accepted"
+    return (f"{row['errors']} of {row['accepted']} accepted are wrong, upper bound {row['accepted_error_upper']:.6g}, "
+            f"budget {row['error_budget']:g}")
 
 
 def _policy(args: argparse.Namespace) -> dict[str, Any]:
@@ -2210,6 +2228,8 @@ def _cmd_store(args: argparse.Namespace) -> int:
         else:
             print(DecisionStore.restore(args.store_source, args.store_destination))
     except StoreError as exc:
+        if exc.kind == "other_writer":
+            raise CliError(str(exc)) from exc
         raise CliError("Cannot read or copy the monitor database. Check integrity, locks and disk space.") from exc
     return EXIT_OK
 
@@ -2300,8 +2320,10 @@ def _cmd_web(args: argparse.Namespace) -> int:
 
         try:
             app = create_monitor(Path(workspace))
-        except StoreError:
-            raise CliError("Cannot open the local decision store") from None
+        except StoreError as exc:
+            # Only these two say what to do next.
+            why = f": {exc}" if exc.kind in ("busy", "other_writer") else ""
+            raise CliError(f"Cannot open the local decision store{why}") from None
         serve(app)
         return 0
 
@@ -2379,7 +2401,7 @@ class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
         return super()._get_help_string(action)
 
 
-_FMT = {"formatter_class": _HelpFormatter}
+_FMT: dict[str, Any] = {"formatter_class": _HelpFormatter}  # typed loosely: it is unpacked into add_parser
 
 _H_QUESTION = "only the group with this question_id"
 _H_MODEL = "only the group with this model_served"
@@ -2544,6 +2566,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pk.add_argument("--question", default=None, help="only the policy and the records of this question_id")
     p_pk.add_argument("--model", default=None, help="only the policy and the records of this model_served")
     p_pk.add_argument("--alpha", type=float, default=0.05, help="each upper bound is a one-sided Clopper-Pearson bound at confidence 1 - alpha, per policy")
+    p_pk.add_argument("--require-budget", action="store_true", help="for CI: print the report, then exit 5 unless `meets_budget` is true for every policy checked; one with no error budget, no labeled record here or nothing accepted fails too")
     p_pk.add_argument("--training-manifest", action="append", help="training manifest from `s1 trainset export`, repeatable: refuse (exit 2) a checked group whose model trained on any of its items")
     p_ps = sub_pol.add_parser("sample", help="(beta) Draw a random sample of the live decisions a policy accepts, as a blind review sheet: the records need no labels", **_FMT)
     p_ps.add_argument("records", help=f"live {_H_RECORDS}; labels are optional and not used, and a `calib` they carry is not read")

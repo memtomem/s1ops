@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "s1ops"
-version = "0.28.0"
+version = "0.29.0"
 description = "Python SDK for System 1 models — calibration, threshold compilation, blind label audit, and shadow drift for reflexive decision models."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -93,6 +93,57 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E9", "F", "PLE"]
+
+# `uvx mypy@2.5.0 --python-executable .venv/bin/python`, the version CI runs, over the locked environment.
+# The package ships `py.typed`, so its annotations are what a caller's type checker reads.
+[tool.mypy]
+files = ["src/s1ops"]
+python_version = "3.11"
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
+
+# Modules that do not pass yet (176 errors when this list was made). Take a module out when it passes;
+# add none: a new module is checked from its first commit.
+[[tool.mypy.overrides]]
+module = [
+    "s1ops.bridges.langfuse",
+    "s1ops.bridges.openinference",
+    "s1ops.bridges.sharing",
+    "s1ops.cli",
+    "s1ops.contracts.records",
+    "s1ops.contracts.store",
+    "s1ops.demo",
+    "s1ops.eval.audit",
+    "s1ops.eval.compare",
+    "s1ops.improve.checkpoints",
+    "s1ops.improve.combiner",
+    "s1ops.improve.compiler",
+    "s1ops.improve.labelaudit",
+    "s1ops.improve.livecheck",
+    "s1ops.improve.policy",
+    "s1ops.improve.trainrun",
+    "s1ops.improve.trainset",
+    "s1ops.improve.tune",
+    "s1ops.ledger.journal",
+    "s1ops.lint.loader",
+    "s1ops.lint.rules",
+    "s1ops.lint.text_ko",
+    "s1ops.monitor.drift",
+    "s1ops.monitor.runner",
+    "s1ops.registry",
+    "s1ops.runtime.combined",
+    "s1ops.runtime.compiled",
+    "s1ops.runtime.gate",
+    "s1ops.runtime.routing",
+    "s1ops.web.app",
+    "s1ops.web.monitor",
+    "s1ops.web.sharing",
+]
+ignore_errors = true
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

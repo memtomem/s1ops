@@ -102,7 +102,8 @@ const korean={
   "Next": "다음",
   "Accuracy uses labeled answers. Latency uses measured answers. Reports include all groups and their identifiers. Individual records stay in this workspace.": "정확도는 정답이 있는 응답, 지연 시간은 측정한 응답을 사용합니다. 보고서에는 모든 그룹과 식별자가 포함됩니다. 개별 기록은 이 작업 공간에 남습니다.",
   "Import decisions": "예측 가져오기",
-  "On Docker Desktop, stop any SDK process on your computer that writes to this store first. Writing from both sides at once can damage the database.": "Docker Desktop을 쓴다면 내 컴퓨터에서 이 저장소에 기록하는 SDK 프로그램을 먼저 멈추세요. 양쪽에서 동시에 쓰면 데이터베이스가 손상될 수 있습니다.",
+  "On Docker Desktop, one side writes a store. If Python on your computer already writes this one, import there with DecisionStore.import_file: this page then only reads it.": "Docker Desktop에서는 한쪽만 이 저장소에 기록할 수 있습니다. 내 컴퓨터의 Python이 이미 기록하고 있다면 거기서 DecisionStore.import_file로 가져오세요. 그때 이 화면은 읽기만 합니다.",
+  "Python on your computer writes this store, so this page only reads it. Import there with DecisionStore.import_file.": "내 컴퓨터의 Python이 이 저장소에 기록하므로 이 화면은 읽기만 합니다. 거기서 DecisionStore.import_file로 가져오세요.",
   "Choose a UTF-8 CSV or JSONL file up to 64 MiB. Only import data approved for this local store.": "최대 64 MiB의 UTF-8 CSV 또는 JSONL 파일을 선택하세요. 이 로컬 저장소에서 사용을 승인한 데이터만 가져오세요.",
   "Decision file": "예측 파일",
   "File format and limits": "파일 형식 및 제한",
@@ -174,6 +175,8 @@ const explicit=new URLSearchParams(location.search).get("lang");
 let language=explicit;
 if(explicit===null){
   try{language=localStorage.getItem("s1ops:v1:language");}catch{}
+  // Nothing chosen before in this browser: its own first language, when that is Korean.
+  if(language!=="ko"&&language!=="en")language=/^ko(-|$)/i.test(String((navigator.languages||[])[0]||""))?"ko":"en";
 }
 const labels=[], messages=new Map();
 let paintLogs=null, redrawActivity=null;

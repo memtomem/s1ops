@@ -593,6 +593,28 @@ def test_language_switch_keeps_practice_answers(page, temporary_workbench):
     assert not page.failed_responses
 
 
+@pytest.mark.parametrize("locale, first", [("ko-KR", "ko"), ("en-US", "en"), ("ja-JP", "en")])
+def test_the_first_language_is_the_browser_s_until_a_link_or_a_choice_says_otherwise(browser, workbench, locale, first):
+    other = "en" if first == "ko" else "ko"
+    with browser.new_context(locale=locale) as context:
+        page = context.new_page()
+
+        def shown(address: str) -> tuple[str, str | None]:
+            page.goto(workbench + address)
+            return page.locator("#language").input_value(), page.locator("html").get_attribute("lang")
+
+        assert shown("/") == (first, first)
+        # The browser's language is used, not kept: nothing is stored and the address is as it was opened.
+        assert page.evaluate("() => localStorage.getItem('s1ops:v1:language')") is None and "lang=" not in page.url
+        # A link decides for the page it opens and is not kept.
+        assert shown("/?lang=" + other) == (other, other)
+        assert shown("/") == (first, first)
+        # A choice is kept, the one that is not the browser's too.
+        for chosen in (other, first):
+            page.locator("#language").select_option(chosen)
+            assert shown("/") == (chosen, chosen)
+
+
 def test_project_header_switches_language_without_refetching(page, registry_server):
     calls = []
 

@@ -475,6 +475,144 @@ def test_current_split_with_empty_reference_draws_current_models_only(payloads) 
     assert "NaN" not in svg and "Infinity" not in svg
 
 
+@needs_node
+@pytest.mark.parametrize("empty", [("n_ref_answered",), ("n_cur_answered",), ("n_ref_answered", "n_cur_answered")])
+def test_a_shift_nobody_measured_is_not_zero(payloads, empty) -> None:
+    d = json.loads(json.dumps(payloads["noul"]))
+    q = d["report"]["questions"][0]
+    q["psi"] = q["js_divergence"] = 0.0  # as the report serves them for an empty side
+    measured = _js(f'driftTables({json.dumps(d)}, {{}})["drift:questions"].rows')[0]
+    assert (measured["psi"], measured["js_divergence"]) == (0, 0)
+    card = _cards(_render(d))[0]
+    assert "PSI = 0.0000" in card and "JS Divergence: 0.0000" in card
+    for side in empty:
+        q[side] = 0
+    row = _js(f'driftTables({json.dumps(d)}, {{}})["drift:questions"].rows')[0]
+    assert (row["psi"], row["js_divergence"]) == (None, None)
+    card = _cards(_render(d))[0]
+    assert "PSI = N/A" in card and "JS Divergence: N/A" in card
+
+
+def _sides(payloads, empty: tuple[str, ...], **served) -> dict:
+    """The demo's first question as the report serves it with those sides unanswered: a side without an
+    answered record names no model and has no escalation rate."""
+    d = json.loads(json.dumps(payloads["noul"]))
+    q = d["report"]["questions"][0]
+    q.update(escalation_rate_ref=0.1, escalation_rate_cur=0.25)
+    for side in empty:
+        q.update({f"n_{side}_answered": 0, f"{side}_models": [], f"escalation_rate_{side}": None})
+    q["model_drift_detected"] = q["ref_models"] != q["cur_models"]
+    q.update(served)
+    return d
+
+
+def _lineage(d: dict) -> tuple[str, str, object]:
+    """The badge of the first card's model line, that line, and the table's `model_changed`."""
+    card = _cards(_render(d))[0]
+    block = card[card.index("Served Model Lineage"):card.index("Median Probability")]
+    badge = re.search(r'<span class="badge (badge-[a-z]+)">\s*(.*?)\s*</span>', block, re.S)
+    line = re.search(r'<div class="kpi">(.*?)</div>', block).group(1)
+    row = _js(f'driftTables({json.dumps(d)}, {{}})["drift:questions"].rows').pop(0)
+    return f"{badge.group(1)}: {badge.group(2)}", line, row["model_changed"]
+
+
+@needs_node
+def test_models_are_called_changed_or_stable_only_where_both_sides_name_one(payloads) -> None:
+    model = payloads["noul"]["report"]["questions"][0]["ref_models"][0]
+    assert _lineage(_sides(payloads, (), cur_models=[model], model_drift_detected=False)) == ("badge-ok: Lineage Stable", f"{model} → {model}", "no")
+    changed = _sides(payloads, (), cur_models=["other"], model_drift_detected=True, model_mismatch_count_cur=3)
+    assert _lineage(changed) == ("badge-err: Model Drift (3 mismatches)", f"{model} → other", "yes")
+    unknown = "badge-none: Not compared: a side has no answered record"
+    # The report's flag compares a list with an empty one: true for one empty side, false for two.
+    assert _sides(payloads, ("ref",))["report"]["questions"][0]["model_drift_detected"] is True
+    assert _sides(payloads, ("ref", "cur"))["report"]["questions"][0]["model_drift_detected"] is False
+    cur = _sides(payloads, (), cur_models=[model])["report"]["questions"][0]["cur_models"]
+    assert _lineage(_sides(payloads, ("ref",), cur_models=cur)) == (unknown, f"none → {model}", None)
+    assert _lineage(_sides(payloads, ("cur",))) == (unknown, f"{model} → none", None)
+    assert _lineage(_sides(payloads, ("ref", "cur"))) == (unknown, "none → none", None)
+
+
+NOTES = {  # (reference answered, current answered, reference rate, current rate): the sentence, English and Korean
+    (True, True, 0.1, 0.25): ("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율"),
+    (True, True, None, None): ("No policy for this group", "그룹 정책 없음"),
+    # A policy is of one model: one side's records may have one and the other's none.
+    (True, True, None, 0.25): ("No policy covers the reference records", "기준 기록에 적용되는 정책이 없음"),
+    (True, True, 0.1, None): ("No policy covers the current records", "현재 기록에 적용되는 정책이 없음"),
+    (False, True, None, 0.25): ("The reference side has no answered record", "기준 쪽에 응답 기록이 없음"),
+    (True, False, 0.1, None): ("The current side has no answered record", "현재 쪽에 응답 기록이 없음"),
+    (False, True, None, None): ("No policy for this group · The reference side has no answered record", "그룹 정책 없음 · 기준 쪽에 응답 기록이 없음"),
+    (True, False, None, None): ("No policy for this group · The current side has no answered record", "그룹 정책 없음 · 현재 쪽에 응답 기록이 없음"),
+    (False, False, None, None): ("Neither side has an answered record", "양쪽 모두 응답 기록이 없음"),
+}
+# With a policy file that was not read, every rate is null and nothing is said of coverage.
+UNREAD_NOTES = {
+    (True, True): ("Policy file not read", "정책 파일을 읽지 못함"),
+    (False, True): ("Policy file not read · The reference side has no answered record", "정책 파일을 읽지 못함 · 기준 쪽에 응답 기록이 없음"),
+    (True, False): ("Policy file not read · The current side has no answered record", "정책 파일을 읽지 못함 · 현재 쪽에 응답 기록이 없음"),
+    (False, False): ("Policy file not read · Neither side has an answered record", "정책 파일을 읽지 못함 · 양쪽 모두 응답 기록이 없음"),
+}
+
+
+def _note(ref: bool, cur: bool, rate_ref, rate_cur, unread: bool, language: str) -> str:
+    q = {"n_ref_answered": 30 * ref, "n_cur_answered": 20 * cur, "escalation_rate_ref": rate_ref, "escalation_rate_cur": rate_cur}
+    return _js(f"escalationNote({json.dumps(q)}, {json.dumps([{}] * unread)})", f"uiText.language = {json.dumps(language)};")
+
+
+@needs_node
+def test_a_missing_escalation_rate_is_given_its_own_reason() -> None:
+    for (ref, cur, rate_ref, rate_cur), words in NOTES.items():
+        assert (_note(ref, cur, rate_ref, rate_cur, False, "en"), _note(ref, cur, rate_ref, rate_cur, False, "ko")) == words
+    for (ref, cur), words in UNREAD_NOTES.items():
+        assert (_note(ref, cur, None, None, True, "en"), _note(ref, cur, None, None, True, "ko")) == words
+    # A rate of 0 is a rate.
+    assert _note(True, True, 0, 0.0, False, "en") == NOTES[(True, True, 0.1, 0.25)][0]
+
+
+@needs_node
+@pytest.mark.parametrize("empty, served", [((), {}), (("ref",), {}), (("cur",), {"escalation_rate_ref": None}), (("ref", "cur"), {})])
+def test_the_card_puts_that_sentence_under_the_rates_it_shows(payloads, empty, served) -> None:
+    d = _sides(payloads, empty, **served)
+    q = d["report"]["questions"][0]
+    card = _cards(_render(d))[0]
+    block = card[card.index("Escalation Rate under the policy file"):]
+    key = (q["n_ref_answered"] > 0, q["n_cur_answered"] > 0, q["escalation_rate_ref"], q["escalation_rate_cur"])
+    assert re.search(r'<span class="sub">(.*?)</span>', block).group(1) == NOTES[key][0]
+    rate = lambda v: "N/A" if v is None else f"{v * 100:.1f}%"
+    assert f'<div class="kpi">{rate(q["escalation_rate_ref"])} → {rate(q["escalation_rate_cur"])}</div>' in block
+
+
+@needs_node
+def test_the_korean_card_says_which_side_and_that_nothing_was_compared(payloads) -> None:
+    for empty, note in ((("ref",), "기준 쪽에 응답 기록이 없음"), (("cur",), "현재 쪽에 응답 기록이 없음"), (("ref", "cur"), "양쪽 모두 응답 기록이 없음")):
+        d = _sides(payloads, empty)
+        d["report"]["questions"] = d["report"]["questions"][:1]  # the one card
+        card = _korean(d)
+        q = d["report"]["questions"][0]
+        rate = lambda v: "해당 없음" if v is None else f"{v * 100:.1f}%"
+        block = card[card.index("정책에 따른 이관율 (기준 → 현재)"):]
+        assert re.search(r'<div class="kpi">(.*?)</div>\s*<span class="sub">(.*?)</span>', block, re.S).groups() == (
+            f'{rate(q["escalation_rate_ref"])} → {rate(q["escalation_rate_cur"])}', note)
+        assert '<span class="badge badge-none">비교 불가 · 응답 기록이 없는 쪽이 있음</span>' in card and "동일 모델" not in card
+
+
+@needs_node
+def test_the_report_of_unanswered_sides_claims_no_comparison(payloads) -> None:
+    """The same through a real report: a current side of failed records, and a question neither side answered."""
+    d = payloads["empty"]
+    by_id = {q["question_id"]: (q, card) for q, card in zip(d["report"]["questions"], _cards(_render(d)))}
+    assert sorted((q["n_ref_answered"], q["n_cur_answered"]) for q, _ in by_id.values()) == [(0, 0), (30, 0)]
+    for q, card in by_id.values():
+        assert "Not compared: a side has no answered record" in card
+        assert "Lineage Stable" not in card and "Model Drift" not in card
+        # This workspace has no policy file, which is said of the side that has answers to route.
+        note = "No policy for this group · The current side has no answered record" if q["n_ref_answered"] else "Neither side has an answered record"
+        assert f'<span class="sub">{note}</span>' in card
+    rows = _js(f'driftTables({json.dumps(d)}, {{}})["drift:questions"].rows')
+    assert [r["model_changed"] for r in rows] == [None, None]
+    csv = _js(f'(t => toCsv(t.spec, t.rows))(driftTables({json.dumps(d)}, {{}})["drift:questions"])')
+    assert ",yes," not in csv and ",no," not in csv
+
+
 # --- Korean --------------------------------------------------------------------------------------
 
 # What the Korean view keeps in English: served ids and status codes, primitives, file formats and

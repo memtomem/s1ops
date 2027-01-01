@@ -39,11 +39,13 @@ when to trust a prediction and when to ask System 2 for a second look.
 | Turn one question and its labels into a small offline model | [Compile a question](COMPILE.md) |
 | Merge the answers of several models into one | [Combine models](COMBINE.md) |
 | Evaluate an externally trained checkpoint | [Training and promotion](TRAINING.md) |
+| Fail a build, or get a notice, when a policy or the live answers get worse | [Run the checks in CI](CI.md) |
 | Interpret exit codes or check which APIs can change | [Reference](REFERENCE.md) |
 | Read why a certified threshold keeps its promise | [Proof for `--certify-method count`](CERTIFY_COUNT.md) |
 
 ## Maintain the project
 
 - [Development and browser tests](../CONTRIBUTING.md) and [release checks](COMMUNITY_RELEASE.md)
+- [Review rules](../REVIEW.md) that `/code-review` follows on a change to this repository
 - [Benchmark against other tools](../bench/README.md): its [protocol](../bench/PROTOCOL.md) and [results](../bench/RESULTS.md), losses included
 - Design history in Korean — [architecture](ARCHITECTURE_AND_PLAN.md), [design comparisons](REVIEW_AND_COMPARISON.md) and [planning notes](NEXT_STEPS_PLAN.md). These record earlier decisions. Use the guides above for current commands.

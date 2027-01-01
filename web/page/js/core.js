@@ -17,9 +17,23 @@
       return {yes: "예", no: "아니요"};
     }
 
-    // Every server-derived string goes through esc() before it reaches innerHTML.
-    function esc(v) {
+    // Every server-derived string goes through esc() or escAttr() before it reaches innerHTML.
+    // Markup-safe, and otherwise as given: for an attribute the page reads back (`data-*`, `value`, `id`),
+    // where a changed character would name another group, table or option.
+    function escAttr(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+
+    // A string as people may read it: a directional control (a mark, an embedding, an override or an
+    // isolate) is shown as its escape, as the command line's error line shows it. Left as it is, it reorders
+    // the characters after it, the page's own words included: a file name could end in another extension.
+    function shownText(v) {
+      return String(v ?? "").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    }
+
+    // Markup-safe text to read: `shownText`, then `escAttr`.
+    function esc(v) {
+      return escAttr(shownText(v));
     }
 
     // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner

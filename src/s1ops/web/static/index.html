@@ -2099,9 +2099,23 @@
       return {yes: "예", no: "아니요"};
     }
 
-    // Every server-derived string goes through esc() before it reaches innerHTML.
-    function esc(v) {
+    // Every server-derived string goes through esc() or escAttr() before it reaches innerHTML.
+    // Markup-safe, and otherwise as given: for an attribute the page reads back (`data-*`, `value`, `id`),
+    // where a changed character would name another group, table or option.
+    function escAttr(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+
+    // A string as people may read it: a directional control (a mark, an embedding, an override or an
+    // isolate) is shown as its escape, as the command line's error line shows it. Left as it is, it reorders
+    // the characters after it, the page's own words included: a file name could end in another extension.
+    function shownText(v) {
+      return String(v ?? "").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    }
+
+    // Markup-safe text to read: `shownText`, then `escAttr`.
+    function esc(v) {
+      return escAttr(shownText(v));
     }
 
     // A failure no view caught (a bug in a renderer, a promise nobody awaited), said in one banner
@@ -2399,7 +2413,7 @@
       if (key.some(v => typeof v !== "string" || !v)) return "";
       const name = key.join(" · ");
       const buttons = groupLinkViews().filter(([view]) => view !== here).map(([view, text]) =>
-        `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}" data-view="${view}" aria-label="${esc(text + ": " + name)}">${text}</button>`);
+        `<button type="button" class="tool" data-act="open-group" data-qid="${escAttr(g.question_id)}" data-model="${escAttr(g.model_served)}" data-prim="${escAttr(g.primitive)}" data-view="${view}" aria-label="${esc(text + ": " + name)}">${text}</button>`);
       return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", name))}"><span class="sub">${uiText("Open in", "다른 화면에서 열기")}</span>${buttons.join("")}</div>`;
     }
 
@@ -2417,7 +2431,7 @@
       if (typeof q.question_id !== "string" || !q.question_id) return "";
       const count = n => uiText(n + (n === 1 ? " model" : " models"), "모델 " + n + "개");
       return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", q.question_id))}"><span class="sub">${esc(uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length)))}</span>` +
-        `<button type="button" class="tool" data-act="open-question" data-qid="${esc(q.question_id)}" data-view="compare" aria-label="${esc(uiText("Compare: ", "비교 ") + q.question_id)}">${uiText("Compare", "비교")}</button></div>`;
+        `<button type="button" class="tool" data-act="open-question" data-qid="${escAttr(q.question_id)}" data-view="compare" aria-label="${esc(uiText("Compare: ", "비교 ") + q.question_id)}">${uiText("Compare", "비교")}</button></div>`;
     }
 
     function defaultState() {
@@ -2749,7 +2763,7 @@
     // Its marks take no focus: `details`, the DOM id of the table holding the same values, is the
     // keyboard and screen-reader path (aria-details), so every chart needs one.
     function svgFrame(spec, body) {
-      const details = spec.details ? ` aria-details="${esc(spec.details)}"` : "";
+      const details = spec.details ? ` aria-details="${escAttr(spec.details)}"` : "";
       return `<svg class="chart" viewBox="0 0 ${Number(spec.w)} ${Number(spec.h)}" role="img"${details}><title>${esc(spec.title)}</title><desc>${esc(spec.desc)}</desc>${body}</svg>`;
     }
 
@@ -2782,7 +2796,7 @@
     function svgLine(points, cls, dashed) {
       const pts = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
       if (pts.length < 2) return "";
-      return `<polyline class="line ${esc(cls)}${dashed ? " dashed" : ""}" points="${pts.map(p => px(p.x) + "," + px(p.y)).join(" ")}" />`;
+      return `<polyline class="line ${escAttr(cls)}${dashed ? " dashed" : ""}" points="${pts.map(p => px(p.x) + "," + px(p.y)).join(" ")}" />`;
     }
 
     // Markers (a circle of r 4, a square, a diamond, or a "small" circle of r 2.5), ringed in the
@@ -2790,9 +2804,9 @@
     // without a `tip` gets no target (another layer answers the pointer there).
     function svgDots(points, cls, shape) {
       return points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).map(p => {
-        let mark = `<circle class="dot ${esc(cls)}" cx="${px(p.x)}" cy="${px(p.y)}" r="${shape === "small" ? "2.5" : "4"}" />`;
-        if (shape === "square") mark = `<rect class="dot ${esc(cls)}" x="${px(p.x - 4)}" y="${px(p.y - 4)}" width="8" height="8" />`;
-        if (shape === "diamond") mark = `<path class="dot ${esc(cls)}" d="M${px(p.x)} ${px(p.y - 5)}L${px(p.x + 5)} ${px(p.y)}L${px(p.x)} ${px(p.y + 5)}L${px(p.x - 5)} ${px(p.y)}Z" />`;
+        let mark = `<circle class="dot ${escAttr(cls)}" cx="${px(p.x)}" cy="${px(p.y)}" r="${shape === "small" ? "2.5" : "4"}" />`;
+        if (shape === "square") mark = `<rect class="dot ${escAttr(cls)}" x="${px(p.x - 4)}" y="${px(p.y - 4)}" width="8" height="8" />`;
+        if (shape === "diamond") mark = `<path class="dot ${escAttr(cls)}" d="M${px(p.x)} ${px(p.y - 5)}L${px(p.x + 5)} ${px(p.y)}L${px(p.x)} ${px(p.y + 5)}L${px(p.x - 5)} ${px(p.y)}Z" />`;
         return p.tip === undefined ? mark : `${mark}<circle class="hit" cx="${px(p.x)}" cy="${px(p.y)}" r="10" data-tip="${esc(p.tip)}" />`;
       }).join("");
     }
@@ -2810,7 +2824,7 @@
       if (pts.length < 2) return "";
       const there = pts.map(p => px(p.x) + " " + px(p.y1));
       const back = pts.slice().reverse().map(p => px(p.x) + " " + px(p.y0));
-      return `<path class="area ${esc(cls)}" d="M${there.concat(back).join("L")}Z" />`;
+      return `<path class="area ${escAttr(cls)}" d="M${there.concat(back).join("L")}Z" />`;
     }
 
     // A line chart's hover layer: one transparent rectangle over the plot (`box`: left, right, top,
@@ -2823,12 +2837,13 @@
       points.filter(p => Number.isFinite(p.x)).sort((a, b) => a.x - b.x).forEach(p => {
         const x = Number(px(p.x));
         const last = entries[entries.length - 1];
-        if (last && last[0] === x) last[1] += "\n\n" + p.tip;
-        else entries.push([x, String(p.tip)]);
+        // As esc() would show it, before it is JSON: an escape written into the JSON would be read back as the character.
+        if (last && last[0] === x) last[1] += "\n\n" + shownText(p.tip);
+        else entries.push([x, shownText(p.tip)]);
       });
       if (!entries.length) return "";
       return `<line class="cross" x1="0" y1="${px(box.top)}" x2="0" y2="${px(box.bottom)}" visibility="hidden" />` +
-        `<rect class="hit plot" x="${px(box.left)}" y="${px(box.top)}" width="${px(box.right - box.left)}" height="${px(box.bottom - box.top)}" data-points="${esc(JSON.stringify(entries))}" />`;
+        `<rect class="hit plot" x="${px(box.left)}" y="${px(box.top)}" width="${px(box.right - box.left)}" height="${px(box.bottom - box.top)}" data-points="${escAttr(JSON.stringify(entries))}" />`;
     }
 
     // The entry of a hover plot ([x, tip] pairs) nearest to x, the first of two equally near; null
@@ -2857,14 +2872,14 @@
     // Vertical intervals ({x, y0, y1} in pixels) with short caps.
     function svgWhiskers(items, cls) {
       return items.filter(w => [w.x, w.y0, w.y1].every(Number.isFinite)).map(w =>
-        `<path class="whisker ${esc(cls)}" d="M${px(w.x)} ${px(w.y0)}V${px(w.y1)}M${px(w.x - 3)} ${px(w.y0)}H${px(w.x + 3)}M${px(w.x - 3)} ${px(w.y1)}H${px(w.x + 3)}" />`
+        `<path class="whisker ${escAttr(cls)}" d="M${px(w.x)} ${px(w.y0)}V${px(w.y1)}M${px(w.x - 3)} ${px(w.y0)}H${px(w.x + 3)}M${px(w.x - 3)} ${px(w.y1)}H${px(w.x + 3)}" />`
       ).join("");
     }
 
     // Horizontal intervals ({y, x0, x1} in pixels) with short caps.
     function svgWhiskersH(items, cls) {
       return items.filter(w => [w.y, w.x0, w.x1].every(Number.isFinite)).map(w =>
-        `<path class="whisker ${esc(cls)}" d="M${px(w.x0)} ${px(w.y)}H${px(w.x1)}M${px(w.x0)} ${px(w.y - 3)}V${px(w.y + 3)}M${px(w.x1)} ${px(w.y - 3)}V${px(w.y + 3)}" />`
+        `<path class="whisker ${escAttr(cls)}" d="M${px(w.x0)} ${px(w.y)}H${px(w.x1)}M${px(w.x0)} ${px(w.y - 3)}V${px(w.y + 3)}M${px(w.x1)} ${px(w.y - 3)}V${px(w.y + 3)}" />`
       ).join("");
     }
 
@@ -2878,7 +2893,7 @@
           w = 2;
         }
         const top = Math.min(b.y0, b.y1), h = Math.abs(b.y0 - b.y1);
-        return `<rect class="bar ${esc(cls)}" x="${px(x)}" y="${px(top)}" width="${px(w)}" height="${px(Math.max(h, 1))}" data-tip="${esc(b.tip)}" />`;
+        return `<rect class="bar ${escAttr(cls)}" x="${px(x)}" y="${px(top)}" width="${px(w)}" height="${px(Math.max(h, 1))}" data-tip="${esc(b.tip)}" />`;
       }).join("");
     }
 
@@ -2886,13 +2901,13 @@
     // `noLine`) and marker shape beside its name, so a series is never told by color alone.
     function svgLegend(items) {
       return `<div class="legend">${items.map(it => {
-        const line = it.noLine ? "" : `<line class="key ${esc(it.cls)}${it.dashed ? " dashed" : ""}${it.dotted ? " dotted" : ""}" x1="0" y1="6" x2="26" y2="6" />`;
+        const line = it.noLine ? "" : `<line class="key ${escAttr(it.cls)}${it.dashed ? " dashed" : ""}${it.dotted ? " dotted" : ""}" x1="0" y1="6" x2="26" y2="6" />`;
         let mark = "";
-        if (it.shape === "square") mark = `<rect class="${esc(it.cls)} fill" x="9" y="2" width="8" height="8" />`;
-        if (it.shape === "circle") mark = `<circle class="${esc(it.cls)} fill" cx="13" cy="6" r="4" />`;
-        if (it.shape === "small") mark = `<circle class="${esc(it.cls)} fill" cx="13" cy="6" r="2.5" />`;
-        if (it.shape === "diamond") mark = `<path class="${esc(it.cls)} fill" d="M13 1L18 6L13 11L8 6Z" />`;
-        if (it.shape === "area") mark = `<rect class="${esc(it.cls)} area" x="0" y="1" width="26" height="10" />`;
+        if (it.shape === "square") mark = `<rect class="${escAttr(it.cls)} fill" x="9" y="2" width="8" height="8" />`;
+        if (it.shape === "circle") mark = `<circle class="${escAttr(it.cls)} fill" cx="13" cy="6" r="4" />`;
+        if (it.shape === "small") mark = `<circle class="${escAttr(it.cls)} fill" cx="13" cy="6" r="2.5" />`;
+        if (it.shape === "diamond") mark = `<path class="${escAttr(it.cls)} fill" d="M13 1L18 6L13 11L8 6Z" />`;
+        if (it.shape === "area") mark = `<rect class="${escAttr(it.cls)} area" x="0" y="1" width="26" height="10" />`;
         return `<span class="legend-item"><svg viewBox="0 0 26 12" width="26" height="12" aria-hidden="true">${line}${mark}</svg>${esc(it.name)}</span>`;
       }).join("")}</div>`;
     }
@@ -3090,15 +3105,14 @@
     // the two page buttons (disabled at either end). Empty for a table that fits one page.
     function tablePagerHtml(spec, n, st) {
       if (spec.allRows || n <= pageSizes()[0]) return "";
-      const id = esc(spec.id);
       const name = esc(tableName(spec));
       const pg = pageOf(n, st);
       const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + uiText(" rows", "행") : uiText("All rows", "모든 행")}</option>`).join("");
       return `
             <span class="tk-range sub">${uiText("Rows {0}–{1} of {2}", "전체 {2}행 중 {0}–{1}행", pg.start + 1, pg.end, n)}</span>
-            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="${uiText("Rows per page: {0}", "페이지당 행 수 {0}", name)}">${sizes}</select>
-            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="${uiText("Previous page: {0}", "이전 페이지 {0}", name)}"${pg.page === 0 ? " disabled" : ""}>${uiText("Previous", "이전")}</button>
-            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="${uiText("Next page: {0}", "다음 페이지 {0}", name)}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>${uiText("Next", "다음")}</button>`;
+            <select class="tk-size" data-act="tk-size" data-table="${escAttr(spec.id)}" aria-label="${uiText("Rows per page: {0}", "페이지당 행 수 {0}", name)}">${sizes}</select>
+            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${escAttr(spec.id)}" aria-label="${uiText("Previous page: {0}", "이전 페이지 {0}", name)}"${pg.page === 0 ? " disabled" : ""}>${uiText("Previous", "이전")}</button>
+            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${escAttr(spec.id)}" aria-label="${uiText("Next page: {0}", "다음 페이지 {0}", name)}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>${uiText("Next", "다음")}</button>`;
     }
 
     // A cell as the viewer reads it (and as the filter matches it).
@@ -3122,12 +3136,13 @@
       return spec.columns.filter(c => c.kind !== "button" && !c.showOnly);
     }
 
-    // Rows any shown cell of which contains the filter text, ignoring case.
+    // Rows any shown cell of which contains the filter text, ignoring case. Both are compared as shown, so
+    // a directional control is found by the escape the cell shows as well as by the character itself.
     function filterRows(spec, rows, q) {
-      const needle = String(q || "").trim().toLowerCase();
+      const needle = shownText(String(q || "").trim()).toLowerCase();
       if (!needle) return rows.slice();
       const cols = shownColumns(spec).filter(c => c.kind !== "button");
-      return rows.filter(r => cols.some(c => cellText(c, r).toLowerCase().includes(needle)));
+      return rows.filter(r => cols.some(c => shownText(cellText(c, r)).toLowerCase().includes(needle)));
     }
 
     // Rows ordered by one column: numbers numerically (a range by its lower end), text in natural
@@ -3161,10 +3176,10 @@
     function cellHtml(c, r) {
       if (c.kind === "button") {
         if (c.whenKey && !r[c.whenKey]) return "<td></td>";
-        const data = Object.entries(c.data || {}).map(([attr, key]) => `data-${esc(attr)}="${esc(r[key])}"`).join(" ");
+        const data = Object.entries(c.data || {}).map(([attr, key]) => `data-${escAttr(attr)}="${escAttr(r[key])}"`).join(" ");
         const label = c.labelKey ? ` aria-label="${esc(c.text + ": " + r[c.labelKey])}"` : "";
         const variant = c.variant ? " " + c.variant : "";
-        return `<td><button type="button" class="tool${esc(variant)}" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
+        return `<td><button type="button" class="tool${escAttr(variant)}" data-act="${escAttr(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
       }
       return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}${c.mono ? " keep-mono" : ""}">${esc(cellText(c, r))}</td>`;
     }
@@ -3190,7 +3205,7 @@
         const on = st.sort === c.key;
         const aria = on ? (st.dir === "desc" ? "descending" : "ascending") : "none";
         const mark = on ? (st.dir === "desc" ? " ▼" : " ▲") : "";
-        return `<th aria-sort="${aria}"><button type="button" class="tk-sort" data-act="tk-sort" data-table="${esc(spec.id)}" data-col="${esc(c.key)}">${esc(c.name)}${mark}</button></th>`;
+        return `<th aria-sort="${aria}"><button type="button" class="tk-sort" data-act="tk-sort" data-table="${escAttr(spec.id)}" data-col="${escAttr(c.key)}">${esc(c.name)}${mark}</button></th>`;
       }).join("");
       const body = shown.map(r => `<tr>${cols.map(c => cellHtml(c, r)).join("")}</tr>`).join("");
       const empty = `<tr><td colspan="${cols.length}" class="sub">${rows.length ? uiText("No rows match the filter.", "필터에 맞는 행이 없습니다.") : uiText("No rows.", "행이 없습니다.")}</td></tr>`;
@@ -3200,18 +3215,17 @@
     // A table with its toolbar: title, filter box, row count and the two exports.
     function tableHtml(spec, rows, tstate) {
       const st = tableState(tstate, spec.id);
-      const id = esc(spec.id);
       const name = esc(tableName(spec));
       const shown = viewRows(spec, rows, st).length;
-      const domId = spec.domId ? ` id="${esc(spec.domId)}"` : "";
+      const domId = spec.domId ? ` id="${escAttr(spec.domId)}"` : "";
       return `
-        <div class="tk" data-table="${id}"${domId}>
+        <div class="tk" data-table="${escAttr(spec.id)}"${domId}>
           <div class="tk-toolbar">
             <span class="tk-title">${esc(spec.caption)}</span>
-            <input type="search" class="tk-filter" data-table="${id}" aria-label="${uiText("Filter rows: {0}", "행 필터 {0}", name)}" placeholder="${uiText("Filter rows", "행 필터")}" value="${esc(st.q)}" />
+            <input type="search" class="tk-filter" data-table="${escAttr(spec.id)}" aria-label="${uiText("Filter rows: {0}", "행 필터 {0}", name)}" placeholder="${uiText("Filter rows", "행 필터")}" value="${escAttr(st.q)}" />
             <span class="tk-count sub" aria-live="polite">${esc(tableCountText(shown, rows.length))}</span>
-            <button type="button" class="tool" data-act="tk-csv" data-table="${id}" aria-label="CSV: ${name}">CSV</button>
-            <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
+            <button type="button" class="tool" data-act="tk-csv" data-table="${escAttr(spec.id)}" aria-label="CSV: ${name}">CSV</button>
+            <button type="button" class="tool" data-act="tk-json" data-table="${escAttr(spec.id)}" aria-label="JSON: ${name}">JSON</button>
           </div>
           <div class="tk-body" role="region" aria-label="${name}" tabindex="0">${tableBodyHtml(spec, rows, st)}</div>
           <div class="tk-pager">${tablePagerHtml(spec, shown, st)}</div>
@@ -3488,7 +3502,7 @@
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
               <td>${isUnread("fits") ? `<span class="badge badge-warn">${uiText("fit file not read", "보정 파일을 읽지 못함")}</span>` : g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit CALIBRATION.jsonl -o fits.json</code> ${uiText("(labeled items not in these records)", "(이 기록에 없는, 정답이 있는 항목)")}</span>`}</td>
-              <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
+              <td><button type="button" class="tool" data-act="open-group" data-qid="${escAttr(g.question_id)}" data-model="${escAttr(g.model_served)}" data-prim="${escAttr(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
             <tr>
@@ -3581,7 +3595,7 @@
             <td>${g.labeled} / ${g.n_records}</td>
             <td>${g.labeled ? fmtRate(g.correct / g.labeled) : uiText("N/A", "해당 없음")}</td>
             <td>${fmtMs(g.p95_ms)} <span class="sub">${uiText("({0} measured)", "({0}건 측정)", g.measured)}</span></td>
-            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Calibration", "신뢰도 보정")}</button>` : uiText("Needs labels", "정답 필요")}</td>
+            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${escAttr(g.question_id)}" data-model="${escAttr(g.model_served)}" data-prim="${escAttr(g.primitive)}">${uiText("Calibration", "신뢰도 보정")}</button>` : uiText("Needs labels", "정답 필요")}</td>
           </tr>`).join("")}</tbody></table></div>
           <p class="sub">${uiText("Raw accuracy uses the highest probability among labeled answers. Latency uses the nearest rank among measured answers.", "보정 전 정확도는 정답이 있는 응답에서 확률이 가장 높은 예측으로 계산합니다. 지연 시간은 측정값의 최근접 순위를 사용합니다.")}</p>` : ""}
       </div>`;
@@ -3971,11 +3985,11 @@
         if (r.attention > 0) counts.push(unitCount(r.attention) + uiText(" requiring attention", " 주의 필요"));
         if (r.warnings > 0) counts.push(unitCount(r.warnings) + uiText(" with warnings", " 경고 있음"));
         const detail = isFailure ? r.detail : counts.join(" · ");
-        const retry = (isFailure || r.retrying) && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" aria-disabled="${Boolean(r.retrying)}" data-row="${esc(r.row)}" data-route="${esc(r.route)}" aria-label="${uiText("Retry: {0}", "다시 시도 {0}", esc(r.label || r.name))}">${uiText("Retry", "다시 시도")}</button>` : "";
+        const retry = (isFailure || r.retrying) && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" aria-disabled="${Boolean(r.retrying)}" data-row="${escAttr(r.row)}" data-route="${escAttr(r.route)}" aria-label="${uiText("Retry: {0}", "다시 시도 {0}", esc(r.label || r.name))}">${uiText("Retry", "다시 시도")}</button>` : "";
         return `<li class="issue-row"><div class="issue-info"><strong>${esc(r.label || r.name)}</strong>
           <span class="badge ${r.retrying ? "badge-info" : severity === uiText("Warning", "경고") ? "badge-warn" : "badge-err"}">${severity}</span>
           <p class="sub">${esc(detail)}</p></div><div class="issue-actions">${retry}
-          <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${esc(r.row)}" data-view="${esc(r.view)}" aria-label="${uiText("Open: {0}", "열기 {0}", esc(r.label || r.name))}">${uiText("Open", "열기")}</button></div></li>`;
+          <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${escAttr(r.row)}" data-view="${escAttr(r.view)}" aria-label="${uiText("Open: {0}", "열기 {0}", esc(r.label || r.name))}">${uiText("Open", "열기")}</button></div></li>`;
       }).join("") + "</ul>";
     }
 
@@ -5022,6 +5036,58 @@
       return (Array.isArray(p.points) ? p.points : []).slice(0, scatterLimit());
     }
 
+    // The rule catalog's titles and fixes in Korean, by the English text served: a rule whose words the
+    // server has changed is shown as served until its entry here follows. A finding's own message is the
+    // server's sentence and stays as it is. Sorting and exports keep the English, as for every label.
+    function lintRuleLabels() {
+      return {
+        "file or question does not parse": "파일 또는 질문을 해석할 수 없음",
+        "Fix the shape so the question schema accepts it.": "질문 스키마에 맞게 형식을 고치세요.",
+        "Choice option count outside 2..255": "Choice 선택지 수가 2~255 범위를 벗어남",
+        "Keep 2 to 255 options: split a larger set into rounds of <= 254 plus a catch-all and merge winners in code.": "선택지는 2~255개로 구성하세요. 255개를 넘으면 여러 묶음으로 나눠 묶음마다 선택지를 최대 254개 두고 기타 선택지를 하나 더하세요. 각 묶음에서 선택된 결과는 코드에서 합치세요.",
+        "no room for a reserved catch-all slot": "예약된 기타 선택지 자리가 없음",
+        "Keep options at 255 minus the slots your caller appends (e.g. none_of_the_above), or set `LintConfig(reserved_slots=...)`.": "호출 코드가 추가하는 선택지(예: none_of_the_above)까지 합쳐 255개를 넘지 않게 하거나 `LintConfig(reserved_slots=...)`를 설정하세요.",
+        "Score levels outside 2..10": "Score 단계 수가 2~10 범위를 벗어남",
+        "Use 2 to 10 ordered levels; put finer distinctions in code.": "순서가 있는 단계를 2~10개로 쓰고, 더 세밀한 구분은 코드에서 하세요.",
+        "negation inside a Noul": "Noul 안의 부정 표현",
+        "Ask a Choice with the negated case as its own option (e.g. asserted / negated / hypothetical).": "부정인 경우를 별도 선택지로 둔 Choice로 물으세요(예: asserted / negated / hypothetical).",
+        "double negation": "이중 부정",
+        "Rephrase positively; if the negated case matters, make it an explicit Choice option.": "긍정문으로 바꾸세요. 부정인 경우가 중요하면 Choice의 선택지로 따로 두세요.",
+        "counting or arithmetic asked of the model": "모델에 개수 세기나 계산을 요구함",
+        "Count, sum or compare numbers in code; ask the model only the per-item judgment.": "개수를 세거나 합계를 구하고 수치를 비교하는 일은 코드에서 처리하세요. 모델에는 각 항목에 대한 판단만 요청하세요.",
+        "date comparison or ordering": "날짜 비교 또는 순서 판단",
+        "Parse and compare dates in code; pass the result or ask about content only.": "날짜는 코드에서 해석해 비교하세요. 그 결과를 넘기거나 내용만 물으세요.",
+        "more than one judgment in one question": "한 질문에 판단이 둘 이상",
+        "Split into one question per judgment in the same fan-out request, and combine the answers in code.": "판단마다 질문을 하나씩 나눠 한 요청에 함께 보내고, 답은 코드에서 합치세요.",
+        "asks the model to generate text": "모델에 글 생성을 요구함",
+        "System 1 models return a typed decision, not text. Use an LLM to generate, or ask a closed question.": "System 1 모델은 글이 아니라 정해진 형식의 판단 결과를 반환합니다. 글 생성은 LLM에 맡기거나 답변 범위가 정해진 질문을 하세요.",
+        "indirect or positional reference": "항목을 간접적으로 가리키거나 위치로 지칭함",
+        "Resolve which item is meant in code and pass that item explicitly.": "어느 항목을 뜻하는지 코드에서 정해 그 항목을 직접 넘기세요.",
+        "plan / intent question as a Noul": "계획이나 의도를 묻는 Noul",
+        "Negated or hypothetical mentions (\"has no plans to...\") are the Lyon trap: ask a Choice with asserted / negated / hypothetical options.": "부정이나 가정으로 언급된 경우(\"…할 계획이 없다\")에 답이 틀리기 쉽습니다. asserted / negated / hypothetical 선택지를 둔 Choice로 물으세요.",
+        "duplicate Choice label": "Choice 라벨 중복",
+        "JSON keeps only the last duplicate key; rename or merge the options.": "JSON은 중복된 키 중 마지막 것만 남깁니다. 선택지 이름을 바꾸거나 합치세요.",
+        "Choice labels differ only in case, spacing or separators": "Choice 라벨이 대소문자, 공백, 구분 기호만 다름",
+        "Merge them or make the difference meaningful; near-identical labels split probability mass.": "선택지를 합치거나 의미가 분명히 구별되도록 이름을 바꾸세요. 이름이 거의 같으면 선택지 사이에 확률이 분산됩니다.",
+        "no Choice option is described": "설명이 있는 Choice 선택지가 없음",
+        "Describe at least the options whose names could be read more than one way.": "적어도 이름이 여러 뜻으로 읽힐 수 있는 선택지에는 설명을 붙이세요.",
+        "no catch-all Choice option": "기타 선택지가 없는 Choice",
+        "Add an option such as \"other\" or \"none_of_the_above\" so an item that fits nothing is not forced into a label.": "\"other\"나 \"none_of_the_above\" 같은 선택지를 넣어, 어디에도 맞지 않는 항목이 억지로 한 라벨에 들어가지 않게 하세요.",
+        "Score levels mix dimensions": "Score 단계에 여러 기준이 섞임",
+        "Measure one dimension per Score; ask a second Score for the other dimension.": "Score 하나로는 한 가지 기준만 평가하세요. 다른 기준은 별도의 Score 질문으로 평가하세요.",
+        "Score levels are numeric quantities": "Score 단계가 수량임",
+        "The answer is a probability-weighted level position, not a count; count in code.": "답은 개수가 아니라, 각 단계의 번호를 해당 단계의 확률로 가중 평균한 값입니다. 개수는 코드에서 세세요.",
+        "inverse Noul pair": "서로 반대인 Noul 쌍",
+        "Ask one of the two and derive the other as 1 - p; separate questions are not held to p + q = 1.": "둘 중 하나만 묻고 다른 하나의 확률은 1 - p로 구하세요. 따로 물으면 p + q = 1이 성립한다고 보장할 수 없습니다.",
+        "instructions and criteria contradict": "지시문과 판단 기준이 서로 어긋남",
+        "Make the criteria describe the same polarity and range as the instructions.": "지시문과 판단 기준의 긍정·부정 방향과 평가 범위를 일치시키세요.",
+        "question type does not match the instructions": "질문 유형이 지시문과 맞지 않음",
+        "Use Noul for yes/no, Choice for which-one, Score for how-much on a rubric.": "예/아니요에는 Noul, 여럿 중 하나에는 Choice, 채점 기준에 따른 정도에는 Score를 쓰세요.",
+        "mostly non-ASCII text": "ASCII가 아닌 문자가 대부분임",
+        "Non-English text is handled \"but not equally well\": validate this question on labeled data in its language.": "영어가 아닌 글도 처리되지만 영어만큼 잘 처리되지는 않습니다. 이 질문을 그 언어의 정답 데이터로 검증하세요.",
+      };
+    }
+
     // The findings as served (the export), with the catalog's title and "(file)" for a file-level
     // finding as the page's own columns.
     function lintFindingsTable(d) {
@@ -5034,13 +5100,13 @@
       return {
         spec: {id: "lint:findings", caption: uiText("Findings", "검사 결과"), file: "lint-findings", columns: [
           {key: "rule", name: uiText("Rule", "규칙"), kind: "text"},
-          {key: "rule_title", name: uiText("Rule title", "규칙 이름"), kind: "text", showOnly: true, wide: true},
+          {key: "rule_title", name: uiText("Rule title", "규칙 이름"), kind: "text", showOnly: true, wide: true, labels: lintRuleLabels()},
           {key: "severity", name: uiText("Severity", "심각도"), kind: "text", sortBy: "rank"},
           {key: "question_text", name: uiText("Question", "질문"), kind: "text", showOnly: true},
           {key: "question", name: "question", kind: "text", exportOnly: true},
           {key: "question_id", name: uiText("Question ID", "질문 ID"), kind: "text"},
           {key: "message", name: uiText("Message", "메시지"), kind: "text", wide: true},
-          {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true},
+          {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true, labels: lintRuleLabels()},
           {key: "evidence", name: uiText("Evidence", "근거"), kind: "text"},
         ]},
         rows,
@@ -5059,8 +5125,8 @@
       const columns = [
         {key: "id", name: uiText("Rule", "규칙"), kind: "text"},
         {key: "severity", name: uiText("Severity", "심각도"), kind: "text", sortBy: "rank"},
-        {key: "title", name: uiText("Title", "제목"), kind: "text", wide: true},
-        {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true},
+        {key: "title", name: uiText("Title", "제목"), kind: "text", wide: true, labels: lintRuleLabels()},
+        {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true, labels: lintRuleLabels()},
       ];
       if (counted) columns.push({key: "findings", name: uiText("Unsuppressed findings", "표시한 결과"), kind: "num", digits: 0, showOnly: true});
       return {spec: {id: "lint:rules", caption: uiText("Rule catalog", "규칙 목록"), file: "lint-rules", columns}, rows};
@@ -5338,9 +5404,10 @@
 
     // A lane's name within `cells` monospace cells: whole when it fits, else its leading grapheme
     // clusters and an ellipsis (clusters from Intl.Segmenter, so a combining mark stays on its
-    // base; code points where there is none, so a surrogate pair is never split).
+    // base; code points where there is none, so a surrogate pair is never split). Measured as it is
+    // shown: a directional control takes the six cells of its escape.
     function laneName(name, cells) {
-      const text = String(name ?? "");
+      const text = shownText(name);
       const parts = typeof Intl !== "undefined" && Intl.Segmenter
         ? Array.from(new Intl.Segmenter(undefined, {granularity: "grapheme"}).segment(text), part => part.segment)
         : Array.from(text);
@@ -5702,10 +5769,10 @@
     // own, so the picker never shows "all" as chosen while a card says the name is missing, and
     // choosing "all" is then a change. With `partial`, a file that could not be read may hold it.
     function pickerHtml(act, label, names, chosen, allLabel, partial = false) {
-      const missing = chosen && !names.includes(chosen) ? `<option value="${esc(chosen)}" selected>${partial ? uiText("Not in the files read: {0}", "읽은 파일에 없음 {0}", esc(chosen)) : uiText("Not found: {0}", "찾을 수 없음 {0}", esc(chosen))}</option>` : "";
+      const missing = chosen && !names.includes(chosen) ? `<option value="${escAttr(chosen)}" selected>${partial ? uiText("Not in the files read: {0}", "읽은 파일에 없음 {0}", esc(chosen)) : uiText("Not found: {0}", "찾을 수 없음 {0}", esc(chosen))}</option>` : "";
       const options = names.map(name => {
         const selected = name === chosen ? " selected" : "";
-        return `<option value="${esc(name)}"${selected}>${esc(name)}</option>`;
+        return `<option value="${escAttr(name)}"${selected}>${esc(name)}</option>`;
       }).join("");
       return `
         <div class="controls">
@@ -6080,11 +6147,59 @@
       return typeof v === "number" && Number.isFinite(v) ? String(v) + " ms" : uiText("N/A", "해당 없음");
     }
 
+    // PSI and JSD compare the two sides: with no answered record on one, nothing was measured, and the
+    // report's 0 is a placeholder.
+    function shiftStat(q, value) {
+      return q.n_ref_answered > 0 && q.n_cur_answered > 0 ? value : null;
+    }
+
     // A side's statistic of its answered records, or null when it has none: the report serves
     // zeros for the quantiles and entropy of an empty side, which are not measurements.
     function sideStat(q, side, value) {
       const n = side === "ref" ? q.n_ref_answered : q.n_cur_answered;
       return typeof n === "number" && n > 0 ? value : null;
+    }
+
+    // Whether the served models changed, as the report says: null when a side has no answered record,
+    // which names no model, so nothing was compared (the report's flag is then of a list and an empty one).
+    function modelChange(q) {
+      return q.n_ref_answered > 0 && q.n_cur_answered > 0 ? Boolean(q.model_drift_detected) : null;
+    }
+
+    // The models a side's answered records name, or the word for none.
+    function sideModels(models) {
+      return Array.isArray(models) && models.length ? esc(models.join(",")) : uiText("none", "없음");
+    }
+
+    function lineageBadge(q) {
+      const changed = modelChange(q);
+      if (changed === null) return `<span class="badge badge-none">${uiText("Not compared: a side has no answered record", "비교 불가 · 응답 기록이 없는 쪽이 있음")}</span>`;
+      return `<span class="badge ${changed ? "badge-err" : "badge-ok"}">
+                  ${changed ? uiText("Model Drift ({0} mismatches)", "모델 변경 (불일치 {0}건)", esc(q.model_mismatch_count_cur)) : uiText("Lineage Stable", "동일 모델")}
+                </span>`;
+    }
+
+    // What stands under the two escalation rates. A rate is null for a side without an answered record, and
+    // for one no policy covers (a policy is of one model, so one side may have one and the other none): each
+    // is said of its own side. A policy file that was not read says nothing of coverage.
+    function escalationNote(q, unread) {
+      const sides = [
+        {answered: q.n_ref_answered > 0, rate: q.escalation_rate_ref,
+          empty: uiText("The reference side has no answered record", "기준 쪽에 응답 기록이 없음"),
+          uncovered: uiText("No policy covers the reference records", "기준 기록에 적용되는 정책이 없음")},
+        {answered: q.n_cur_answered > 0, rate: q.escalation_rate_cur,
+          empty: uiText("The current side has no answered record", "현재 쪽에 응답 기록이 없음"),
+          uncovered: uiText("No policy covers the current records", "현재 기록에 적용되는 정책이 없음")},
+      ];
+      const answered = sides.filter(s => s.answered);
+      const empty = answered.length ? sides.filter(s => !s.answered).map(s => s.empty)
+        : [uiText("Neither side has an answered record", "양쪽 모두 응답 기록이 없음")];
+      if (unread.length) return [uiText("Policy file not read", "정책 파일을 읽지 못함")].concat(empty).join(" · ");
+      const uncovered = answered.filter(s => s.rate === null || s.rate === undefined);
+      const policy = uncovered.length && uncovered.length === answered.length
+        ? [uiText("No policy for this group", "그룹 정책 없음")] : uncovered.map(s => s.uncovered);
+      const parts = policy.concat(empty);
+      return parts.length ? parts.join(" · ") : uiText("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율");
     }
 
     // A drift question's status badge class, from its served status.
@@ -6126,14 +6241,14 @@
         ...(unread && unread.length ? {policy_file: "not read"} : {}),
         i, severity: driftSeverity(q.status), status: q.status, question_id: q.question_id, primitive: q.primitive,
         n_ref: q.n_ref, n_cur: q.n_cur, n_ref_answered: q.n_ref_answered, n_cur_answered: q.n_cur_answered,
-        psi: q.psi, psi_p_value: q.psi_p_value, js_divergence: q.js_divergence,
+        psi: shiftStat(q, q.psi), psi_p_value: q.psi_p_value, js_divergence: shiftStat(q, q.js_divergence),
         ks_statistic: q.ks_statistic === undefined ? null : q.ks_statistic, ks_p_value: q.ks_p_value === undefined ? null : q.ks_p_value,
         failure_rate_ref: q.failure_rate_ref, failure_rate_cur: q.failure_rate_cur,
         escalation_rate_ref: q.escalation_rate_ref, escalation_rate_cur: q.escalation_rate_cur,
         p50_ref: sideStat(q, "ref", q.quantiles_ref && q.quantiles_ref.p50),
         p50_cur: sideStat(q, "cur", q.quantiles_cur && q.quantiles_cur.p50),
         p95_ms_ref: q.latency_ref ? q.latency_ref.p95_ms : null, p95_ms_cur: q.latency_cur ? q.latency_cur.p95_ms : null,
-        model_changed: q.model_drift_detected ? "yes" : "no", model_mismatch_count_cur: q.model_mismatch_count_cur,
+        model_changed: modelChange(q) === null ? null : modelChange(q) ? "yes" : "no", model_mismatch_count_cur: q.model_mismatch_count_cur,
         alerts: (q.alerts || []).length, notes: (q.notes || []).length,
       })).sort((a, b) => b.severity - a.severity || a.i - b.i);
       return {
@@ -6569,16 +6684,14 @@
             <div class="grid-4">
               <div>
                 <div class="sub">${uiText("Population Stability Index (PSI) &amp; JSD on {0} probabilities", "모집단 안정성 지수(PSI)와 JSD · {0} 확률", esc(distributionName(d.distribution)))}</div>
-                <div class="kpi">PSI = ${q.psi.toFixed(4)}</div>
-                <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, q.js_divergence.toFixed(4))}</span>
+                <div class="kpi">PSI = ${fmtNum(shiftStat(q, q.psi), 4)}</div>
+                <span class="sub">${uiText("permutation p = {0} (answered n={1} vs {2}) · JS Divergence: {3}", "순열 검정 p = {0} (응답 n={1} 대 {2}) · JS 발산 {3}", psiP, q.n_ref_answered, q.n_cur_answered, fmtNum(shiftStat(q, q.js_divergence), 4))}</span>
                 <div class="sub">KS D = ${fmtNum(q.ks_statistic, 6)} · p = ${fmtP(q.ks_p_value, 6)}</div>
               </div>
               <div>
                 <div class="sub">${uiText("Served Model Lineage (Ref → Cur)", "응답 모델 변경 (기준 → 현재)")}</div>
-                <div class="kpi">${esc(q.ref_models.join(','))} → ${esc(q.cur_models.join(','))}</div>
-                <span class="badge ${q.model_drift_detected ? 'badge-err' : 'badge-ok'}">
-                  ${q.model_drift_detected ? uiText("Model Drift ({0} mismatches)", "모델 변경 (불일치 {0}건)", q.model_mismatch_count_cur) : uiText("Lineage Stable", "동일 모델")}
-                </span>
+                <div class="kpi">${sideModels(q.ref_models)} → ${sideModels(q.cur_models)}</div>
+                ${lineageBadge(q)}
               </div>
               <div>
                 <div class="sub">${uiText("Median Probability (p50) &amp; Latency Shift", "확률 중앙값(p50)과 지연 시간 변화")}</div>
@@ -6588,7 +6701,7 @@
               <div>
                 <div class="sub">${uiText("Escalation Rate under the policy file (Ref → Cur)", "정책에 따른 이관율 (기준 → 현재)")}</div>
                 <div class="kpi">${fmtRate(q.escalation_rate_ref)} → ${fmtRate(q.escalation_rate_cur)}</div>
-                <span class="sub">${unread.length ? uiText("Policy file not read", "정책 파일을 읽지 못함") : q.escalation_rate_ref === null || q.escalation_rate_ref === undefined ? uiText("No policy for this group", "그룹 정책 없음") : uiText("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율")}</span>
+                <span class="sub">${escalationNote(q, unread)}</span>
               </div>
             </div>
             <div class="panel-block">${charts}</div>
@@ -7484,10 +7597,10 @@
         warn("badge-info", uiText("PARENT NOT HERE", "상위 모델 없음"), `${uiText("It started from ", "시작 모델 ")}<span class="mono">${esc(rec.parent.checkpoint)}</span>${uiText(" ({0}), whose run record is not in this workspace.", " ({0})의 실행 기록이 없습니다.", esc(rec.parent.trainrun_id))}`);
       }
       (c.policies || []).filter(p => p.run_matches === false).forEach(p => {
-        warn("badge-err", uiText("POLICY NAMES ANOTHER RUN", "정책이 다른 실행을 참조함"), `${uiText("The policy for {0} names {1}, and the record here is {2}: two sets of weights under one name. ", "{0} 정책이 참조한 실행은 {1}이며 여기서는 {2}입니다. 같은 이름의 가중치가 두 종류입니다. ", esc(p.question_id), esc(p.trainrun_id), esc(c.run ? c.run.trainrun_id : ""))}<code>s1 export langfuse --policy</code>${uiText(" refuses the pair.", " 에서 이 조합을 거부합니다.")}`);
+        warn("badge-err", uiText("POLICY NAMES ANOTHER RUN", "정책이 다른 실행을 참조함"), `${uiText("The policy for {0} names {1}, and the record here is {2}: another run, so its weights may differ. ", "{0} 정책이 참조한 실행은 {1}이며 여기서는 {2}입니다. 서로 다른 실행이므로 가중치가 다를 수 있습니다. ", esc(p.question_id), esc(p.trainrun_id), esc(c.run ? c.run.trainrun_id : ""))}<code>s1 export langfuse --policy</code>${uiText(" refuses the pair.", " 에서 이 조합을 거부합니다.")}`);
       });
       (c.promotions || []).filter(p => p.run_matches === false).forEach(p => {
-        warn("badge-err", uiText("PROMOTION NAMES ANOTHER RUN", "승격 보고서가 다른 실행을 참조함"), uiText("The promotion report {0} was run with the record of {1}, while the record here is {2}: it checked other weights under this name.", "보고서 {0}에서 사용한 실행은 {1}이며 현재 기록은 {2}입니다. 다른 가중치를 검사했습니다.", esc(baseName(p.path)), esc(p.trainrun_id), esc(c.run ? c.run.trainrun_id : "")));
+        warn("badge-err", uiText("PROMOTION NAMES ANOTHER RUN", "승격 보고서가 다른 실행을 참조함"), uiText("The promotion report {0} was run with the record of {1}, while the record here is {2}: another run, so the weights may differ.", "보고서 {0}에서 사용한 실행은 {1}이며 현재 기록은 {2}입니다. 서로 다른 실행이므로 가중치가 다를 수 있습니다.", esc(baseName(p.path)), esc(p.trainrun_id), esc(c.run ? c.run.trainrun_id : "")));
       });
       (c.promotions || []).filter(p => p.replaceable === false).forEach(p => {
         warn("badge-warn", uiText("NOT REPLACEABLE", "교체 불가"), `${uiText("The promotion report {0} says the candidate is not replaceable: ", "승격 보고서 {0}에서 후보를 교체 불가로 판정했습니다. ", esc(baseName(p.path)))}<code>s1 compare</code>${uiText(" did not find every question replaceable against {0}. The Promotion reports table counts the questions.", " 에서 {0} 대비 모든 질문의 교체 가능성을 확인하지 못했습니다. 보고서 표를 확인하세요.", esc((p.current_models || []).map(String).join(", ")))}`);
@@ -8444,14 +8557,24 @@
       return values.length ? pattern.replace(/\{(\d+)\}/g, (_, i) => String(values[i])) : pattern;
     }
 
+    // Korean when the browser's first language is Korean, else English.
+    function browserLanguage(languages) {
+      const first = Array.isArray(languages) && languages.length ? languages[0] : "";
+      return /^ko(-|$)/i.test(String(first)) ? "ko" : "en";
+    }
+
+    // The first language: the link's, else the one chosen before in this browser, else the browser's own.
     function initialLanguage() {
       const explicit = new URLSearchParams(location.search).get("lang");
       if (explicit !== null) return explicit === "ko" ? "ko" : "en";
+      let chosen = null;
       try {
-        return localStorage.getItem("s1ops:v1:language") === "ko" ? "ko" : "en";
+        chosen = localStorage.getItem("s1ops:v1:language");
       } catch (_) {
-        return "en";
+        chosen = null;
       }
+      if (chosen === "ko" || chosen === "en") return chosen;
+      return browserLanguage(typeof navigator === "undefined" ? [] : navigator.languages);
     }
 
     function bindLanguage() {

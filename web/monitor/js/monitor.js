@@ -528,7 +528,7 @@ el("submit").onclick=async ()=>{
     });
     const data=await response.json();
     if(!response.ok){
-      el("message").textContent=typeof data.detail==="string"?data.detail:tr("Import failed.");
+      el("message").textContent=typeof data.detail==="string"?tr(data.detail):tr("Import failed.");
       return;
     }
     dialog.close();

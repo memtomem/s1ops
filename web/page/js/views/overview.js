@@ -306,11 +306,11 @@
         if (r.attention > 0) counts.push(unitCount(r.attention) + uiText(" requiring attention", " 주의 필요"));
         if (r.warnings > 0) counts.push(unitCount(r.warnings) + uiText(" with warnings", " 경고 있음"));
         const detail = isFailure ? r.detail : counts.join(" · ");
-        const retry = (isFailure || r.retrying) && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" aria-disabled="${Boolean(r.retrying)}" data-row="${esc(r.row)}" data-route="${esc(r.route)}" aria-label="${uiText("Retry: {0}", "다시 시도 {0}", esc(r.label || r.name))}">${uiText("Retry", "다시 시도")}</button>` : "";
+        const retry = (isFailure || r.retrying) && r.can_check ? `<button type="button" class="tool" data-act="ov-check" data-issue="true" aria-disabled="${Boolean(r.retrying)}" data-row="${escAttr(r.row)}" data-route="${escAttr(r.route)}" aria-label="${uiText("Retry: {0}", "다시 시도 {0}", esc(r.label || r.name))}">${uiText("Retry", "다시 시도")}</button>` : "";
         return `<li class="issue-row"><div class="issue-info"><strong>${esc(r.label || r.name)}</strong>
           <span class="badge ${r.retrying ? "badge-info" : severity === uiText("Warning", "경고") ? "badge-warn" : "badge-err"}">${severity}</span>
           <p class="sub">${esc(detail)}</p></div><div class="issue-actions">${retry}
-          <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${esc(r.row)}" data-view="${esc(r.view)}" aria-label="${uiText("Open: {0}", "열기 {0}", esc(r.label || r.name))}">${uiText("Open", "열기")}</button></div></li>`;
+          <button type="button" class="tool" data-act="ov-open" data-issue="true" data-row="${escAttr(r.row)}" data-view="${escAttr(r.view)}" aria-label="${uiText("Open: {0}", "열기 {0}", esc(r.label || r.name))}">${uiText("Open", "열기")}</button></div></li>`;
       }).join("") + "</ul>";
     }
 

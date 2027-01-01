@@ -72,9 +72,10 @@
 
     // A lane's name within `cells` monospace cells: whole when it fits, else its leading grapheme
     // clusters and an ellipsis (clusters from Intl.Segmenter, so a combining mark stays on its
-    // base; code points where there is none, so a surrogate pair is never split).
+    // base; code points where there is none, so a surrogate pair is never split). Measured as it is
+    // shown: a directional control takes the six cells of its escape.
     function laneName(name, cells) {
-      const text = String(name ?? "");
+      const text = shownText(name);
       const parts = typeof Intl !== "undefined" && Intl.Segmenter
         ? Array.from(new Intl.Segmenter(undefined, {granularity: "grapheme"}).segment(text), part => part.segment)
         : Array.from(text);

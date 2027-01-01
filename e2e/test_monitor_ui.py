@@ -147,6 +147,50 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
             assert not errors, errors
 
 
+@pytest.mark.parametrize("locale, first", [("ko-KR", "ko"), ("en-US", "en")])
+def test_the_monitor_starts_in_the_browser_s_language_until_a_link_or_a_choice_says_otherwise(browser, tmp_path, locale, first):
+    other = "en" if first == "ko" else "ko"
+    key = secrets.token_hex(32)
+    app = SecurityHeaders(BridgeAuth(create_monitor(tmp_path), key.encode()))
+    with closing(_serve(app)) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin}, locale=locale) as ctx:
+            page = ctx.new_page()
+            page.set_default_timeout(8000)
+
+            def shown(address: str) -> tuple[str, str | None]:
+                page.goto(origin + address)
+                page.wait_for_selector("#sample")
+                return page.input_value("#language"), page.locator("html").get_attribute("lang")
+
+            assert shown("/") == (first, first)
+            # The browser's language is used, not kept: nothing is stored and the address is as it was opened.
+            assert page.evaluate("() => localStorage.getItem('s1ops:v1:language')") is None and "lang=" not in page.url
+            assert shown("/?lang=" + other) == (other, other)
+            assert shown("/") == (first, first)
+            page.select_option("#language", other)
+            assert shown("/") == (other, other)
+            # A link still decides over the choice, for its page only: the choice is there on the next one.
+            assert shown("/?lang=" + first) == (first, first)
+            assert shown("/") == (other, other)
+
+
+@pytest.mark.parametrize("languages, first", [(["en-US", "ko-KR"], "en"), (["ko-KR", "en-US"], "ko"), (["ja", "ko"], "en")])
+def test_the_monitor_reads_the_first_of_the_browser_s_languages_only(browser, tmp_path, languages, first):
+    key = secrets.token_hex(32)
+    app = SecurityHeaders(BridgeAuth(create_monitor(tmp_path), key.encode()))
+    with closing(_serve(app)) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin}) as ctx:
+            ctx.add_init_script(f"Object.defineProperty(navigator, 'languages', {{get: () => {json.dumps(languages)}}})")
+            page = ctx.new_page()
+            page.set_default_timeout(8000)
+            page.goto(origin)
+            page.wait_for_selector("#sample")
+            assert page.evaluate("() => navigator.languages") == languages
+            assert (page.input_value("#language"), page.locator("html").get_attribute("lang")) == (first, first)
+
+
 def test_unnamed_dataset_switch_preserves_selection_and_literal_names(browser, tmp_path):
     from tests.test_monitor_datasets import make
 

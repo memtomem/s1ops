@@ -34,6 +34,9 @@ def create_monitor(directory: Path) -> FastAPI:
     @app.exception_handler(StoreError)
     @app.exception_handler(OSError)
     async def unavailable(request: Request, exc: Exception):
+        if isinstance(exc, StoreError) and exc.kind == "other_writer":
+            return JSONResponse({"detail": "Python on your computer writes this store, so this page only reads it. "
+                                 "Import there with DecisionStore.import_file."}, 409)
         return JSONResponse({"detail": "Store unavailable. Check disk space and retry."}, 503)
 
     @app.exception_handler(LookupError)

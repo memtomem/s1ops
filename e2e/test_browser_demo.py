@@ -1,6 +1,7 @@
 """Exercise the standalone HTML without a server, credentials, or any network access."""
 import base64
 import hashlib
+import json
 from pathlib import Path
 import re
 
@@ -398,3 +399,28 @@ def test_drift_change_counts_follow_score_band_and_cut(page):
     page.locator("[data-view=drift]").click()
     assert page.locator("[data-change=all]").get_attribute("aria-pressed") == "true"
     assert not page.js_errors
+
+
+@pytest.mark.parametrize("locale, first", [("ko-KR", "ko"), ("en-US", "en"), ("ja-JP", "en")])
+def test_the_demo_starts_in_the_browser_s_language_unless_a_link_names_one(browser, locale, first):
+    other = "en" if first == "ko" else "ko"
+    with browser.new_context(locale=locale) as context:
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        headings = {"ko": "자동 분류 시뮬레이터", "en": "Routing simulator"}
+        for address, want in ((HTML.as_uri(), first), (HTML.as_uri() + "?lang=" + other, other), (HTML.as_uri() + "?lang=" + first, first)):
+            page.goto(address)
+            assert (page.locator("html").get_attribute("lang"), page.locator("#language").input_value()) == (want, want)
+            assert page.locator("h1").inner_text() == headings[want] and page.url == address
+        assert not errors
+
+
+@pytest.mark.parametrize("languages, first", [(["en-US", "ko-KR"], "en"), (["ko-KR", "en-US"], "ko"), (["ja", "ko"], "en")])
+def test_the_demo_reads_the_first_of_the_browser_s_languages_only(browser, languages, first):
+    with browser.new_context() as context:
+        context.add_init_script(f"Object.defineProperty(navigator, 'languages', {{get: () => {json.dumps(languages)}}})")
+        page = context.new_page()
+        page.goto(HTML.as_uri())
+        assert page.evaluate("() => navigator.languages") == languages
+        assert page.locator("html").get_attribute("lang") == first

@@ -105,7 +105,9 @@ const korean = {
   "Delivery": "배송",
   "Returns": "반품"
 };
-let ko = new URLSearchParams(location.search).get("lang") === "ko";
+// The link's language, else the browser's own first language when that is Korean.
+const asked = new URLSearchParams(location.search).get("lang");
+let ko = asked === null ? /^ko(-|$)/i.test(String((navigator.languages || [])[0] || "")) : asked === "ko";
 const tr = key => ko && Object.hasOwn(korean, key) ? korean[key] : key;
 
 // Capture static labels once, before charts and records are inserted. Keep controls intact.

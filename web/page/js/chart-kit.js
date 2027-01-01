@@ -57,7 +57,7 @@
     // Its marks take no focus: `details`, the DOM id of the table holding the same values, is the
     // keyboard and screen-reader path (aria-details), so every chart needs one.
     function svgFrame(spec, body) {
-      const details = spec.details ? ` aria-details="${esc(spec.details)}"` : "";
+      const details = spec.details ? ` aria-details="${escAttr(spec.details)}"` : "";
       return `<svg class="chart" viewBox="0 0 ${Number(spec.w)} ${Number(spec.h)}" role="img"${details}><title>${esc(spec.title)}</title><desc>${esc(spec.desc)}</desc>${body}</svg>`;
     }
 
@@ -90,7 +90,7 @@
     function svgLine(points, cls, dashed) {
       const pts = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
       if (pts.length < 2) return "";
-      return `<polyline class="line ${esc(cls)}${dashed ? " dashed" : ""}" points="${pts.map(p => px(p.x) + "," + px(p.y)).join(" ")}" />`;
+      return `<polyline class="line ${escAttr(cls)}${dashed ? " dashed" : ""}" points="${pts.map(p => px(p.x) + "," + px(p.y)).join(" ")}" />`;
     }
 
     // Markers (a circle of r 4, a square, a diamond, or a "small" circle of r 2.5), ringed in the
@@ -98,9 +98,9 @@
     // without a `tip` gets no target (another layer answers the pointer there).
     function svgDots(points, cls, shape) {
       return points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).map(p => {
-        let mark = `<circle class="dot ${esc(cls)}" cx="${px(p.x)}" cy="${px(p.y)}" r="${shape === "small" ? "2.5" : "4"}" />`;
-        if (shape === "square") mark = `<rect class="dot ${esc(cls)}" x="${px(p.x - 4)}" y="${px(p.y - 4)}" width="8" height="8" />`;
-        if (shape === "diamond") mark = `<path class="dot ${esc(cls)}" d="M${px(p.x)} ${px(p.y - 5)}L${px(p.x + 5)} ${px(p.y)}L${px(p.x)} ${px(p.y + 5)}L${px(p.x - 5)} ${px(p.y)}Z" />`;
+        let mark = `<circle class="dot ${escAttr(cls)}" cx="${px(p.x)}" cy="${px(p.y)}" r="${shape === "small" ? "2.5" : "4"}" />`;
+        if (shape === "square") mark = `<rect class="dot ${escAttr(cls)}" x="${px(p.x - 4)}" y="${px(p.y - 4)}" width="8" height="8" />`;
+        if (shape === "diamond") mark = `<path class="dot ${escAttr(cls)}" d="M${px(p.x)} ${px(p.y - 5)}L${px(p.x + 5)} ${px(p.y)}L${px(p.x)} ${px(p.y + 5)}L${px(p.x - 5)} ${px(p.y)}Z" />`;
         return p.tip === undefined ? mark : `${mark}<circle class="hit" cx="${px(p.x)}" cy="${px(p.y)}" r="10" data-tip="${esc(p.tip)}" />`;
       }).join("");
     }
@@ -118,7 +118,7 @@
       if (pts.length < 2) return "";
       const there = pts.map(p => px(p.x) + " " + px(p.y1));
       const back = pts.slice().reverse().map(p => px(p.x) + " " + px(p.y0));
-      return `<path class="area ${esc(cls)}" d="M${there.concat(back).join("L")}Z" />`;
+      return `<path class="area ${escAttr(cls)}" d="M${there.concat(back).join("L")}Z" />`;
     }
 
     // A line chart's hover layer: one transparent rectangle over the plot (`box`: left, right, top,
@@ -131,12 +131,13 @@
       points.filter(p => Number.isFinite(p.x)).sort((a, b) => a.x - b.x).forEach(p => {
         const x = Number(px(p.x));
         const last = entries[entries.length - 1];
-        if (last && last[0] === x) last[1] += "\n\n" + p.tip;
-        else entries.push([x, String(p.tip)]);
+        // As esc() would show it, before it is JSON: an escape written into the JSON would be read back as the character.
+        if (last && last[0] === x) last[1] += "\n\n" + shownText(p.tip);
+        else entries.push([x, shownText(p.tip)]);
       });
       if (!entries.length) return "";
       return `<line class="cross" x1="0" y1="${px(box.top)}" x2="0" y2="${px(box.bottom)}" visibility="hidden" />` +
-        `<rect class="hit plot" x="${px(box.left)}" y="${px(box.top)}" width="${px(box.right - box.left)}" height="${px(box.bottom - box.top)}" data-points="${esc(JSON.stringify(entries))}" />`;
+        `<rect class="hit plot" x="${px(box.left)}" y="${px(box.top)}" width="${px(box.right - box.left)}" height="${px(box.bottom - box.top)}" data-points="${escAttr(JSON.stringify(entries))}" />`;
     }
 
     // The entry of a hover plot ([x, tip] pairs) nearest to x, the first of two equally near; null
@@ -165,14 +166,14 @@
     // Vertical intervals ({x, y0, y1} in pixels) with short caps.
     function svgWhiskers(items, cls) {
       return items.filter(w => [w.x, w.y0, w.y1].every(Number.isFinite)).map(w =>
-        `<path class="whisker ${esc(cls)}" d="M${px(w.x)} ${px(w.y0)}V${px(w.y1)}M${px(w.x - 3)} ${px(w.y0)}H${px(w.x + 3)}M${px(w.x - 3)} ${px(w.y1)}H${px(w.x + 3)}" />`
+        `<path class="whisker ${escAttr(cls)}" d="M${px(w.x)} ${px(w.y0)}V${px(w.y1)}M${px(w.x - 3)} ${px(w.y0)}H${px(w.x + 3)}M${px(w.x - 3)} ${px(w.y1)}H${px(w.x + 3)}" />`
       ).join("");
     }
 
     // Horizontal intervals ({y, x0, x1} in pixels) with short caps.
     function svgWhiskersH(items, cls) {
       return items.filter(w => [w.y, w.x0, w.x1].every(Number.isFinite)).map(w =>
-        `<path class="whisker ${esc(cls)}" d="M${px(w.x0)} ${px(w.y)}H${px(w.x1)}M${px(w.x0)} ${px(w.y - 3)}V${px(w.y + 3)}M${px(w.x1)} ${px(w.y - 3)}V${px(w.y + 3)}" />`
+        `<path class="whisker ${escAttr(cls)}" d="M${px(w.x0)} ${px(w.y)}H${px(w.x1)}M${px(w.x0)} ${px(w.y - 3)}V${px(w.y + 3)}M${px(w.x1)} ${px(w.y - 3)}V${px(w.y + 3)}" />`
       ).join("");
     }
 
@@ -186,7 +187,7 @@
           w = 2;
         }
         const top = Math.min(b.y0, b.y1), h = Math.abs(b.y0 - b.y1);
-        return `<rect class="bar ${esc(cls)}" x="${px(x)}" y="${px(top)}" width="${px(w)}" height="${px(Math.max(h, 1))}" data-tip="${esc(b.tip)}" />`;
+        return `<rect class="bar ${escAttr(cls)}" x="${px(x)}" y="${px(top)}" width="${px(w)}" height="${px(Math.max(h, 1))}" data-tip="${esc(b.tip)}" />`;
       }).join("");
     }
 
@@ -194,13 +195,13 @@
     // `noLine`) and marker shape beside its name, so a series is never told by color alone.
     function svgLegend(items) {
       return `<div class="legend">${items.map(it => {
-        const line = it.noLine ? "" : `<line class="key ${esc(it.cls)}${it.dashed ? " dashed" : ""}${it.dotted ? " dotted" : ""}" x1="0" y1="6" x2="26" y2="6" />`;
+        const line = it.noLine ? "" : `<line class="key ${escAttr(it.cls)}${it.dashed ? " dashed" : ""}${it.dotted ? " dotted" : ""}" x1="0" y1="6" x2="26" y2="6" />`;
         let mark = "";
-        if (it.shape === "square") mark = `<rect class="${esc(it.cls)} fill" x="9" y="2" width="8" height="8" />`;
-        if (it.shape === "circle") mark = `<circle class="${esc(it.cls)} fill" cx="13" cy="6" r="4" />`;
-        if (it.shape === "small") mark = `<circle class="${esc(it.cls)} fill" cx="13" cy="6" r="2.5" />`;
-        if (it.shape === "diamond") mark = `<path class="${esc(it.cls)} fill" d="M13 1L18 6L13 11L8 6Z" />`;
-        if (it.shape === "area") mark = `<rect class="${esc(it.cls)} area" x="0" y="1" width="26" height="10" />`;
+        if (it.shape === "square") mark = `<rect class="${escAttr(it.cls)} fill" x="9" y="2" width="8" height="8" />`;
+        if (it.shape === "circle") mark = `<circle class="${escAttr(it.cls)} fill" cx="13" cy="6" r="4" />`;
+        if (it.shape === "small") mark = `<circle class="${escAttr(it.cls)} fill" cx="13" cy="6" r="2.5" />`;
+        if (it.shape === "diamond") mark = `<path class="${escAttr(it.cls)} fill" d="M13 1L18 6L13 11L8 6Z" />`;
+        if (it.shape === "area") mark = `<rect class="${escAttr(it.cls)} area" x="0" y="1" width="26" height="10" />`;
         return `<span class="legend-item"><svg viewBox="0 0 26 12" width="26" height="12" aria-hidden="true">${line}${mark}</svg>${esc(it.name)}</span>`;
       }).join("")}</div>`;
     }

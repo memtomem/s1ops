@@ -10,11 +10,14 @@ import sys
 BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 # Extend only after a source and distribution review. Never auto-discover new roots.
 ADDITIONS = {
+    "tests/test_web_bidi.py",
+    ".github/CODEOWNERS",
     "src/s1ops/runtime/combined.py",
     "src/s1ops/improve/combiner.py",
     "tests/test_combine.py",
     "tests/test_combine_cli.py",
     "docs/COMBINE.md",
+    "docs/CI.md",
     "src/s1ops/runtime/compiled.py",
     "src/s1ops/improve/compiler.py",
     "src/s1ops/improve/recipe.py",
@@ -36,6 +39,7 @@ ADDITIONS = {
     "src/s1ops/contracts/store.py",
     "src/s1ops/contracts/snapshots.py",
     "tests/test_store_recovery.py",
+    "tests/test_store_sides.py",
     "src/s1ops/web/monitor.py",
     "src/s1ops/web/static/monitor.html",
     "tests/test_decision_store.py",
@@ -125,6 +129,8 @@ ADDITIONS = {
     ".github/workflows/cla.yml",
     ".github/workflows/weekly.yml",
     "tests/test_cla_check.py",
+    # The rules that /code-review follows in this repository.
+    "REVIEW.md",
     # `s1 drift`'s Kolmogorov-Smirnov warning.
     "tests/test_drift_ks.py",
     # Exceptions that survive a worker process.

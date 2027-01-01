@@ -11,6 +11,7 @@
 | `2` | In-sample refusal: `s1 apply`, or `s1 drift` or `s1 export` with `--fit`, on an item the fit used (override with `--allow-in-sample`), or `--training-manifest` on an item the checkpoint trained on, or `s1 trainset record` on a data item its manifest does not list, or `s1 policy tune --certify --use-calib` on a record marked `in_fit_sample`, or `s1 policy check` on a record whose item its policy was tuned on or its policy's fit was fitted on, or `s1 policy sample` on a record whose item its policy's fit was fitted on (no override), or `s1 combine fit --training-manifest` on a labeled item a model trained on, or `s1 combine apply` on an item the merge was learned on (no override) |
 | `3` | `model_served` mismatch against the fit or policy (`s1 apply` without `--pass-through-unfitted`, `s1 gate`), or a record by a model that is not one `s1 combine apply` merges |
 | `4` | `s1 drift --fail-on-critical` found a `CRITICAL` question |
+| `5` | `s1 policy check --require-budget`: a policy checked does not have `meets_budget: true` |
 
 `s1 promote` exits with the code of the step that refused (`2` for a trained item or for calibrating on the evaluation fold, `3` for a `model_served` mismatch), and names the step. Errors print a single `s1: <message>` line on stderr; non-printable characters in it (a newline or an escape sequence inside an id or a path) are written escaped, as `\n` or `\x1b`, while printable text, non-ASCII included, is kept.
 
@@ -212,6 +213,8 @@ A policy's `metrics_on_split` is counted on the records its threshold or band wa
 
 A noul row also has `false_pass`: of the label-false records, how many are not blocked, their rate and its upper bound. `--max-false-pass` caps that rate on the tuning records only, so this is the held-out evidence about it; it carries no verdict. A count over an empty denominator is 0, and its rate, bound and verdict are `null`; `meets_budget` is also `null` for a policy without an `error_budget`.
 
+The command exits `0` whatever the verdict is. With `--require-budget` (after 0.28.0) it prints the same report and then exits `5` unless `meets_budget` is `true` in every row, with one line on stderr that names each other policy and why. A `null` fails too, so a run that checked nothing does not pass. [Run the checks in CI](CI.md) shows it in a workflow.
+
 The report's keys:
 
 | Key | Holds |
@@ -241,7 +244,7 @@ What the bound says, and when:
 - `meets_budget: false` means the records do not show that the budget is met, not that it is exceeded: with no error at all, a budget of 0.10 needs 29 accepted records at alpha 0.05.
 - The overlap checks take two values as written: a policy's `source_sha256`, which `policy_sha256` does not cover, and a fit's `items`, which `fit_sha256` does not cover. An edited one is not detected, and an item under another id is another item. A policy with `fit_sha256: null` is checked with the fits file given; a row's `fit_applied` is the `fit_sha256` of the fit its records are calibrated with, `null` for a raw policy.
 
-There is no failing flag: `jq -e 'all(.policies[]; .meets_budget == true)' report.json` exits non-zero unless every checked policy is shown to meet its budget.
+In 0.28.0 and earlier, without `--require-budget`: `jq -e 'all(.policies[]; .meets_budget == true)' report.json` exits non-zero unless every checked policy is shown to meet its budget.
 
 In the SDK: `check_policies(read_records(path), policies, read_tuned_on(tuned_path, policies)[0], fits=load_fits(fits_path))`. A policy's group given an empty collection of tuned items is the caller's word that nothing overlaps, and nothing is compared then.
 
@@ -367,5 +370,5 @@ These are **beta**: their commands, output and files can still change without su
 | `LedgerCorrupt`* (`s1ops.ledger.journal`) | `ValueError` | opening a `Ledger` |
 | `ModelServedMismatchError`, `PolicyIntegrityError` | `RuntimeError` | [`DecisionGate`](PYTHON.md#when-the-gate-raises); the first also `apply_combined`, for a model that is no source |
 | `BudgetExceeded`*, `LedgerUnusable`* (`s1ops.ledger.journal`) | `RuntimeError` | `Ledger`, `run_batch` |
-| `StoreError` | `sqlite3.OperationalError` | [`DecisionStore`](MONITOR.md#feed-the-monitor), its backup and its restore, for a database that is `busy` or `unusable` (`kind`). Up to 0.27.0 they raised SQLite's own errors |
+| `StoreError` | `sqlite3.OperationalError` | [`DecisionStore`](MONITOR.md#feed-the-monitor), its backup and its restore, for a database that is `busy` or `unusable`, or that the other side of a Docker Desktop mount writes (`other_writer`), as its `kind` says. Up to 0.27.0 they raised SQLite's own errors |
 | `BackendError` | `RuntimeError` | a `Backend`. `run_batch` records it as a failed call, after the retries you allow (`max_retries`, 0 by default) |

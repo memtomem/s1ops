@@ -194,7 +194,7 @@ def test_an_upgrade_whose_backup_fails_leaves_the_old_store(tmp_path, failing) -
     with pytest.raises(StoreError, match="or its copy in") as caught:
         DecisionStore(tmp_path)
     assert type(caught.value.__cause__) is sqlite3.OperationalError
-    assert path.read_bytes() == before and list(tmp_path.iterdir()) == [path]
+    assert path.read_bytes() == before and sorted(tmp_path.iterdir()) == [path, tmp_path / "decisions.sqlite3-writer"]
 
 
 def test_an_error_that_already_names_a_file_is_not_wrapped_again() -> None:

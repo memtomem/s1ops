@@ -21,13 +21,18 @@ uv run pytest
 # The linter CI runs: unused and undefined names, no style rules
 uvx ruff@0.17.8 check
 
+# The type checker CI runs, over the environment `uv sync` made
+uvx mypy@2.5.0 --python-executable .venv/bin/python
+
 # A seeded demo workspace to try the CLI and the web workbench on
 uv run scripts/s1 demo examples/data
 uv run scripts/s1 web --workspace examples/data --host 127.0.0.1 --port 8765
 ```
 
-The suite needs macOS, Linux or WSL2. No type checker is configured. On a pull request CI
-runs the source check described below, the linter, the locked suite on Python 3.11–3.15, the browser tests, the
+The suite needs macOS, Linux or WSL2. The type checker's settings are in
+`pyproject.toml`, with the modules that do not pass yet: take a module off that list when you make it
+pass, and add none. On a pull request CI
+runs the source check described below, the linter, the type checker, the locked suite on Python 3.11–3.15, the browser tests, the
 Docker image on AMD64 and ARM64, and `scripts/release_check.py` on the built wheel and sdist. A first
 pull request may wait for a maintainer to approve its CI run.
 

@@ -34,7 +34,7 @@ from s1ops import (
     tune_policy,
 )
 from s1ops.improve import combiner
-from s1ops.runtime.combined import content_sha256
+from s1ops.runtime.combined import MAX_CLASSES, content_sha256
 from s1ops.runtime.routing import route_record
 
 QID = "q-0000000000000001"
@@ -465,6 +465,30 @@ def _changed(index: int, **over) -> list[dict]:
 def test_records_that_cannot_be_combined_are_refused(records, error, message) -> None:
     with pytest.raises(error, match=message):
         combine_records(records, seed=0)
+
+
+@pytest.mark.parametrize("kind", ["choice", "score"])
+def test_a_question_of_too_many_answers_is_refused_before_the_fit(monkeypatch, kind: str) -> None:
+    assert MAX_CLASSES == 4096  # part of the s1-combined/1 format and of docs/COMBINE.md
+
+    class Fitted(Exception):
+        pass
+
+    def fit_rule(L, y):
+        raise Fitted(L.shape[2])
+
+    monkeypatch.setattr(combiner, "fit_rule", fit_rule)
+
+    def records(classes: int) -> list[dict]:
+        probabilities = {str(c): float(c == 0) for c in range(classes)}
+        answer = {kind: "0" if kind == "choice" else 0.0, "probabilities": probabilities}
+        label = str if kind == "choice" else int
+        return [row(kind, m, f"i{i}", [1.0, 0.0, 0.0], label(i % 2), **answer) for i in range(40) for m in ("m-a", "m-b")]
+
+    with pytest.raises(CombineError, match=f"^a question of at most {MAX_CLASSES} answers can be combined, got {MAX_CLASSES + 1}$"):
+        combine_records(records(MAX_CLASSES + 1), fit_share=0.6, seed=0)
+    with pytest.raises(Fitted, match=f"^{MAX_CLASSES}$"):  # as many as the file takes reach the fit
+        combine_records(records(MAX_CLASSES), fit_share=0.6, seed=0)
 
 
 @pytest.mark.parametrize(

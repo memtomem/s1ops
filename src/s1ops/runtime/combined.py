@@ -48,6 +48,7 @@ SOURCE_MISSING = "source_missing"
 SOURCE_INVALID = "source_invalid"
 """The `error_code` of an item without a merged answer: a source gave none, or none this file can read."""
 MAX_SOURCES = 64
+MAX_CLASSES = 4096
 _DECIMALS = 6
 _SHOWN_ERRORS = 5
 
@@ -88,10 +89,10 @@ class _File(_Strict):
     rule: Literal["log-linear/1"]
     question_id: str = Field(min_length=1)
     primitive: Literal["noul", "choice", "score"]
-    classes: list[bool | int | str] = Field(min_length=2, max_length=4096)
+    classes: list[bool | int | str] = Field(min_length=2, max_length=MAX_CLASSES)
     sources: list[_Source] = Field(min_length=2, max_length=MAX_SOURCES)
     floor: float = Field(ge=1e-12, le=0.1)
-    offsets: list[float] = Field(max_length=4096)
+    offsets: list[float] = Field(max_length=MAX_CLASSES)
     trained: _FitOn
     fit_items: list = Field(min_length=1)
     """Every `[dataset, item_id]` the weights were learned on, which `s1 combine apply` refuses. Checked by

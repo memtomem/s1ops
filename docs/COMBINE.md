@@ -116,7 +116,7 @@ for a single model ([the proof](CERTIFY_COUNT.md)), under the same conditions:
 
 | Refused | Exit |
 | --- | --- |
-| `fit`: records of several questions without `--question`, fewer than two models | `1` |
+| `fit`: records of several questions without `--question`, fewer than two models or more than 64, a question of more than 4096 answers | `1` |
 | `fit` and `apply`: a model that answers an item twice, records of one item whose labels or `state_sha256` differ, or answers over other options | `1` |
 | `fit`: a labeled item in a model's `--training-manifest` | `2` |
 | `apply`: an item the merge was learned on. The kept ones are refused by `s1 policy check --tuned-on` | `2` |

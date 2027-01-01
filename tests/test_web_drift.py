@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from s1ops.contracts.records import read_records
 from s1ops.demo import generate_workspace
 from s1ops.web.app import create_app
 from tests.test_drift_histograms import _row, _write

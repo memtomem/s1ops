@@ -16,7 +16,7 @@ import httpx2
 import pytest
 
 from s1ops.cli import main as cli_main
-from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, ScoreQuestion, question_id
+from s1ops.contracts.questions import NoulQuestion, question_id
 from s1ops.contracts.records import canonical_state, read_records
 from s1ops.ledger.journal import BudgetExceeded, Ledger, LedgerUnusable, read as ledger_read, token_bound
 from s1ops.monitor import backends as backends_mod

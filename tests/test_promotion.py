@@ -11,7 +11,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from s1ops.cli import main as cli_main
 from s1ops.improve.checkpoints import checkpoints_report
 from s1ops.improve.promotion import PROMOTION_SCHEMA, PromotionError, load_promotion
 from s1ops.web.app import create_app

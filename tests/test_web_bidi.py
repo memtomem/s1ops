@@ -87,7 +87,7 @@ def _marked(monkeypatch, routes: dict) -> dict:
 
 @needs_node
 @pytest.mark.parametrize("case", sorted(harness.LOADERS))
-def test_every_view_shows_the_escape_and_reads_back_the_character(payloads, monkeypatch, case) -> None:
+def test_every_view_shows_the_escape_and_reads_back_the_character(payloads, monkeypatch, case) -> None:  # noqa: F811
     html = "".join(harness._render(harness.LOADERS[case], _marked(monkeypatch, payloads[case])))
     assert SHOWN in html  # the strings did reach the page: the case exercised its rendering
     assert _misplaced(html) == []
@@ -102,7 +102,7 @@ def test_every_view_shows_the_escape_and_reads_back_the_character(payloads, monk
     ("lint", '<span class="tk-title">${esc(spec.caption)}</span>', '<span class="tk-title">${escAttr(spec.caption)}</span>', "text"),
     ("lint", '<table aria-label="${esc(tableName(spec))}">', '<table aria-label="${escAttr(tableName(spec))}">', "aria-label"),
 ])
-def test_the_check_sees_either_function_in_the_other_s_place(payloads, monkeypatch, case, old, new, found) -> None:
+def test_the_check_sees_either_function_in_the_other_s_place(payloads, monkeypatch, case, old, new, found) -> None:  # noqa: F811
     html = "".join(harness._render(harness.LOADERS[case], _marked(monkeypatch, payloads[case]), functions=harness._mutated(old, new)))
     assert found in {where for where, _ in _misplaced(html)}
 

@@ -122,16 +122,16 @@ def test_the_messages_name_the_limit(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(drift, "ks_test", lambda *a: (0.0, 1.0))
     # The counts are of answered records; the same share failed on both sides.
     ref, cur = [0.1] * 3 + [None], [0.9] * 6 + [None] * 2
-    for psi, start in ((0.2, "moderate"), (0.3, "severe")):
-        reached = 0.25 if psi == 0.3 else 0.1
-        monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=psi, **k: (_psi, 10 / 1001))
+    for value, start in ((0.2, "moderate"), (0.3, "severe")):
+        reached = 0.25 if value == 0.3 else 0.1
+        monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=value, **k: (_psi, 10 / 1001))
         q = _status(tmp_path, ref, cur)
-        assert q["alerts"] == [f"{start} probability distribution shift: PSI={psi:.3f} >= {reached} (p < 0.01, n_ref=3, n_cur=6)"]
+        assert q["alerts"] == [f"{start} probability distribution shift: PSI={value:.3f} >= {reached} (p < 0.01, n_ref=3, n_cur=6)"]
         assert q["psi_p_value"] == pytest.approx(10 / 1001, abs=1e-6)
-        monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=psi, **k: (_psi, 0.01))
+        monkeypatch.setattr(drift, "psi_test", lambda *a, _psi=value, **k: (_psi, 0.01))
         q = _status(tmp_path, ref, cur)
         assert q["alerts"] == [] and q["notes"] == [
-            f"PSI={psi:.3f} >= {reached}, but the PSI test did not reach significance at p < 0.01 (p=0.010, n_ref=3, n_cur=6); not alerted"
+            f"PSI={value:.3f} >= {reached}, but the PSI test did not reach significance at p < 0.01 (p=0.010, n_ref=3, n_cur=6); not alerted"
         ]
         assert q["psi_p_value"] == 0.01
 

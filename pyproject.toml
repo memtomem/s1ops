@@ -86,6 +86,14 @@ include = [
     "pyproject.toml",
 ]
 
+# `uvx ruff@0.17.8 check`, the version CI runs: undefined and unused names, syntax errors and wrong
+# calls. No formatting or style rules.
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E9", "F", "PLE"]
+
 # `uvx mypy@2.5.0 --python-executable .venv/bin/python`, the version CI runs, over the locked environment.
 # The package ships `py.typed`, so its annotations are what a caller's type checker reads.
 [tool.mypy]

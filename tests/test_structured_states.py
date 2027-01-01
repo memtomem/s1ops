@@ -37,14 +37,12 @@ from s1ops.monitor.backends import (
     _OPENAI_JSON_MAX_BYTES,
     _OPENAI_JSON_MAX_DEPTH,
     _OPENAI_JSON_MAX_VALUES,
-    _SYSTEMONE_MAX_BYTES,
     _SYSTEMONE_MAX_DEPTH,
 )
 from s1ops.monitor.runner import (
     BackendError,
     BackendResponse,
     DeterministicMockBackend,
-    check_states,
     run_batch,
 )
 from s1ops.web.app import create_app

@@ -14,7 +14,7 @@ machine, on macOS or Linux. Keep the SDK and the image at the same version. The 
 works independently of Docker.
 
 ```bash
-python -m pip install s1ops==0.28.0
+python -m pip install s1ops==0.29.0
 store_dir="$HOME/s1ops-local/monitor"
 mkdir -p -m 700 "$store_dir"
 secrets_dir=$(mktemp -d)
@@ -22,7 +22,7 @@ secrets_dir=$(mktemp -d)
 echo "Password file at $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  ghcr.io/memtomem/s1ops-community:0.28.0 s1 web --monitor --workspace /data \
+  ghcr.io/memtomem/s1ops-community:0.29.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -33,7 +33,7 @@ This container can write to the mounted directory. Use a dedicated local disk wi
 SQLite file locking. Avoid network drives, synced folders and unrelated files.
 
 **On Docker Desktop, one side writes a store.** File locks do not reach from your
-computer into the container. After 0.28.0, the first side that tries to write or import keeps the store: the
+computer into the container. Since 0.29.0, the first side that tries to write or import keeps the store: the
 other side can only read it, and its writes raise `StoreError` with `kind` `other_writer`.
 If Python on your computer writes, import files there with `store.import_file(...)`. To
 change sides, stop every process that uses the store, on both sides and the monitor too, then call
@@ -136,7 +136,7 @@ secrets_dir=$(mktemp -d)
 echo "비밀번호 파일: $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  ghcr.io/memtomem/s1ops-community:0.28.0 s1 web --monitor --workspace /data \
+  ghcr.io/memtomem/s1ops-community:0.29.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -144,7 +144,7 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
 비밀번호 파일의 내용으로 로그인하세요. Ctrl+C로 종료해도 데이터는 폴더에 남습니다.
 
 **Docker Desktop에서는 한쪽만 저장소에 기록합니다.** 파일 잠금이 내 컴퓨터와 컨테이너 사이에서
-통하지 않기 때문입니다. 0.28.0 다음 버전부터는 먼저 기록하거나 가져오기를 시도한 쪽만 계속 기록할 수 있고, 다른 쪽은
+통하지 않기 때문입니다. 0.29.0부터는 먼저 기록하거나 가져오기를 시도한 쪽만 계속 기록할 수 있고, 다른 쪽은
 읽기만 합니다. 내 컴퓨터의 Python이 기록한다면 파일도 거기서 `store.import_file(...)`로 가져오세요.
 기록하는 쪽을 바꾸려면 양쪽에서 이 저장소를 쓰는 프로그램을 모니터까지 모두 멈춘 뒤, 새로 기록할 쪽에서
 `DecisionStore.take_over(directory)`를 호출하세요. 예전 버전의 저장소를 처음 열 때 하는 업그레이드도 기록이므로,
@@ -241,7 +241,7 @@ mounted at `/data`:
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
   --mount type=bind,src="$PWD",dst=/data --entrypoint python \
-  ghcr.io/memtomem/s1ops-community:VERSION \
+  ghcr.io/memtomem/s1ops-community:0.29.0 \
   -c 'from s1ops import DecisionStore as S; S.take_over("/data/monitor"); S("/data/monitor")'
 ```
 
@@ -283,7 +283,7 @@ the side that writes the store: if that is Python on your computer, use the exam
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$HOME/s1ops-local:/data" ghcr.io/memtomem/s1ops-community:0.28.0 sh -ec '
+  -v "$HOME/s1ops-local:/data" ghcr.io/memtomem/s1ops-community:0.29.0 sh -ec '
     snapshot=$(s1 store backup /data/monitor /data/backups)
     echo "$snapshot"
     s1 store verify "$snapshot"

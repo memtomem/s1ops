@@ -27,6 +27,58 @@
       return (Array.isArray(p.points) ? p.points : []).slice(0, scatterLimit());
     }
 
+    // The rule catalog's titles and fixes in Korean, by the English text served: a rule whose words the
+    // server has changed is shown as served until its entry here follows. A finding's own message is the
+    // server's sentence and stays as it is. Sorting and exports keep the English, as for every label.
+    function lintRuleLabels() {
+      return {
+        "file or question does not parse": "파일 또는 질문을 해석할 수 없음",
+        "Fix the shape so the question schema accepts it.": "질문 스키마에 맞게 형식을 고치세요.",
+        "Choice option count outside 2..255": "Choice 선택지 수가 2~255 범위를 벗어남",
+        "Keep 2 to 255 options: split a larger set into rounds of <= 254 plus a catch-all and merge winners in code.": "선택지는 2~255개로 구성하세요. 255개를 넘으면 여러 묶음으로 나눠 묶음마다 선택지를 최대 254개 두고 기타 선택지를 하나 더하세요. 각 묶음에서 선택된 결과는 코드에서 합치세요.",
+        "no room for a reserved catch-all slot": "예약된 기타 선택지 자리가 없음",
+        "Keep options at 255 minus the slots your caller appends (e.g. none_of_the_above), or set `LintConfig(reserved_slots=...)`.": "호출 코드가 추가하는 선택지(예: none_of_the_above)까지 합쳐 255개를 넘지 않게 하거나 `LintConfig(reserved_slots=...)`를 설정하세요.",
+        "Score levels outside 2..10": "Score 단계 수가 2~10 범위를 벗어남",
+        "Use 2 to 10 ordered levels; put finer distinctions in code.": "순서가 있는 단계를 2~10개로 쓰고, 더 세밀한 구분은 코드에서 하세요.",
+        "negation inside a Noul": "Noul 안의 부정 표현",
+        "Ask a Choice with the negated case as its own option (e.g. asserted / negated / hypothetical).": "부정인 경우를 별도 선택지로 둔 Choice로 물으세요(예: asserted / negated / hypothetical).",
+        "double negation": "이중 부정",
+        "Rephrase positively; if the negated case matters, make it an explicit Choice option.": "긍정문으로 바꾸세요. 부정인 경우가 중요하면 Choice의 선택지로 따로 두세요.",
+        "counting or arithmetic asked of the model": "모델에 개수 세기나 계산을 요구함",
+        "Count, sum or compare numbers in code; ask the model only the per-item judgment.": "개수를 세거나 합계를 구하고 수치를 비교하는 일은 코드에서 처리하세요. 모델에는 각 항목에 대한 판단만 요청하세요.",
+        "date comparison or ordering": "날짜 비교 또는 순서 판단",
+        "Parse and compare dates in code; pass the result or ask about content only.": "날짜는 코드에서 해석해 비교하세요. 그 결과를 넘기거나 내용만 물으세요.",
+        "more than one judgment in one question": "한 질문에 판단이 둘 이상",
+        "Split into one question per judgment in the same fan-out request, and combine the answers in code.": "판단마다 질문을 하나씩 나눠 한 요청에 함께 보내고, 답은 코드에서 합치세요.",
+        "asks the model to generate text": "모델에 글 생성을 요구함",
+        "System 1 models return a typed decision, not text. Use an LLM to generate, or ask a closed question.": "System 1 모델은 글이 아니라 정해진 형식의 판단 결과를 반환합니다. 글 생성은 LLM에 맡기거나 답변 범위가 정해진 질문을 하세요.",
+        "indirect or positional reference": "항목을 간접적으로 가리키거나 위치로 지칭함",
+        "Resolve which item is meant in code and pass that item explicitly.": "어느 항목을 뜻하는지 코드에서 정해 그 항목을 직접 넘기세요.",
+        "plan / intent question as a Noul": "계획이나 의도를 묻는 Noul",
+        "Negated or hypothetical mentions (\"has no plans to...\") are the Lyon trap: ask a Choice with asserted / negated / hypothetical options.": "부정이나 가정으로 언급된 경우(\"…할 계획이 없다\")에 답이 틀리기 쉽습니다. asserted / negated / hypothetical 선택지를 둔 Choice로 물으세요.",
+        "duplicate Choice label": "Choice 라벨 중복",
+        "JSON keeps only the last duplicate key; rename or merge the options.": "JSON은 중복된 키 중 마지막 것만 남깁니다. 선택지 이름을 바꾸거나 합치세요.",
+        "Choice labels differ only in case, spacing or separators": "Choice 라벨이 대소문자, 공백, 구분 기호만 다름",
+        "Merge them or make the difference meaningful; near-identical labels split probability mass.": "선택지를 합치거나 의미가 분명히 구별되도록 이름을 바꾸세요. 이름이 거의 같으면 선택지 사이에 확률이 분산됩니다.",
+        "no Choice option is described": "설명이 있는 Choice 선택지가 없음",
+        "Describe at least the options whose names could be read more than one way.": "적어도 이름이 여러 뜻으로 읽힐 수 있는 선택지에는 설명을 붙이세요.",
+        "no catch-all Choice option": "기타 선택지가 없는 Choice",
+        "Add an option such as \"other\" or \"none_of_the_above\" so an item that fits nothing is not forced into a label.": "\"other\"나 \"none_of_the_above\" 같은 선택지를 넣어, 어디에도 맞지 않는 항목이 억지로 한 라벨에 들어가지 않게 하세요.",
+        "Score levels mix dimensions": "Score 단계에 여러 기준이 섞임",
+        "Measure one dimension per Score; ask a second Score for the other dimension.": "Score 하나로는 한 가지 기준만 평가하세요. 다른 기준은 별도의 Score 질문으로 평가하세요.",
+        "Score levels are numeric quantities": "Score 단계가 수량임",
+        "The answer is a probability-weighted level position, not a count; count in code.": "답은 개수가 아니라, 각 단계의 번호를 해당 단계의 확률로 가중 평균한 값입니다. 개수는 코드에서 세세요.",
+        "inverse Noul pair": "서로 반대인 Noul 쌍",
+        "Ask one of the two and derive the other as 1 - p; separate questions are not held to p + q = 1.": "둘 중 하나만 묻고 다른 하나의 확률은 1 - p로 구하세요. 따로 물으면 p + q = 1이 성립한다고 보장할 수 없습니다.",
+        "instructions and criteria contradict": "지시문과 판단 기준이 서로 어긋남",
+        "Make the criteria describe the same polarity and range as the instructions.": "지시문과 판단 기준의 긍정·부정 방향과 평가 범위를 일치시키세요.",
+        "question type does not match the instructions": "질문 유형이 지시문과 맞지 않음",
+        "Use Noul for yes/no, Choice for which-one, Score for how-much on a rubric.": "예/아니요에는 Noul, 여럿 중 하나에는 Choice, 채점 기준에 따른 정도에는 Score를 쓰세요.",
+        "mostly non-ASCII text": "ASCII가 아닌 문자가 대부분임",
+        "Non-English text is handled \"but not equally well\": validate this question on labeled data in its language.": "영어가 아닌 글도 처리되지만 영어만큼 잘 처리되지는 않습니다. 이 질문을 그 언어의 정답 데이터로 검증하세요.",
+      };
+    }
+
     // The findings as served (the export), with the catalog's title and "(file)" for a file-level
     // finding as the page's own columns.
     function lintFindingsTable(d) {
@@ -39,13 +91,13 @@
       return {
         spec: {id: "lint:findings", caption: uiText("Findings", "검사 결과"), file: "lint-findings", columns: [
           {key: "rule", name: uiText("Rule", "규칙"), kind: "text"},
-          {key: "rule_title", name: uiText("Rule title", "규칙 이름"), kind: "text", showOnly: true, wide: true},
+          {key: "rule_title", name: uiText("Rule title", "규칙 이름"), kind: "text", showOnly: true, wide: true, labels: lintRuleLabels()},
           {key: "severity", name: uiText("Severity", "심각도"), kind: "text", sortBy: "rank"},
           {key: "question_text", name: uiText("Question", "질문"), kind: "text", showOnly: true},
           {key: "question", name: "question", kind: "text", exportOnly: true},
           {key: "question_id", name: uiText("Question ID", "질문 ID"), kind: "text"},
           {key: "message", name: uiText("Message", "메시지"), kind: "text", wide: true},
-          {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true},
+          {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true, labels: lintRuleLabels()},
           {key: "evidence", name: uiText("Evidence", "근거"), kind: "text"},
         ]},
         rows,
@@ -64,8 +116,8 @@
       const columns = [
         {key: "id", name: uiText("Rule", "규칙"), kind: "text"},
         {key: "severity", name: uiText("Severity", "심각도"), kind: "text", sortBy: "rank"},
-        {key: "title", name: uiText("Title", "제목"), kind: "text", wide: true},
-        {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true},
+        {key: "title", name: uiText("Title", "제목"), kind: "text", wide: true, labels: lintRuleLabels()},
+        {key: "fix", name: uiText("Fix", "수정 방법"), kind: "text", wide: true, labels: lintRuleLabels()},
       ];
       if (counted) columns.push({key: "findings", name: uiText("Unsuppressed findings", "표시한 결과"), kind: "num", digits: 0, showOnly: true});
       return {spec: {id: "lint:rules", caption: uiText("Rule catalog", "규칙 목록"), file: "lint-rules", columns}, rows};

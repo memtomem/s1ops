@@ -5,6 +5,8 @@ its items (one list for both), and what the shell keeps."""
 from __future__ import annotations
 
 import copy
+import csv
+import io
 import json
 import re
 import shutil
@@ -571,3 +573,176 @@ def test_an_older_answer_never_replaces_a_newer_one(demo) -> None:
     assert _shell_run(STALE_STEPS, demo) == {"shown": True, "still": True, "kept": True}
     functions = _mutated('      const d = await fetchJson("/api/lint", ctx.signal);\n      if (isStale(ctx)) return;\n', '      const d = await fetchJson("/api/lint", ctx.signal);\n')
     assert _shell_run(STALE_STEPS, demo, functions=functions)["still"] is False
+
+
+# --- the catalog in Korean -----------------------------------------------------------------------
+
+# Each rule's title and fix in Korean, written out here apart from the page: what a Korean reader approved.
+# The page's own map has to equal it, so no sentence changes, moves to another rule or gains a word unseen.
+KOREAN = {
+    "JL000": (
+        "파일 또는 질문을 해석할 수 없음",
+        "질문 스키마에 맞게 형식을 고치세요.",
+    ),
+    "JL001": (
+        "Choice 선택지 수가 2~255 범위를 벗어남",
+        "선택지는 2~255개로 구성하세요. 255개를 넘으면 여러 묶음으로 나눠 묶음마다 선택지를 최대 254개 두고 기타 선택지를 하나 더하세요. 각 묶음에서 선택된 결과는 코드에서 합치세요.",
+    ),
+    "JL002": (
+        "예약된 기타 선택지 자리가 없음",
+        "호출 코드가 추가하는 선택지(예: none_of_the_above)까지 합쳐 255개를 넘지 않게 하거나 `LintConfig(reserved_slots=...)`를 설정하세요.",
+    ),
+    "JL003": (
+        "Score 단계 수가 2~10 범위를 벗어남",
+        "순서가 있는 단계를 2~10개로 쓰고, 더 세밀한 구분은 코드에서 하세요.",
+    ),
+    "JL010": (
+        "Noul 안의 부정 표현",
+        "부정인 경우를 별도 선택지로 둔 Choice로 물으세요(예: asserted / negated / hypothetical).",
+    ),
+    "JL011": (
+        "이중 부정",
+        "긍정문으로 바꾸세요. 부정인 경우가 중요하면 Choice의 선택지로 따로 두세요.",
+    ),
+    "JL012": (
+        "모델에 개수 세기나 계산을 요구함",
+        "개수를 세거나 합계를 구하고 수치를 비교하는 일은 코드에서 처리하세요. 모델에는 각 항목에 대한 판단만 요청하세요.",
+    ),
+    "JL013": (
+        "날짜 비교 또는 순서 판단",
+        "날짜는 코드에서 해석해 비교하세요. 그 결과를 넘기거나 내용만 물으세요.",
+    ),
+    "JL014": (
+        "한 질문에 판단이 둘 이상",
+        "판단마다 질문을 하나씩 나눠 한 요청에 함께 보내고, 답은 코드에서 합치세요.",
+    ),
+    "JL015": (
+        "모델에 글 생성을 요구함",
+        "System 1 모델은 글이 아니라 정해진 형식의 판단 결과를 반환합니다. 글 생성은 LLM에 맡기거나 답변 범위가 정해진 질문을 하세요.",
+    ),
+    "JL016": (
+        "항목을 간접적으로 가리키거나 위치로 지칭함",
+        "어느 항목을 뜻하는지 코드에서 정해 그 항목을 직접 넘기세요.",
+    ),
+    "JL017": (
+        "계획이나 의도를 묻는 Noul",
+        "부정이나 가정으로 언급된 경우(\"…할 계획이 없다\")에 답이 틀리기 쉽습니다. asserted / negated / hypothetical 선택지를 둔 Choice로 물으세요.",
+    ),
+    "JL020": (
+        "Choice 라벨 중복",
+        "JSON은 중복된 키 중 마지막 것만 남깁니다. 선택지 이름을 바꾸거나 합치세요.",
+    ),
+    "JL021": (
+        "Choice 라벨이 대소문자, 공백, 구분 기호만 다름",
+        "선택지를 합치거나 의미가 분명히 구별되도록 이름을 바꾸세요. 이름이 거의 같으면 선택지 사이에 확률이 분산됩니다.",
+    ),
+    "JL022": (
+        "설명이 있는 Choice 선택지가 없음",
+        "적어도 이름이 여러 뜻으로 읽힐 수 있는 선택지에는 설명을 붙이세요.",
+    ),
+    "JL023": (
+        "기타 선택지가 없는 Choice",
+        "\"other\"나 \"none_of_the_above\" 같은 선택지를 넣어, 어디에도 맞지 않는 항목이 억지로 한 라벨에 들어가지 않게 하세요.",
+    ),
+    "JL030": (
+        "Score 단계에 여러 기준이 섞임",
+        "Score 하나로는 한 가지 기준만 평가하세요. 다른 기준은 별도의 Score 질문으로 평가하세요.",
+    ),
+    "JL031": (
+        "Score 단계가 수량임",
+        "답은 개수가 아니라, 각 단계의 번호를 해당 단계의 확률로 가중 평균한 값입니다. 개수는 코드에서 세세요.",
+    ),
+    "JL040": (
+        "서로 반대인 Noul 쌍",
+        "둘 중 하나만 묻고 다른 하나의 확률은 1 - p로 구하세요. 따로 물으면 p + q = 1이 성립한다고 보장할 수 없습니다.",
+    ),
+    "JL050": (
+        "지시문과 판단 기준이 서로 어긋남",
+        "지시문과 판단 기준의 긍정·부정 방향과 평가 범위를 일치시키세요.",
+    ),
+    "JL051": (
+        "질문 유형이 지시문과 맞지 않음",
+        "예/아니요에는 Noul, 여럿 중 하나에는 Choice, 채점 기준에 따른 정도에는 Score를 쓰세요.",
+    ),
+    "JL060": (
+        "ASCII가 아닌 문자가 대부분임",
+        "영어가 아닌 글도 처리되지만 영어만큼 잘 처리되지는 않습니다. 이 질문을 그 언어의 정답 데이터로 검증하세요.",
+    ),
+}
+
+# What a Korean sentence of the catalog keeps as written: the question types, option names and code a reader types.
+KEPT_IN_KOREAN = {"Noul", "Choice", "Score", "LLM", "ASCII", "JSON", "System", "asserted", "negated", "hypothetical", "other",
+                  "none_of_the_above", "LintConfig", "reserved_slots"}
+
+
+def _escaped(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+
+@needs_node
+def test_the_page_s_korean_catalog_is_the_one_written_out_here() -> None:
+    assert set(KOREAN) == set(RULES)
+    assert _js("lintRuleLabels()") == {english: korean for r in RULES.values() for english, korean in zip((r.title, r.fix), KOREAN[r.id])}
+    sentences = [korean for pair in KOREAN.values() for korean in pair]
+    assert len(set(sentences)) == len(sentences) == 2 * len(RULES)
+    for korean in sentences:
+        assert re.search("[\uac00-\ud7a3]", korean) and set(re.findall(r"[A-Za-z][A-Za-z_]+", korean)) <= KEPT_IN_KOREAN, korean
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en", "ko"])
+def test_each_table_shows_the_catalog_in_its_language_and_exports_it_as_served(demo, language) -> None:
+    title = (lambda r: r.title) if language == "en" else (lambda r: KOREAN[r.id][0])
+    fix = (lambda r: r.fix) if language == "en" else (lambda r: KOREAN[r.id][1])
+    prelude = f"const d = {json.dumps(demo)};" + ("uiText.language = 'ko';" if language == "ko" else "")
+    html = _js("renderLint(d, {tstate: {}})", prelude=prelude)
+    rules, findings = ("Rule catalog", "Findings") if language == "en" else ("규칙 목록", "검사 결과")
+    # The rule table: each rule's id, then its own title and fix in the third and fourth cells.
+    assert [(row[0], row[2], row[3]) for row in _cells(_table(html, rules))] == [(r.id, _escaped(title(r)), _escaped(fix(r))) for r in RULES.values()]
+    # The findings table, row for finding: the rule's title beside its id, the question it is of, the finding's own
+    # message and the rule's fix, each from its own column.
+    assert len({f["rule"] for f in demo["findings"]}) < len(demo["findings"])  # a rule with more than one finding
+    shown = sorted((row[0], row[1], row[3], row[4], row[5], row[6]) for row in _cells(_table(html, findings)))
+    file_level = "(file)" if language == "en" else "(파일)"
+    assert shown == sorted((f["rule"], _escaped(title(RULES[f["rule"]])), _escaped(file_level if f["question"] is None else f["question"]),
+                            _escaped(f["question_id"] or ""), _escaped(f["message"]), _escaped(fix(RULES[f["rule"]]))) for f in demo["findings"])
+    # Both exports of both tables are the served values, whole, whatever the page's language.
+    served = {
+        "lint:rules": [{k: r[k] for k in ("id", "severity", "title", "fix")} for r in demo["rules"]],
+        "lint:findings": [{k: f[k] for k in ("rule", "severity", "question", "question_id", "message", "fix", "evidence")} for f in demo["findings"]],
+    }
+    for table, rows in served.items():
+        as_json, as_csv = _js(f"(t => [toJsonRows(t.spec, t.rows), toCsv(t.spec, t.rows)])(lintTables(d, {{}})[{json.dumps(table)}])", prelude=prelude)
+        assert json.loads(as_json) == rows
+        guarded = lambda v: "" if v is None else ("'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v)
+        assert list(csv.reader(io.StringIO(as_csv, newline=""))) == [list(rows[0])] + [[guarded(v) for v in row.values()] for row in rows]
+    # A sort is by the English in either language: the order of the served texts, worked out here, not the Korean's.
+    for table, column, english in (("lint:rules", "title", lambda r: r.title), ("lint:rules", "fix", lambda r: r.fix),
+                                   ("lint:findings", "rule_title", lambda r: r.title), ("lint:findings", "fix", lambda r: r.fix)):
+        ids = [r.id for r in RULES.values()] if table == "lint:rules" else [f["rule"] for f in demo["findings"]]
+        order = _js(f"(t => sortRows(t.spec, t.rows, {json.dumps(column)}, 'asc'))(lintTables(d, {{}})[{json.dumps(table)}]).map(r => r.id || r.rule)", prelude=prelude)
+        assert order == sorted(ids, key=lambda i: english(RULES[i]).casefold()), (table, column)
+        if table == "lint:rules":
+            assert order != sorted(ids, key=lambda i: KOREAN[i][column == "fix"]) and order != ids
+    # A filter reads what is shown: in Korean a rule is found by its Korean title or fix and not by its English.
+    found = lambda table, text: _js(f"(t => filterRows(t.spec, t.rows, {json.dumps(text)}))(lintTables(d, {{}})[{json.dumps(table)}]).map(r => r.id || r.rule)", prelude=prelude)
+    rule = RULES[demo["findings"][0]["rule"]]
+    n = sum(f["rule"] == rule.id for f in demo["findings"])
+    for text, of in ((rule.title, 0), (rule.fix, 1)):
+        assert found("lint:rules", text) == ([rule.id] if language == "en" else [])
+        assert found("lint:findings", text) == ([rule.id] * n if language == "en" else [])
+        assert found("lint:rules", KOREAN[rule.id][of]) == ([] if language == "en" else [rule.id])
+        assert found("lint:findings", KOREAN[rule.id][of]) == ([] if language == "en" else [rule.id] * n)
+
+
+@needs_node
+def test_a_title_or_fix_the_catalog_does_not_know_is_shown_as_served(demo) -> None:
+    """The Korean is looked up by the served text: another text, such as a newer server's, is never replaced."""
+    d = copy.deepcopy(demo)
+    d["rules"][0]["title"], d["findings"][0]["fix"] = "a title of a newer server", "a fix of this finding alone"
+    html = _js("renderLint(d, {tstate: {}})", prelude=f"const d = {json.dumps(d)}; uiText.language = 'ko';")
+    assert _cells(_table(html, "규칙 목록"))[0][2] == "a title of a newer server"
+    shown = [row for row in _cells(_table(html, "검사 결과")) if row[6] == "a fix of this finding alone"]
+    assert len(shown) == 1 and shown[0][0] == d["findings"][0]["rule"]
+    exported = json.loads(_js("(t => toJsonRows(t.spec, t.rows))(lintTables(d, {})['lint:findings'])", prelude=f"const d = {json.dumps(d)}; uiText.language = 'ko';"))
+    assert [r["fix"] for r in exported] == [f["fix"] for f in d["findings"]]

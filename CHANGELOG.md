@@ -1,5 +1,85 @@
 # Community changelog
 
+## 0.30.0
+
+This release gives the SDK's reports types that an editor and a type checker can read, and starts the Workbench, the Live Monitor and the browser demo in Korean for a Korean browser. It also fixes the Workbench's Drift view with many questions, and tables beside charts that lost rows after a sort. If you have code that calls s1ops, read the first list before you upgrade.
+
+**What changes for existing users**
+
+- **A type checker can report new errors in code that uses the SDK's reports.** When it runs, only `replaceable` changes, as the next list says. The functions in that list return a `TypedDict` where they were declared to return `dict` or `dict[str, Any]`. A variable or argument declared `dict[str, Any]` no longer takes the report, and a key of your own cannot be added to it. Declare the new type, or copy the report with `dict(report)`.
+- **The Workbench, the Live Monitor and the browser demo start in Korean when your browser's first language is Korean.** A link with `?lang=en` or `?lang=ko` still decides. In the Workbench and the monitor, a language you chose before comes next; the demo keeps no choice.
+- **Three refusals raise another exception,** which matters if your code catches the old one:
+  - `store.import_file`: a missing or unreadable file without a `.csv` or `.jsonl` extension is a `ValueError` about the name, not an `OSError`.
+  - `DecisionStore.verify_backup` and `restore`: an unreadable file without a backup's name is a `ValueError`, not an `OSError`. A missing file still is an `OSError`.
+  - `combine_records`: a question of more than 4,096 answers is a `CombineError`, not a `CombinedModelError`.
+- **In the questions table you export from the Drift view, `model_changed` can be empty** (`null` in JSON, an empty cell in CSV), when a side has no answered record. It was always `yes` or `no`. The report of `s1 drift` and `/api/drift` is as it was.
+- On Python 3.11, s1ops now names `typing-extensions` as a dependency. pydantic already installed it.
+
+**What is new**
+
+- **The SDK's reports have types you can import from `s1ops`,** so an editor or a type checker knows their keys:
+  - `audit_group`: `AuditReport`, or `FittedAuditReport` when you pass probabilities as `after`
+  - `compare_records`: `CompareReport`; `check_policies`: `PolicyCheckReport`; `estimate_accepted`: `AcceptedEstimate`
+  - `audit_drift`: `DriftAudit`; `DriftReport.as_dict`: `DriftReportDict`; `TrafficMonitor.as_dict`: `TrafficReport`
+  - `DecisionStore`'s `report`, `datasets`, `analysis`, `logs`, `trace` and `verify_backup`: `StoreReport`, `StoreDatasets`, `StoreAnalysis`, `StoreLogs`, `StoreTrace` and `BackupDetails`. As before, `report(since=...)` returns `None` when nothing has changed
+  - the decisions' `as_dict`: `GateDecisionDict`, `CompiledDecisionDict` and `CombinedDecisionDict`
+  - `apply_fits(...).summary()`: `AppliedFitsSummary`; `select(...).as_dict()`: `SelectionCounts`; `certify_threshold(...).as_dict()`: `CertifiedThresholdDict`
+
+  The dictionaries are the same as before, except that `replaceable` from `compare_records` is a plain `bool` also when a limit is a NumPy number.
+- **The Korean Workbench shows the lint rules' titles and fixes in Korean.** Exports stay in English.
+
+**What is fixed**
+
+- **The Workbench's Drift view no longer blocks the page with hundreds of questions.** Past six questions it lists them and opens the one you choose, as Compare does. With 1,000 questions, the longest pause in Chrome fell from 2.8 seconds to under 0.05.
+- **A table that holds a chart's values shows every row that matches, on one page, after a sort or a filter.** It went to pages of 50 rows, and the chart's other marks lost their row. The recorded steps of a training run did so even before a sort. Exports were not affected. When there is no chart to draw, such a table is now shown in pages from the start.
+- **Checking or importing a file no longer drops the locks of a monitor store that your process is writing.** It could happen when `DecisionStore.verify_backup`, `DecisionStore.restore` or `store.import_file` was given the store's own database by mistake. They now check the file's name before they open it. A link with a `.csv` or `.jsonl` extension that leads to a store's database is still opened.
+- **`s1 combine fit` and `combine_records` refuse a question of more than 4,096 answers before they learn from it,** with a message that names the limit. With 10,000 answers, the refusal took 4.3 GB of memory and now takes 0.15 GB.
+- **The Workbench's tables, cards and charts show a directional control character as its escape,** such as `\u202e`, instead of letting it reorder the text around it. The group list and the status lines still hold the character itself. A table's filter finds such a name by either form. CSV and JSON exports keep the character; a chart's SVG or PNG shows what the page shows.
+- When a side has no answered record, the model badge and the questions table of the Drift view no longer say that the models changed or stayed the same. The report's own alerts are as they were. The view also says why an escalation rate is missing.
+- A question id or model name that holds a carriage return now opens its own question in the Workbench, and its tables can be sorted and filtered.
+- In the Live Monitor, the filters kept for a dataset without a name are no longer lost when the language changes.
+
+The monitor's database keeps its format. See the [installation and upgrade guide](docs/WORKBENCH.md#install-and-upgrade).
+
+SDK가 돌려주는 보고서에 편집기와 타입 검사기가 읽을 수 있는 타입을 붙이고, 한국어 브라우저에서는 Workbench와 실시간 모니터, 브라우저 데모가 한국어로 시작하도록 한 릴리스입니다. 질문이 많을 때 Workbench의 드리프트 화면이 멈추던 문제와, 차트 옆의 표가 정렬한 뒤 행을 잃던 문제도 고쳤습니다. s1ops를 호출하는 코드가 있다면 업그레이드 전에 첫 목록을 읽어 주세요.
+
+**기존 사용자에게 달라지는 점**
+
+- **SDK 보고서를 쓰는 코드에서 타입 검사기가 새 오류를 낼 수 있습니다.** 실행할 때 달라지는 것은 다음 목록에 적은 `replaceable`뿐입니다. 그 목록의 함수들은 반환 타입이 `dict`나 `dict[str, Any]`에서 `TypedDict`로 바뀌었습니다. `dict[str, Any]`로 선언한 변수나 인자에는 이 보고서를 그대로 넣을 수 없고, 보고서에 직접 만든 키를 더할 수도 없습니다. 새 타입으로 선언하거나 `dict(report)`로 복사해서 쓰세요.
+- **브라우저의 첫 번째 언어가 한국어면 Workbench와 실시간 모니터, 브라우저 데모가 한국어로 시작합니다.** 주소의 `?lang=en`이나 `?lang=ko`가 먼저입니다. Workbench와 모니터에서는 그다음으로 전에 고른 언어를 따르며, 데모는 고른 언어를 저장하지 않습니다.
+- **세 가지 거부에서 발생하는 예외가 바뀝니다.** 전의 예외를 잡는 코드가 있다면 확인하세요.
+  - `store.import_file`: 확장자가 `.csv`나 `.jsonl`이 아닌 파일이 없거나 읽을 수 없으면 `OSError`가 아니라 이름이 잘못됐다는 `ValueError`입니다.
+  - `DecisionStore.verify_backup`과 `restore`: 백업 이름이 아닌 파일을 읽을 수 없으면 `OSError`가 아니라 `ValueError`입니다. 파일이 없으면 전과 같이 `OSError`입니다.
+  - `combine_records`: 선택지가 4,096개를 넘는 질문은 `CombinedModelError`가 아니라 `CombineError`입니다.
+- **드리프트 화면에서 내보낸 질문 표의 `model_changed`가 비어 있을 수 있습니다.** 한쪽에 답한 기록이 없을 때이며, JSON에서는 `null`, CSV에서는 빈 칸입니다. 전에는 늘 `yes`나 `no`였습니다. `s1 drift`와 `/api/drift`의 보고서는 그대로입니다.
+- Python 3.11에서는 `typing-extensions`가 s1ops의 의존성으로 명시됩니다. pydantic이 이미 설치하던 패키지입니다.
+
+**새로운 점**
+
+- **SDK 보고서의 타입을 `s1ops`에서 가져올 수 있습니다.** 편집기와 타입 검사기가 보고서의 키를 알 수 있습니다.
+  - `audit_group`: `AuditReport`, `after`에 확률을 넘기면 `FittedAuditReport`
+  - `compare_records`: `CompareReport`, `check_policies`: `PolicyCheckReport`, `estimate_accepted`: `AcceptedEstimate`
+  - `audit_drift`: `DriftAudit`, `DriftReport.as_dict`: `DriftReportDict`, `TrafficMonitor.as_dict`: `TrafficReport`
+  - `DecisionStore`의 `report`, `datasets`, `analysis`, `logs`, `trace`, `verify_backup`: 차례로 `StoreReport`, `StoreDatasets`, `StoreAnalysis`, `StoreLogs`, `StoreTrace`, `BackupDetails`. 전과 같이 `report(since=...)`는 바뀐 것이 없으면 `None`을 돌려줍니다
+  - 판단 결과의 `as_dict`: `GateDecisionDict`, `CompiledDecisionDict`, `CombinedDecisionDict`
+  - `apply_fits(...).summary()`: `AppliedFitsSummary`, `select(...).as_dict()`: `SelectionCounts`, `certify_threshold(...).as_dict()`: `CertifiedThresholdDict`
+
+  딕셔너리의 내용은 전과 같습니다. 다만 `compare_records`의 `replaceable`은 기준값을 NumPy 숫자로 넘겨도 항상 일반 `bool`입니다.
+- **한국어 Workbench에서 질문 검사의 규칙 이름과 수정 방법을 한국어로 보여 줍니다.** 내보낸 파일은 영어 그대로입니다.
+
+**고친 점**
+
+- **질문이 수백 개여도 Workbench의 드리프트 화면이 멈추지 않습니다.** 질문이 여섯 개를 넘으면 비교 화면처럼 목록을 먼저 보여 주고, 고른 질문을 엽니다. 질문 1,000개일 때 Chrome에서 가장 길게 멈춘 시간이 2.8초에서 0.05초 미만으로 줄었습니다.
+- **차트의 값을 담은 표가 정렬하거나 필터를 적용한 뒤에도 해당하는 행을 한 페이지에 모두 보여 줍니다.** 전에는 50행씩 페이지로 나뉘어 차트의 나머지 표시에 해당하는 행이 보이지 않았고, 학습 실행의 단계 기록은 정렬하기 전부터 그랬습니다. 내보낸 파일에는 영향이 없었습니다. 그릴 차트가 없을 때는 이런 표도 처음부터 페이지로 나눠 보여 줍니다.
+- **파일을 확인하거나 가져올 때, 같은 프로세스가 기록 중인 모니터 저장소의 잠금이 풀리지 않습니다.** `DecisionStore.verify_backup`, `DecisionStore.restore`, `store.import_file`에 저장소의 데이터베이스 파일을 실수로 넘기면 생길 수 있던 문제입니다. 이제 파일을 열기 전에 이름부터 확인합니다. 확장자가 `.csv`나 `.jsonl`이면서 저장소의 데이터베이스를 가리키는 링크는 여전히 엽니다.
+- **`s1 combine fit`과 `combine_records`가 선택지가 4,096개를 넘는 질문을 학습하기 전에 거부합니다.** 메시지에 한도를 적습니다. 선택지가 10,000개일 때 거부하기까지 메모리를 4.3GB 쓰던 것이 0.15GB로 줄었습니다.
+- **Workbench의 표와 카드, 차트가 글자 방향 제어 문자를 `\u202e` 같은 이스케이프로 보여 줍니다.** 전에는 이 문자가 주변 글자의 순서를 바꿨습니다. 그룹 목록과 상태 줄에는 아직 문자가 그대로 들어갑니다. 표의 필터는 두 형태 모두로 찾습니다. CSV와 JSON으로 내보낸 파일에는 문자가 그대로 남고, 차트의 SVG와 PNG에는 화면에 보이는 대로 담깁니다.
+- 한쪽에 답한 기록이 없을 때 드리프트 화면의 모델 배지와 질문 표가 모델이 바뀌었다거나 그대로라고 하지 않습니다. 보고서의 경보는 전과 같습니다. 이관율이 없는 이유도 알려 줍니다.
+- 질문 ID나 모델 이름에 캐리지 리턴이 들어 있어도 Workbench에서 그 질문이 열리고, 표를 정렬하고 필터를 적용할 수 있습니다.
+- 실시간 모니터에서 이름 없는 데이터셋에 적용한 필터가 언어를 바꿔도 사라지지 않습니다.
+
+모니터 데이터베이스의 형식은 바뀌지 않습니다. [설치 및 업그레이드](docs/WORKBENCH.md#install-and-upgrade)
+
 ## 0.29.0
 
 This release fixes damage to the monitor's store on Docker Desktop: with 0.28.0 and earlier, a container that only watched a store could damage it while Python on the computer wrote. It also adds a beta estimate in `s1 drift` of whether accuracy has fallen, and an option that fails a build when a policy is not shown to keep its error budget. Upgrade the SDK and the image together, and read the first list before you upgrade.

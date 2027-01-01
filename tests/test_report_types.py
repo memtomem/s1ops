@@ -1,17 +1,34 @@
 """The typed dictionaries the SDK's reports are: each declaration as published, and real reports read as it."""
 
 import ast
+import inspect
 import json
 import random
+import sqlite3
 from dataclasses import replace
 from pathlib import Path
-from typing import NotRequired, get_args, get_type_hints
+from typing import NotRequired, get_args, get_overloads, get_type_hints
 
 import numpy as np
 import pytest
 
 import s1ops as s1
 from s1ops.contracts.records import ModelMismatch, SelectionCounts, read_records, select
+from s1ops.contracts.snapshots import BackupDetails
+from s1ops.contracts.store import (
+    AnalysisBin,
+    AnalysisPeriod,
+    DecisionStore,
+    LoggedCall,
+    StoreAnalysis,
+    StoredDataset,
+    StoreDatasets,
+    StoreGroup,
+    StoreLogs,
+    StoreReport,
+    StoreTrace,
+    TraceStep,
+)
 from s1ops.demo import generate_workspace
 from s1ops.eval.compare import AdjustedMcNemar, CompareReport, FlippedItem, McNemar, QuestionComparison, compare_records, mcnemar_exact
 from s1ops.improve.calibrate import AppliedFits, AppliedFitsSummary, UnfittedGroup
@@ -40,6 +57,7 @@ from tests.test_trainrun_shown import BASELINE, R1, _id, _spread, run  # noqa: F
 
 GROUP = {"question_id": str, "model_served": str, "primitive": str}
 PREDICTED = bool | int | str
+CALLS = {"calls": int, "labeled": int, "correct": int, "accepted": int, "mistakes": int, "reviewed": int}
 DECLARED = {
     SelectionCounts: {"no_response": int, "unlabeled": int, "other_split": int, "model_mismatch": list[ModelMismatch]},
     ModelMismatch: {"question_id": str, "model_requested": str, "model_served": str, "n": int},
@@ -106,13 +124,40 @@ DECLARED = {
         "n_ref_labeled": int, "n_ref_right": int | None, "n_ref_left_out": int | None, "n_cur": int, "n_cur_left_out": int | None,
     },
     TrafficReport: {"alarm": bool, "alarm_at": int | None, "signal": str | None, "texts": int, "alpha": float, "seed": int},
+    StoreReport: {
+        "revision": int, "attempted": int, "failed": int, "labeled": int, "groups_count": int, "updated_at": str | None,
+        "dataset": NotRequired[str | None], "groups": list[StoreGroup],
+    },
+    StoreGroup: {
+        **GROUP, "answered": int, "labeled": int, "correct": int, "measured": int, "dataset": NotRequired[str | None],
+        "accuracy": float | None, "p95_ms": float | None,
+    },
+    StoreDatasets: {"items": list[StoredDataset], "more": bool},
+    StoredDataset: {"id": int, "name": str | None},
+    StoreAnalysis: {"through": int, "revision": int, "unknown": int, "current": AnalysisPeriod, "previous": AnalysisPeriod | None},
+    AnalysisPeriod: {**CALLS, "start": int | None, "end": int | None, "bins": list[AnalysisBin]},
+    AnalysisBin: {"bucket": int, **CALLS},
+    StoreLogs: {"rows": list[LoggedCall], "total": int, "through": int},
+    LoggedCall: {"id": int, "item_id": str, "model": str, "error_code": str | None, "latency": float | None, "trace_id": str | None},
+    StoreTrace: {"trace_id": str | None, "total": int, "failed": int, "steps": list[TraceStep]},
+    TraceStep: {
+        "id": int, "item_id": str, "question_id": str, "primitive": str, "model_requested": str, "model_served": str | None,
+        "error_code": NotRequired[str], "latency_ms": NotRequired[float], "choice": NotRequired[str], "score": NotRequired[float],
+        "p": NotRequired[float], "confidence": NotRequired[float], "label": NotRequired[PREDICTED | None],
+    },
+    BackupDetails: {"version": int, "revision": int, "attempted": int, "sha256": str},
 }
 RETURNS = [
     (select(()).as_dict, SelectionCounts), (compare_records, CompareReport), (mcnemar_exact, McNemar), (AppliedFits.summary, AppliedFitsSummary),
     (check_policies, PolicyCheckReport), (estimate_accepted, AcceptedEstimate), (CertifiedThreshold.as_dict, CertifiedThresholdDict),
     (audit_drift, DriftAudit), (DriftReport.as_dict, DriftReportDict), (TrafficMonitor.as_dict, TrafficReport),
+    (DecisionStore.datasets, StoreDatasets), (DecisionStore.analysis, StoreAnalysis), (DecisionStore.logs, StoreLogs),
+    (DecisionStore.trace, StoreTrace), (DecisionStore.verify_backup, BackupDetails),
 ]
-EXPORTED = (SelectionCounts, CompareReport, AppliedFitsSummary, PolicyCheckReport, AcceptedEstimate, CertifiedThresholdDict, DriftAudit, DriftReportDict, TrafficReport)
+EXPORTED = (
+    SelectionCounts, CompareReport, AppliedFitsSummary, PolicyCheckReport, AcceptedEstimate, CertifiedThresholdDict, DriftAudit, DriftReportDict,
+    TrafficReport, StoreReport, StoreDatasets, StoreAnalysis, StoreLogs, StoreTrace, BackupDetails,
+)
 
 
 @pytest.fixture(scope="module")
@@ -303,3 +348,89 @@ def test_every_traffic_report_is_one() -> None:
         monitor.update(model.decide("refund"))
     _holds(TrafficReport, monitor.as_dict())
     assert monitor.as_dict()["alarm"] and monitor.as_dict()["signal"]
+
+
+def test_a_store_s_report_is_none_only_for_a_since_that_was_given() -> None:
+    first, second = (get_type_hints(f) for f in get_overloads(DecisionStore.report))
+    assert (first["since"], first["return"]) == (type(None), StoreReport)
+    assert (second["since"], second["return"]) == (int | None, StoreReport | None)
+    assert get_type_hints(DecisionStore.report)["return"] == StoreReport | None
+    given, *overloads = (inspect.signature(f).parameters for f in (DecisionStore.report, *get_overloads(DecisionStore.report)))
+    assert given["since"].default is None
+    for declared, since in zip(overloads, (None, inspect.Parameter.empty), strict=True):
+        assert [(p.name, p.kind, p.default) for p in declared.values()] == [
+            (p.name, p.kind, since if p.name == "since" else p.default) for p in given.values()]
+
+
+def test_a_trace_holds_each_number_as_its_record_does(tmp_path) -> None:
+    store = DecisionStore(tmp_path)
+    asked = {"question_id": "q-0000000000000000", "primitive": "score", "model_requested": "m", "model_served": "m", "trace_id": "t"}
+    rows = [s1.build_record(item_id=str(n), answer={"score": n, "probabilities": {"0": 0, "1": 1}, "confidence": n}, latency_ms=n, label=1, **asked)
+            for n in (1, 1.0)]
+    store.sync(rows)
+    steps = store.trace(1, 1)["steps"]
+    assert [repr(step) for step in steps] == [repr({"id": n, **{k: v for k, v in row.items() if k in TraceStep.__annotations__}}) for n, row in enumerate(rows, 1)]
+
+
+def _calls(dataset: str | None) -> list[dict]:
+    """An answer of each primitive in one trace, bare and with every optional field, and a failed call of its own."""
+    answers = {
+        "noul": ({"p": 0.25}, False), "choice": ({"choice": "a", "probabilities": {"a": 0.75, "b": 0.25}, "confidence": 0.75}, "b"),
+        "score": ({"score": 1.0, "probabilities": {"0": 0.25, "1": 0.75}, "confidence": 0.75}, 1),
+    }
+    rows = []
+    for n, (primitive, (answer, label)) in enumerate(answers.items()):
+        asked = {"question_id": f"q-{n:016x}", "primitive": primitive, "model_requested": "m", "dataset": dataset}
+        rows.append(s1.build_record(item_id="bare", model_served=f"m{n}", answer=answer, trace_id="t", **asked))
+        rows.append(s1.build_record(item_id="full", model_served=f"m{n}", answer=answer, trace_id="t", label=label, latency_ms=5.0, **asked))
+        rows.append(s1.build_record(item_id="null", model_served=f"m{n}", answer=answer, trace_id="t", label=None, latency_ms=2.5, **asked))
+        rows.append(s1.build_record(item_id="failed", model_served=None, error_code="timeout", **asked))
+    return rows
+
+
+def test_every_read_of_a_store_is_one(tmp_path) -> None:
+    store = DecisionStore(tmp_path / "store")
+    empty = store.report()
+    _holds(StoreReport, empty)
+    _holds(StoreDatasets, store.datasets())
+    assert empty["updated_at"] is None and empty["groups"] == []
+    for dataset in ("d", None):
+        store.sync(_calls(dataset))
+        report = store.report()
+        _holds(StoreReport, report)
+        assert "dataset" not in report and all(("dataset" in g) == (dataset is None) for g in report["groups"])
+    assert store.report(since=report["revision"]) is None
+    datasets = store.datasets()
+    _holds(StoreDatasets, datasets)
+    assert [d["name"] for d in datasets["items"]] == ["d", None]
+    with sqlite3.connect(store.path) as db:
+        db.execute("UPDATE decisions SET received = NULL WHERE id = 1")  # as a store made before arrival times has it
+    db.close()
+    for ident, name in ((d["id"], d["name"]) for d in datasets["items"]):
+        report = store.report(dataset_id=ident)
+        _holds(StoreReport, report)
+        assert report["dataset"] == name and all("dataset" not in g for g in report["groups"])
+        for seconds in (0, 3600):
+            analysis = store.analysis(ident, seconds=seconds, threshold=0.5)
+            _holds(StoreAnalysis, analysis)
+            assert (analysis["previous"] is None) == (analysis["current"]["start"] is None) == (not seconds)
+            assert -1 in [b["bucket"] for b in analysis["current"]["bins"]] and analysis["current"]["mistakes"] == 1
+            assert analysis["unknown"] == (name == "d")
+        logs = store.logs(ident)
+        _holds(StoreLogs, logs)
+        assert {r["latency"] for r in logs["rows"]} == {None, 5.0, 2.5}
+        seen = set()
+        for row in logs["rows"]:
+            trace = store.trace(ident, row["id"])
+            _holds(StoreTrace, trace)
+            assert trace["total"] == (1 if row["error_code"] else 9) and trace["trace_id"] == row["trace_id"]
+            seen |= {key for step in trace["steps"] for key in step}
+        assert seen == set(TraceStep.__annotations__)
+
+
+def test_every_verified_backup_is_one(tmp_path) -> None:
+    store = DecisionStore(tmp_path / "store")
+    store.sync(_calls("d"))
+    details = DecisionStore.verify_backup(DecisionStore.backup(tmp_path / "store", tmp_path / "backups"))
+    _holds(BackupDetails, details)
+    assert (details["version"], details["revision"], details["attempted"]) == (2, 1, 12)

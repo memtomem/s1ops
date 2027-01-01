@@ -9,7 +9,7 @@ Two commands turn a report into an exit code, so a build can stop and a schedule
 | `s1 policy check ... --require-budget` | `5` | a policy is not shown to keep its error budget on held-out labels |
 | `s1 drift ... --fail-on-critical` | `4` | a question both files hold is `CRITICAL`: its answers moved far, its failure rate jumped, or its model changed. A higher escalation rate alone does not fail |
 
-`--require-budget` is newer than 0.28.0. Both print the whole JSON report first. Any other
+`--require-budget` is new in 0.29.0. Both print the whole JSON report first. Any other
 nonzero code is a check that could not run: [the exit codes](REFERENCE.md#cli-exit-codes) say why.
 
 The report goes to the job's log, with question ids and model names, and an error can name an item. Anyone can
@@ -20,7 +20,7 @@ read the log of a public repository, so run these in a private one if those name
 Keep the policy, the records it was tuned on, the fit and a labeled held-out file in the
 repository, or fetch them in a step before this one. s1ops writes no input text into records, but
 option names, ids and fields your own program added are kept as they are, so read a file before you commit it.
-This is a GitHub Actions job; the same `docker run` works in any CI. Write a release after 0.28.0 in place of `VERSION`.
+This is a GitHub Actions job; the same `docker run` works in any CI.
 
 ```yaml
 name: policy
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - name: The policy keeps its error budget
         run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:VERSION \
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:0.29.0 \
             s1 policy check holdout.jsonl --policy policy.json --tuned-on tuned_on.jsonl \
             --fit fits.json --require-budget
 ```
@@ -76,7 +76,7 @@ jobs:
       - name: Compare with the reference
         shell: bash  # so that a failure before the pipe counts
         run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:0.28.0 \
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:0.29.0 \
             s1 drift reference.jsonl current.jsonl --fail-on-critical | tee drift.json
           jq -e '.summary.n_questions > 0' drift.json  # nothing to compare is not a pass
       - name: Tell the team

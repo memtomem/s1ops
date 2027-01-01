@@ -7,23 +7,23 @@
 Choose **English** or **한국어** in the Workbench header. The choice stays in this browser
 when storage is available. To share a view in a specific language, put `?lang=ko` or
 `?lang=en` before its hash, for example `/?lang=ko#/policy`. An explicit link takes
-precedence over the saved choice. With neither, the Workbench and the live monitor start in Korean
-when the browser's first language is Korean, and in English otherwise. The browser demo keeps no
+precedence over the saved choice. With neither, the Workbench and the live monitor start in English;
+after 0.29.0, they start in Korean when the browser's first language is Korean. The browser demo keeps no
 choice: it starts in the link's language, else in the browser's, each time it is opened.
 
 상단에서 **한국어**를 선택하세요. 언어를 바꿔도 현재 탭과 검토 답변이 유지됩니다.
-링크에 `?lang=`이 없고 전에 고른 언어도 없으면, 브라우저의 첫 번째 언어가 한국어일 때 한국어로 시작합니다.
+링크에 `?lang=`이 없고 전에 고른 언어도 없으면 영어로 시작합니다. 0.29.0 다음 버전부터는 브라우저의 첫 번째 언어가 한국어일 때 한국어로 시작합니다.
 브라우저 데모는 고른 언어를 저장하지 않으므로, 열 때마다 링크의 언어나 브라우저의 언어로 시작합니다.
-모델 이름, 질문, 서버 진단 원문과 실행 명령은 원래 표기를 유지합니다. 다만 글자 방향을 바꾸는 제어 문자는
+모델 이름, 질문, 서버 진단 원문과 실행 명령은 원래 표기를 유지합니다. 다만 0.29.0 다음 버전부터 글자 방향을 바꾸는 제어 문자는
 화면에서 `\u202e` 같은 이스케이프로 보여 주며, 내보낸 파일에는 원래 값이 그대로 들어갑니다.
-질문 검사의 규칙 이름과 수정 방법은 한국어로 표시하고, 표의 필터도 화면에 보이는 한국어로 찾습니다.
+역시 0.29.0 다음 버전부터 질문 검사의 규칙 이름과 수정 방법은 한국어로 표시하고, 표의 필터도 화면에 보이는 한국어로 찾습니다.
 개별 검사 메시지는 원문을 유지합니다. 정렬과 내보내기에는 영어 원문을 씁니다. 규칙 목록은 규칙 이름과
 수정 방법을, 검사 결과는 수정 방법을 내보냅니다.
 [한국어 데모](https://memtomem.github.io/s1ops/?lang=ko)의 자동 분류, 신뢰도 보정,
 드리프트를 설치형의 **자동 분류 시뮬레이터**, **신뢰도 보정 및 잡음 기준**,
 **드리프트 및 카나리 모니터**에서 더 자세히 분석할 수 있습니다.
 
-Names, questions and the server's messages are shown as they were sent, except that a character which
+Names, questions and the server's messages are shown as they were sent, except that after 0.29.0 a character which
 changes the direction of text is shown as its escape, such as `\u202e`. Exports hold the value as sent.
 
 ## Install and upgrade
@@ -36,7 +36,7 @@ CLI도 이미지에 포함됩니다. Python SDK만 사용할 때는 Docker 없�
 가상 환경에서 아래 pip 명령만 실행하세요.
 
 ```bash
-docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.28.0
+docker run --rm -p 127.0.0.1:28765:8765 ghcr.io/memtomem/s1ops-community:0.29.0
 ```
 
 Open `http://127.0.0.1:28765/?lang=en` on the same computer. Stop with Ctrl+C.
@@ -44,22 +44,23 @@ Open `http://127.0.0.1:28765/?lang=en` on the same computer. Stop with Ctrl+C.
 종료하려면 Ctrl+C를 누르세요. 임시 데모의 데이터는 저장되지 않습니다.
 
 ```bash
-python -m pip install --upgrade s1ops==0.28.0
+python -m pip install --upgrade s1ops==0.29.0
 ```
 
-**Upgrading from 0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0 or 0.27.0** · Stop the monitor and all writers, then make a
+**Upgrading from 0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0 or 0.28.0** · Stop the monitor and all writers, then make a
 [verified backup](MONITOR.md#back-up-and-restore). Keep the original directory and test on a copy. If the
 backup is refused although every process has stopped, [repair a copy first](MONITOR.md#upgrade-a-local-monitor).
 Start the new image with the same mount paths, user and bridge key. Compare
 dataset counts and a report before resuming writes. To roll back, stop the new
-container and use your previous image with the untouched original. None of 0.23.0, 0.24.0,
-0.25.0, 0.26.0, 0.27.0 and 0.28.0 changes the monitor's store. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
+container and every writer, and use your previous image and the SDK of the same version with the untouched original. With 0.28.0 or earlier on Docker Desktop,
+[stop the monitor before you write from your computer](MONITOR.md#start-locally). None of 0.23.0, 0.24.0,
+0.25.0, 0.26.0, 0.27.0, 0.28.0 and 0.29.0 changes the format of the monitor's store. Since 0.29.0, only one side [writes a store on Docker Desktop](MONITOR.md#start-locally), so upgrade the SDK and the image together. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
 
-**0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0 또는 0.27.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지한 뒤 [백업을 만들고 검증](MONITOR.md#back-up-and-restore)하세요.
+**0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0 또는 0.28.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지한 뒤 [백업을 만들고 검증](MONITOR.md#back-up-and-restore)하세요.
 모든 프로세스를 멈췄는데도 백업이 거부되면 [복사본을 먼저 복구](MONITOR.md#upgrade-a-local-monitor)하세요.
 원본 폴더는 그대로 보관하고 복사본으로 시험하세요. 복사본을 기존과 같은 경로에 마운트하고, 같은 사용자와 인증 키로 새 이미지를 실행하세요.
-기록을 다시 시작하기 전에 데이터셋별 건수와 리포트를 비교하세요. 이전 버전으로 되돌리려면 새 컨테이너를 중지하고, 손대지 않은 원본 폴더를 마운트해 이전 이미지로 실행하세요.
-0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0, 0.28.0은 모니터 저장소를 바꾸지 않습니다. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
+기록을 다시 시작하기 전에 데이터셋별 건수와 리포트를 비교하세요. 이전 버전으로 되돌리려면 새 컨테이너와 기록하는 프로그램을 모두 중지하고, 손대지 않은 원본 폴더를 이전 이미지와 같은 버전의 SDK로 사용하세요. Docker Desktop에서 0.28.0 이하를 쓸 때는 [내 컴퓨터에서 기록하기 전에 모니터를 멈추세요](MONITOR.md#한국어-빠른-시작).
+0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0, 0.28.0, 0.29.0은 모니터 저장소의 형식을 바꾸지 않습니다. 0.29.0부터 [Docker Desktop에서는 한쪽만 저장소에 기록](MONITOR.md#한국어-빠른-시작)하므로 SDK와 이미지를 함께 업그레이드하세요. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
 
 ## Try the browser demo
 
@@ -187,7 +188,7 @@ Linux, run from the folder that holds `s1-data`, in one shell.
 mkdir -p s1-data s1-state
 secrets_dir=$(mktemp -d)
 (umask 077 && openssl rand -hex 32 > "$secrets_dir/password")
-image=ghcr.io/memtomem/s1ops-community:0.28.0
+image=ghcr.io/memtomem/s1ops-community:0.29.0
 owner="$(id -u):$(id -g)"
 echo "Password file at $secrets_dir/password"
 ```

@@ -154,7 +154,7 @@ Since 0.28.0, `method="count"` makes the same promise and usually accepts more a
 For large files and ongoing ingestion use [DecisionStore](MONITOR.md#feed-the-monitor).
 It indexes records on disk and updates only affected decisions.
 
-Install the SDK with `python -m pip install s1ops==0.28.0` on macOS or Linux.
+Install the SDK with `python -m pip install s1ops==0.29.0` on macOS or Linux.
 Use a trusted local directory dedicated to SDK records. Each call validates the
 batch and replaces the file atomically under a directory lock. New files use mode
 0600. Only use this writer for the file. Keep exports from other tools separate.

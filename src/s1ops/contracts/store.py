@@ -1,5 +1,4 @@
 """Incremental local storage and streaming import for Community decision records."""
-from __future__ import annotations
 
 import csv
 import json
@@ -7,19 +6,21 @@ import os
 import shutil
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
 from tempfile import TemporaryFile
-from typing import Any, BinaryIO, TextIO
+from typing import Any, BinaryIO, NotRequired, TextIO, TypeVar, cast, overload
 
-from ._validation import require_posix
+from ._validation import TypedDict, require_posix
 from . import snapshots
 from .snapshots import (StoreError, _scratch, backup, begin_beside_writer, check_file, claim, connection, let_openings_end,
                         restore, store_errors, take_over, this_side, verify_backup, writer_of, written_since)
 from .collection import SyncResult, _check, _fills_label, _unique_fields
 from .records import ANSWER_KEYS, Record, RecordError, build_record, parse_record
+
+_Method = TypeVar("_Method", bound=Callable[..., Any])
 
 
 _COLUMNS = {"schema", "trace_id", "item_id", "dataset", "question_id", "primitive", "model_requested",
@@ -50,6 +51,146 @@ _SCHEMA = (
     "PRAGMA application_id=1395737668",
     "PRAGMA user_version=2",
 )
+
+
+class StoreSummary(TypedDict):
+    """The counts over a store, or over one dataset, which `dataset` then names. `updated_at` is `None` before the
+    first write."""
+
+    revision: int
+    attempted: int
+    failed: int
+    labeled: int
+    groups_count: int
+    updated_at: str | None
+    dataset: NotRequired[str | None]
+
+
+class StoreGroup(TypedDict):
+    """One question answered by one model. `dataset` is there when the report covers a store of several datasets.
+
+    `accuracy` is `None` without a labeled answer, `p95_ms` without a measured one."""
+
+    question_id: str
+    model_served: str
+    primitive: str
+    answered: int
+    labeled: int
+    correct: int
+    measured: int
+    dataset: NotRequired[str | None]
+    accuracy: float | None
+    p95_ms: float | None
+
+
+class StoreReport(StoreSummary):
+    """What `DecisionStore.report` returns: the counts, and one page of `groups`."""
+
+    groups: list[StoreGroup]
+
+
+class StoredDataset(TypedDict):
+    """`id` is the number the other reads take as `dataset_id`."""
+
+    id: int
+    name: str | None
+
+
+class StoreDatasets(TypedDict):
+    """What `DecisionStore.datasets` returns: at most 100 `items`, and whether there are `more` after them."""
+
+    items: list[StoredDataset]
+    more: bool
+
+
+class AnalysisBin(TypedDict):
+    """The calls of one tenth of the confidence scale: `bucket` 0 to 9, or -1 for the failed calls."""
+
+    bucket: int
+    calls: int
+    labeled: int
+    correct: int
+    accepted: int
+    mistakes: int
+    reviewed: int
+
+
+class AnalysisPeriod(TypedDict):
+    """The calls of one window, and the same counts by confidence in `bins`. A call's answer here is its most probable
+    option and its confidence that probability, whatever the record's `choice` and `confidence` say. `accepted` calls
+    have a confidence of at least the threshold; of those, `reviewed` have a label and `mistakes` one that differs
+    from the answer.
+    `start` (included) and `end` (not included) are Unix seconds, `None` when no window was asked for."""
+
+    calls: int
+    labeled: int
+    correct: int
+    accepted: int
+    mistakes: int
+    reviewed: int
+    start: int | None
+    end: int | None
+    bins: list[AnalysisBin]
+
+
+class StoreAnalysis(TypedDict):
+    """What `DecisionStore.analysis` returns. `previous` is `None` when no window was asked for; `unknown` counts the
+    matching calls stored without a time of arrival, which no window holds."""
+
+    through: int
+    revision: int
+    unknown: int
+    current: AnalysisPeriod
+    previous: AnalysisPeriod | None
+
+
+class LoggedCall(TypedDict):
+    """One call of `StoreLogs`. `model` is the one that answered, or for a failed call the one asked."""
+
+    id: int
+    item_id: str
+    model: str
+    error_code: str | None
+    latency: float | None
+    trace_id: str | None
+
+
+class StoreLogs(TypedDict):
+    """What `DecisionStore.logs` returns: a page of at most 25 `rows` of the `total` that match. Give `through` back
+    with the next `offset`, so calls that arrive meanwhile do not move the pages."""
+
+    rows: list[LoggedCall]
+    total: int
+    through: int
+
+
+class TraceStep(TypedDict):
+    """One call of `StoreTrace`: its `id`, and those of its record's fields listed here that the record has.
+    A number is as the record holds it, so one declared `float` may be an `int`."""
+
+    id: int
+    item_id: str
+    question_id: str
+    primitive: str
+    model_requested: str
+    model_served: str | None
+    error_code: NotRequired[str]
+    latency_ms: NotRequired[float]
+    choice: NotRequired[str]
+    score: NotRequired[float]
+    p: NotRequired[float]
+    confidence: NotRequired[float]
+    label: NotRequired[bool | int | str | None]
+
+
+class StoreTrace(TypedDict):
+    """What `DecisionStore.trace` returns: a page of at most 25 `steps` of the `total`. `trace_id` is `None` for a
+    call that has none and stands alone."""
+
+    trace_id: str | None
+    total: int
+    failed: int
+    steps: list[TraceStep]
 
 
 def _dataset(db: sqlite3.Connection, ident: int) -> sqlite3.Row:
@@ -84,7 +225,7 @@ def _upgrade(db: sqlite3.Connection) -> None:
 def _csv_row(header: list[str], values: list[str]) -> dict:
     if len(header) != len(values):
         raise ValueError
-    data = {key: value for key, value in zip(header, values) if value != ""}
+    data: dict[str, Any] = {key: value for key, value in zip(header, values) if value != ""}
     if data.pop("schema", "s1-record/1") != "s1-record/1":
         raise ValueError
     primitive = data.setdefault("primitive", "noul")
@@ -267,7 +408,8 @@ def _filters(dataset_id, through, search, failed, min_ms, start=None, end=None, 
     return " AND ".join(clauses), params
 
 
-def _period(db, filters, threshold, start=None, end=None):
+def _period(db: sqlite3.Connection, filters: tuple[int, int, str, bool, float | None], threshold: float,
+            start: int | None = None, end: int | None = None) -> AnalysisPeriod:
     where, args = _filters(*filters, start, end)
     rows = db.execute(f"""SELECT {_BUCKET} AS bucket, count(*) AS calls, count(hit) AS labeled,
                          coalesce(sum(hit),0) AS correct, count(CASE WHEN confidence>=? THEN 1 END) AS accepted,
@@ -277,7 +419,7 @@ def _period(db, filters, threshold, start=None, end=None):
     bins = [dict(row) for row in rows]
     totals = {key: sum(row[key] for row in bins)
               for key in ("calls", "labeled", "correct", "accepted", "mistakes", "reviewed")}
-    return dict(totals, start=start, end=end, bins=bins)
+    return cast(AnalysisPeriod, dict(totals, start=start, end=end, bins=bins))
 
 
 def _put(db: sqlite3.Connection, record: Record, revision: int, dataset_id: int | None = None,
@@ -335,17 +477,17 @@ def _put(db: sqlite3.Connection, record: Record, revision: int, dataset_id: int 
     return new, failure, labeled, added, 1 - new
 
 
-def _summary(db: sqlite3.Connection, dataset_id: int | None = None) -> dict:
+def _summary(db: sqlite3.Connection, dataset_id: int | None = None) -> StoreSummary:
     if dataset_id is not None:
         result = dict(_dataset(db, dataset_id))
         result["dataset"] = json.loads(result.pop("name"))
     else:
         result = dict(db.execute("SELECT * FROM totals WHERE id=1").fetchone())
     del result["id"]
-    return result
+    return cast(StoreSummary, result)
 
 
-def _groups(db: sqlite3.Connection, offset: int, limit: int, dataset_id: int | None = None) -> Iterator[dict]:
+def _groups(db: sqlite3.Connection, offset: int, limit: int, dataset_id: int | None = None) -> Iterator[StoreGroup]:
     multi = dataset_id is None and db.execute("SELECT 1 FROM datasets LIMIT 1 OFFSET 1").fetchone()
     where = " WHERE g.dataset_id=?" if dataset_id is not None else ""
     params = () if dataset_id is None else (dataset_id,)
@@ -366,18 +508,19 @@ def _groups(db: sqlite3.Connection, offset: int, limit: int, dataset_id: int | N
             group["p95_ms"] = db.execute("""SELECT latency FROM decisions
                 WHERE group_id=? AND latency IS NOT NULL ORDER BY latency DESC LIMIT 1 OFFSET ?""",
                                          (ident, n // 20)).fetchone()[0]
-        yield group
+        yield cast(StoreGroup, group)
 
 
 _TORN = 3  # after one second, 3 of 2,438 reads in a container still met the old size
 
 
-def _reread(method):
+def _reread(method: _Method) -> _Method:
     """Ask again when a write of the other side cut a read short, as a lock would have made it wait. A torn
     page, or a size the container has not seen grow, reads as a damaged file: asked again for `_TORN` seconds, then said."""
     @wraps(method)
-    def run(self, *args, **options):
-        start, torn_since = time.monotonic(), None
+    def run(self, *args: Any, **options: Any) -> Any:
+        start = time.monotonic()
+        torn_since: float | None = None
         while True:
             ours = self._ours()
             try:
@@ -387,14 +530,14 @@ def _reread(method):
                 now = time.monotonic()
                 if torn and torn_since is None:
                     torn_since = now  # its own clock: the read may have waited for a write before
-                over = now - torn_since > _TORN if torn else error.kind != "busy" or now - start > snapshots.WAIT
+                over = now - torn_since > _TORN if torn and torn_since is not None else error.kind != "busy" or now - start > snapshots.WAIT
                 if over or ours:
                     raise
             time.sleep(.02)
-    return run
+    return cast(_Method, run)
 
 
-def _staged(method):
+def _staged(method: _Method) -> _Method:
     """An export beside a writer reaches the caller's stream only once it is known to be of one revision."""
     @_reread
     def fill(self, stream, args, options):
@@ -403,14 +546,14 @@ def _staged(method):
         method(self, stream, *args, **options)
 
     @wraps(method)
-    def run(self, output, *args, **options):
+    def run(self, output: TextIO, *args: Any, **options: Any) -> Any:
         if self._ours():
             return method(self, output, *args, **options)
         with TemporaryFile("w+", encoding="utf-8", newline="") as stream:
             fill(self, stream, args, options)
             stream.seek(0)
             shutil.copyfileobj(stream, output)
-    return run
+    return cast(_Method, run)
 
 
 class DecisionStore:
@@ -539,9 +682,15 @@ class DecisionStore:
             count = total["attempted"] + inserted if dataset_id is None else _dataset(db, dataset_id)["attempted"]
             return SyncResult(inserted, filled, unchanged, count)
 
+    @overload
+    def report(self, *, offset: int = 0, limit: int = 50, since: None = None, dataset_id: int | None = None) -> StoreReport: ...
+
+    @overload
+    def report(self, *, offset: int = 0, limit: int = 50, since: int | None, dataset_id: int | None = None) -> StoreReport | None: ...
+
     @_reread
     def report(self, *, offset: int = 0, limit: int = 50, since: int | None = None,
-               dataset_id: int | None = None) -> dict | None:
+               dataset_id: int | None = None) -> StoreReport | None:
         """One consistent page of group metrics. None means the revision has not changed."""
         if offset < 0 or not 1 <= limit <= 500:
             raise ValueError("Expected a nonnegative offset and a limit of 1 to 500")
@@ -555,7 +704,7 @@ class DecisionStore:
     def export_records(self, output: TextIO, *, dataset_id: int | None = None) -> None:
         """Stream a canonical snapshot for the original Workbench. Contains individual decisions."""
         theirs: list[BaseException] = []
-        output = _Output(output, theirs)
+        out = _Output(output, theirs)
         with self._transaction(theirs=theirs) as db:
             if dataset_id is not None:
                 _dataset(db, dataset_id)
@@ -563,7 +712,7 @@ class DecisionStore:
             else:
                 rows = db.execute("SELECT payload FROM decisions ORDER BY id")
             for row in rows:
-                output.write(row[0] + "\n")
+                out.write(row[0] + "\n")
 
     @_staged
     def export_report(self, output: TextIO, format: str = "json", *, dataset_id: int | None = None) -> None:
@@ -571,29 +720,29 @@ class DecisionStore:
         if format not in ("json", "csv"):
             raise ValueError("Choose csv or json")
         theirs: list[BaseException] = []
-        output = _Output(output, theirs)
+        out = _Output(output, theirs)
         with self._transaction(theirs=theirs) as db:
             summary = _summary(db, dataset_id)
             groups = _groups(db, 0, -1, dataset_id)
             if format == "json":
-                output.write(json.dumps(summary)[:-1] + ',"groups":[')
+                out.write(json.dumps(summary)[:-1] + ',"groups":[')
                 for i, group in enumerate(groups):
-                    output.write(("," if i else "") + json.dumps(group))
-                output.write("]}\n")
+                    out.write(("," if i else "") + json.dumps(group))
+                out.write("]}\n")
             else:
-                writer = csv.writer(output, quoting=csv.QUOTE_ALL)
-                fields = ("question_id", "model_served", "primitive", "answered", "labeled",
+                writer = csv.writer(out, quoting=csv.QUOTE_ALL)
+                fields: tuple[str, ...] = ("question_id", "model_served", "primitive", "answered", "labeled",
                           "correct", "measured", "accuracy", "p95_ms")
                 if dataset_id is None and db.execute("SELECT 1 FROM datasets LIMIT 1 OFFSET 1").fetchone():
                     fields = ("dataset", *fields)
                 writer.writerow([*("total_labeled" if name == "labeled" else name for name in summary), *fields])
                 for group in groups:
-                    writer.writerow([*map(_csv_safe, summary.values()), *(_csv_safe(group[k]) for k in fields)])
+                    writer.writerow([*map(_csv_safe, summary.values()), *(_csv_safe(cast(dict[str, Any], group)[k]) for k in fields)])
                 if not summary["groups_count"]:
                     writer.writerow([*map(_csv_safe, summary.values()), *([""] * len(fields))])
 
     @_reread
-    def datasets(self, offset: int = 0) -> dict:
+    def datasets(self, offset: int = 0) -> StoreDatasets:
         """Stable IDs, independent of names or filesystem paths."""
         with self._transaction() as db:
             rows = db.execute("SELECT id,name FROM datasets ORDER BY id LIMIT 101 OFFSET ?", (offset,)).fetchall()
@@ -601,7 +750,7 @@ class DecisionStore:
 
     @_reread
     def analysis(self, dataset_id: int, *, seconds: int = 0, threshold: float = .8,
-                 search: str = "", failed: bool = False, min_ms: float | None = None) -> dict:
+                 search: str = "", failed: bool = False, min_ms: float | None = None) -> StoreAnalysis:
         """Compare adjacent ingestion windows at one read snapshot, with bounded output."""
         if not 0 <= threshold <= 1 or not 0 <= seconds <= 366 * 86400:
             raise ValueError("Invalid analysis settings")
@@ -611,36 +760,36 @@ class DecisionStore:
                                  (dataset_id,)).fetchone()[0]
             filters = dataset_id, through, search, failed, min_ms
             end = int(time.time()) + 1 if seconds else None
-            start = end - seconds if seconds else None
+            start = end - seconds if end is not None else None
             where, args = _filters(*filters)
             unknown = db.execute("SELECT count(*) FROM decisions WHERE received IS NULL AND " + where,
                                  args).fetchone()[0]
-            return dict(through=through, revision=dataset["revision"], unknown=unknown,
-                        current=_period(db, filters, threshold, start, end),
-                        previous=_period(db, filters, threshold, start-seconds, start) if seconds else None)
+            return {"through": through, "revision": dataset["revision"], "unknown": unknown,
+                    "current": _period(db, filters, threshold, start, end),
+                    "previous": None if start is None else _period(db, filters, threshold, start - seconds, start)}
 
     @_reread
     def logs(self, dataset_id: int, *, search: str = "", failed: bool = False,
              min_ms: float | None = None, offset: int = 0, slowest: bool = False,
              through: int | None = None, start: int | None = None, end: int | None = None,
-             bucket: int | None = None) -> dict:
+             bucket: int | None = None) -> StoreLogs:
         """Return one stable page of call metadata. Never return the source payload."""
         if offset < 0 or len(search) > 128 or (min_ms is not None and not 0 <= min_ms < float("inf")):
             raise ValueError("Invalid log filters")
         with self._transaction() as db:
             _dataset(db, dataset_id)
             if through is None:
-                through = db.execute("SELECT coalesce(max(id),0) FROM decisions WHERE dataset_id=?",
-                                     (dataset_id,)).fetchone()[0]
+                through = cast(int, db.execute("SELECT coalesce(max(id),0) FROM decisions WHERE dataset_id=?",
+                                               (dataset_id,)).fetchone()[0])
             where, params = _filters(dataset_id, through, search, failed, min_ms, start, end, bucket)
             total = db.execute("SELECT count(*) FROM decisions WHERE " + where, params).fetchone()[0]
             order = "latency DESC,id DESC" if slowest else "id DESC"
             rows = db.execute("""SELECT id,item_id,model,error_code,latency,trace_id FROM decisions WHERE """
                               + where + " ORDER BY " + order + " LIMIT 25 OFFSET ?", (*params, offset))
-            return {"rows": [dict(row) for row in rows], "total": total, "through": through}
+            return {"rows": [cast(LoggedCall, dict(row)) for row in rows], "total": total, "through": through}
 
     @_reread
-    def trace(self, dataset_id: int, call_id: int, *, offset: int = 0) -> dict:
+    def trace(self, dataset_id: int, call_id: int, *, offset: int = 0) -> StoreTrace:
         """A trace belongs to one dataset. A call without a trace stands alone."""
         with self._transaction() as db:
             call = db.execute("SELECT trace_id FROM decisions WHERE dataset_id=? AND id=?",
@@ -656,5 +805,5 @@ class DecisionStore:
             fields = ("item_id", "question_id", "primitive", "model_requested", "model_served",
                       "latency_ms", "error_code", "choice", "score", "p", "confidence", "label")
             return {"trace_id": call[0], "total": stats[0], "failed": stats[1],
-                    "steps": [{"id": ident, **{k: v for k, v in json.loads(raw).items() if k in fields}}
+                    "steps": [cast(TraceStep, {"id": ident, **{k: v for k, v in json.loads(raw).items() if k in fields}})
                               for ident, raw in steps]}

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 __version__ = "0.29.0"
 
 if TYPE_CHECKING:
-    from s1ops.contracts.snapshots import StoreError
-    from s1ops.contracts.store import DecisionStore
+    from s1ops.contracts.snapshots import BackupDetails, StoreError
+    from s1ops.contracts.store import DecisionStore, StoreAnalysis, StoreDatasets, StoreLogs, StoreReport, StoreTrace
     from s1ops.contracts.collection import SyncResult, sync_records
     from s1ops.contracts.questions import (
         ChoiceQuestion,
@@ -143,6 +143,12 @@ _LAZY = {
     "SelectionCounts": "s1ops.contracts.records",
     "DecisionStore": "s1ops.contracts.store",
     "StoreError": "s1ops.contracts.snapshots",
+    "BackupDetails": "s1ops.contracts.snapshots",
+    "StoreAnalysis": "s1ops.contracts.store",
+    "StoreDatasets": "s1ops.contracts.store",
+    "StoreLogs": "s1ops.contracts.store",
+    "StoreReport": "s1ops.contracts.store",
+    "StoreTrace": "s1ops.contracts.store",
     "SyncResult": "s1ops.contracts.collection",
     "sync_records": "s1ops.contracts.collection",
     "build_record": "s1ops.contracts.records",
@@ -270,6 +276,12 @@ __all__ = [
     "SelectionCounts",
     "DecisionStore",
     "StoreError",
+    "BackupDetails",
+    "StoreAnalysis",
+    "StoreDatasets",
+    "StoreLogs",
+    "StoreReport",
+    "StoreTrace",
     "SyncResult",
     "sync_records",
     "build_record",

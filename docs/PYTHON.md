@@ -261,6 +261,12 @@ These results have a type of the same kind, also newer than 0.29.0:
 | `certify_threshold(...).as_dict()` | `CertifiedThresholdDict` |
 | `audit_drift(...)` | `DriftAudit`; each of its `questions` is a `DriftReportDict` |
 | `TrafficMonitor.as_dict()` | `TrafficReport` |
+| `DecisionStore.report(...)` | `StoreReport`; with `since`, `None` when nothing has changed |
+| `DecisionStore.datasets(...)` | `StoreDatasets` |
+| `DecisionStore.analysis(...)` | `StoreAnalysis` |
+| `DecisionStore.logs(...)` | `StoreLogs` |
+| `DecisionStore.trace(...)` | `StoreTrace` |
+| `DecisionStore.verify_backup(...)` | `BackupDetails` |
 
 A key marked `NotRequired` in the type may be missing: look first (`"false_pass" in row`, or
 `row.get("false_pass")`).

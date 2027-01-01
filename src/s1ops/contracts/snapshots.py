@@ -14,7 +14,21 @@ import threading
 import time
 from tempfile import NamedTemporaryFile
 
-from s1ops.contracts._validation import PicklableError, require_posix
+from s1ops.contracts._validation import PicklableError, TypedDict, require_posix
+
+
+class SnapshotCounts(TypedDict):
+    """What a store's file says of itself: the `version` of its tables, its `revision` and its number of decisions."""
+
+    version: int
+    revision: int
+    attempted: int
+
+
+class BackupDetails(SnapshotCounts):
+    """What `DecisionStore.verify_backup` returns. `sha256` is the file's, which its name also holds."""
+
+    sha256: str
 
 
 class StoreError(PicklableError, sqlite3.OperationalError):
@@ -235,7 +249,7 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _inspect(path: Path, where: object = None) -> dict:
+def _inspect(path: Path, where: object = None) -> SnapshotCounts:
     with store_errors(where or path), connection(path.as_uri() + "?mode=ro&immutable=1", uri=True) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -260,7 +274,7 @@ def _name(version: int, digest: str) -> str:
 _BACKUP_NAME = re.compile(r"s1ops-monitor-v[12]-[0-9a-f]{64}\.sqlite3")
 
 
-def verify_backup(snapshot: str | Path) -> dict:
+def verify_backup(snapshot: str | Path) -> BackupDetails:
     """Verify the original filename, digest, SQLite integrity and record counts."""
     require_posix("DecisionStore")
     path = Path(snapshot).absolute()

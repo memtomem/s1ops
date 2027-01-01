@@ -23,11 +23,11 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from s1ops.contracts._validation import PicklableError, pydantic_errors, read_json_file
+from s1ops.contracts._validation import PicklableError, TypedDict, pydantic_errors, read_json_file
 from s1ops.contracts.records import (
     ANSWER_KEYS,
     MAX_SCORE_LEVEL,
@@ -136,6 +136,19 @@ def _items_problem(items: list) -> str | None:
     return None
 
 
+class CombinedDecisionDict(TypedDict):
+    """What `CombinedDecision.as_dict` returns: its fields, every one always there. `predicted` and `answer`
+    are `None` when there is no merged answer."""
+
+    action: str
+    escalated: bool
+    reason: str | None
+    predicted: bool | str | int | None
+    answer: dict[str, Any] | None
+    model_served: str
+    policy_sha256: str
+
+
 @dataclass(frozen=True)
 class CombinedDecision:
     """One routed answer. `escalated` is what to act on: ask another judge when it is true."""
@@ -152,8 +165,8 @@ class CombinedDecision:
     model_served: str
     policy_sha256: str
 
-    def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def as_dict(self) -> CombinedDecisionDict:
+        return cast(CombinedDecisionDict, asdict(self))
 
 
 class CombinedModel:

@@ -14,10 +14,11 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import numpy as np
 
+from s1ops.contracts._validation import TypedDict
 from s1ops.contracts.records import DEFAULT_SUM_TOL, GroupKey, probability_total, score_levels, short_repr
 from s1ops.contracts.schemas import PolicyEntry, check_policy, load_policies
 from s1ops.improve.calibrate import Fit, load_fits, transform
@@ -30,6 +31,23 @@ class ModelServedMismatchError(RuntimeError):
 
 class PolicyIntegrityError(RuntimeError):
     """Raised when `expected_policy_sha256` does not match the loaded policy."""
+
+
+class GateDecisionDict(TypedDict):
+    """What `GateDecision.as_dict` returns: its fields, every one always there."""
+
+    question_id: str
+    model_served: str
+    primitive: str
+    action: str
+    escalated: bool
+    predicted: bool | str | int
+    p_raw: float
+    p_calibrated: float | None
+    p_effective: float
+    policy_sha256: str | None
+    probabilities: dict[str, float] | None
+    expected_score: float | None
 
 
 @dataclass(frozen=True)
@@ -54,8 +72,8 @@ class GateDecision:
     expected_score: float | None = None
     """Score only: `sum(level * p)` over the routed distribution. Reported, not routed on."""
 
-    def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def as_dict(self) -> GateDecisionDict:
+        return cast(GateDecisionDict, asdict(self))
 
 
 class DecisionGate:

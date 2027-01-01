@@ -32,7 +32,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -526,6 +526,20 @@ def encode_compiled(header: Mapping[str, Any], arrays: Mapping[str, np.ndarray])
     return f"{COMPILED_SCHEMA} {hashlib.sha256(body).hexdigest()}\n".encode("ascii") + body
 
 
+class CompiledDecisionDict(TypedDict):
+    """What `CompiledDecision.as_dict` returns: its fields, every one always there. `predicted` and `answer`
+    are `None` for an unfamiliar text."""
+
+    action: str
+    escalated: bool
+    reason: str | None
+    predicted: bool | str | int | None
+    answer: dict[str, Any] | None
+    familiarity: float
+    model_served: str
+    policy_sha256: str
+
+
 @dataclass(frozen=True)
 class CompiledDecision:
     """One routed answer. `escalated` is what to act on: ask another judge when it is true."""
@@ -545,8 +559,8 @@ class CompiledDecision:
     model_served: str
     policy_sha256: str
 
-    def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def as_dict(self) -> CompiledDecisionDict:
+        return cast(CompiledDecisionDict, asdict(self))
 
 
 _BLOCK_CELLS = 1 << 20

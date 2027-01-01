@@ -45,6 +45,48 @@
       return typeof n === "number" && n > 0 ? value : null;
     }
 
+    // Whether the served models changed, as the report says: null when a side has no answered record,
+    // which names no model, so nothing was compared (the report's flag is then of a list and an empty one).
+    function modelChange(q) {
+      return q.n_ref_answered > 0 && q.n_cur_answered > 0 ? Boolean(q.model_drift_detected) : null;
+    }
+
+    // The models a side's answered records name, or the word for none.
+    function sideModels(models) {
+      return Array.isArray(models) && models.length ? esc(models.join(",")) : uiText("none", "없음");
+    }
+
+    function lineageBadge(q) {
+      const changed = modelChange(q);
+      if (changed === null) return `<span class="badge badge-none">${uiText("Not compared: a side has no answered record", "비교 불가 · 응답 기록이 없는 쪽이 있음")}</span>`;
+      return `<span class="badge ${changed ? "badge-err" : "badge-ok"}">
+                  ${changed ? uiText("Model Drift ({0} mismatches)", "모델 변경 (불일치 {0}건)", esc(q.model_mismatch_count_cur)) : uiText("Lineage Stable", "동일 모델")}
+                </span>`;
+    }
+
+    // What stands under the two escalation rates. A rate is null for a side without an answered record, and
+    // for one no policy covers (a policy is of one model, so one side may have one and the other none): each
+    // is said of its own side. A policy file that was not read says nothing of coverage.
+    function escalationNote(q, unread) {
+      const sides = [
+        {answered: q.n_ref_answered > 0, rate: q.escalation_rate_ref,
+          empty: uiText("The reference side has no answered record", "기준 쪽에 응답 기록이 없음"),
+          uncovered: uiText("No policy covers the reference records", "기준 기록에 적용되는 정책이 없음")},
+        {answered: q.n_cur_answered > 0, rate: q.escalation_rate_cur,
+          empty: uiText("The current side has no answered record", "현재 쪽에 응답 기록이 없음"),
+          uncovered: uiText("No policy covers the current records", "현재 기록에 적용되는 정책이 없음")},
+      ];
+      const answered = sides.filter(s => s.answered);
+      const empty = answered.length ? sides.filter(s => !s.answered).map(s => s.empty)
+        : [uiText("Neither side has an answered record", "양쪽 모두 응답 기록이 없음")];
+      if (unread.length) return [uiText("Policy file not read", "정책 파일을 읽지 못함")].concat(empty).join(" · ");
+      const uncovered = answered.filter(s => s.rate === null || s.rate === undefined);
+      const policy = uncovered.length && uncovered.length === answered.length
+        ? [uiText("No policy for this group", "그룹 정책 없음")] : uncovered.map(s => s.uncovered);
+      const parts = policy.concat(empty);
+      return parts.length ? parts.join(" · ") : uiText("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율");
+    }
+
     // A drift question's status badge class, from its served status.
     function driftStatusClass(status) {
       return status === 'CRITICAL' ? 'badge-err' : (status === 'WARN' ? 'badge-warn' : 'badge-ok');
@@ -91,7 +133,7 @@
         p50_ref: sideStat(q, "ref", q.quantiles_ref && q.quantiles_ref.p50),
         p50_cur: sideStat(q, "cur", q.quantiles_cur && q.quantiles_cur.p50),
         p95_ms_ref: q.latency_ref ? q.latency_ref.p95_ms : null, p95_ms_cur: q.latency_cur ? q.latency_cur.p95_ms : null,
-        model_changed: q.model_drift_detected ? "yes" : "no", model_mismatch_count_cur: q.model_mismatch_count_cur,
+        model_changed: modelChange(q) === null ? null : modelChange(q) ? "yes" : "no", model_mismatch_count_cur: q.model_mismatch_count_cur,
         alerts: (q.alerts || []).length, notes: (q.notes || []).length,
       })).sort((a, b) => b.severity - a.severity || a.i - b.i);
       return {
@@ -533,10 +575,8 @@
               </div>
               <div>
                 <div class="sub">${uiText("Served Model Lineage (Ref → Cur)", "응답 모델 변경 (기준 → 현재)")}</div>
-                <div class="kpi">${esc(q.ref_models.join(','))} → ${esc(q.cur_models.join(','))}</div>
-                <span class="badge ${q.model_drift_detected ? 'badge-err' : 'badge-ok'}">
-                  ${q.model_drift_detected ? uiText("Model Drift ({0} mismatches)", "모델 변경 (불일치 {0}건)", q.model_mismatch_count_cur) : uiText("Lineage Stable", "동일 모델")}
-                </span>
+                <div class="kpi">${sideModels(q.ref_models)} → ${sideModels(q.cur_models)}</div>
+                ${lineageBadge(q)}
               </div>
               <div>
                 <div class="sub">${uiText("Median Probability (p50) &amp; Latency Shift", "확률 중앙값(p50)과 지연 시간 변화")}</div>
@@ -546,7 +586,7 @@
               <div>
                 <div class="sub">${uiText("Escalation Rate under the policy file (Ref → Cur)", "정책에 따른 이관율 (기준 → 현재)")}</div>
                 <div class="kpi">${fmtRate(q.escalation_rate_ref)} → ${fmtRate(q.escalation_rate_cur)}</div>
-                <span class="sub">${unread.length ? uiText("Policy file not read", "정책 파일을 읽지 못함") : q.escalation_rate_ref === null || q.escalation_rate_ref === undefined ? uiText("No policy for this group", "그룹 정책 없음") : uiText("Share of answers the policy sends to System 2", "정책에 따라 System 2로 이관하는 응답 비율")}</span>
+                <span class="sub">${escalationNote(q, unread)}</span>
               </div>
             </div>
             <div class="panel-block">${charts}</div>

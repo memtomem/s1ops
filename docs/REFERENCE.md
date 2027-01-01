@@ -213,7 +213,7 @@ A policy's `metrics_on_split` is counted on the records its threshold or band wa
 
 A noul row also has `false_pass`: of the label-false records, how many are not blocked, their rate and its upper bound. `--max-false-pass` caps that rate on the tuning records only, so this is the held-out evidence about it; it carries no verdict. A count over an empty denominator is 0, and its rate, bound and verdict are `null`; `meets_budget` is also `null` for a policy without an `error_budget`.
 
-The command exits `0` whatever the verdict is. With `--require-budget` (after 0.28.0) it prints the same report and then exits `5` unless `meets_budget` is `true` in every row, with one line on stderr that names each other policy and why. A `null` fails too, so a run that checked nothing does not pass. [Run the checks in CI](CI.md) shows it in a workflow.
+The command exits `0` whatever the verdict is. With `--require-budget` (since 0.29.0) it prints the same report and then exits `5` unless `meets_budget` is `true` in every row, with one line on stderr that names each other policy and why. A `null` fails too, so a run that checked nothing does not pass. [Run the checks in CI](CI.md) shows it in a workflow.
 
 The report's keys:
 

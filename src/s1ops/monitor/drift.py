@@ -15,19 +15,17 @@ per `question_id` without ever requiring ground-truth labels on the current wind
    fallen (`_accuracy_drops`): reported, never alerted on.
 """
 
-from __future__ import annotations
-
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 import hashlib
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired, cast
 
 import numpy as np
 
-from s1ops.contracts._validation import PicklableError, advised
+from s1ops.contracts._validation import PicklableError, TypedDict, advised
 from s1ops.contracts.records import GroupKey, Record, as_records, has_calib, read_records, reparse, short_repr
 from s1ops.contracts.schemas import PolicyEntry, check_policies_usable
 from s1ops.monitor import accuracy_drop
@@ -50,6 +48,121 @@ PSI_SEED = 0
 # since with enough records any difference at all is significant.
 KS_WARN = 0.05
 KS_ALPHA_WARN = 0.05
+
+
+class Quantiles(TypedDict):
+    """Of one side's scores. All 0 for a side without an answered record."""
+
+    p10: float
+    p50: float
+    p90: float
+    mean: float
+
+
+class LatencySummary(TypedDict):
+    """Of one side's `latency_ms`. `None` where there is no number to summarize or the result is not finite."""
+
+    p50_ms: float | None
+    p95_ms: float | None
+    mean_ms: float | None
+
+
+class AccuracyDrop(TypedDict):
+    """Whether one model's accuracy seems to have fallen, learned from its labeled reference answers.
+
+    `verdict` is `"drop_suspected"`, `"no_drop_seen"` or `"not_run"`; `reason` says why it was not run, and the
+    estimates are `None` then."""
+
+    model_served: str
+    verdict: str
+    reason: str | None
+    estimated_accuracy_ref: float | None
+    estimated_accuracy_cur: float | None
+    estimated_drop: float | None
+    z: float | None
+    ks_p_value: float | None
+    n_ref_labeled: int
+    n_ref_right: int | None
+    n_ref_left_out: int | None
+    n_cur: int
+    n_cur_left_out: int | None
+
+
+class DriftReportDict(TypedDict):
+    """A `DriftReport`'s fields: one question of a `DriftAudit`. `status` is `"OK"`, `"WARN"` or `"CRITICAL"`."""
+
+    question_id: str
+    primitive: str
+    ref_models: list[str]
+    cur_models: list[str]
+    model_drift_detected: bool
+    model_mismatch_count_cur: int
+    n_ref: int
+    n_cur: int
+    n_ref_answered: int
+    n_cur_answered: int
+    failure_rate_ref: float
+    failure_rate_cur: float
+    psi: float
+    psi_p_value: float | None
+    js_divergence: float
+    quantiles_ref: Quantiles
+    quantiles_cur: Quantiles
+    mean_entropy_ref: float
+    mean_entropy_cur: float
+    entropy_delta: float
+    escalation_rate_ref: float | None
+    escalation_rate_cur: float | None
+    latency_ref: LatencySummary
+    latency_cur: LatencySummary
+    status: str
+    alerts: list[str]
+    notes: list[str]
+    ks_statistic: float | None
+    ks_p_value: float | None
+    expected_accuracy_ref: float | None
+    expected_accuracy_cur: float | None
+    accuracy_drop: list[AccuracyDrop] | None
+
+
+class PsiTest(TypedDict):
+    """How a PSI over a threshold was tested before it alerted. `method` is `"permutation-by-bin-counts"`, or
+    `"none"` with `resamples` 0: the thresholds alone decided, and `seed` and the two limits are left out."""
+
+    method: str
+    resamples: int
+    seed: NotRequired[int]
+    alpha_warn: NotRequired[float]
+    alpha_critical: NotRequired[float]
+
+
+class KsTest(TypedDict):
+    """When the Kolmogorov-Smirnov test warns; `alerts` is whether it may."""
+
+    min_statistic: float
+    alpha: float
+    alerts: bool
+
+
+class DriftSummary(TypedDict):
+    """How many questions have each status."""
+
+    n_questions: int
+    ok: int
+    warn: int
+    critical: int
+
+
+class DriftAudit(TypedDict):
+    """What `audit_drift` returns (`s1-drift-report/1`). `distribution` is `"raw"` or `"calibrated"`."""
+
+    schema: str
+    distribution: str
+    psi_test: PsiTest
+    ks_test: KsTest
+    accuracy_drop: accuracy_drop.AccuracyDropLimits
+    summary: DriftSummary
+    questions: list[DriftReportDict]
 
 
 class DriftInputError(PicklableError, ValueError):
@@ -267,7 +380,7 @@ def ks_test(ref_scores: Sequence[float], cur_scores: Sequence[float]) -> tuple[f
     return float(result.statistic), float(result.pvalue)
 
 
-def ks_test_info(psi_resamples: int = PSI_RESAMPLES) -> dict[str, Any]:
+def ks_test_info(psi_resamples: int = PSI_RESAMPLES) -> KsTest:
     """The report's `ks_test` block. `psi_resamples=0` asks for the PSI thresholds alone, so the test
     is then reported and raises nothing."""
     return {"min_statistic": KS_WARN, "alpha": KS_ALPHA_WARN, "alerts": psi_resamples != 0}
@@ -280,7 +393,7 @@ def _primary_score(rec: Record) -> float:
     return float(max(rec.probs)) if rec.probs else 0.0
 
 
-def _quantiles(scores: Sequence[float]) -> dict[str, float]:
+def _quantiles(scores: Sequence[float]) -> Quantiles:
     if not scores:
         return {"p10": 0.0, "p50": 0.0, "p90": 0.0, "mean": 0.0}
     arr = np.asarray(scores, dtype=float)
@@ -318,10 +431,10 @@ def _ks_p(ref_scores: Sequence[float], cur_scores: Sequence[float]) -> float:
         return float(ks_2samp(ref_scores, cur_scores, method="asymp").pvalue)
 
 
-def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -> dict[str, Any]:
+def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -> AccuracyDrop:
     """One model's entry of `accuracy_drop`, from its answered records of one question on both sides."""
     labeled = [r for r in refs if r.label is not None]
-    out: dict[str, Any] = {
+    out: AccuracyDrop = {
         "model_served": model,
         "verdict": "not_run",
         "reason": None,
@@ -373,18 +486,18 @@ def _accuracy_drop(model: str, refs: Sequence[Record], curs: Sequence[Record]) -
     # The labeled reference records only, as the estimate: the rule was tested with every reference record labeled.
     ks_p = _ks_p([_primary_score(r) for r in labeled], [_primary_score(r) for r in curs])
     found = accuracy_drop.estimate_drop(ref_probs, labels, cur_probs, ks_p, noul)
-    out.update(
-        verdict="drop_suspected" if found.drop_suspected else "no_drop_seen",
-        estimated_accuracy_ref=found.accuracy_ref,
-        estimated_accuracy_cur=found.accuracy_cur,
-        estimated_drop=found.drop,
-        z=found.z,
-        ks_p_value=ks_p,
-    )
+    out.update({
+        "verdict": "drop_suspected" if found.drop_suspected else "no_drop_seen",
+        "estimated_accuracy_ref": found.accuracy_ref,
+        "estimated_accuracy_cur": found.accuracy_cur,
+        "estimated_drop": found.drop,
+        "z": found.z,
+        "ks_p_value": ks_p,
+    })
     return out
 
 
-def _accuracy_drops(refs: Sequence[Record], curs: Sequence[Record]) -> list[dict[str, Any]]:
+def _accuracy_drops(refs: Sequence[Record], curs: Sequence[Record]) -> list[AccuracyDrop]:
     """Whether accuracy seems to have fallen, for each model that answered on either side, by name.
 
     Never across models, although the question's other numbers pool them: what a probability says about being
@@ -409,7 +522,7 @@ def _rounded_ms(value: float) -> float | None:
     return round(value, 2) if math.isfinite(value) else None
 
 
-def _latency_summary(records: Sequence[Record]) -> dict[str, float | None]:
+def _latency_summary(records: Sequence[Record]) -> LatencySummary:
     """p50, p95 and mean of the records' numeric `latency_ms`. Each is null when there is no number to
     summarize or the statistic is not finite, which finite values can reach: `latency_ms` is not validated,
     so a sum or an interpolation can overflow."""
@@ -464,15 +577,15 @@ class DriftReport:
     psi: float
     psi_p_value: float | None
     js_divergence: float
-    quantiles_ref: dict[str, float]
-    quantiles_cur: dict[str, float]
+    quantiles_ref: Quantiles
+    quantiles_cur: Quantiles
     mean_entropy_ref: float
     mean_entropy_cur: float
     entropy_delta: float
     escalation_rate_ref: float | None
     escalation_rate_cur: float | None
-    latency_ref: dict[str, float | None]
-    latency_cur: dict[str, float | None]
+    latency_ref: LatencySummary
+    latency_cur: LatencySummary
     status: str
     alerts: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -480,13 +593,13 @@ class DriftReport:
     ks_p_value: float | None = None
     expected_accuracy_ref: float | None = None
     expected_accuracy_cur: float | None = None
-    accuracy_drop: list[dict[str, Any]] | None = None
+    accuracy_drop: list[AccuracyDrop] | None = None
 
-    def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def as_dict(self) -> DriftReportDict:
+        return cast(DriftReportDict, asdict(self))
 
 
-def psi_test_info(resamples: int = PSI_RESAMPLES) -> dict[str, Any]:
+def psi_test_info(resamples: int = PSI_RESAMPLES) -> PsiTest:
     """The report's `psi_test` block: how a PSI over a threshold is tested before it alerts."""
     if resamples == 0:
         return {"method": "none", "resamples": 0}
@@ -536,7 +649,7 @@ def audit_drift(
     bins: int = 10,
     use_calib: bool = False,
     psi_resamples: int = PSI_RESAMPLES,
-) -> dict[str, Any]:
+) -> DriftAudit:
     """Compare reference records against current records per `question_id`.
 
     The distributions compared (PSI, JS divergence, quantiles, entropy) are the raw ones, or with
@@ -645,7 +758,7 @@ def audit_drift(
                 f"PSI={psi_val:.3f} >= {reached}, but the PSI test did not reach significance at p < {alpha} "
                 f"(p={psi_p:.3f}, n_ref={len(r_ok)}, n_cur={len(c_ok)}); not alerted"
             )
-        if psi_resamples and not psi_alerted and ks_val is not None and ks_val >= KS_WARN and ks_p < KS_ALPHA_WARN:
+        if psi_resamples and not psi_alerted and ks_val is not None and ks_p is not None and ks_val >= KS_WARN and ks_p < KS_ALPHA_WARN:
             alerts.append(
                 f"score distribution shift: KS D={ks_val:.3f} >= {KS_WARN} "
                 f"(p < {KS_ALPHA_WARN}, n_ref={len(r_ok)}, n_cur={len(c_ok)})"

@@ -133,7 +133,6 @@ module = [
     "s1ops.lint.loader",
     "s1ops.lint.rules",
     "s1ops.lint.text_ko",
-    "s1ops.monitor.drift",
     "s1ops.monitor.runner",
     "s1ops.registry",
     "s1ops.runtime.combined",

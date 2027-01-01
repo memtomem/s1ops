@@ -84,8 +84,10 @@ if TYPE_CHECKING:
     from s1ops.ledger.journal import BudgetExceeded, Ledger, LedgerCorrupt, LedgerUnusable
     from s1ops.lint.lint import lint_path
     from s1ops.monitor.drift import (
+        DriftAudit,
         DriftInputError,
         DriftReport,
+        DriftReportDict,
         audit_drift,
         jensen_shannon,
         psi,
@@ -112,6 +114,7 @@ if TYPE_CHECKING:
         CompiledModel,
         CompiledModelError,
         TrafficMonitor,
+        TrafficReport,
         UnfamiliarInputError,
         load_compiled,
     )
@@ -220,6 +223,7 @@ _LAZY = {
     "CompiledModel": "s1ops.runtime.compiled",
     "CompiledModelError": "s1ops.runtime.compiled",
     "TrafficMonitor": "s1ops.runtime.compiled",
+    "TrafficReport": "s1ops.runtime.compiled",
     "UnfamiliarInputError": "s1ops.runtime.compiled",
     "load_compiled": "s1ops.runtime.compiled",
     "CombineError": "s1ops.improve.combiner",
@@ -240,6 +244,8 @@ _LAZY = {
     "RecordBuildError": "s1ops.contracts.records",
     "CompareInputError": "s1ops.eval.compare",
     "CompareReport": "s1ops.eval.compare",
+    "DriftAudit": "s1ops.monitor.drift",
+    "DriftReportDict": "s1ops.monitor.drift",
     "DriftInputError": "s1ops.monitor.drift",
     "RoutingInputError": "s1ops.runtime.routing",
     "BudgetExceeded": "s1ops.ledger.journal",
@@ -344,6 +350,7 @@ __all__ = [
     "CompiledModel",
     "CompiledModelError",
     "TrafficMonitor",
+    "TrafficReport",
     "UnfamiliarInputError",
     "load_compiled",
     "CombineError",
@@ -364,6 +371,8 @@ __all__ = [
     "RecordBuildError",
     "CompareInputError",
     "CompareReport",
+    "DriftAudit",
+    "DriftReportDict",
     "DriftInputError",
     "RoutingInputError",
     "BudgetExceeded",

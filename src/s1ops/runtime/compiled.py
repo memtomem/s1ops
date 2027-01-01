@@ -37,7 +37,7 @@ from typing import Annotated, Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from s1ops.contracts._validation import pydantic_errors, read_json_bytes
+from s1ops.contracts._validation import TypedDict, pydantic_errors, read_json_bytes
 from s1ops.contracts.questions import ChoiceQuestion, NoulQuestion, QuestionModel, parse_wire_question, question_id
 from s1ops.contracts.records import MODEL_NAME, StateValue, _row_surrogate_problem, canonical_state, probability_total
 from s1ops.contracts.schemas import PolicyEntry, _PolicyRow, check_policy
@@ -734,6 +734,17 @@ def traffic_bins(decision: CompiledDecision, classes: tuple) -> tuple[int, int, 
     return bisect_right(_CONFIDENCE_EDGES, confidence), bisect_right(_FAMILIARITY_EDGES, decision.familiarity), answer
 
 
+class TrafficReport(TypedDict):
+    """What `TrafficMonitor.as_dict` returns. `alarm_at` and `signal` are `None` while the alarm is off."""
+
+    alarm: bool
+    alarm_at: int | None
+    signal: str | None
+    texts: int
+    alpha: float
+    seed: int
+
+
 class TrafficMonitor:
     """Do the texts a model is given still look like the ones its policy was certified on?
 
@@ -807,7 +818,7 @@ class TrafficMonitor:
             if self.alarm_at is None and stake >= len(SIGNALS) / self.alpha:
                 self.alarm_at, self.signal = self.texts, SIGNALS[i]
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> TrafficReport:
         return {"alarm": self.alarm, "alarm_at": self.alarm_at, "signal": self.signal, "texts": self.texts, "alpha": self.alpha, "seed": self.seed}
 
 

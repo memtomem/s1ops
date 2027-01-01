@@ -216,7 +216,7 @@ Use the returned numeric ID with `store.report(dataset_id=...)`,
 ## Upgrade a local monitor
 
 Stop the previous writer and server before switching versions. Keep the matching
-SDK and Docker image together. Back up 0.21.0 stores first. Version 0.22.0
+SDK and Docker image together. Back up 0.21.0 stores first (one whose write was cut short: see below). Version 0.22.0
 extends the v2 database in one transaction on first open. It reads old answers
 in batches of 64 to populate confidence and correctness. Allow time and disk
 space for indexes and the rollback journal. Older writers lack timestamps,
@@ -226,23 +226,33 @@ On Docker Desktop the upgrade makes the side that opens the store first its writ
 computer writes the store, open it there with `DecisionStore(directory)` before you start the new monitor.
 
 If 0.28.0 or earlier was killed during a write, the first open waits 10 seconds and then says that a write
-was cut short. Stop every process that uses the store, then repair it on the side that will write:
+was cut short. A store that still says so after every process that uses it has stopped cannot be backed up
+before it is repaired. Use an s1ops newer than 0.28.0, which has `take_over`. Copy the whole directory, with
+every file beside the database, to a name that does not exist yet. Then repair the copy on the side that will
+write, and back the copy up:
 
 ```python
+import shutil
 from s1ops import DecisionStore
 
-DecisionStore.take_over("monitor")
-DecisionStore("monitor")
+shutil.copytree("monitor", "monitor-repaired")  # the journal beside the database is what repairs it
+DecisionStore.take_over("monitor-repaired")
+DecisionStore("monitor-repaired")
+print(DecisionStore.verify_backup(DecisionStore.backup("monitor-repaired", "backups")))
 ```
 
-If you only use the container, run the same two calls in it, with the directory containing `monitor`
-mounted at `/data`:
+Use `monitor-repaired` from then on, and keep `monitor` unopened until you have checked the copy.
+
+If you only use the container, copy the directory on your computer and run the calls on the copy in the
+container, with the directory containing both mounted at `/data`. Write a release after 0.28.0 in place of
+`VERSION`. The command stops if `monitor-repaired` exists or the copy fails:
 
 ```bash
+test ! -e monitor-repaired && cp -Rp monitor monitor-repaired &&
 docker run --rm --network none --user "$(id -u):$(id -g)" \
   --mount type=bind,src="$PWD",dst=/data --entrypoint python \
   ghcr.io/memtomem/s1ops-community:VERSION \
-  -c 'from s1ops import DecisionStore as S; S.take_over("/data/monitor"); S("/data/monitor")'
+  -c 'from s1ops import DecisionStore as S; d = "/data/monitor-repaired"; S.take_over(d); S(d); print(S.verify_backup(S.backup(d, "/data/backups")))'
 ```
 
 On first open of a version 1 DecisionStore, the monitor saves a verified `s1ops-monitor-v1-<sha256>.sqlite3` beside the database,

@@ -8,10 +8,17 @@ Includes:
 - Seeded percentile bootstrap intervals
 """
 
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal, NotRequired
 
 import numpy as np
+
+if sys.version_info >= (3, 12):
+    from typing import TypedDict
+else:  # pydantic reads `typing.TypedDict` only from Python 3.12 on, and a caller may hand these types to it
+    from typing_extensions import TypedDict
 
 EPS = 1e-6
 MIN_PER_BIN = 10
@@ -128,7 +135,14 @@ def log_loss(P: np.ndarray, y: np.ndarray) -> float:
     return float(-np.mean(np.log(np.clip(P[np.arange(len(y)), y], EPS, 1.0))))
 
 
-def tie_mass(score: np.ndarray) -> dict[str, float | int]:
+class TieMass(TypedDict):
+    max_tie_value: float
+    max_tie_count: int
+    max_tie_share: float
+    unique_values: int
+
+
+def tie_mass(score: np.ndarray) -> TieMass:
     """Detect tied probability masses (e.g. 2-decimal rounding ties at 1.00 that break fine quantile splits)."""
     n = len(score)
     if n == 0:
@@ -143,16 +157,28 @@ def tie_mass(score: np.ndarray) -> dict[str, float | int]:
     }
 
 
+class PointMetrics(TypedDict):
+    """`mae` is there for a score question only."""
+
+    accuracy: float
+    brier: float
+    log_loss: float
+    ece_width: float
+    ece_mass: float
+    confidence_gap: float
+    mae: NotRequired[float]
+
+
 def point_metrics(
     primitive: str,
     P: np.ndarray,
     y: np.ndarray,
     bins: int,
     levels: Sequence[int] | None = None,
-) -> dict[str, float]:
+) -> PointMetrics:
     conf, correct = top_label(P, y)
     score, target = reliability_points(primitive, P, y)
-    out = {
+    out: PointMetrics = {
         "accuracy": float(correct.mean()),
         "brier": brier(primitive, P, y),
         "log_loss": log_loss(P, y),
@@ -185,7 +211,19 @@ def bootstrap(
     }
 
 
-def ece_floor(score: np.ndarray, bins: int, reps: int, seed: int) -> dict[str, dict[str, float]]:
+class EceFloor(TypedDict):
+    mean: float
+    p95: float
+
+
+class EceFloors(TypedDict, total=False):
+    """One floor per binning. A report made without a bootstrap holds neither."""
+
+    width: EceFloor
+    mass: EceFloor
+
+
+def ece_floor(score: np.ndarray, bins: int, reps: int, seed: int) -> EceFloors:
     """ECE of the same scores with labels drawn *from* them (perfectly calibrated noise floor)."""
     rng = np.random.default_rng(seed)
     draws: dict[str, list[float]] = {"width": [], "mass": []}
@@ -193,10 +231,17 @@ def ece_floor(score: np.ndarray, bins: int, reps: int, seed: int) -> dict[str, d
         target = (rng.random(len(score)) < score).astype(float)
         for strategy, values in draws.items():
             values.append(ece(score, target, bins, strategy))
-    return {k: {"mean": float(np.mean(v)), "p95": float(np.quantile(v, 0.95))} for k, v in draws.items()}
+
+    def floor(values: list[float]) -> EceFloor:
+        return {"mean": float(np.mean(values)), "p95": float(np.quantile(values, 0.95))}
+
+    return {"width": floor(draws["width"]), "mass": floor(draws["mass"])}
 
 
-def direction(ci: tuple[float, float]) -> str:
+Direction = Literal["over-confident", "under-confident", "no clear direction"]
+
+
+def direction(ci: tuple[float, float]) -> Direction:
     lo, hi = ci
     if lo > 0:
         return "over-confident"

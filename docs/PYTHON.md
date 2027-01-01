@@ -243,6 +243,12 @@ Without `allow_model_mismatch=True` this file gives no group; `select(...).model
 was left out. In the image, `s1 audit my_records.jsonl` prints a report for every group,
 whichever model name was asked for.
 
+The report is a dictionary whose keys are typed, so an editor or a type checker knows them: an
+`AuditReport` without `after`, and with it a `FittedAuditReport`, which also holds `after`, `after_ci`,
+`delta_ci`, `direction_after`, `ece_floor_after`, `tie_mass_after` and `reliability_after`. Both import
+from `s1ops`. The two types are newer than 0.29.0; the dictionary itself is as it was. To add keys of
+your own, copy it first: `mine = dict(report)`.
+
 | Field | Required | Meaning |
 |---|---|---|
 | `item_id`, `question_id`, `primitive`, `model_requested` | yes | the item (a string), the question as worded (`s1.question_id`), `noul` / `choice` / `score`, the model name sent |

@@ -808,13 +808,14 @@ def create_app(
                 if fit is not None
                 else None
             )
-            report = audit_group(
+            # A plain dictionary of its own: the page's entry holds two keys an `AuditReport` does not.
+            report: dict[str, Any] = dict(audit_group(
                 grp,
                 bins=10,
                 reps=n_boot,
                 seed=0,
                 after=after_P,
-            )
+            ))
             # For the page only (`s1 audit` reports no `display`): each reliability bin's Wilson
             # interval, aligned with `reliability` / `reliability_after`.
             report["display"] = {

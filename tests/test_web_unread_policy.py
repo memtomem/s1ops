@@ -285,8 +285,13 @@ def test_a_view_leads_with_the_unread_file_and_never_says_there_is_none(served, 
 
 
 # Markup, an escaped lone surrogate as the reader's refusal spells one, and a directional override,
-# which `esc()` leaves as it does in an error card (the same sentence, shown there before this view was).
+# which `esc()` shows as its escape, as it does in an error card (the same sentence).
 SENTENCES = [HOSTILE, "policy.json: \\ud800 <b>", "policy.json: \u202e<i>gnp.exe"]
+
+
+def _shown(sentence: str) -> str:
+    """The sentence as the page shows it: markup escaped, a directional control as its escape."""
+    return html_lib.escape(sentence.replace(chr(0x202E), "\\u202e"), quote=True).replace("&#x27;", "&#39;")
 
 
 @needs_node
@@ -297,7 +302,7 @@ def test_the_servers_sentence_is_shown_as_text(served, url, sentence) -> None:
     d["unread_files"][0].update(detail=sentence, file="/w/" + HOSTILE)
     got = _load(VIEWS[url], {url: d})
     assert "<img" not in got["html"] and "<b>" not in got["html"] and "<i>" not in got["html"]
-    assert f'badge-warn">FILE NOT READ</span> {html_lib.escape(sentence, quote=True).replace("&#x27;", "&#39;")}</div>' in got["html"]
+    assert f'badge-warn">FILE NOT READ</span> {_shown(sentence)}</div>' in got["html"] and chr(0x202E) not in got["html"]
     # The status line is text (`textContent`), and holds the file's name alone.
     assert got["outcome"]["partial"].endswith(": " + HOSTILE.rsplit("/", 1)[-1])
 

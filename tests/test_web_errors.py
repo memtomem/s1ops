@@ -41,12 +41,12 @@ def _statement_before(script: str, pos: int) -> str:
 
 
 def _leaks(script: str) -> list[str]:
-    """Interpolations naming a server text field without esc(). One in a `.textContent =`
+    """Interpolations naming a server text field without esc() or escAttr(). One in a `.textContent =`
     assignment is text, never markup, so it is exempt there and nowhere else."""
     leaks = []
     for m in re.finditer(r"\$\{([^{}]*)\}", script):
         e = m.group(1)
-        if "esc(" in e or e.strip() in _SAFE_INTERPOLATIONS or ".textContent =" in _statement_before(script, m.start()):
+        if "esc(" in e or "escAttr(" in e or e.strip() in _SAFE_INTERPOLATIONS or ".textContent =" in _statement_before(script, m.start()):
             continue
         if any(re.search(rf"\.{f}\b", e) for f in _TEXT_FIELDS):
             leaks.append(e)
@@ -291,10 +291,10 @@ def test_web_server_bug_stays_500(ws, monkeypatch, target, exc) -> None:
 def test_esc_neutralizes_markup() -> None:
     html = (STATIC_DIR / "index.html").read_text()
     script = html[html.index("<script>") + len("<script>"):html.index("</script>")]
-    body = re.search(r"function esc\(v\) \{.*?\n    \}", script, re.S).group(0)
-    js = f"{body}\nprocess.stdout.write(JSON.stringify([esc({json.dumps(HOSTILE)}), esc(null), esc(`a&'b\"`)]));"
-    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
-    assert out == ["&lt;img src=x onerror=alert(1)&gt;", "", "a&amp;&#39;b&quot;"]
+    body = "\n".join(re.search(rf"function {name}\(v\) \{{.*?\n    \}}", script, re.S).group(0) for name in ("escAttr", "shownText", "esc"))
+    calls = ", ".join(f"{name}({arg})" for name in ("esc", "escAttr") for arg in (json.dumps(HOSTILE), "null", "`a&'b\"`"))
+    out = json.loads(subprocess.run(["node", "-e", f"{body}\nprocess.stdout.write(JSON.stringify([{calls}]));"], capture_output=True, text=True, check=True).stdout)
+    assert out == ["&lt;img src=x onerror=alert(1)&gt;", "", "a&amp;&#39;b&quot;"] * 2
 
 
 def test_web_unpairable_shadow_returns_400(ws) -> None:

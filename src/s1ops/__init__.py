@@ -103,6 +103,7 @@ if TYPE_CHECKING:
     )
     from s1ops.runtime.combined import (
         CombinedDecision,
+        CombinedDecisionDict,
         CombinedModel,
         CombinedModelError,
         SourceAnswerError,
@@ -111,6 +112,7 @@ if TYPE_CHECKING:
     )
     from s1ops.runtime.compiled import (
         CompiledDecision,
+        CompiledDecisionDict,
         CompiledModel,
         CompiledModelError,
         TrafficMonitor,
@@ -121,6 +123,7 @@ if TYPE_CHECKING:
     from s1ops.runtime.gate import (
         DecisionGate,
         GateDecision,
+        GateDecisionDict,
         ModelServedMismatchError,
         PolicyIntegrityError,
     )
@@ -226,6 +229,7 @@ _LAZY = {
     "compile_question": "s1ops.improve.compiler",
     "CompiledBackend": "s1ops.monitor.backends",
     "CompiledDecision": "s1ops.runtime.compiled",
+    "CompiledDecisionDict": "s1ops.runtime.compiled",
     "CompiledModel": "s1ops.runtime.compiled",
     "CompiledModelError": "s1ops.runtime.compiled",
     "TrafficMonitor": "s1ops.runtime.compiled",
@@ -238,6 +242,7 @@ _LAZY = {
     "apply_combined": "s1ops.improve.combiner",
     "combine_records": "s1ops.improve.combiner",
     "CombinedDecision": "s1ops.runtime.combined",
+    "CombinedDecisionDict": "s1ops.runtime.combined",
     "CombinedModel": "s1ops.runtime.combined",
     "CombinedModelError": "s1ops.runtime.combined",
     "SourceAnswerError": "s1ops.runtime.combined",
@@ -245,6 +250,7 @@ _LAZY = {
     "save_combined": "s1ops.runtime.combined",
     "DecisionGate": "s1ops.runtime.gate",
     "GateDecision": "s1ops.runtime.gate",
+    "GateDecisionDict": "s1ops.runtime.gate",
     "ModelServedMismatchError": "s1ops.runtime.gate",
     "PolicyIntegrityError": "s1ops.runtime.gate",
     "RecordBuildError": "s1ops.contracts.records",
@@ -359,6 +365,7 @@ __all__ = [
     "compile_question",
     "CompiledBackend",
     "CompiledDecision",
+    "CompiledDecisionDict",
     "CompiledModel",
     "CompiledModelError",
     "TrafficMonitor",
@@ -371,6 +378,7 @@ __all__ = [
     "apply_combined",
     "combine_records",
     "CombinedDecision",
+    "CombinedDecisionDict",
     "CombinedModel",
     "CombinedModelError",
     "SourceAnswerError",
@@ -378,6 +386,7 @@ __all__ = [
     "save_combined",
     "DecisionGate",
     "GateDecision",
+    "GateDecisionDict",
     "ModelServedMismatchError",
     "PolicyIntegrityError",
     "RecordBuildError",

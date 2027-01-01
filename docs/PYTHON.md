@@ -267,12 +267,18 @@ These results have a type of the same kind, also newer than 0.29.0:
 | `DecisionStore.logs(...)` | `StoreLogs` |
 | `DecisionStore.trace(...)` | `StoreTrace` |
 | `DecisionStore.verify_backup(...)` | `BackupDetails` |
+| `GateDecision.as_dict()` | `GateDecisionDict` |
+| `CompiledDecision.as_dict()` | `CompiledDecisionDict` |
+| `CombinedDecision.as_dict()` | `CombinedDecisionDict` |
 
 A key marked `NotRequired` in the type may be missing: look first (`"false_pass" in row`, or
 `row.get("false_pass")`).
 
 `build_record` returns a plain `dict`, and `run_batch` a list of them, on purpose: the rows go into a file or back into
 functions such as `select`, and a type checker refuses a typed dictionary where a `dict` is asked for.
+For the same reason these return a plain `dict` too: a question's `wire_dict()` and `to_openai_decision(...)`, two forms
+`parse_wire_question` reads; `PolicyEntry.to_dict()`, which makes a `PolicyEntry` again once you take out its
+`policy_sha256`; and the `answer(...)` of a compiled or combined model, which goes into a `BackendResponse`.
 
 What `build_record` takes:
 

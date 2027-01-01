@@ -5,9 +5,9 @@ import inspect
 import json
 import random
 import sqlite3
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
-from typing import NotRequired, get_args, get_overloads, get_type_hints
+from typing import Any, NotRequired, get_args, get_overloads, get_type_hints
 
 import numpy as np
 import pytest
@@ -48,7 +48,10 @@ from s1ops.monitor.drift import (
     audit_drift,
 )
 from s1ops.improve.policy import CertifiedThreshold, CertifiedThresholdDict, NearestThresholdDict
-from s1ops.runtime.compiled import TrafficMonitor, TrafficReport
+from s1ops.runtime.combined import CombinedDecision, CombinedDecisionDict, CombinedModel
+from s1ops.runtime.compiled import CompiledDecision, CompiledDecisionDict, CompiledModel, TrafficMonitor, TrafficReport
+from s1ops.runtime.gate import GateDecision, GateDecisionDict
+from tests.test_combine import _open_policy, answers, by_hand
 from tests.test_compiled import _model
 from tests.test_drift_accuracy_drop import _pair
 from tests.test_eval_and_calibrate import _holds as _read
@@ -57,6 +60,7 @@ from tests.test_trainrun_shown import BASELINE, R1, _id, _spread, run  # noqa: F
 
 GROUP = {"question_id": str, "model_served": str, "primitive": str}
 PREDICTED = bool | int | str
+ROUTED = {"action": str, "escalated": bool, "reason": str | None, "predicted": PREDICTED | None, "answer": dict[str, Any] | None}
 CALLS = {"calls": int, "labeled": int, "correct": int, "accepted": int, "mistakes": int, "reviewed": int}
 DECLARED = {
     SelectionCounts: {"no_response": int, "unlabeled": int, "other_split": int, "model_mismatch": list[ModelMismatch]},
@@ -146,6 +150,12 @@ DECLARED = {
         "p": NotRequired[float], "confidence": NotRequired[float], "label": NotRequired[PREDICTED | None],
     },
     BackupDetails: {"version": int, "revision": int, "attempted": int, "sha256": str},
+    GateDecisionDict: {
+        **GROUP, "action": str, "escalated": bool, "predicted": PREDICTED, "p_raw": float, "p_calibrated": float | None, "p_effective": float,
+        "policy_sha256": str | None, "probabilities": dict[str, float] | None, "expected_score": float | None,
+    },
+    CompiledDecisionDict: {**ROUTED, "familiarity": float, "model_served": str, "policy_sha256": str},
+    CombinedDecisionDict: {**ROUTED, "model_served": str, "policy_sha256": str},
 }
 RETURNS = [
     (select(()).as_dict, SelectionCounts), (compare_records, CompareReport), (mcnemar_exact, McNemar), (AppliedFits.summary, AppliedFitsSummary),
@@ -153,10 +163,17 @@ RETURNS = [
     (audit_drift, DriftAudit), (DriftReport.as_dict, DriftReportDict), (TrafficMonitor.as_dict, TrafficReport),
     (DecisionStore.datasets, StoreDatasets), (DecisionStore.analysis, StoreAnalysis), (DecisionStore.logs, StoreLogs),
     (DecisionStore.trace, StoreTrace), (DecisionStore.verify_backup, BackupDetails),
+    (GateDecision.as_dict, GateDecisionDict), (CompiledDecision.as_dict, CompiledDecisionDict), (CombinedDecision.as_dict, CombinedDecisionDict),
 ]
+PLAIN = {  # given back to a function or constructor that asks for a `dict`, where a type checker refuses a typed dictionary
+    **dict.fromkeys((s1.NoulQuestion.wire_dict, s1.ChoiceQuestion.wire_dict, s1.ScoreQuestion.wire_dict, s1.to_openai_decision), dict[str, Any]),
+    **dict.fromkeys((CompiledModel.answer, CombinedModel.answer, s1.build_record), dict[str, Any]),
+    s1.PolicyEntry.to_dict: dict,
+}
 EXPORTED = (
     SelectionCounts, CompareReport, AppliedFitsSummary, PolicyCheckReport, AcceptedEstimate, CertifiedThresholdDict, DriftAudit, DriftReportDict,
     TrafficReport, StoreReport, StoreDatasets, StoreAnalysis, StoreLogs, StoreTrace, BackupDetails,
+    GateDecisionDict, CompiledDecisionDict, CombinedDecisionDict,
 )
 
 
@@ -195,7 +212,8 @@ def _rows(path: Path) -> list[dict]:
 def test_a_declaration_is_the_one_published(kind) -> None:
     """A field made wider, such as `object`, would still hold every report."""
     hints = DECLARED[kind]
-    assert get_type_hints(kind, include_extras=True) == hints
+    published = get_type_hints(kind, include_extras=True)
+    assert published == hints and list(published) == list(hints)
     optional = {k for k, v in hints.items() if getattr(v, "__origin__", None) is NotRequired}
     assert kind.__optional_keys__ == optional and kind.__required_keys__ == set(hints) - optional
 
@@ -209,6 +227,11 @@ def test_the_functions_are_declared_to_return_them() -> None:
     for kind in EXPORTED:
         name = kind.__name__
         assert getattr(s1, name) is kind and name in s1.__all__ and bound.get(name) == (kind.__module__, name)
+
+
+def test_what_goes_back_into_the_sdk_stays_a_plain_dict() -> None:
+    for function, kind in PLAIN.items():
+        assert get_type_hints(function)["return"] == kind, function
 
 
 def test_every_comparison_is_one(ws) -> None:
@@ -434,3 +457,51 @@ def test_every_verified_backup_is_one(tmp_path) -> None:
     details = DecisionStore.verify_backup(DecisionStore.backup(tmp_path / "store", tmp_path / "backups"))
     _holds(BackupDetails, details)
     assert (details["version"], details["revision"], details["attempted"]) == (2, 1, 12)
+
+
+@pytest.mark.parametrize("number", [float, np.float32, np.float64])
+def test_every_gate_decision_is_one(ws, number) -> None:
+    seen = set()
+    for name in ("policy.json", "policy_categorical.json"):
+        policies, fits = s1.load_policies(ws / name), s1.load_fits(ws / name.replace("policy", "fits"))
+        for entry in policies:
+            (fit,) = [f for f in fits if (f.question_id, f.model_served, f.primitive) == (entry.question_id, entry.model_served, entry.primitive)]
+            for calibrated, fitted in ((False, False), (False, True), (True, True)):
+                gate = s1.DecisionGate([replace(entry, calibrated=calibrated, fit_sha256=None)], [fit] if fitted else None)
+                group = {"question_id": entry.question_id, "model_served": entry.model_served}
+                if entry.primitive == "noul":
+                    made = [gate.evaluate_noul(**group, p_raw=number(p)) for p in (0, 0.5, 1)]
+                else:
+                    evaluate = gate.evaluate_choice if entry.primitive == "choice" else gate.evaluate_score
+                    first, *rest = map(str, fit.classes)
+                    made = [evaluate(**group, probs_raw={first: number(p), **{c: number((1 - p) / len(rest)) for c in rest}}) for p in (1 / (1 + len(rest)), 1)]
+                for decision in made:
+                    shown = decision.as_dict()
+                    _holds(GateDecisionDict, shown)
+                    assert shown == asdict(decision) and type(shown["predicted"]) is type(decision.predicted)  # True == 1
+                    assert (shown["p_calibrated"] is not None) == fitted
+                    assert (shown["probabilities"] is None) == (entry.primitive == "noul") and (shown["expected_score"] is None) == (entry.primitive != "score")
+                    seen.add((entry.primitive, shown["escalated"]))
+    assert seen == {(p, e) for p in ("noul", "choice", "score") for e in (True, False)}
+
+
+@pytest.mark.parametrize("primitive", ["noul", "choice", "score"])
+def test_every_decision_of_a_model_file_is_one(primitive) -> None:
+    compiled, strict, combined = _model(primitive), _model(primitive), CombinedModel(by_hand(primitive))
+    strict.policy = replace(strict.policy, mode="error_budget", threshold=None, band_lo=None, band_hi=None)
+    given = answers(primitive, *[[0.1, 0.9] if primitive == "noul" else [0.1, 0.1, 0.8]] * 2)
+    accepts, refuses = _open_policy(combined), _open_policy(combined, None)
+    for kind, decision, reason in (
+        (CompiledDecisionDict, compiled.decide("refund money"), None),
+        (CompiledDecisionDict, strict.decide("refund money"), "unsure"),
+        (CompiledDecisionDict, compiled.decide("zxcv qwertyuiop"), "unfamiliar"),
+        (CombinedDecisionDict, combined.decide(given, accepts), None),
+        (CombinedDecisionDict, combined.decide(given, refuses), "unsure"),
+        (CombinedDecisionDict, combined.decide({}, accepts), "source_missing"),
+        (CombinedDecisionDict, combined.decide(given | {"m1": {}}, accepts), "source_invalid"),
+    ):
+        shown = decision.as_dict()
+        _holds(kind, shown)
+        assert shown == asdict(decision) and type(shown["predicted"]) is type(decision.predicted)  # True == 1
+        assert (shown["reason"], shown["escalated"]) == (reason, reason is not None)
+        assert (shown["answer"] is None) == (shown["predicted"] is None) == (reason not in (None, "unsure"))

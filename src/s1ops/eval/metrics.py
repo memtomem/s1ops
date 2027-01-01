@@ -8,17 +8,13 @@ Includes:
 - Seeded percentile bootstrap intervals
 """
 
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, NotRequired
 
 import numpy as np
 
-if sys.version_info >= (3, 12):
-    from typing import TypedDict
-else:  # pydantic reads `typing.TypedDict` only from Python 3.12 on, and a caller may hand these types to it
-    from typing_extensions import TypedDict
+from s1ops.contracts._validation import TypedDict
 
 EPS = 1e-6
 MIN_PER_BIN = 10

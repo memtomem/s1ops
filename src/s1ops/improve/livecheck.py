@@ -24,7 +24,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from s1ops.contracts._validation import pydantic_errors
+from s1ops.contracts._validation import TypedDict, pydantic_errors
 from s1ops.contracts.questions import QuestionModel, ScoreQuestion, parse_wire_question
 from s1ops.contracts.records import ItemKey, Record, as_records, StateValue, check_classes, repeated_item, reparse, state_sha256
 from s1ops.contracts.schemas import PolicyEntry, check_policy
@@ -322,7 +322,41 @@ def plan(key: Mapping) -> dict:
     }
 
 
-def estimate_accepted(form: str, key: Mapping) -> dict:
+class WrongDecision(TypedDict):
+    """A reviewed decision the reviewer answered otherwise."""
+
+    dataset: str | None
+    item_id: str
+    predicted: str
+    reviewed: str
+
+
+class AcceptedEstimate(TypedDict):
+    """What `estimate_accepted` returns (`s1-policy-sample/1`)."""
+
+    schema: str
+    question_id: str
+    model_served: str
+    primitive: str
+    policy_sha256: str
+    fit_sha256: str | None
+    routing_rule: str
+    records_sha256: str | None
+    error_budget: float | None
+    alpha: float
+    answered: int
+    accepted: int
+    coverage: float
+    reviewed: int
+    errors: int
+    accepted_error: float
+    accepted_errors_upper: int
+    accepted_error_upper: float
+    meets_budget: bool | None
+    wrong: list[WrongDecision]
+
+
+def estimate_accepted(form: str, key: Mapping) -> AcceptedEstimate:
     """The finished sheet against its key. Every item must be answered: leaving out the ones that
     are hard to judge would leave a sample that is no longer random.
 
@@ -345,7 +379,7 @@ def estimate_accepted(form: str, key: Mapping) -> dict:
     extra = [n for n in answers if n not in numbers]
     if extra:
         raise ValueError(f"item {extra[0]} is not in the key; pass the key written with this sheet")
-    wrong = [
+    wrong: list[WrongDecision] = [
         {"dataset": item.dataset, "item_id": item.item_id, "predicted": item.predicted, "reviewed": answers[str(item.n)]}
         for item in doc.items
         if answers[str(item.n)] != item.predicted

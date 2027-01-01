@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from s1ops.contracts._validation import PicklableError, advised, pydantic_errors, read_json_file
+from s1ops.contracts._validation import PicklableError, TypedDict, advised, pydantic_errors, read_json_file
 from s1ops.contracts.records import Group, GroupKey, ItemKey, Record, as_records, read_row, reparse, score_levels, without_state
 from s1ops.eval.metrics import EPS, log_loss
 
@@ -391,6 +391,23 @@ def apply_to_record(fit: Fit, record: Record, *, in_fit_sample: bool = False) ->
     return {**without_state(record.raw), "calib": calib}
 
 
+class UnfittedGroup(TypedDict):
+    """A group `apply_fits` passed through without a fit, and why it has none."""
+
+    question_id: str
+    model_served: str
+    primitive: str
+    n: int
+    reason: str
+
+
+class AppliedFitsSummary(TypedDict):
+    """What `AppliedFits.summary` returns: how many records were calibrated, and the groups that were not."""
+
+    calibrated: int
+    passed_through: list[UnfittedGroup]
+
+
 @dataclass(frozen=True)
 class AppliedFits:
     """What `apply_fits` produced: the output of `s1 apply`, before it is written anywhere."""
@@ -399,8 +416,8 @@ class AppliedFits:
     """One per input record, as `s1 apply` writes them (keys sorted, no newline). A Choice record's
     classes follow key order, and under a policy a tied answer's `predicted` follows its classes."""
     calibrated: int
-    passed_through: list[dict]
-    """One `{question_id, model_served, primitive, n, reason}` per group left without a fit, in the order first seen."""
+    passed_through: list[UnfittedGroup]
+    """One per group left without a fit, in the order first seen."""
     sources: list[Record] = field(repr=False)
 
     @property
@@ -409,7 +426,7 @@ class AppliedFits:
         a report over them equals one over the written file."""
         return [read_row(text, src.line, src.path) for text, src in zip(self.lines, self.sources)]
 
-    def summary(self) -> dict:
+    def summary(self) -> AppliedFitsSummary:
         return {"calibrated": self.calibrated, "passed_through": self.passed_through}
 
 
@@ -438,7 +455,7 @@ def apply_fits(
     sources: list[Record] = []
     rows: list[dict] = []
     calibrated = 0
-    passed: dict[GroupKey, dict] = {}
+    passed: dict[GroupKey, UnfittedGroup] = {}
     for record in as_records(records):
         rec = reparse(record)
         sources.append(rec)
@@ -448,6 +465,7 @@ def apply_fits(
         fit = fit_for(fits, rec.key)
         if fit is None:
             reason = refusal(fits, rec.key, rec.classes)
+            assert reason is not None  # only a group that has a fit has no reason
             if pass_through_unfitted:
                 qid, served, primitive = rec.key
                 group = passed.setdefault(rec.key, {"question_id": qid, "model_served": served, "primitive": primitive, "n": 0, "reason": reason})

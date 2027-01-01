@@ -11,13 +11,12 @@ the tuning sample, read from the records file the policy names by `source_sha256
 their raw probabilities. A `calib` a record already carries is never read.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import NotRequired
 
-from s1ops.contracts._validation import PicklableError
+from s1ops.contracts._validation import PicklableError, TypedDict
 from s1ops.contracts.records import GroupKey, ItemKey, Record, as_records, read_records_hashed, reparse, select
 from s1ops.contracts.schemas import PolicyEntry, check_policy
 from s1ops.improve.calibrate import Fit, FitError, apply_fits
@@ -37,6 +36,56 @@ class HeldOutItemError(PicklableError, ValueError):
         self.line, self.path = line, path
         where = f"line {line}" if path is None else f"{path}: line {line}"
         super().__init__(f"{where}: {message}")
+
+
+class FalsePass(TypedDict):
+    """Of a yes/no policy's label-false records, those it did not block."""
+
+    n_false: int
+    false_pass: int
+    false_pass_rate: float | None
+    false_pass_upper: float | None
+
+
+class CheckedPolicy(TypedDict):
+    """One policy's row of a `PolicyCheckReport`. A rate, bound or verdict over no record is `None`."""
+
+    question_id: str
+    model_served: str
+    primitive: str
+    policy_sha256: str
+    mode: str
+    calibrated: bool
+    fit_sha256: str | None
+    fit_applied: str | None
+    error_budget: float | None
+    n: int
+    accepted: int
+    errors: int
+    coverage: float | None
+    accepted_error: float | None
+    accepted_error_upper: float | None
+    meets_budget: bool | None
+    false_pass: NotRequired[FalsePass]
+    """A `noul` policy's only."""
+
+
+class UncoveredGroup(TypedDict):
+    """A group of the records that no policy covers."""
+
+    question_id: str
+    model_served: str
+    primitive: str
+    n: int
+
+
+class PolicyCheckReport(TypedDict):
+    """What `check_policies` returns."""
+
+    alpha: float
+    routing_rule: str
+    policies: list[CheckedPolicy]
+    no_policy: list[UncoveredGroup]
 
 
 def _key(policy: PolicyEntry) -> GroupKey:
@@ -96,7 +145,7 @@ def check_policies(
     *,
     fits: Sequence[Fit] | None = None,
     alpha: float = 0.05,
-) -> dict:
+) -> PolicyCheckReport:
     """What each of `policies` does on `records` it was not tuned on, with one-sided `1 - alpha`
     Clopper-Pearson upper bounds.
 
@@ -158,7 +207,7 @@ def check_policies(
     records = [reparse(record) for record in as_records(records)]
     select(records, allow_model_mismatch=True)  # a repeated item, or classes that differ within a group
     rows = tuned_rows(records)
-    checked: list[dict] = []
+    checked: list[CheckedPolicy] = []
     for policy, key in zip(policies, keys):
         scored = rows.get(key, [])
         seen = frozenset((dataset, item_id) for dataset, item_id in tuned[key])
@@ -176,7 +225,7 @@ def check_policies(
         checked.append(_checked(policy, fit, scored, alpha))
 
     covered = set(keys)
-    no_policy = [
+    no_policy: list[UncoveredGroup] = [
         {"question_id": key[0], "model_served": key[1], "primitive": key[2], "n": len(rows[key])}
         for key in sorted(rows)
         if key not in covered
@@ -184,7 +233,7 @@ def check_policies(
     return {"alpha": alpha, "routing_rule": ROUTING_RULE, "policies": checked, "no_policy": no_policy}
 
 
-def _checked(policy: PolicyEntry, fit: Fit | None, records: Sequence[Record], alpha: float) -> dict:
+def _checked(policy: PolicyEntry, fit: Fit | None, records: Sequence[Record], alpha: float) -> CheckedPolicy:
     """One policy's row: `routed_metrics`' counts over `records`, and the bounds."""
     accepted = errors = n_false = false_pass = 0
     for record in records:
@@ -197,7 +246,7 @@ def _checked(policy: PolicyEntry, fit: Fit | None, records: Sequence[Record], al
             false_pass += routed.action != "BLOCK"
     n = len(records)
     upper = clopper_pearson_upper(errors, accepted, alpha) if accepted else None
-    row = {
+    row: CheckedPolicy = {
         "question_id": policy.question_id,
         "model_served": policy.model_served,
         "primitive": policy.primitive,

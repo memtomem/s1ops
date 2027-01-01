@@ -99,9 +99,9 @@ def test_a_closing_line_inside_a_body_is_caught() -> None:
 @needs_node
 def test_an_extraction_running_into_top_level_code_is_caught() -> None:
     script = _script()
-    old = "\"'\": \"&#39;\"}[c]));\n    }\n"
+    old = "\"&#13;\"}[c]));\n    }\n"
     assert script.count(old) == 1
-    overrun = "\"'\": \"&#39;\"}[c]));\n    };\n    if (true) {\n      run(loadAudit, \"calib-container\");\n    }\n"
+    overrun = "\"&#13;\"}[c]));\n    };\n    if (true) {\n      run(loadAudit, \"calib-container\");\n    }\n"
     mutated = script.replace(old, overrun)
     assert "run(loadAudit" in dict(_declarations(mutated))["escAttr"]  # the overrun this guards against
     assert _whole_problems(mutated) == ["escAttr"]

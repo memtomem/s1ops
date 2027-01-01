@@ -39,7 +39,7 @@ if TYPE_CHECKING:
         load_policies,
         save_policies,
     )
-    from s1ops.eval.audit import audit_group
+    from s1ops.eval.audit import AuditReport, FittedAuditReport, audit_group
     from s1ops.eval.compare import CompareInputError, compare_records
     from s1ops.improve.calibrate import (
         AppliedFits,
@@ -149,6 +149,8 @@ _LAZY = {
     "PolicyFingerprintError": "s1ops.contracts.schemas",
     "load_policies": "s1ops.contracts.schemas",
     "save_policies": "s1ops.contracts.schemas",
+    "AuditReport": "s1ops.eval.audit",
+    "FittedAuditReport": "s1ops.eval.audit",
     "audit_group": "s1ops.eval.audit",
     "compare_records": "s1ops.eval.compare",
     "Fit": "s1ops.improve.calibrate",
@@ -275,6 +277,8 @@ __all__ = [
     "load_fits",
     "save_fits",
     "fit_for",
+    "AuditReport",
+    "FittedAuditReport",
     "audit_group",
     "compare_records",
     "CertifiedThreshold",

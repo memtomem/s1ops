@@ -68,7 +68,13 @@ function refreshCatalog(){
 el("ds-back").onclick=()=>catalog(Math.max(0,catalogOffset-100));
 el("ds-more").onclick=()=>catalog(catalogOffset+100);
 const fields=["search","outcome","min-ms","order","period","threshold"];
-const storageKey=()=>"s1ops:analysis:"+location.pathname+":"+scope()+":"+el("dataset").selectedOptions[0].text;
+// A dataset without a name is shown under a translated word. Its filters are kept under the English one in
+// either language; the Korean one is read too, for what a tab kept there before.
+const storageKey=(word="(unnamed)")=>{
+  const option=el("dataset").selectedOptions[0];
+  const name=option.hasAttribute("data-unnamed")?word+" · #"+option.value:option.text;
+  return "s1ops:analysis:"+location.pathname+":"+scope()+":"+name;
+};
 function remember(){
   try{
     sessionStorage.setItem(storageKey(),JSON.stringify(fields.map(id=>el(id).value)));
@@ -76,7 +82,7 @@ function remember(){
 }
 function restoreFilters(){
   try{
-    const saved=JSON.parse(sessionStorage.getItem(storageKey()));
+    const saved=JSON.parse(sessionStorage.getItem(storageKey())??sessionStorage.getItem(storageKey(korean["(unnamed)"])));
     if(!Array.isArray(saved))return;
     fields.forEach((id,i)=>{
       const field=el(id),value=saved[i];

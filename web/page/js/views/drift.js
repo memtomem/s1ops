@@ -324,15 +324,29 @@
       };
     }
 
-    // Every table the drift view can show, by id, for what it holds.
-    function driftTables(d, opts) {
+    // With no question chosen, a report of more questions than this is listed, not opened: each card
+    // holds two charts and two tables, or more.
+    function driftCardLimit() {
+      return 6;
+    }
+
+    // The questions whose cards are open: the chosen one (none when the report lacks it); else every
+    // question while they are few, and none (the questions table is the list) when they are many.
+    function driftOpenQuestions(all, dq) {
+      if (dq) return all.filter(q => q.question_id === dq);
+      return all.length > driftCardLimit() ? [] : all;
+    }
+
+    // Every table the drift view shows with `dq` chosen ("" for none), by id, for what it holds.
+    function driftTables(d, opts, dq) {
       const report = d && d.report ? d.report : {};
       const {hist, unread} = driftOpts(d, opts);
       const out = {};
       const add = t => { out[t.spec.id] = t; };
       add(driftQuestionsTable(report, unread));
-      (report.questions || []).forEach((q, index) => {
-        const context = driftQuestionContext(q, index);
+      const all = report.questions || [];
+      driftOpenQuestions(all, dq).forEach(q => {
+        const context = driftQuestionContext(q, all.indexOf(q));
         const h = driftHistFor(hist, q.question_id);
         add(driftBinsTable(q, h, context));
         if (hasDriftModelSplit(h)) add(driftModelBinsTable(q, h, context));
@@ -538,12 +552,15 @@
       }
       const tstate = (opts && opts.tstate) || {};
       const hist = opts ? opts.hist : undefined;
-      const qs = dq ? all.filter(q => q.question_id === dq) : all;
+      const qs = driftOpenQuestions(all, dq);
       const sm = d.summary || {};
       const summary = `<div class="sub" style="margin:0 0 12px">${uiText("Every question in the report: {0} OK · {1} WARN · {2} CRITICAL.", "전체 질문 · 정상 {0} · 경고 {1} · 심각 {2}", Number(sm.ok), Number(sm.warn), Number(sm.critical))}</div>`;
       const picker = questionPickerHtml("drift-question", all, dq, uiText("All drift questions", "모든 드리프트 질문"));
       const qt = driftQuestionsTable(d, unread);
-      const overview = `<div class="card">${tableHtml(qt.spec, qt.rows, tstate)}<div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(psiTestText(d.psi_test) + ksTestText(d.ks_test)))}</div></div>`;
+      const listed = !dq && !qs.length
+        ? `<div class="sub" style="margin-top:8px">${uiText("{0} questions: choose one (Show, or the picker) to open its details.", "질문 {0}개 중 하나를 선택하거나 보기 버튼을 누르세요.", all.length)}</div>`
+        : "";
+      const overview = `<div class="card">${tableHtml(qt.spec, qt.rows, tstate)}<div class="calib-note">${uiText("{0} Show opens one question; the picker above does the same.", "{0} 보기 버튼이나 위 목록에서 질문을 여세요.", esc(psiTestText(d.psi_test) + ksTestText(d.ks_test)))}</div>${listed}</div>`;
       if (dq && !qs.length) return notRead + picker + summary + overview + questionMissingHtml(dq, uiText("drift report", "드리프트 보고서"));
       return notRead + picker + summary + overview + qs.map((q, index) => {
         const badgeCls = driftStatusClass(q.status);
@@ -553,7 +570,7 @@
         const psiP = (q.psi_p_value === null || q.psi_p_value === undefined) ? uiText("N/A", "해당 없음") : q.psi_p_value.toFixed(3);
         const h = hist === undefined || hist === null ? undefined : driftHistFor(hist, q.question_id);
         const ids = {bins: "drift-bins-table-" + index, metrics: "drift-metrics-table-" + index, modelBins: "drift-model-bins-table-" + index};
-        const context = driftQuestionContext(q, dq ? all.indexOf(q) : index);
+        const context = driftQuestionContext(q, all.indexOf(q));
         const bins = driftBinsTable(q, h || null, context), metrics = driftMetricsTable(q, context, unread);
         const modelSplit = h && hasDriftModelSplit(h);
         const modelBins = modelSplit ? driftModelBinsTable(q, h, context) : null;

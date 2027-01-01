@@ -352,6 +352,8 @@ The tables sort, filter and export as CSV or JSON.
 
 Baseline vs Canary PSI with its permutation p-value, the Kolmogorov-Smirnov D and p, and Jensen-Shannon Divergence on raw probabilities, mean/entropy/escalation rate shift, and silent `model_served` upgrade alerts (`CRITICAL` / `WARN` / `OK`); a table of every question, most severe first, and per question the two score distributions side by side in the PSI's bins, their quantiles, and every per-side statistic of that raw comparison next to each other (the expected accuracy of a calibrated comparison is not one of them).
 
+With more than six questions the view lists them and opens the one you choose.
+
 ### Checkpoints & Training Runs
 
 (read-only, `GET /api/checkpoints`)

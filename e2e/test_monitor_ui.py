@@ -191,6 +191,49 @@ def test_the_monitor_reads_the_first_of_the_browser_s_languages_only(browser, tm
             assert (page.input_value("#language"), page.locator("html").get_attribute("lang")) == (first, first)
 
 
+@pytest.mark.parametrize("first, second", [("en", "ko"), ("ko", "en")])
+@pytest.mark.parametrize("kept_before", [False, True])
+def test_filters_of_an_unnamed_dataset_are_found_in_either_language(browser, tmp_path, first, second, kept_before):
+    """`kept_before`: a tab that kept them under the word of its language, as the page did before."""
+    from tests.test_monitor_datasets import make
+
+    DecisionStore(tmp_path).sync([make(None, 1), make("(unnamed)", 2), make("third", 3)])
+    key = secrets.token_hex(32)
+    app = SecurityHeaders(BridgeAuth(create_monitor(tmp_path), key.encode()))
+    with closing(_serve(app)) as server:
+        origin = next(server)
+        with browser.new_context(http_credentials={"username": "s1ops", "password": key, "origin": origin}) as ctx:
+            page = ctx.new_page()
+            page.set_default_timeout(8000)
+            page.goto(origin + "/?lang=" + first)
+            if kept_before:
+                word = {"en": "(unnamed)", "ko": "(이름 없음)"}[first]
+                page.evaluate("([k, v]) => sessionStorage.setItem(k, v)",
+                              [f"s1ops:analysis:/:1:{word} · #1", json.dumps(["timeout", "", "", "", "", ""])])
+            if kept_before:  # first read in the other language, before the panel has written anything
+                page.select_option("#language", second)
+            page.select_option("#dataset", "1")
+            page.click("#inspect")
+            if not kept_before:
+                page.fill("#search", "timeout")
+                page.click("#apply")
+                page.select_option("#language", second)
+            assert page.input_value("#search") == "timeout"
+            page.select_option("#dataset", "3")
+            assert page.input_value("#search") == ""
+            page.select_option("#dataset", "1")
+            assert page.input_value("#search") == "timeout"
+            # A dataset literally named as the word keeps its own, and a reset stays one.
+            page.select_option("#dataset", "2")
+            assert page.input_value("#search") == ""
+            page.select_option("#dataset", "1")
+            page.click("#reset-log")
+            page.goto(origin + "/?lang=" + first)
+            page.select_option("#dataset", "1")
+            page.click("#inspect")
+            assert page.input_value("#search") == ""
+
+
 def test_unnamed_dataset_switch_preserves_selection_and_literal_names(browser, tmp_path):
     from tests.test_monitor_datasets import make
 

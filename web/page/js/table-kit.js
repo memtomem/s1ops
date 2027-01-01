@@ -51,15 +51,14 @@
     // the two page buttons (disabled at either end). Empty for a table that fits one page.
     function tablePagerHtml(spec, n, st) {
       if (spec.allRows || n <= pageSizes()[0]) return "";
-      const id = esc(spec.id);
       const name = esc(tableName(spec));
       const pg = pageOf(n, st);
       const sizes = pageSizes().map(s => `<option value="${s}"${s === st.size ? " selected" : ""}>${s ? s + uiText(" rows", "행") : uiText("All rows", "모든 행")}</option>`).join("");
       return `
             <span class="tk-range sub">${uiText("Rows {0}–{1} of {2}", "전체 {2}행 중 {0}–{1}행", pg.start + 1, pg.end, n)}</span>
-            <select class="tk-size" data-act="tk-size" data-table="${id}" aria-label="${uiText("Rows per page: {0}", "페이지당 행 수 {0}", name)}">${sizes}</select>
-            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${id}" aria-label="${uiText("Previous page: {0}", "이전 페이지 {0}", name)}"${pg.page === 0 ? " disabled" : ""}>${uiText("Previous", "이전")}</button>
-            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${id}" aria-label="${uiText("Next page: {0}", "다음 페이지 {0}", name)}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>${uiText("Next", "다음")}</button>`;
+            <select class="tk-size" data-act="tk-size" data-table="${escAttr(spec.id)}" aria-label="${uiText("Rows per page: {0}", "페이지당 행 수 {0}", name)}">${sizes}</select>
+            <button type="button" class="tool" data-act="tk-page" data-dir="prev" data-table="${escAttr(spec.id)}" aria-label="${uiText("Previous page: {0}", "이전 페이지 {0}", name)}"${pg.page === 0 ? " disabled" : ""}>${uiText("Previous", "이전")}</button>
+            <button type="button" class="tool" data-act="tk-page" data-dir="next" data-table="${escAttr(spec.id)}" aria-label="${uiText("Next page: {0}", "다음 페이지 {0}", name)}"${pg.page >= pg.pages - 1 ? " disabled" : ""}>${uiText("Next", "다음")}</button>`;
     }
 
     // A cell as the viewer reads it (and as the filter matches it).
@@ -83,12 +82,13 @@
       return spec.columns.filter(c => c.kind !== "button" && !c.showOnly);
     }
 
-    // Rows any shown cell of which contains the filter text, ignoring case.
+    // Rows any shown cell of which contains the filter text, ignoring case. Both are compared as shown, so
+    // a directional control is found by the escape the cell shows as well as by the character itself.
     function filterRows(spec, rows, q) {
-      const needle = String(q || "").trim().toLowerCase();
+      const needle = shownText(String(q || "").trim()).toLowerCase();
       if (!needle) return rows.slice();
       const cols = shownColumns(spec).filter(c => c.kind !== "button");
-      return rows.filter(r => cols.some(c => cellText(c, r).toLowerCase().includes(needle)));
+      return rows.filter(r => cols.some(c => shownText(cellText(c, r)).toLowerCase().includes(needle)));
     }
 
     // Rows ordered by one column: numbers numerically (a range by its lower end), text in natural
@@ -122,10 +122,10 @@
     function cellHtml(c, r) {
       if (c.kind === "button") {
         if (c.whenKey && !r[c.whenKey]) return "<td></td>";
-        const data = Object.entries(c.data || {}).map(([attr, key]) => `data-${esc(attr)}="${esc(r[key])}"`).join(" ");
+        const data = Object.entries(c.data || {}).map(([attr, key]) => `data-${escAttr(attr)}="${escAttr(r[key])}"`).join(" ");
         const label = c.labelKey ? ` aria-label="${esc(c.text + ": " + r[c.labelKey])}"` : "";
         const variant = c.variant ? " " + c.variant : "";
-        return `<td><button type="button" class="tool${esc(variant)}" data-act="${esc(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
+        return `<td><button type="button" class="tool${escAttr(variant)}" data-act="${escAttr(c.act)}" ${data}${label}>${esc(c.text)}</button></td>`;
       }
       return `<td class="mono${c.kind === "text" ? "" : " num"}${c.wide ? " wide" : ""}${c.mono ? " keep-mono" : ""}">${esc(cellText(c, r))}</td>`;
     }
@@ -151,7 +151,7 @@
         const on = st.sort === c.key;
         const aria = on ? (st.dir === "desc" ? "descending" : "ascending") : "none";
         const mark = on ? (st.dir === "desc" ? " ▼" : " ▲") : "";
-        return `<th aria-sort="${aria}"><button type="button" class="tk-sort" data-act="tk-sort" data-table="${esc(spec.id)}" data-col="${esc(c.key)}">${esc(c.name)}${mark}</button></th>`;
+        return `<th aria-sort="${aria}"><button type="button" class="tk-sort" data-act="tk-sort" data-table="${escAttr(spec.id)}" data-col="${escAttr(c.key)}">${esc(c.name)}${mark}</button></th>`;
       }).join("");
       const body = shown.map(r => `<tr>${cols.map(c => cellHtml(c, r)).join("")}</tr>`).join("");
       const empty = `<tr><td colspan="${cols.length}" class="sub">${rows.length ? uiText("No rows match the filter.", "필터에 맞는 행이 없습니다.") : uiText("No rows.", "행이 없습니다.")}</td></tr>`;
@@ -161,18 +161,17 @@
     // A table with its toolbar: title, filter box, row count and the two exports.
     function tableHtml(spec, rows, tstate) {
       const st = tableState(tstate, spec.id);
-      const id = esc(spec.id);
       const name = esc(tableName(spec));
       const shown = viewRows(spec, rows, st).length;
-      const domId = spec.domId ? ` id="${esc(spec.domId)}"` : "";
+      const domId = spec.domId ? ` id="${escAttr(spec.domId)}"` : "";
       return `
-        <div class="tk" data-table="${id}"${domId}>
+        <div class="tk" data-table="${escAttr(spec.id)}"${domId}>
           <div class="tk-toolbar">
             <span class="tk-title">${esc(spec.caption)}</span>
-            <input type="search" class="tk-filter" data-table="${id}" aria-label="${uiText("Filter rows: {0}", "행 필터 {0}", name)}" placeholder="${uiText("Filter rows", "행 필터")}" value="${esc(st.q)}" />
+            <input type="search" class="tk-filter" data-table="${escAttr(spec.id)}" aria-label="${uiText("Filter rows: {0}", "행 필터 {0}", name)}" placeholder="${uiText("Filter rows", "행 필터")}" value="${escAttr(st.q)}" />
             <span class="tk-count sub" aria-live="polite">${esc(tableCountText(shown, rows.length))}</span>
-            <button type="button" class="tool" data-act="tk-csv" data-table="${id}" aria-label="CSV: ${name}">CSV</button>
-            <button type="button" class="tool" data-act="tk-json" data-table="${id}" aria-label="JSON: ${name}">JSON</button>
+            <button type="button" class="tool" data-act="tk-csv" data-table="${escAttr(spec.id)}" aria-label="CSV: ${name}">CSV</button>
+            <button type="button" class="tool" data-act="tk-json" data-table="${escAttr(spec.id)}" aria-label="JSON: ${name}">JSON</button>
           </div>
           <div class="tk-body" role="region" aria-label="${name}" tabindex="0">${tableBodyHtml(spec, rows, st)}</div>
           <div class="tk-pager">${tablePagerHtml(spec, shown, st)}</div>
@@ -449,7 +448,7 @@
               <td class="mono">${esc(g.primitive)}</td>
               <td class="mono">${Number(g.n_records)}</td>
               <td>${isUnread("fits") ? `<span class="badge badge-warn">${uiText("fit file not read", "보정 파일을 읽지 못함")}</span>` : g.has_fit ? `<span class="badge badge-ok">${uiText("fitted", "보정 완료")}</span>` : `<span class="badge badge-none">${uiText("no fit", "보정 없음")}</span> <span class="sub">${uiText("run ", "실행 명령 ")}<code>s1 fit CALIBRATION.jsonl -o fits.json</code> ${uiText("(labeled items not in these records)", "(이 기록에 없는, 정답이 있는 항목)")}</span>`}</td>
-              <td><button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
+              <td><button type="button" class="tool" data-act="open-group" data-qid="${escAttr(g.question_id)}" data-model="${escAttr(g.model_served)}" data-prim="${escAttr(g.primitive)}">${uiText("Open in Calibration", "신뢰도 보정에서 열기")}</button></td>
             </tr>`).join("");
       const fileRows = keys.map(k => `
             <tr>
@@ -542,7 +541,7 @@
             <td>${g.labeled} / ${g.n_records}</td>
             <td>${g.labeled ? fmtRate(g.correct / g.labeled) : uiText("N/A", "해당 없음")}</td>
             <td>${fmtMs(g.p95_ms)} <span class="sub">${uiText("({0} measured)", "({0}건 측정)", g.measured)}</span></td>
-            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${esc(g.question_id)}" data-model="${esc(g.model_served)}" data-prim="${esc(g.primitive)}">${uiText("Calibration", "신뢰도 보정")}</button>` : uiText("Needs labels", "정답 필요")}</td>
+            <td>${g.labeled ? `<button type="button" class="tool" data-act="open-group" data-qid="${escAttr(g.question_id)}" data-model="${escAttr(g.model_served)}" data-prim="${escAttr(g.primitive)}">${uiText("Calibration", "신뢰도 보정")}</button>` : uiText("Needs labels", "정답 필요")}</td>
           </tr>`).join("")}</tbody></table></div>
           <p class="sub">${uiText("Raw accuracy uses the highest probability among labeled answers. Latency uses the nearest rank among measured answers.", "보정 전 정확도는 정답이 있는 응답에서 확률이 가장 높은 예측으로 계산합니다. 지연 시간은 측정값의 최근접 순위를 사용합니다.")}</p>` : ""}
       </div>`;

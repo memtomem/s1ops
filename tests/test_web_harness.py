@@ -103,8 +103,8 @@ def test_an_extraction_running_into_top_level_code_is_caught() -> None:
     assert script.count(old) == 1
     overrun = "\"'\": \"&#39;\"}[c]));\n    };\n    if (true) {\n      run(loadAudit, \"calib-container\");\n    }\n"
     mutated = script.replace(old, overrun)
-    assert "run(loadAudit" in dict(_declarations(mutated))["esc"]  # the overrun this guards against
-    assert _whole_problems(mutated) == ["esc"]
+    assert "run(loadAudit" in dict(_declarations(mutated))["escAttr"]  # the overrun this guards against
+    assert _whole_problems(mutated) == ["escAttr"]
 
 
 def test_the_declaration_pattern_needs_the_closing_line_alone() -> None:

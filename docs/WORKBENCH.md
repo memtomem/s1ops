@@ -48,7 +48,8 @@ python -m pip install --upgrade s1ops==0.29.0
 ```
 
 **Upgrading from 0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0 or 0.28.0** · Stop the monitor and all writers, then make a
-[verified backup](MONITOR.md#back-up-and-restore). Keep the original directory and test on a copy.
+[verified backup](MONITOR.md#back-up-and-restore). Keep the original directory and test on a copy. If the
+backup is refused although every process has stopped, [repair a copy first](MONITOR.md#upgrade-a-local-monitor).
 Start the new image with the same mount paths, user and bridge key. Compare
 dataset counts and a report before resuming writes. To roll back, stop the new
 container and every writer, and use your previous image and the SDK of the same version with the untouched original. With 0.28.0 or earlier on Docker Desktop,
@@ -56,6 +57,7 @@ container and every writer, and use your previous image and the SDK of the same 
 0.25.0, 0.26.0, 0.27.0, 0.28.0 and 0.29.0 changes the format of the monitor's store. Since 0.29.0, only one side [writes a store on Docker Desktop](MONITOR.md#start-locally), so upgrade the SDK and the image together. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
 
 **0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0 또는 0.28.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지한 뒤 [백업을 만들고 검증](MONITOR.md#back-up-and-restore)하세요.
+모든 프로세스를 멈췄는데도 백업이 거부되면 [복사본을 먼저 복구](MONITOR.md#upgrade-a-local-monitor)하세요.
 원본 폴더는 그대로 보관하고 복사본으로 시험하세요. 복사본을 기존과 같은 경로에 마운트하고, 같은 사용자와 인증 키로 새 이미지를 실행하세요.
 기록을 다시 시작하기 전에 데이터셋별 건수와 리포트를 비교하세요. 이전 버전으로 되돌리려면 새 컨테이너와 기록하는 프로그램을 모두 중지하고, 손대지 않은 원본 폴더를 이전 이미지와 같은 버전의 SDK로 사용하세요. Docker Desktop에서 0.28.0 이하를 쓸 때는 [내 컴퓨터에서 기록하기 전에 모니터를 멈추세요](MONITOR.md#한국어-빠른-시작).
 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0, 0.28.0, 0.29.0은 모니터 저장소의 형식을 바꾸지 않습니다. 0.29.0부터 [Docker Desktop에서는 한쪽만 저장소에 기록](MONITOR.md#한국어-빠른-시작)하므로 SDK와 이미지를 함께 업그레이드하세요. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.

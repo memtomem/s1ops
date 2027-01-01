@@ -41,8 +41,9 @@
       return {page, pages, start, end: st.size ? Math.min(n, start + st.size) : n};
     }
 
-    // A table that a chart names as its details (`allRows`, set where the chart is drawn) holds every
-    // row the chart draws, so it is never paged: each mark keeps its row on the page.
+    // A table that a chart names as its details (`allRows`, set in the spec the view registers, which
+    // a sort or filter reads again) holds every row the chart draws, so it is never paged: each mark
+    // keeps its row on the page.
     function pagedState(spec, st) {
       return spec.allRows ? {...st, page: 0, size: 0} : st;
     }

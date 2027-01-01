@@ -218,7 +218,7 @@
       }));
       return {
         answerability: {
-          spec: {id: "slices:answerability:" + key, context, caption: uiText("Answerability by slice", "구간별 응답 가능성"), file: `slices-answerability-${file}`, columns: [
+          spec: {id: "slices:answerability:" + key, allRows: true, context, caption: uiText("Answerability by slice", "구간별 응답 가능성"), file: `slices-answerability-${file}`, columns: [
             ...groupCols,
             {key: "slice", name: uiText("Slice", "구간"), kind: "text"},
             {key: "n", name: "n", kind: "num", digits: 0},
@@ -236,7 +236,7 @@
           rows: answerability,
         },
         ...(unread.length ? {} : {errors: {
-          spec: {id: "slices:errors:" + key, context, caption: uiText("Error slices (Benjamini-Hochberg, ", "오류 구간 (Benjamini-Hochberg, ") + fdrText(fdrq) + ")", file: `slices-errors-${file}`, columns: [
+          spec: {id: "slices:errors:" + key, allRows: true, context, caption: uiText("Error slices (Benjamini-Hochberg, ", "오류 구간 (Benjamini-Hochberg, ") + fdrText(fdrq) + ")", file: `slices-errors-${file}`, columns: [
             ...groupCols,
             {key: "feature", name: uiText("Feature", "특성"), kind: "text"},
             {key: "slice_n", name: uiText("Slice n", "구간 표본 수"), kind: "num", digits: 0},
@@ -351,8 +351,8 @@
             <div>${forest}</div>
             <div>${dumbbell}</div>
           </div>`}
-          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability, allRows: true}, tables.answerability.rows, o.tstate)}</div>
-          ${tables.errors ? `<div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors, allRows: true}, tables.errors.rows, o.tstate)}</div>` : ""}
+          <div class="panel-block scroll-table">${tableHtml({...tables.answerability.spec, domId: ids.answerability}, tables.answerability.rows, o.tstate)}</div>
+          ${tables.errors ? `<div class="panel-block scroll-table">${tableHtml({...tables.errors.spec, domId: ids.errors}, tables.errors.rows, o.tstate)}</div>` : ""}
         </div>`;
     }
 

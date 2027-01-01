@@ -204,7 +204,7 @@
       const values = {checkpoint: c.checkpoint, trainrun_id: c.run ? c.run.trainrun_id : null};
       const ident = Object.fromEntries(identKeys.map(k => [k, values[k]]));
       return {
-        spec: {id: "checkpoints:steps:" + c.checkpoint, caption: uiText("Recorded steps", "기록된 단계"), file: "checkpoint-steps-" + fileSafe(c.checkpoint), columns: [
+        spec: {id: "checkpoints:steps:" + c.checkpoint, allRows: metrics.length > 0, caption: uiText("Recorded steps", "기록된 단계"), file: "checkpoint-steps-" + fileSafe(c.checkpoint), columns: [
           ...identKeys.map(k => ({key: k, name: k, kind: "text", exportOnly: true})),
           {key: "step", name: uiText("Step", "단계"), kind: "num", digits: 0},
           ...metrics.map(m => ({key: m, name: m, kind: "num", digits: metricDigits(steps.map(s => s[m]))})),
@@ -460,7 +460,7 @@
         : `${uiText("none in this workspace (", "작업 공간에 없음 (")}<code>s1 trainset record</code>)`;
       const tables = [checkpointGroupsTable(c, partial)];
       if (manifestsAreListed(c, partial)) tables.push(checkpointManifestsTable(c, partial));
-      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps, allRows: true});
+      if (c.run) tables.push(checkpointRunTable(c), {...checkpointStepsTable(c), domId: ids.steps});
       if ((c.policies || []).length) tables.push(checkpointPoliciesTable(c, partial));
       if ((c.promotions || []).length) tables.push(checkpointPromotionsTable(c, partial));
       return `

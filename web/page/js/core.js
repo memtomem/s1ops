@@ -20,8 +20,11 @@
     // Every server-derived string goes through esc() or escAttr() before it reaches innerHTML.
     // Markup-safe, and otherwise as given: for an attribute the page reads back (`data-*`, `value`, `id`),
     // where a changed character would name another group, table or option.
+    // A carriage return is written as a reference: the parser turns a plain one into a line feed, and an
+    // id read back from an attribute would name another question or none. A NUL has no such form (its
+    // reference is U+FFFD as well), so an id that holds one opens by its link only.
     function escAttr(v) {
-      return String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+      return String(v ?? "").replace(/[&<>"'\r]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\r": "&#13;"}[c]));
     }
 
     // A string as people may read it: a directional control (a mark, an embedding, an override or an

@@ -317,6 +317,47 @@ def test_a_drift_question_of_two_models_opens_compare(page, workbench: str) -> N
     assert _js_errors(page) == []
 
 
+def test_an_id_with_a_carriage_return_opens_its_own_question(page, own_workbench) -> None:
+    # The HTML parser turns a plain carriage return into a line feed, so each control that names the
+    # question in an attribute would open the one named with a line feed, or none.
+    url, root = own_workbench
+    cr, model = "q\rx", "m\rx"
+    for name, shift in (("records.jsonl", 0), ("records_canary.jsonl", 3)):
+        rows = [
+            {"schema": "s1-record/1", "dataset": "d", "item_id": f"i{i}", "question_id": q, "primitive": "noul",
+             "model_requested": model, "model_served": model, "p": round(0.05 + 0.1 * ((i + shift) % 10), 2), "label": i % 2 == 0}
+            for q in (cr, "q\nx", "a", "b", "c", "d", "e") for i in range(20)
+        ]
+        (root / name).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    page.goto(f"{url}/#drift")
+    _settled(page, CONTAINER["drift"])
+    drift = page.locator("#drift-container")
+    shows = drift.locator('button[data-act="drift-show"]')
+    place = shows.evaluate_all("(bs, q) => bs.findIndex(b => b.dataset.qid === q)", cr)
+    assert shows.count() == 7 and place >= 0
+    shows.nth(place).click()
+    assert page.evaluate("STATE.dq") == cr and drift.locator("svg.chart").count() > 0
+    # The card's own tables are found by an id that holds the question's.
+    bins = drift.locator(".tk", has=page.locator('.tk-title', has_text="Score bins"))
+    bins.locator("button.tk-sort").first.click()
+    assert bins.locator("th[aria-sort=ascending]").count() == 1
+    # The picker, from another question back to this one.
+    picker = drift.locator("select")
+    picker.select_option("a")
+    assert page.evaluate("STATE.dq") == "a"
+    # By place: `select_option` also matches a label, with its white space collapsed.
+    values = picker.locator("option").evaluate_all("os => os.map(o => o.value)")
+    assert values.count(cr) == 1
+    picker.select_option(index=values.index(cr))
+    assert page.evaluate("STATE.dq") == cr
+    # The link to another view names the whole group, its model included.
+    drift.locator('button[data-act="open-group"][data-view="calib"]').click()
+    _settled(page, CONTAINER["calib"])
+    assert page.evaluate("[STATE.view, STATE.qid, STATE.model]") == ["calib", cr, model]
+    assert page.locator("#calib-container svg.chart").count() == 1
+    assert _js_errors(page) == []
+
+
 def test_a_promotion_report_is_shown_under_its_checkpoint(page, workbench: str) -> None:
     page.goto(f"{workbench}/#checkpoints")
     _settled(page, CONTAINER["checkpoints"])

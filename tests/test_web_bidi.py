@@ -34,6 +34,13 @@ def test_a_directional_control_is_shown_as_the_escape_the_command_line_prints(po
 
 
 @needs_node
+def test_a_carriage_return_is_written_as_a_reference() -> None:
+    # As a plain character the HTML parser makes it a line feed, and an id read back is another one
+    # (e2e's test_an_id_with_a_carriage_return_opens_its_own_question has the browser's side).
+    assert _js('[escAttr("a\\rb\\r\\nc"), esc("a\\rb"), escAttr("a\\nb")]') == ["a&#13;b&#13;\nc", "a&#13;b", "a\nb"]
+
+
+@needs_node
 def test_other_text_is_shown_as_it_is() -> None:
     # A joiner inside an emoji, Hebrew letters, a zero-width space and text that only looks like an escape.
     for text in ("\U0001F468\u200D\U0001F469", "\u05E9\u05DC\u05D5\u05DD", "a\u200Bb", "a" + chr(92) + "u202eb", ""):

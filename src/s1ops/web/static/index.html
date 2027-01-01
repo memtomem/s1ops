@@ -8450,14 +8450,24 @@
       return values.length ? pattern.replace(/\{(\d+)\}/g, (_, i) => String(values[i])) : pattern;
     }
 
+    // Korean when the browser's first language is Korean, else English.
+    function browserLanguage(languages) {
+      const first = Array.isArray(languages) && languages.length ? languages[0] : "";
+      return /^ko(-|$)/i.test(String(first)) ? "ko" : "en";
+    }
+
+    // The first language: the link's, else the one chosen before in this browser, else the browser's own.
     function initialLanguage() {
       const explicit = new URLSearchParams(location.search).get("lang");
       if (explicit !== null) return explicit === "ko" ? "ko" : "en";
+      let chosen = null;
       try {
-        return localStorage.getItem("s1ops:v1:language") === "ko" ? "ko" : "en";
+        chosen = localStorage.getItem("s1ops:v1:language");
       } catch (_) {
-        return "en";
+        chosen = null;
       }
+      if (chosen === "ko" || chosen === "en") return chosen;
+      return browserLanguage(typeof navigator === "undefined" ? [] : navigator.languages);
     }
 
     function bindLanguage() {

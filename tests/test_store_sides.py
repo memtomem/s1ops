@@ -391,6 +391,35 @@ def test_a_read_of_this_side_keeps_the_locks_of_the_others_in_its_process(tmp_pa
     assert not _locked_out(store.path)
 
 
+@pytest.mark.parametrize("call, refusal", [
+    ("verify", "^Backup filename or SHA-256 mismatch$"), ("restore", "^Backup filename or SHA-256 mismatch$"),
+    ("import", "^Choose csv or jsonl$"),
+])
+def test_a_store_s_own_database_given_as_a_backup_or_an_import_keeps_its_locks(tmp_path, side, call, refusal) -> None:
+    """Each call would open and close the file, were its name not checked first."""
+    store, other = DecisionStore(tmp_path / "s"), DecisionStore(tmp_path / "o")
+    store.sync([_row(1)])
+    with store._transaction(write=True):
+        with pytest.raises(ValueError, match=refusal):
+            if call == "verify":
+                DecisionStore.verify_backup(store.path)
+            elif call == "restore":
+                DecisionStore.restore(store.path, tmp_path / "back")
+            else:
+                other.import_file(store.path)
+        assert _locked_out(store.path)
+    assert not _locked_out(store.path) and not (tmp_path / "back").exists()
+
+
+def test_an_import_still_follows_a_link_to_a_file_of_another_name(tmp_path, side) -> None:
+    """A dataset cache keeps its files under hashes, behind links that carry the names."""
+    store = DecisionStore(tmp_path / "s")
+    blob = tmp_path / "0f3a"
+    blob.write_text(json.dumps(_row(1)) + "\n", encoding="utf-8")
+    (tmp_path / "rows.JSONL").symlink_to(blob)
+    assert store.import_file(tmp_path / "rows.JSONL").inserted == 1
+
+
 def test_a_backup_keeps_its_lock_through_a_read_in_its_process(tmp_path, side, monkeypatch) -> None:
     store = DecisionStore(tmp_path / "s")
     real, held = snapshots.connection, []

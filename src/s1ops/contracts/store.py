@@ -139,8 +139,11 @@ class _Output:
             raise
 
 
+_FORMATS = ("csv", "jsonl")
+
+
 def _rows(source: BinaryIO, format: str) -> Iterator[tuple[int, dict]]:
-    if format not in ("csv", "jsonl"):
+    if format not in _FORMATS:
         raise ValueError("Choose csv or jsonl")
     header = None
     number = 0
@@ -495,9 +498,15 @@ class DecisionStore:
         return self._sync(enumerate(rows, 1))
 
     def import_file(self, path: str | Path) -> SyncResult:
+        """Import a `.csv` or `.jsonl` file. The name is checked before the file is opened: closing a store's
+        own database, given by mistake, would drop every lock this process holds on it. A link is followed,
+        as a dataset cache needs, so one that has such a name and leads to a store's database is not noticed."""
         source = Path(path)
+        format = source.suffix.lower().lstrip(".")
+        if format not in _FORMATS:
+            raise ValueError("Choose csv or jsonl")
         with source.open("rb") as stream:
-            return self.import_stream(stream, source.suffix.lower().lstrip("."))
+            return self.import_stream(stream, format)
 
     def import_stream(self, source: BinaryIO, format: str, *, dataset_id: int | None = None) -> SyncResult:
         return self._sync(_rows(source, format), dataset_id)

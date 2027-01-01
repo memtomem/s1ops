@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import stat
@@ -256,11 +257,18 @@ def _name(version: int, digest: str) -> str:
     return f"s1ops-monitor-v{version}-{digest}.sqlite3"
 
 
+_BACKUP_NAME = re.compile(r"s1ops-monitor-v[12]-[0-9a-f]{64}\.sqlite3")
+
+
 def verify_backup(snapshot: str | Path) -> dict:
     """Verify the original filename, digest, SQLite integrity and record counts."""
     require_posix("DecisionStore")
     path = Path(snapshot).absolute()
     check_file(path)
+    # Before the file is opened: closing a store's own database, given by mistake, would drop every lock this
+    # process holds on it. A store's database never has a backup's name, and `check_file` took no link.
+    if not _BACKUP_NAME.fullmatch(path.name):
+        raise ValueError("Backup filename or SHA-256 mismatch")
     digest = _digest(path)
     if path.name not in (_name(1, digest), _name(2, digest)):
         raise ValueError("Backup filename or SHA-256 mismatch")

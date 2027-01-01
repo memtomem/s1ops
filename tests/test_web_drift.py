@@ -256,6 +256,77 @@ def test_show_chooses_the_question_and_names_it(payloads) -> None:
     assert "Distribution not loaded." in one
 
 
+def _many(d: dict, n: int) -> dict:
+    """The payload with its first question and histogram repeated under `n` question ids,
+    each histogram's reference counts its own: 100 more in the first bin for each question before it."""
+    q, h = d["report"]["questions"][0], d["histograms"]["questions"][0]
+    ids = [f"q-{i:02d}" for i in range(n)]
+    return {**d, "report": {**d["report"], "questions": [{**q, "question_id": i} for i in ids]},
+            "histograms": {**d["histograms"], "questions": [
+                {**h, "question_id": i, "ref": {**h["ref"], "counts": [h["ref"]["counts"][0] + 100 * k, *h["ref"]["counts"][1:]]}}
+                for k, i in enumerate(ids)]}}
+
+
+@needs_node
+def test_many_questions_are_listed_not_opened(payloads) -> None:
+    assert _js("driftCardLimit()") == 6
+    six, seven = _many(payloads["noul"], 6), _many(payloads["noul"], 7)
+    html = _render(six)
+    assert html.count("Drift Monitor:") == 6 and "choose one" not in html
+    # One more than the limit: the table of every question, no card and no chart.
+    html = _render(seven)
+    assert "Drift Monitor:" not in html and "<svg" not in html
+    assert html.count('data-act="drift-show"') == 7
+    assert "7 questions: choose one (Show, or the picker) to open its details." in html
+    # A chosen question opens its own card, under its number in the whole report.
+    html = _render(seven, dq="q-03")
+    assert html.count("Drift Monitor:") == 1 and "Score distribution of q-03" in html and "question 4: q-03" in html
+    assert html.count('data-act="drift-show"') == 7 and "choose one" not in html
+    # An id the report lacks is said so, and is not the prompt to choose.
+    html = _render(seven, dq="q-99")
+    assert "Drift Monitor:" not in html and "No question q-99 in the drift report." in html and "choose one" not in html
+
+
+@needs_node
+@pytest.mark.parametrize("n, dq", [(6, ""), (7, ""), (7, "q-03"), (7, "q-99"), (6, "q-03")])
+def test_the_view_builds_the_tables_it_shows_and_no_other(payloads, n: int, dq: str) -> None:
+    d = _many(payloads["noul"], n)
+    tables = _js(f"Object.fromEntries(Object.entries(driftTables({json.dumps(d)}, {{}}, {json.dumps(dq)})).map(([k, t]) => [k, t.spec.context || null]))")
+    html = _render(d, dq=dq)
+    assert sorted(tables) == sorted(set(re.findall(r'data-table="([^"]+)"', html)))
+    assert all(c is None or c in html for c in tables.values())
+
+
+@needs_node
+def test_the_shell_shows_the_chosen_question_past_the_limit_and_finds_its_tables(payloads) -> None:
+    d = _many(payloads["noul"], 7)
+    out = _shell_run("""
+  const shown = () => ({html: el("drift-container").innerHTML, tables: Object.keys(currentTables())});
+  runView("drift");
+  pending.shift().resolve(payload);
+  await tick(); await tick();
+  out.listed = shown();
+  STATE = {...STATE, dq: "q-03"};
+  runView("drift");
+  out.chosen = shown();
+  out.counts = currentTables()["drift:bins:q-03"].rows.map(r => r.ref_count);
+  STATE = {...STATE, dq: ""};
+  runView("drift");
+  out.back = shown();
+  out.requests = pending.length;
+""", d)
+    for state in (out["listed"], out["back"]):
+        assert state["tables"] == ["drift:questions"]
+        assert "Drift Monitor:" not in state["html"] and "7 questions: choose one" in state["html"]
+    html = out["chosen"]["html"]
+    assert html.count("Drift Monitor:") == 1 and "Score distribution of q-03" in html
+    assert sorted(out["chosen"]["tables"]) == sorted(set(re.findall(r'data-table="([^"]+)"', html)))
+    # The distribution is the chosen question's own, in the kept tables and on the page.
+    first = d["histograms"]["questions"][3]["ref"]["counts"][0]
+    assert out["counts"][0] == first and f">{first}</td>" in html
+    assert out["requests"] == 0
+
+
 # --- the shell keeps a response only once it is on screen ---------------------------------------
 
 

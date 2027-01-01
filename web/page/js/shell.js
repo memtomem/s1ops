@@ -293,7 +293,7 @@
       const d = viewData[STATE.view];
       if (STATE.view === "calib" && d) return calibTables(d, viewOpts());
       if (STATE.view === "policy" && d) return Object.fromEntries(Object.values(policyTables(d)).map(t => [t.spec.id, t]));
-      if (STATE.view === "drift" && d) return driftTables(d, viewOpts());
+      if (STATE.view === "drift" && d) return driftTables(d, viewOpts(), STATE.dq);
       if (STATE.view === "slices" && d) return slicesTables(d);
       if (STATE.view === "compare" && d) return compareTables(d);
       if (STATE.view === "lint" && d) return lintTables(d);

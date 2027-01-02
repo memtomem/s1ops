@@ -74,13 +74,60 @@ def test_a_drift_question_of_one_model_opens_its_group() -> None:
 
 
 @needs_node
-@pytest.mark.parametrize("ref, cur", [(["a"], ["b"]), (["a", "b"], ["a"]), ([], []), ([], ["m"]), (["m"], []), (["m"], ["m", "m2"])])
-def test_a_drift_question_of_another_count_of_models_opens_compare(ref, cur) -> None:
+@pytest.mark.parametrize(
+    ("ref", "cur", "en_reason", "ko_reason"),
+    [
+        (
+            ["a"],
+            ["b"],
+            "Reference and current records name different models, so this question spans two groups: open it in",
+            "기준 기록과 현재 기록의 응답 모델이 서로 달라 단일 그룹으로 볼 수 없습니다. 다음에서 열기",
+        ),
+        (
+            ["a", "b"],
+            ["a"],
+            "Reference records name 2 models and current records 1 model, so this question is no one group: open it in",
+            "기준 기록은 모델 2개, 현재 기록은 모델 1개이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기",
+        ),
+        (
+            ["m"],
+            ["m", "m2"],
+            "Reference records name 1 model and current records 2 models, so this question is no one group: open it in",
+            "기준 기록은 모델 1개, 현재 기록은 모델 2개이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기",
+        ),
+        (
+            [],
+            [],
+            "Neither side has an answered record, so this question has no group: open it in",
+            "양쪽 모두 응답 기록이 없어 그룹을 특정할 수 없습니다. 다음에서 열기",
+        ),
+        (
+            [],
+            ["m"],
+            "The reference side has no answered record, so this question is no one group: open it in",
+            "기준 쪽에 응답 기록이 없어 단일 그룹으로 볼 수 없습니다. 다음에서 열기",
+        ),
+        (
+            ["m"],
+            [],
+            "The current side has no answered record, so this question is no one group: open it in",
+            "현재 쪽에 응답 기록이 없어 단일 그룹으로 볼 수 없습니다. 다음에서 열기",
+        ),
+    ],
+)
+def test_a_drift_question_without_one_shared_group_explains_why_and_opens_compare(ref, cur, en_reason, ko_reason) -> None:
     q = {"question_id": "q-1", "primitive": "noul", "ref_models": ref, "cur_models": cur}
-    html = _js(f"driftLinksHtml({json.dumps(q)})")
-    assert _buttons(html) == [{"act": "open-question", "text": "Compare", "data-qid": "q-1", "data-view": "compare", "aria-label": "Compare: q-1"}]
-    count = lambda n: f"{n} model" + ("" if n == 1 else "s")  # noqa: E731
-    assert f"Reference records name {count(len(ref))} and current records {count(len(cur))}, so this question is no one group" in html
+    en_html, ko_html = _js(
+        f"(() => {{ const q = {json.dumps(q)}; const en = driftLinksHtml(q); uiText.language = 'ko'; return [en, driftLinksHtml(q)]; }})()"
+    )
+    assert _buttons(en_html) == [
+        {"act": "open-question", "text": "Compare", "data-qid": "q-1", "data-view": "compare", "aria-label": "Compare: q-1"}
+    ]
+    assert _buttons(ko_html) == [
+        {"act": "open-question", "text": "비교", "data-qid": "q-1", "data-view": "compare", "aria-label": "비교 q-1"}
+    ]
+    assert f'<span class="sub">{en_reason}</span>' in en_html
+    assert f'<span class="sub">{ko_reason}</span>' in ko_html
 
 
 @needs_node
@@ -88,8 +135,12 @@ def test_a_drift_question_of_another_count_of_models_opens_compare(ref, cur) -> 
 def test_a_drift_question_of_one_model_without_its_whole_key_still_opens_compare(missing) -> None:
     m = "" if missing == "model" else "m"
     q = {"question_id": "q-1", "primitive": None if missing == "primitive" else "noul", "ref_models": [m], "cur_models": [m]}
-    buttons = _buttons(_js(f"driftLinksHtml({json.dumps(q)})"))
-    assert [(b["act"], b["data-view"]) for b in buttons] == [("open-question", "compare")]
+    en_html, ko_html = _js(
+        f"(() => {{ const q = {json.dumps(q)}; const en = driftLinksHtml(q); uiText.language = 'ko'; return [en, driftLinksHtml(q)]; }})()"
+    )
+    assert [(b["act"], b["data-view"]) for b in _buttons(en_html)] == [("open-question", "compare")]
+    assert "This question has an incomplete group key, so open it in" in en_html
+    assert "이 질문은 그룹 정보가 완전하지 않습니다. 다음에서 열기" in ko_html
 
 
 @needs_node

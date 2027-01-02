@@ -2420,6 +2420,26 @@
       return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", name))}"><span class="sub">${uiText("Open in", "다른 화면에서 열기")}</span>${buttons.join("")}</div>`;
     }
 
+    function driftNoGroupReason(ref, cur) {
+      if (!ref.length && !cur.length) {
+        return uiText("Neither side has an answered record, so this question has no group: open it in", "양쪽 모두 응답 기록이 없어 그룹을 특정할 수 없습니다. 다음에서 열기");
+      }
+      if (!ref.length) {
+        return uiText("The reference side has no answered record, so this question is no one group: open it in", "기준 쪽에 응답 기록이 없어 단일 그룹으로 볼 수 없습니다. 다음에서 열기");
+      }
+      if (!cur.length) {
+        return uiText("The current side has no answered record, so this question is no one group: open it in", "현재 쪽에 응답 기록이 없어 단일 그룹으로 볼 수 없습니다. 다음에서 열기");
+      }
+      if (ref.length > 1 || cur.length > 1) {
+        const count = n => uiText(n + (n === 1 ? " model" : " models"), "모델 " + n + "개");
+        return uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length));
+      }
+      if (ref[0] !== cur[0]) {
+        return uiText("Reference and current records name different models, so this question spans two groups: open it in", "기준 기록과 현재 기록의 응답 모델이 서로 달라 단일 그룹으로 볼 수 없습니다. 다음에서 열기");
+      }
+      return uiText("This question has an incomplete group key, so open it in", "이 질문은 그룹 정보가 완전하지 않습니다. 다음에서 열기");
+    }
+
     // The same for a drift question, which pools its models: the group views only when the report
     // names the same one model on both sides (the question's one group; a side without an answered
     // record names none, and a model only one side names may have no group in the other's file), and
@@ -2432,8 +2452,7 @@
         if (links) return links;
       }
       if (typeof q.question_id !== "string" || !q.question_id) return "";
-      const count = n => uiText(n + (n === 1 ? " model" : " models"), "모델 " + n + "개");
-      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", q.question_id))}"><span class="sub">${esc(uiText("Reference records name {0} and current records {1}, so this question is no one group: open it in", "기준 기록은 {0}, 현재 기록은 {1}이므로 단일 그룹으로 볼 수 없습니다. 다음에서 열기", count(ref.length), count(cur.length)))}</span>` +
+      return `<div class="group-links" role="group" aria-label="${esc(uiText("Open {0} in another view", "{0} 다른 화면에서 열기", q.question_id))}"><span class="sub">${esc(driftNoGroupReason(ref, cur))}</span>` +
         `<button type="button" class="tool" data-act="open-question" data-qid="${escAttr(q.question_id)}" data-view="compare" aria-label="${esc(uiText("Compare: ", "비교 ") + q.question_id)}">${uiText("Compare", "비교")}</button></div>`;
     }
 

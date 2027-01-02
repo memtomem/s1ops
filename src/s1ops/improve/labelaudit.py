@@ -1,5 +1,6 @@
 """Blind label noise auditor: self-confidence ranking of label disagreements, blind sheet with random control, and Wilson lift."""
 
+import hashlib
 import json
 import math
 import random
@@ -424,7 +425,8 @@ def _render_sheet(
                 "score_rule": f.score_rule,
             }
         )
-    return Sheet(_form([(f.dataset, f.item_id) for f, _ in items], text_of, options, header), key)
+    shown = [(f.dataset, f.item_id) for f, _ in items]
+    return Sheet(_form(shown, text_of, options, [*_review_lines(question_id, shown), *header]), key)
 
 
 def _check_states_given(items: Sequence[Identity], text_of: Mapping[Identity, StateValue], needed: str) -> None:
@@ -450,11 +452,55 @@ def _form(items: Sequence[Identity], text_of: Mapping[Identity, StateValue], opt
     return "\n".join(lines)
 
 
-def render_form(items: Sequence[Identity], text_of: Mapping[Identity, StateValue], options: Sequence[str], header: Sequence[str]) -> str:
+_REVIEW_LABEL = "Review ID:"
+# The value alone on its line, whatever became of the label above it.
+_REVIEW_ID = re.compile(r"^[^\w\n]*(r-[0-9a-f]{16})[^\w\n]*$", re.M)
+
+
+class UnverifiedSheetError(ValueError):
+    """A sheet without a review id, so nothing shows that it was written with the key given."""
+
+
+def review_id(question_id: str, items: Sequence[Identity]) -> str:
+    """Which items a sheet asks about and in which order, as the sheet prints it. Both are in its key,
+    so the id of a key is computed, not stored. No label, arm or prediction goes in: the reviewer sees
+    the id, and there are few enough of those to try them all."""
+    text = json.dumps([question_id, [list(item) for item in items]], ensure_ascii=True, separators=(",", ":"))
+    return "r-" + hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
+
+
+def _review_lines(question_id: str, items: Sequence[Identity]) -> list[str]:
+    return [_REVIEW_LABEL, "", quote(review_id(question_id, items)), ""]
+
+
+def check_review(form: str, question_id: str | None, items: Sequence[Identity] | None, *, allow_unverified: bool) -> None:
+    """Refuse a sheet that was not written with the key `question_id` and `items` (by number) are of.
+
+    Two sheets of one question number their items alike, so without this the answers of one are read as
+    answers to the items of the other. `items` is `None` for a key that does not say which items it has.
+    `allow_unverified` takes a sheet without an id (s1ops 0.30.0 and earlier printed none), never one
+    with another id. The id is the first above the first item, where the sheet is written with it."""
+    first = _FIRST_ITEM.search(form)
+    found = _REVIEW_ID.search(form[: first.start()] if first else form)
+    if found is None:
+        if allow_unverified:
+            return
+        raise UnverifiedSheetError(
+            "the sheet has no review id that can be read (s1ops 0.30.0 and earlier printed none), so nothing shows that it was written with this key"
+        )
+    if question_id is None or items is None:
+        raise ValueError("the key does not say which question or items it has, so the sheet cannot be matched to it")
+    if found[1] != review_id(question_id, items):
+        raise ValueError("the sheet and the key are of two reviews, so its answers are for other items; pass the key written with this sheet")
+
+
+def render_form(
+    items: Sequence[Identity], text_of: Mapping[Identity, StateValue], options: Sequence[str], header: Sequence[str], question_id: str
+) -> str:
     """A review sheet of `items` in the order given, in the one form `read_sheet` reads. `options`
     and `header` are what `sheet_options` and `sheet_question` return."""
     _check_states_given(items, text_of, "every sampled item")
-    return _form(items, text_of, options, header)
+    return _form(items, text_of, options, [*_review_lines(question_id, items), *header])
 
 
 def sheet_question(question_id: str, question: QuestionModel | Mapping | None, record: Record, options: Sequence[str]) -> list[str]:
@@ -749,8 +795,24 @@ def check_key(key: object) -> None:
             raise ValueError(f"items: no {arm} item; a key from `s1 labelaudit sheet` has both arms")
 
 
-def score_sheet(form: str, key: Mapping) -> dict:
+def _key_review(key: Mapping) -> tuple[str | None, list[Identity] | None]:
+    """The question and the items, by number, of a key `check_key` took; `None` for what it does not
+    say, since scoring alone never needed it."""
+    question_id = key.get("question_id")
+    items = []
+    for item in sorted(key["items"], key=lambda item: item["n"]):
+        dataset, item_id = item.get("dataset"), item.get("item_id")
+        if "dataset" not in item or not (dataset is None or isinstance(dataset, str)) or not isinstance(item_id, str):
+            return None, None
+        items.append((dataset, item_id))
+    return (question_id, items) if isinstance(question_id, str) else (None, None)
+
+
+def score_sheet(form: str, key: Mapping, *, allow_unverified: bool = False) -> dict:
+    """What the reviewer's answers say of each arm of the key. A sheet written with another key is a
+    `ValueError`, and one without a review id an `UnverifiedSheetError` unless `allow_unverified`."""
     check_key(key)
+    check_review(form, *_key_review(key), allow_unverified=allow_unverified)
     answers = parse_answers(form, key["options"])
     out = {
         arm: {"n": 0, "reviewer_disagrees_with_label": 0, "reviewer_agrees_with_model": 0}
@@ -832,7 +894,7 @@ class _PatchKey(_Key):
     items: list[_PatchKeyItem]
 
 
-def patch_labels(records: Sequence[Record], form: str, key: Mapping) -> LabelPatch:
+def patch_labels(records: Sequence[Record], form: str, key: Mapping, *, allow_unverified: bool = False) -> LabelPatch:
     """Apply a finished blind review to the labels of the records its sheet was built from.
 
     Where the reviewer's answer differs from the label the key holds, every labeled row of that
@@ -846,7 +908,8 @@ def patch_labels(records: Sequence[Record], form: str, key: Mapping) -> LabelPat
     or one added since an earlier patch, can differ. Labels of items that were not reviewed are not
     compared, since a sheet made for one model never looked at the others'. Anything else is refused
     rather than overwritten: a row with another label by a `RecordError` naming its line, and a
-    sheet, key and records that do not go together by a `LabelPatchError`. Rows are copied as
+    sheet, key and records that do not go together by a `LabelPatchError`, and a sheet without a
+    review id by an `UnverifiedSheetError` unless `allow_unverified`. Rows are copied as
     `s1 apply` copies them, without a top-level `state`."""
     try:
         check_key(key)
@@ -855,17 +918,27 @@ def patch_labels(records: Sequence[Record], form: str, key: Mapping) -> LabelPat
         raise LabelPatchError("; ".join(_key_errors(e)), "key") from None
     except ValueError as e:
         raise LabelPatchError(str(e), "key") from None
-    try:
-        answers = parse_answers(form, doc.options)
-    except ValueError as e:
-        raise LabelPatchError(str(e), "sheet") from None
+    shown: dict[Identity, int] = {}
+    for item in doc.items:
+        at = (item.dataset, item.item_id)
+        if at in shown:
+            raise LabelPatchError(f"items {shown[at]} and {item.n} are both {at!r}; a sheet shows each item once", "key")
+        shown[at] = item.n
     # The sheet and the key must be of one review: two sheets number their items alike, so the
     # answers of one would otherwise be applied through the key of the other.
     on_sheet = sheet_question_id(form)
     if on_sheet is None:
         raise LabelPatchError("no `Question ID:` block above the first item, so the sheet cannot be matched to the key", "sheet")
     if on_sheet != "\n".join(doc.question_id.splitlines() or [""]):
-        raise LabelPatchError(f"the sheet asks question {on_sheet}, and the key is for {doc.question_id}", "sheet")
+        # Not quoted: a heading deleted from the sheet would put the first item's state in it.
+        raise LabelPatchError(f"the sheet does not ask the key's question, {doc.question_id}; pass the key written with this sheet", "sheet")
+    try:
+        check_review(form, *_key_review(key), allow_unverified=allow_unverified)
+        answers = parse_answers(form, doc.options)
+    except UnverifiedSheetError:
+        raise
+    except ValueError as e:
+        raise LabelPatchError(str(e), "sheet") from None
     extra = sorted(set(answers) - {str(item.n) for item in doc.items}, key=int)
     if extra:
         raise LabelPatchError(
@@ -892,10 +965,7 @@ def patch_labels(records: Sequence[Record], form: str, key: Mapping) -> LabelPat
             raise LabelPatchError(f"item {item.n}: no answer", "sheet")
         if item.label not in named:
             raise LabelPatchError(f"item {item.n}: label {item.label!r} is not one of the options {doc.options}", "key")
-        at = ((item.dataset, item.item_id), item.question_id)
-        if at in reviewed:
-            raise LabelPatchError(f"items {reviewed[at].n} and {item.n} are both {at[0]!r}; a sheet shows each item once", "key")
-        reviewed[at] = _Review(item.label, answers[str(item.n)], named, primitive, classes, item.arm, f"item {item.n} of the key", "key", item.n)
+        reviewed[(item.dataset, item.item_id), item.question_id] = _Review(item.label, answers[str(item.n)], named, primitive, classes, item.arm, f"item {item.n} of the key", "key", item.n)
     return _relabel(records, reviewed, "the sheet")
 
 

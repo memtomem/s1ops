@@ -273,8 +273,19 @@ def test_another_questions_sheet_is_refused(tmp_path: Path, capsys) -> None:
     out = tmp_path / "patched.jsonl"
     overturned = second.answer({i["item_id"]: str(i["label"] != "True") for i in second.key["items"]})
     assert first.patch(overturned, out) == 1
-    assert capsys.readouterr().err == f"s1: {overturned}: the sheet asks question {OTHER_QID}, and the key is for {QID}\n"
+    assert capsys.readouterr().err == f"s1: {overturned}: the sheet does not ask the key's question, {QID}; pass the key written with this sheet\n"
     assert not out.exists()
+
+
+def test_a_sheet_whose_first_heading_is_gone_does_not_print_the_state(review: Review, tmp_path: Path, capsys) -> None:
+    """The item's quoted state then runs on from the quoted question id."""
+    done = review.answer()
+    text, n = re.subn(r"\n\n## 1\n\n> ", "\n> SECRET ", done.read_text(), count=1)
+    assert n == 1
+    done.write_text(text)
+    assert review.patch(done, tmp_path / "patched.jsonl") == 1
+    err = capsys.readouterr().err
+    assert "does not ask the key's question" in err and "SECRET" not in err
 
 
 def test_a_sheet_with_items_its_key_does_not_have_is_refused(review: Review, tmp_path: Path, capsys) -> None:

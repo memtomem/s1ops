@@ -77,15 +77,7 @@ class PolicyEntry:
         return d
 
 
-def save_policies(entries: list[PolicyEntry], path: str | Path) -> None:
-    """Write `entries` as `policy.json`.
-
-    The text is made before the file is opened, so a refusal (`ValueError`) leaves an existing
-    file as it was: an entry whose routing fields are refused (`check_policy`), two for one group,
-    a value JSON cannot hold (a `NaN`, a set), or text that is not UTF-8. Fields that route nothing
-    (`n`, `split`, `trainrun_id`, `metrics_on_split`) are written as given: `load_policies` is what
-    checks a file.
-    """
+def policies_text(entries: Iterable[PolicyEntry]) -> str:
     entries = list(entries)
     check_policies_usable(entries)
     try:
@@ -96,6 +88,19 @@ def save_policies(entries: list[PolicyEntry], path: str | Path) -> None:
         raise ValueError("policy.json cannot hold these policies: a string holds a lone surrogate, which is not UTF-8") from None
     except (TypeError, ValueError, RecursionError) as e:
         raise ValueError(f"policy.json cannot hold these policies: {e}") from None
+    return text
+
+
+def save_policies(entries: list[PolicyEntry], path: str | Path) -> None:
+    """Write `entries` as `policy.json`.
+
+    The text is made before the file is opened, so a refusal (`ValueError`) leaves an existing
+    file as it was: an entry whose routing fields are refused (`check_policy`), two for one group,
+    a value JSON cannot hold (a `NaN`, a set), or text that is not UTF-8. Fields that route nothing
+    (`n`, `split`, `trainrun_id`, `metrics_on_split`) are written as given: `load_policies` is what
+    checks a file.
+    """
+    text = policies_text(entries)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 

@@ -8,6 +8,9 @@ safe-v1 exporters, ledger management, and the local Web Workbench.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import errno
+import functools
 import hashlib
 import inspect
 import io
@@ -23,16 +26,17 @@ import warnings
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from s1ops import __version__
 from s1ops.bridges.langfuse import export_langfuse_file
 from s1ops.bridges.openinference import export_openinference_jsonl
-from s1ops.contracts._validation import UNDECODABLE, reworded
+from s1ops.contracts._validation import UNDECODABLE, require_posix, reworded
 from s1ops.contracts.questions import question_id
 from s1ops.contracts.records import MODEL_NAME, PRIMITIVES, Group, GroupKey, Record, Selection, read_records, read_records_hashed, select, surrogate_problem
-from s1ops.contracts.schemas import PolicyEntry, load_policies, save_policies
+from s1ops.contracts.schemas import PolicyEntry, load_policies, policies_text, save_policies
 from s1ops.eval.audit import audit_group
 from s1ops.eval.compare import compare_records
 from s1ops.eval.judge import agreement as judge_agreement
@@ -97,6 +101,7 @@ from s1ops.improve.trainset import (
     load_manifest,
     load_manifest_hashed,
     load_trained,
+    manifest_bytes,
     save_manifest,
 )
 from s1ops.ledger.journal import (
@@ -123,7 +128,7 @@ from s1ops.monitor.runner import (
     probe_tasks,
     run_batch,
 )
-from s1ops.runtime.combined import load_combined
+from s1ops.runtime.combined import combined_bytes, load_combined
 from s1ops.runtime.gate import DecisionGate, ModelServedMismatchError, PolicyIntegrityError
 
 EXIT_OK = 0
@@ -1511,9 +1516,13 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             check_option(option, getattr(args, option))
         except CompileError as e:
             raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
+    inputs = [args.questions, args.states, *(p for p in (args.certify_states, args.unlabeled, args.teacher) if p)]
     for flag, path in given.items():
         _check_output(flag, path)
-    _refuse_shared_outputs(given, [args.questions, args.states, *(p for p in (args.certify_states, args.unlabeled, args.teacher) if p)])
+        _refuse_regular_fd_output(flag, path, path)
+    require_posix("s1 compile")
+    _refuse_shared_outputs(given, inputs)
+    input_inodes = _kept_input_inodes(inputs)
     try:
         tasks = probe_tasks(_question_entries(args.questions), probe_mode=False)
     except ValueError as e:
@@ -1573,13 +1582,15 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         if source == "certify_rows":  # its number in the file, not among the rows of this question
             rest = re.sub(r"^row (\d+)", lambda m: f"row {numbers[int(m[1]) - 1]}", rest)
         raise CliError(f"{where[source]}: {rest}" if where.get(source) else f"{args.states}: {e}") from None
+    to_write: list[tuple[str, str, bytes]] = []
     if args.policy_output:
-        save_policies([made.policy], args.policy_output)
+        to_write.append(("--policy-output", args.policy_output, policies_text([made.policy]).encode("utf-8")))
     if args.manifest_output:
-        save_manifest(made.manifest, args.manifest_output)
+        to_write.append(("--manifest-output", args.manifest_output, manifest_bytes(made.manifest)))
     if args.records_output:
-        Path(args.records_output).write_bytes(made.records_jsonl.encode("utf-8"))  # the bytes the policy's hash is of
-    made.save(args.output)  # last: when another file cannot be written, an earlier model is still there
+        to_write.append(("--records-output", args.records_output, made.records_jsonl.encode("utf-8")))  # the bytes the policy's hash is of
+    to_write.append(("--output", args.output, made.data))
+    _write_outputs(to_write, inputs=inputs, input_inodes=input_inodes)
     print(json.dumps({"written": {flag[2:]: path for flag, path in given.items()}, "question": name, **made.summary}, indent=2, sort_keys=True))
     return 0
 
@@ -1608,9 +1619,13 @@ def _combine_fit(args: argparse.Namespace) -> dict[str, Any]:
             raise CliError(f"--{option.replace('_', '-')}{str(e)[len(option):]}") from None
     outputs = {"--output": args.output, "--policy-output": args.policy_output, "--records-output": args.records_output}
     given = {flag: path for flag, path in outputs.items() if path is not None}
+    inputs = [*args.records, *(args.training_manifest or [])]
     for flag, path in given.items():
         _check_output(flag, path)
-    _refuse_shared_outputs(given, [*args.records, *(args.training_manifest or [])])
+        _refuse_regular_fd_output(flag, path, path)
+    require_posix("s1 combine fit")
+    _refuse_shared_outputs(given, inputs)
+    input_inodes = _kept_input_inodes(inputs)
     records = [r for path in args.records for r in read_records(path)]
     made = combine_records(
         records,
@@ -1623,10 +1638,11 @@ def _combine_fit(args: argparse.Namespace) -> dict[str, Any]:
         training_manifests=[load_manifest(path) for path in args.training_manifest or []],
         source=" and ".join(args.records),
     )
-    save_policies([made.policy], args.policy_output)
+    to_write: list[tuple[str, str, bytes]] = [("--policy-output", args.policy_output, policies_text([made.policy]).encode("utf-8"))]
     if args.records_output:
-        Path(args.records_output).write_bytes(made.records_jsonl.encode("utf-8"))  # the bytes the policy's hash is of
-    made.save(args.output)  # last: when another file cannot be written, an earlier model is still there
+        to_write.append(("--records-output", args.records_output, made.records_jsonl.encode("utf-8")))  # the bytes the policy's hash is of
+    to_write.append(("--output", args.output, combined_bytes(made.model)))
+    _write_outputs(to_write, inputs=inputs, input_inodes=input_inodes)
     return {"written": {flag[2:]: path for flag, path in given.items()}, **made.summary}
 
 
@@ -1648,6 +1664,24 @@ def _combine_apply(args: argparse.Namespace) -> dict[str, Any]:
     return report
 
 
+_FD_OUTPUT = re.compile(r"/(?:dev/(?:fd/[0-9]+|stdin|stdout|stderr)|proc/(?:self|[0-9]+)/fd/[0-9]+)")
+
+
+def _is_fd_path(path: str) -> bool:
+    return _FD_OUTPUT.fullmatch(os.path.normpath(os.path.abspath(path))) is not None
+
+
+def _refuse_regular_fd_output(flag: str, shown: str, candidate: str) -> None:
+    if not _is_fd_path(candidate):
+        return
+    try:
+        st = os.stat(candidate)
+    except OSError:
+        return
+    if stat.S_ISREG(st.st_mode):
+        raise CliError(f"{flag} {shown} names an open file descriptor to a regular file; pass the file's path instead")
+
+
 def _check_output(flag: str, path: str) -> None:
     """Refuse the usual mistakes in an output path before the training: a folder, a folder that is not there, and
     standard output, where the summary goes. Anything else, a link that leads nowhere included, fails at the write."""
@@ -1658,6 +1692,844 @@ def _check_output(flag: str, path: str) -> None:
     folder = os.path.dirname(path) or "."
     if not os.path.lexists(path) and not os.path.lexists(folder):
         raise CliError(f"{flag} {path}: the folder {folder} does not exist")
+
+
+def _kept_input_inodes(inputs: Sequence[str]) -> dict[tuple[int, int], str]:
+    """The `(st_dev, st_ino)` of every existing regular-file or FIFO input, mapped to its first argument."""
+    out: dict[tuple[int, int], str] = {}
+    for path in inputs:
+        try:
+            st = os.stat(Path(path))
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) or stat.S_ISFIFO(st.st_mode):
+            out.setdefault((st.st_dev, st.st_ino), path)
+    return out
+
+
+def _named_os_error(e: OSError, path: str) -> OSError:
+    e.filename = path
+    e.filename2 = None
+    return e
+
+
+def _direct_expected_stat(path: str, found: os.stat_result) -> os.stat_result:
+    """The descriptor identity expected when `path` is opened: on macOS `/dev/fd/N`'s `stat` reports
+    `fdesc`, while `os.open` yields the underlying pipe or device descriptor."""
+    m = re.fullmatch(r"/dev/fd/([0-9]+)", path)
+    if m is not None:
+        with contextlib.suppress(OSError):
+            st = os.fstat(int(m[1]))
+            if not stat.S_ISREG(st.st_mode) and not stat.S_ISDIR(st.st_mode):
+                return st
+    return found
+
+
+def _resolve_output(path: str, flag: str = "--output") -> tuple[str | None, os.stat_result | None]:
+    """`(target, None)` for a regular-file entry (existing or to be created), or `(None, expected_stat)`
+    when `path` positively names an existing non-regular destination (a pipe, `/dev/fd/N`, `/dev/null`)."""
+    try:
+        found = os.stat(path)
+    except FileNotFoundError:
+        found = None
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    else:
+        if stat.S_ISDIR(found.st_mode):
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), path)
+        if not stat.S_ISREG(found.st_mode):
+            return None, _direct_expected_stat(path, found)
+
+    target = path
+    for _ in range(40):
+        if found is not None:
+            _refuse_regular_fd_output(flag, path, target)
+        if os.path.basename(target) in ("", ".", ".."):
+            break
+        try:
+            st = os.lstat(target)
+        except FileNotFoundError:
+            if found is not None:
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path) from None
+            return target, None
+        except OSError as e:
+            raise _named_os_error(e, path) from None
+        if not stat.S_ISLNK(st.st_mode):
+            if stat.S_ISDIR(st.st_mode):
+                raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), path)
+            if not stat.S_ISREG(st.st_mode) or (found is not None and not os.path.samestat(st, found)):
+                raise OSError(errno.EAGAIN, "output target changed during resolution", path)
+            return target, None
+        try:
+            target = os.path.join(os.path.dirname(target), os.readlink(target))
+        except OSError as e:
+            raise _named_os_error(e, path) from None
+    try:
+        os.stat(path)
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), path)
+
+
+@functools.lru_cache(maxsize=1)
+def _darwin_acl():
+    import ctypes
+
+    libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    libc.acl_init.argtypes = [ctypes.c_int]
+    libc.acl_init.restype = ctypes.c_void_p
+    libc.acl_get_link_np.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    libc.acl_get_link_np.restype = ctypes.c_void_p
+    libc.acl_set_fd_np.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+    libc.acl_set_fd_np.restype = ctypes.c_int
+    libc.acl_to_text.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t)]
+    libc.acl_to_text.restype = ctypes.c_void_p
+    libc.acl_free.argtypes = [ctypes.c_void_p]
+    libc.acl_free.restype = ctypes.c_int
+    return ctypes, libc
+
+
+@dataclass(frozen=True)
+class _StageDir:
+    key: tuple[int, int]
+    dir_str: str
+    real_dir: str
+    rep_path: str
+    parent_fd: int
+    parent_st: os.stat_result
+    stage_name: str
+    stage_fd: int
+
+    def active_dir(self) -> str:
+        with contextlib.suppress(OSError):
+            if os.path.samestat(os.stat(self.dir_str), self.parent_st):
+                return self.dir_str
+        return self.real_dir
+
+    def shown_stage_entry(self, name: str) -> str:
+        return os.path.join(self.active_dir(), self.stage_name, name)
+
+    def shown_parent_entry(self, name: str) -> str:
+        return os.path.join(self.active_dir(), name)
+
+
+def _acquire_stage_dir(dir_str: str, path: str, stages_by_dir: dict[tuple[int, int], _StageDir]) -> _StageDir:
+    """Pin `dir_str` with an open directory descriptor and create one private `0o700` staging folder in it."""
+    try:
+        parent_fd = os.open(dir_str, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    added = False
+    stage_name: str | None = None
+    stage_fd = -1
+    try:
+        parent_st = os.fstat(parent_fd)
+        if not stat.S_ISDIR(parent_st.st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
+        key = (parent_st.st_dev, parent_st.st_ino)
+        existing = stages_by_dir.get(key)
+        if existing is not None:
+            return existing
+        real_dir = os.path.realpath(dir_str)
+        while True:
+            candidate = f".s1-stage-{os.urandom(8).hex()}"
+            try:
+                os.mkdir(candidate, 0o700, dir_fd=parent_fd)
+                stage_name = candidate
+                break
+            except FileExistsError:
+                continue
+        stage_fd = os.open(
+            stage_name,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+            dir_fd=parent_fd,
+        )
+        if not stat.S_ISDIR(os.fstat(stage_fd).st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
+        inherited_setgid = os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False).st_mode & stat.S_ISGID
+        os.chmod(stage_fd, 0o700 | inherited_setgid)
+        stage = _StageDir(key, dir_str, real_dir, path, parent_fd, parent_st, stage_name, stage_fd)
+        stages_by_dir[key] = stage
+        added = True
+        return stage
+    except BaseException as e:
+        if not added:
+            if stage_fd >= 0:
+                sfd, stage_fd = stage_fd, -1
+                with contextlib.suppress(OSError):
+                    os.close(sfd)
+            if stage_name is not None and parent_fd >= 0:
+                with contextlib.suppress(OSError):
+                    os.rmdir(stage_name, dir_fd=parent_fd)
+            if parent_fd >= 0:
+                pfd, parent_fd = parent_fd, -1
+                with contextlib.suppress(OSError):
+                    os.close(pfd)
+        if isinstance(e, OSError):
+            raise _named_os_error(e, path) from None
+        raise
+    finally:
+        if not added and parent_fd >= 0:
+            pfd, parent_fd = parent_fd, -1
+            with contextlib.suppress(OSError):
+                os.close(pfd)
+
+
+@contextlib.contextmanager
+def _lock_stage_dirs(stages_by_dir: Mapping[tuple[int, int], _StageDir]):
+    """Lock the pinned parent directory descriptors in `(st_dev, st_ino)` order."""
+    import fcntl
+
+    locked: list[int] = []
+    try:
+        for key in sorted(stages_by_dir):
+            stage = stages_by_dir[key]
+            try:
+                fcntl.flock(stage.parent_fd, fcntl.LOCK_EX)
+            except OSError as e:
+                raise _named_os_error(e, stage.rep_path) from None
+            locked.append(stage.parent_fd)
+        yield
+    finally:
+        for fd in reversed(locked):
+            with contextlib.suppress(OSError):
+                fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def _open_temp(stage: _StageDir, mode: int, path: str, prefix: str = ".s1-tmp-") -> tuple[int, str]:
+    while True:
+        name = f"{prefix}{os.urandom(8).hex()}"
+        try:
+            fd = os.open(
+                name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                mode,
+                dir_fd=stage.stage_fd,
+            )
+            return fd, name
+        except FileExistsError:
+            continue
+        except OSError as e:
+            raise _named_os_error(e, path) from None
+
+
+def _acl_snapshot(target: str, path: str) -> bytes | None:
+    """A canonical snapshot of `target`'s access ACL, or `None` when none is present."""
+    no_acl = {
+        errno.ENOENT, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOSYS,
+        getattr(errno, "ENODATA", errno.ENOENT), getattr(errno, "ENOATTR", errno.ENOENT),
+    }
+    if hasattr(os, "getxattr") and hasattr(os, "setxattr"):
+        parts: list[bytes] = []
+        for attr in ("system.posix_acl_access", "system.nfs4_acl", "system.cifs_acl", "system.ntfs_acl"):
+            try:
+                raw = os.getxattr(target, attr, follow_symlinks=False)
+            except OSError as e:
+                if e.errno in no_acl:
+                    continue
+                raise _named_os_error(e, path) from None
+            parts.append(attr.encode("utf-8") + b"\x00" + raw)
+        return b"\x01".join(parts) if parts else None
+    if sys.platform == "darwin":
+        ctypes, libc = _darwin_acl()
+        ctypes.set_errno(0)
+        acl = libc.acl_get_link_np(os.fsencode(target), 0x100)
+        if not acl:
+            err = ctypes.get_errno()
+            if err in no_acl or err == errno.EINVAL:
+                return None
+            raise OSError(err, os.strerror(err), path)
+        try:
+            length = ctypes.c_ssize_t()
+            ctypes.set_errno(0)
+            txt = libc.acl_to_text(acl, ctypes.byref(length))
+            if not txt:
+                err = ctypes.get_errno() or errno.ENOMEM
+                raise OSError(err, os.strerror(err), path)
+            try:
+                return ctypes.string_at(txt, length.value)
+            finally:
+                libc.acl_free(txt)
+        finally:
+            libc.acl_free(acl)
+    return None
+
+
+def _sync_acl(target: str, fd: int, mode: int, path: str) -> bool:
+    """Install `target`'s access ACL on `0o600` `fd` before widening mode bits (or clear any inherited
+    directory ACL while `fd` is `0o600`), and return True when `target` had an ACL."""
+    no_acl = {
+        errno.ENOENT, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOSYS,
+        getattr(errno, "ENODATA", errno.ENOENT), getattr(errno, "ENOATTR", errno.ENOENT),
+    }
+    if hasattr(os, "getxattr") and hasattr(os, "setxattr"):
+        found: dict[str, bytes] = {}
+        for attr in ("system.posix_acl_access", "system.nfs4_acl", "system.cifs_acl", "system.ntfs_acl"):
+            try:
+                found[attr] = os.getxattr(target, attr, follow_symlinks=False)
+            except OSError as e:
+                if e.errno not in no_acl:
+                    raise _named_os_error(e, path) from None
+                if hasattr(os, "removexattr"):
+                    try:
+                        os.removexattr(fd, attr)
+                    except OSError as rem_err:
+                        if rem_err.errno not in no_acl:
+                            raise _named_os_error(rem_err, path) from None
+        for attr, raw in found.items():
+            if attr != "system.posix_acl_access":
+                try:
+                    os.setxattr(fd, attr, raw)
+                except OSError as e:
+                    raise _named_os_error(e, path) from None
+        if "system.posix_acl_access" in found:
+            # Installing `system.posix_acl_access` atomically sets the mode/mask bits from the ACL
+            # itself, so `fd` stays `0o600` until the restrictive ACL entries are in place.
+            try:
+                os.setxattr(fd, "system.posix_acl_access", found["system.posix_acl_access"])
+            except OSError as e:
+                raise _named_os_error(e, path) from None
+        else:
+            os.fchmod(fd, mode)
+        return bool(found)
+    if sys.platform == "darwin":
+        ctypes, libc = _darwin_acl()
+        acl_extended = 0x100  # ACL_TYPE_EXTENDED in <sys/acl.h>
+        ctypes.set_errno(0)
+        acl = libc.acl_get_link_np(os.fsencode(target), acl_extended)
+        if not acl:
+            err = ctypes.get_errno()
+            if err not in no_acl and err != errno.EINVAL:
+                raise OSError(err, os.strerror(err), path)
+            ctypes.set_errno(0)
+            empty = libc.acl_init(0)
+            if not empty:
+                err = ctypes.get_errno() or errno.ENOMEM
+                raise OSError(err, os.strerror(err), path)
+            try:
+                ctypes.set_errno(0)
+                if libc.acl_set_fd_np(fd, empty, acl_extended) != 0:
+                    err = ctypes.get_errno()
+                    if err not in no_acl and err != errno.EINVAL:
+                        raise OSError(err or errno.EPERM, os.strerror(err or errno.EPERM), path)
+            finally:
+                libc.acl_free(empty)
+            os.fchmod(fd, mode)
+            return False
+        try:
+            ctypes.set_errno(0)
+            if libc.acl_set_fd_np(fd, acl, acl_extended) != 0:
+                err = ctypes.get_errno() or errno.EPERM
+                raise OSError(err, os.strerror(err), path)
+            os.fchmod(fd, mode)
+            return True
+        finally:
+            libc.acl_free(acl)
+    os.fchmod(fd, mode)
+    return False
+
+
+def _preserve_access(fd: int, target: str, st: os.stat_result, path: str) -> None:
+    """Match an existing file's owner, group, permissions and access ACL on `fd`, or refuse before replacing it."""
+    mode = st.st_mode & 0o777
+    cur = os.fstat(fd)
+    if (cur.st_uid, cur.st_gid) != (st.st_uid, st.st_gid) and hasattr(os, "fchown"):
+        uid = -1 if cur.st_uid == st.st_uid else st.st_uid
+        gid = -1 if cur.st_gid == st.st_gid else st.st_gid
+        with contextlib.suppress(OSError):
+            os.fchown(fd, uid, gid)
+        cur = os.fstat(fd)
+    if cur.st_uid != st.st_uid or (cur.st_gid != st.st_gid and ((mode >> 3) & 0o7) != (mode & 0o7)):
+        raise PermissionError(errno.EPERM, "cannot preserve file ownership and permissions", path)
+    if _sync_acl(target, fd, mode, path) and cur.st_gid != st.st_gid:
+        raise PermissionError(errno.EPERM, "cannot preserve file group for access ACL", path)
+
+
+def _pin_inode(entry_name: str, expected: os.stat_result, path: str, *, dir_fd: int, readable: bool = False) -> int:
+    """Hold an open descriptor on `entry_name` in `dir_fd` so `expected`'s inode cannot be reused before
+    cleanup; `readable=True` opens `O_RDONLY` while `0o600` so write-only outputs can still be verified on rollback."""
+    base = os.O_RDONLY if readable else getattr(os, "O_PATH", getattr(os, "O_EVTONLY", os.O_RDONLY))
+    flag = base | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        pfd = os.open(entry_name, flag, dir_fd=dir_fd)
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    ok = False
+    try:
+        if not os.path.samestat(os.fstat(pfd), expected):
+            raise OSError(errno.EAGAIN, "staged file changed before commit", path)
+        ok = True
+        return pfd
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    finally:
+        if not ok:
+            with contextlib.suppress(OSError):
+                os.close(pfd)
+
+
+def _backup_existing(
+    target_name: str,
+    target_for_acl: str,
+    st: os.stat_result,
+    stage: _StageDir,
+    path: str,
+    scratch: list[tuple[_StageDir, str]],
+    pin_fds: list[int],
+) -> tuple[str, os.stat_result]:
+    """Keep a pinned backup of `target_name` inside `0o700` `stage`: a hard link when supported, else a streamed copy."""
+    while True:
+        bak_name = f".s1-bak-{os.urandom(8).hex()}"
+        try:
+            os.link(
+                target_name,
+                bak_name,
+                src_dir_fd=stage.parent_fd,
+                dst_dir_fd=stage.stage_fd,
+                follow_symlinks=False,
+            )
+            scratch.append((stage, bak_name))
+            pin_fds.append(_pin_inode(bak_name, st, path, dir_fd=stage.stage_fd))
+            return bak_name, st
+        except FileExistsError:
+            continue
+        except OSError:
+            break
+    fd, bak_name = _open_temp(stage, 0o600, path, prefix=".s1-bak-")
+    scratch.append((stage, bak_name))
+    src_fd = -1
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fd = -1
+            src_fd = os.open(target_name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=stage.parent_fd)
+            if not os.path.samestat(os.fstat(src_fd), st):
+                raise OSError(errno.EAGAIN, "output target changed during backup", path)
+            with os.fdopen(src_fd, "rb") as src:
+                src_fd = -1
+                shutil.copyfileobj(src, f, 65536)
+            f.flush()
+            _preserve_access(f.fileno(), target_for_acl, st, path)
+            os.fsync(f.fileno())
+            bak_st = os.fstat(f.fileno())
+            pin_fds.append(_pin_inode(bak_name, bak_st, path, dir_fd=stage.stage_fd))
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    finally:
+        if src_fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(src_fd)
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+    return bak_name, bak_st
+
+
+def _default_file_mode(stage: _StageDir, path: str) -> int:
+    """The mode the kernel gives a newly created `0o666` file in `stage`, without mutating `os.umask`."""
+    fd, probe_name = _open_temp(stage, 0o666, path)
+    try:
+        return os.fstat(fd).st_mode & 0o777
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(probe_name, dir_fd=stage.stage_fd)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
+
+
+def _inspect_locked_target(
+    path: str,
+    target: str,
+    flag: str = "--output",
+    *,
+    stage: _StageDir | None = None,
+    target_name: str | None = None,
+) -> os.stat_result | None:
+    """Check `target` (and its pinned parent `stage` when given) and verify an existing destination is a writable regular file."""
+    resolved, _ = _resolve_output(path, flag)
+    if resolved != target:
+        raise OSError(errno.EAGAIN, "output target changed during write", path)
+    if stage is not None:
+        assert target_name is not None
+        try:
+            live_parent = os.stat(os.path.dirname(resolved) or ".")
+        except OSError as e:
+            raise _named_os_error(e, path) from None
+        if not os.path.samestat(live_parent, stage.parent_st):
+            raise OSError(errno.EAGAIN, "output directory changed during write", path)
+        try:
+            st = os.stat(target_name, dir_fd=stage.parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise _named_os_error(e, path) from None
+        if stat.S_ISDIR(st.st_mode):
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), path)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EAGAIN, "output target changed during write", path)
+        try:
+            os.close(os.open(target_name, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=stage.parent_fd))
+        except OSError as e:
+            raise _named_os_error(e, path) from None
+        return st
+    try:
+        st = os.lstat(target)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    if stat.S_ISDIR(st.st_mode):
+        raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), path)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(errno.EAGAIN, "output target changed during write", path)
+    try:
+        os.close(os.open(target, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)))
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    return st
+
+
+def _write_direct(path: str, expected: os.stat_result, data: bytes) -> None:
+    """Write `data` to a non-regular destination without `O_CREAT` or `O_TRUNC`, refusing any change of target."""
+    try:
+        fd = os.open(path, os.O_WRONLY)
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    ok = False
+    try:
+        live = os.fstat(fd)
+        if stat.S_ISREG(live.st_mode) or stat.S_ISDIR(live.st_mode) or not os.path.samestat(live, expected):
+            raise OSError(errno.EAGAIN, "output target changed during write", path)
+        ok = True
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+    finally:
+        if not ok:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+    except OSError as e:
+        raise _named_os_error(e, path) from None
+
+
+# Kept in cli.py so the SDK-only PyPI wheel excludes it (pyproject.toml excludes /src/s1ops/cli.py).
+@dataclass(frozen=True)
+class _StagedOutput:
+    flag: str
+    path: str
+    stage: _StageDir
+    tmp_name: str
+    target: str
+    target_name: str
+    size: int
+    sha256: bytes
+    read_fd: int
+    orig_st: os.stat_result | None
+    orig_acl: bytes | None
+    mine: os.stat_result
+    backup_name: str | None
+    bak_st: os.stat_result | None
+
+
+def _restore_verified_backup(done: _StagedOutput) -> str | None:
+    """Restore `done.backup_name` onto `done.target_name` via pinned directory descriptors."""
+    assert done.backup_name is not None and done.bak_st is not None
+    shown = done.stage.shown_stage_entry(done.backup_name)
+    try:
+        now_bak = os.stat(done.backup_name, dir_fd=done.stage.stage_fd, follow_symlinks=False)
+    except OSError:
+        return f"original missing or unreadable at {shown}"
+    if not os.path.samestat(now_bak, done.bak_st) or now_bak.st_size != done.bak_st.st_size:
+        return f"backup changed; inspect {shown}"
+    try:
+        os.replace(
+            done.backup_name,
+            done.target_name,
+            src_dir_fd=done.stage.stage_fd,
+            dst_dir_fd=done.stage.parent_fd,
+        )
+    except OSError:
+        return f"original kept at {shown}"
+    return None
+
+
+def _published_content_unchanged(entry: _StagedOutput, now: os.stat_result) -> bool:
+    """Whether `entry.target_name` in `entry.stage.parent_fd` still holds `entry.mine` and `entry.sha256`."""
+    if not stat.S_ISREG(now.st_mode) or now.st_size != entry.size:
+        return False
+    try:
+        live = os.fstat(entry.read_fd)
+        if not os.path.samestat(live, entry.mine) or live.st_size != entry.size:
+            return False
+        os.lseek(entry.read_fd, 0, os.SEEK_SET)
+        digest = hashlib.sha256()
+        total = 0
+        while chunk := os.read(entry.read_fd, 65536):
+            total += len(chunk)
+            if total > entry.size:
+                return False
+            digest.update(chunk)
+        return total == entry.size and digest.digest() == entry.sha256
+    except OSError:
+        return False
+
+
+def _verify_target_unchanged(entry: _StagedOutput) -> None:
+    """Re-resolve `entry.path` and confirm `entry.target`'s parent directory, writability, identity,
+    mode, owners and ACL have not changed since backup preparation."""
+    cur = _inspect_locked_target(entry.path, entry.target, entry.flag, stage=entry.stage, target_name=entry.target_name)
+    if (cur is None) != (entry.orig_st is None):
+        raise OSError(errno.EAGAIN, "output target changed before commit", entry.path)
+    if cur is not None and entry.orig_st is not None:
+        same_meta = (
+            os.path.samestat(cur, entry.orig_st)
+            and (cur.st_mode, cur.st_uid, cur.st_gid) == (entry.orig_st.st_mode, entry.orig_st.st_uid, entry.orig_st.st_gid)
+            and _acl_snapshot(entry.target, entry.path) == entry.orig_acl
+        )
+        if not same_meta:
+            raise OSError(errno.EAGAIN, "output target changed before commit", entry.path)
+
+
+def _write_outputs(
+    files: list[tuple[str, bytes]] | list[tuple[str, str, bytes]],
+    *,
+    inputs: Sequence[str] = (),
+    input_inodes: Mapping[tuple[int, int], str] | None = None,
+) -> None:
+    """Stage every regular output inside a private `0o700` folder pinned by directory descriptors on
+    its target filesystem, write non-regular streams outside directory locks, then lock the pinned
+    parent directories in `(st_dev, st_ino)` order to revalidate inputs and outputs, back up, replace,
+    and roll back unmodified replacements on any handled failure (reporting retained backups otherwise)."""
+    require_posix("writing command outputs")
+    forbidden = dict(input_inodes or {})
+    for k, v in _kept_input_inodes(inputs).items():
+        forbidden.setdefault(k, v)
+    normalized: list[tuple[str, str, bytes]] = [
+        (item[0], item[1], item[2]) if len(item) == 3 else ("--output", item[0], item[1])  # type: ignore[misc]
+        for item in files
+    ]
+    resolved_regular: list[tuple[str, str, str, bytes]] = []
+    direct: list[tuple[str, str, os.stat_result, bytes]] = []
+    seen_fifos: dict[tuple[int, int], str] = {}
+    for flag, path, data in normalized:
+        target, direct_st = _resolve_output(path, flag)
+        if target is None:
+            assert direct_st is not None
+            inode = (direct_st.st_dev, direct_st.st_ino)
+            if inode in forbidden:
+                raise CliError(f"{flag} {path} is the same file as {forbidden[inode]}")
+            if stat.S_ISFIFO(direct_st.st_mode):
+                if inode in seen_fifos:
+                    raise CliError(f"{flag} {path} is the same file as {seen_fifos[inode]}")
+                seen_fifos[inode] = flag
+            direct.append((flag, path, direct_st, data))
+        else:
+            st_pre = _inspect_locked_target(path, target, flag)
+            if st_pre is not None and (st_pre.st_dev, st_pre.st_ino) in forbidden:
+                raise CliError(f"{flag} {path} is the same file as {forbidden[(st_pre.st_dev, st_pre.st_ino)]}")
+            resolved_regular.append((flag, path, target, data))
+
+    stages_by_dir: dict[tuple[int, int], _StageDir] = {}
+    scratch: list[tuple[_StageDir, str]] = []
+    kept_scratch: set[tuple[tuple[int, int], str]] = set()
+    open_fds: dict[tuple[int, str], int] = {}
+    pin_fds: list[int] = []
+    try:
+        written_regular: list[tuple[str, str, str, str, _StageDir, str, int, bytes]] = []
+        for flag, path, target, data in resolved_regular:
+            directory = os.path.dirname(target) or "."
+            target_name = os.path.basename(target)
+            stage = _acquire_stage_dir(directory, path, stages_by_dir)
+            # Confirm `path` still lands in the pinned `stage` right after opening it.
+            _inspect_locked_target(path, target, flag, stage=stage, target_name=target_name)
+            fd, tmp_name = _open_temp(stage, 0o600, path)
+            scratch.append((stage, tmp_name))
+            open_fds[(stage.stage_fd, tmp_name)] = fd
+            try:
+                _write_all(fd, data)
+                os.fsync(fd)
+            except OSError as e:
+                raise _named_os_error(e, path) from None
+            written_regular.append(
+                (flag, path, target, target_name, stage, tmp_name, len(data), hashlib.sha256(data).digest())
+            )
+
+        for flag, path, expected, data in direct:
+            _write_direct(path, expected, data)
+
+        with _lock_stage_dirs(stages_by_dir):
+            for k, v in _kept_input_inodes(inputs).items():
+                forbidden.setdefault(k, v)
+            staged: list[_StagedOutput] = []
+            seen_inodes: dict[tuple[int, int], str] = {}
+            seen_new: dict[tuple[int, int, str], str] = {}
+            for flag, path, target, target_name, stage, tmp_name, size, sha256 in written_regular:
+                st = _inspect_locked_target(path, target, flag, stage=stage, target_name=target_name)
+                if st is not None:
+                    inode = (st.st_dev, st.st_ino)
+                    if inode in forbidden:
+                        raise CliError(f"{flag} {path} is the same file as {forbidden[inode]}")
+                    if inode in seen_inodes:
+                        raise CliError(f"{flag} {path} is the same file as {seen_inodes[inode]}")
+                    seen_inodes[inode] = flag
+                else:
+                    folded = unicodedata.normalize("NFC", target_name).casefold()
+                    new_key = (stage.key[0], stage.key[1], folded)
+                    if new_key in seen_new:
+                        raise CliError(f"{flag} {path} is the same file as {seen_new[new_key]}")
+                    seen_new[new_key] = flag
+                fd_key = (stage.stage_fd, tmp_name)
+                fd = open_fds[fd_key]
+                orig_acl = _acl_snapshot(target, path) if st is not None else None
+                try:
+                    read_fd = _pin_inode(tmp_name, os.fstat(fd), path, dir_fd=stage.stage_fd, readable=True)
+                    pin_fds.append(read_fd)
+                    if st is not None:
+                        _preserve_access(fd, target, st, path)
+                        if _acl_snapshot(stage.shown_stage_entry(tmp_name), path) != orig_acl:
+                            raise OSError(errno.EAGAIN, "output target ACL changed during staging", path)
+                    else:
+                        os.fchmod(fd, _default_file_mode(stage, path))
+                    os.fsync(fd)
+                    mine = os.fstat(fd)
+                    if not os.path.samestat(os.stat(tmp_name, dir_fd=stage.stage_fd, follow_symlinks=False), mine):
+                        raise OSError(errno.EAGAIN, "staged file changed before commit", path)
+                    open_fds.pop(fd_key)
+                    os.close(fd)
+                except OSError as e:
+                    raise _named_os_error(e, path) from None
+                if st is not None:
+                    backup_name, bak_st = _backup_existing(target_name, target, st, stage, path, scratch, pin_fds)
+                else:
+                    backup_name, bak_st = None, None
+                staged.append(
+                    _StagedOutput(
+                        flag, path, stage, tmp_name, target, target_name, size, sha256, read_fd, st, orig_acl, mine, backup_name, bak_st
+                    )
+                )
+
+            attempted: list[_StagedOutput] = []
+            try:
+                for entry in staged:
+                    try:
+                        now_tmp = os.stat(entry.tmp_name, dir_fd=entry.stage.stage_fd, follow_symlinks=False)
+                    except OSError as e:
+                        raise _named_os_error(e, entry.path) from None
+                    if not os.path.samestat(now_tmp, entry.mine):
+                        raise OSError(errno.EAGAIN, "staged output changed before commit", entry.path)
+                    _verify_target_unchanged(entry)
+                    if entry.backup_name is not None:
+                        kept_scratch.add((entry.stage.key, entry.backup_name))
+                    attempted.append(entry)
+                    try:
+                        os.replace(
+                            entry.tmp_name,
+                            entry.target_name,
+                            src_dir_fd=entry.stage.stage_fd,
+                            dst_dir_fd=entry.stage.parent_fd,
+                        )
+                    except OSError as e:
+                        raise _named_os_error(e, entry.path) from None
+                kept_scratch.clear()
+            except BaseException as err:
+                unrestored: list[str] = []
+                rollback_interrupt: BaseException | None = None
+                for done in reversed(attempted):
+                    bak_entry = (done.stage.key, done.backup_name) if done.backup_name is not None else None
+                    try:
+                        try:
+                            now = os.stat(done.target_name, dir_fd=done.stage.parent_fd, follow_symlinks=False)
+                        except FileNotFoundError:
+                            if done.orig_st is None:
+                                if bak_entry is not None:
+                                    kept_scratch.discard(bak_entry)
+                                continue  # replacement never completed
+                            if bak_entry is not None and done.bak_st is not None:
+                                problem = _restore_verified_backup(done)
+                                if problem is None:
+                                    kept_scratch.discard(bak_entry)
+                                else:
+                                    unrestored.append(f"{done.path} ({problem})")
+                            continue
+                        except OSError:
+                            if done.backup_name is not None:
+                                unrestored.append(f"{done.path} (original kept at {done.stage.shown_stage_entry(done.backup_name)})")
+                            else:
+                                unrestored.append(f"{done.path} (new file left at {done.stage.shown_parent_entry(done.target_name)})")
+                            continue
+                        if done.orig_st is not None and os.path.samestat(now, done.orig_st):
+                            if bak_entry is not None:
+                                kept_scratch.discard(bak_entry)
+                            continue  # replacement never completed; original inode is still in place
+                        if not os.path.samestat(now, done.mine) or not _published_content_unchanged(done, now):
+                            if done.backup_name is not None:
+                                unrestored.append(
+                                    f"{done.path} (changed meanwhile; original kept at {done.stage.shown_stage_entry(done.backup_name)})"
+                                )
+                            elif os.path.samestat(now, done.mine):
+                                unrestored.append(
+                                    f"{done.path} (changed meanwhile; new file left at {done.stage.shown_parent_entry(done.target_name)})"
+                                )
+                            continue
+                        if bak_entry is not None and done.bak_st is not None:
+                            problem = _restore_verified_backup(done)
+                            if problem is None:
+                                kept_scratch.discard(bak_entry)
+                            else:
+                                unrestored.append(f"{done.path} ({problem})")
+                        else:
+                            try:
+                                os.unlink(done.target_name, dir_fd=done.stage.parent_fd)
+                            except OSError:
+                                unrestored.append(f"{done.path} (new file left at {done.stage.shown_parent_entry(done.target_name)})")
+                    except KeyboardInterrupt as intr:
+                        if rollback_interrupt is None:
+                            rollback_interrupt = intr
+                        if done.backup_name is not None:
+                            unrestored.append(
+                                f"{done.path} (interrupted; original kept at {done.stage.shown_stage_entry(done.backup_name)})"
+                            )
+                        else:
+                            unrestored.append(
+                                f"{done.path} (interrupted; check {done.stage.shown_parent_entry(done.target_name)})"
+                            )
+                if unrestored:
+                    details = f"rollback failed for {', '.join(unrestored)}"
+                    if isinstance(err, OSError) and rollback_interrupt is None:
+                        raise CliError(f"{_os_error_message(err)}; {details}") from err
+                    _fail(f"interrupted during output update; {details}")
+                if rollback_interrupt is not None:
+                    raise rollback_interrupt
+                raise
+    finally:
+        for fd in open_fds.values():
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        kept_stages = {key for key, _ in kept_scratch}
+        for stage, tmp_name in scratch:
+            if (stage.key, tmp_name) not in kept_scratch:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_name, dir_fd=stage.stage_fd)
+        for pfd in pin_fds:
+            with contextlib.suppress(OSError):
+                os.close(pfd)
+        for stage in stages_by_dir.values():
+            with contextlib.suppress(OSError):
+                os.close(stage.stage_fd)
+            if stage.key not in kept_stages:
+                with contextlib.suppress(OSError):
+                    os.rmdir(stage.stage_name, dir_fd=stage.parent_fd)
+            with contextlib.suppress(OSError):
+                os.close(stage.parent_fd)
 
 
 def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:

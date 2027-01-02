@@ -56,7 +56,7 @@ The summary says what you got:
 | `labels_needed` | Only when nothing was certified: how many labeled items to plan for in all, or `null` when no threshold came near |
 | `seed` | What the split was drawn with. `--seed` with this number repeats the file |
 
-When no threshold can be certified, the files are written all the same and the policy escalates every answer.
+When no threshold can be certified, the files are written all the same and the policy escalates every answer. Regular output files are staged in a private folder beside their destination, and a directory lock covers revalidation, backup, replacement and rollback on a handled write failure or `KeyboardInterrupt`, so a failed rerun leaves an earlier run's files working together; if rollback itself fails or a published output was modified meanwhile, the retained backup path in `.s1-stage-*` is reported (abrupt termination mid-commit such as `SIGKILL`, or an uncoordinated reader or writer outside the directory lock, can still see a partial update; destination folders must be writable on a local POSIX filesystem — macOS, Linux or WSL2 — and non-regular stream outputs such as pipes are written directly and cannot be rolled back).
 
 **No model is dropped for you.** Even one that adds nothing rarely gets a weight of exactly 0, and with any other weight every live
 item needs its answer and is escalated without it. A weight near 0 is a reason to ask whether the model is worth its calls, not proof

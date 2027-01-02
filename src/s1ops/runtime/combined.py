@@ -295,8 +295,12 @@ def load_combined(path: str | Path) -> CombinedModel:
     return CombinedModel(read_json_file(path, CombinedModelError), path=path)
 
 
+def combined_bytes(model: CombinedModel) -> bytes:
+    return (json.dumps(model.doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+
+
 def save_combined(model: CombinedModel, path: str | Path) -> None:
     # Encoded before the file is opened, so what cannot be written leaves an old file in place.
-    data = (json.dumps(model.doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    data = combined_bytes(model)
     with open(path, "wb") as f:
         f.write(data)

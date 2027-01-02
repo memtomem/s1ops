@@ -122,7 +122,7 @@ def test_every_answer_map_reads_back_as_written(forms, made, name) -> None:
 
 def test_a_partly_answered_sheet_fails_estimate_on_the_first_empty_answer(made) -> None:
     out = read_sheet(made["form"]).fill({1: "True"})
-    with pytest.raises(ValueError, match=r"^item 2: answer '' is not one of \['False', 'True'\]$"):
+    with pytest.raises(ValueError, match=r"^item 2: no answer$"):
         score_sheet(out, made["key_doc"])
 
 
@@ -211,7 +211,7 @@ def test_the_refusal_says_whether_estimate_reads_the_items_answer_as_an_option(m
     assert form != one
     options = list(read_sheet(one).options)
     if scored is None:
-        with pytest.raises(ValueError, match=r"^item 1: answer .* is not one of"):
+        with pytest.raises(ValueError, match="^item 1: the answer is not one of"):
             parse_answers(form, options)
         tail = "is not one of the listed options either"
     else:

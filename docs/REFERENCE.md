@@ -364,6 +364,7 @@ These are **beta**: their commands, output and files can still change without su
 | `CompiledModelError`, `UnfamiliarInputError` | `ValueError` | `load_compiled`, for a file that is damaged or no compiled model / `CompiledModel.answer`, for a text unlike the training texts |
 | `CombineError` | `ValueError` | `combine_records`, `apply_combined`, for records or options they cannot use. New in 0.28.0, as combined models are |
 | `CombinedModelError`, `SourceAnswerError` | `ValueError` | `load_combined`, for a file that was edited or is no combined model / `CombinedModel.answer`, when a source's answer is missing or cannot be read |
+| `LogprobsError` | `ValueError` | [`answer_from_logprobs` and `record_from_chat_completion`](PYTHON.md#convert-openai-or-vllm-chat-completion-logprobs), when a completion or `top_logprobs` payload cannot be turned into an answer (carries `error_code`, never server text) |
 | `ManifestError`, `TrainRunError` | `ValueError` | the training manifest / run record functions; `ManifestError` also by `check_training_overlap`, where it would check nothing |
 | `TrainedItemError` | `ValueError` | `compare_records` and `combine_records` with a manifest, and [`check_training_overlap`](TRAINING.md#from-python), for an item the checkpoint trained on; `apply_combined`, for an item the merge was learned on |
 | `TrainingDataError` | `ValueError` | `build_trainrun`, for a data item the manifest does not list |

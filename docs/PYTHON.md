@@ -316,6 +316,64 @@ into records first for these functions: `[s1.parse_record(row, i) for i, row in 
 
 To correct labels later, `s1 labelaudit sheet` / `patch` (or `pull`, from a Langfuse review) replace a reviewed item's existing label; they do not label an unlabeled record.
 
+## Convert OpenAI or vLLM chat completion logprobs
+
+When a chat model answers a single-token classification prompt with `logprobs=True` and `top_logprobs`
+(OpenAI Chat Completions, vLLM, SGLang, LiteLLM or OpenAI Batch API responses), `record_from_chat_completion`
+and `answer_from_logprobs` aggregate BPE surface variants (such as `" yes"`, `"Yes"` and `"yes"`) and
+renormalize over the question's classes without importing any client SDK:
+
+```python
+import math
+import s1ops as s1
+
+question = s1.NoulQuestion(instructions="Does the customer ask for a refund?")
+completion = {
+    "id": "chatcmpl-1",
+    "model": "gpt-4o-mini-2024-07-18",
+    "choices": [{
+        "finish_reason": "stop",
+        "message": {"role": "assistant", "content": "Yes"},
+        "logprobs": {"content": [{
+            "token": "Yes",
+            "logprob": math.log(0.78),
+            "top_logprobs": [
+                {"token": "Yes", "logprob": math.log(0.78)},
+                {"token": " yes", "logprob": math.log(0.06)},
+                {"token": "No", "logprob": math.log(0.14)},
+                {"token": " no", "logprob": math.log(0.01)},
+            ],
+        }]},
+    }],
+}
+
+row = s1.record_from_chat_completion(
+    completion,
+    dataset="refunds",
+    item_id="t-01",
+    question=question,
+    model_requested="gpt-4o-mini",
+    label=True,
+    latency_ms=84.0,
+)
+print(round(row["p"], 4))  # -> 0.8485
+```
+
+- Request at least two candidates in `top_logprobs` (for example `top_logprobs=5` or `10`, or `20` for
+  many options): a single observed token would otherwise look 100% confident after renormalization and is
+  refused with `LogprobsError` (`error_code="missing_logprobs"`). Renormalization is conditional on the
+  candidate tokens present in `top_logprobs`, so if every returned candidate is a variant of one class
+  (for example `"yes"` and `" Yes"` when `top_logprobs=2` omits `"no"`), the unobserved class receives `0`;
+  choose `top_logprobs` wide enough that competing classes appear.
+- Responses whose matched tokens hold less than `min_mass` (default `0.5`) of the next-token probability
+  mass, or that emit more than one non-whitespace token (unless `token_index` names the decision token),
+  raise `LogprobsError` (`low_mass` / `unmatched_token`) rather than stretching noise to sum to 1. Pass
+  `on_unmatched="error_record"` to record model refusals, content-filter stops, unmatched completions and
+  low-mass answers as failed-call `s1-record/1` rows (`model_served=None`, `error_code=...`).
+- Pass `aliases` when the prompt asks for single-token codes (such as `aliases={"billing": ["A"], "other": ["B"]}`
+  or `aliases={True: ["예"], False: ["아니오"]}`). From a terminal, `examples/from_logprobs.py` converts a
+  JSONL file of completions or OpenAI Batch API rows into `records.jsonl` through `sync_records`.
+
 ## Choice and score questions
 
 `criteria` holds the possible answers. For a choice question it maps each option to a description, in

@@ -287,6 +287,40 @@ def test_the_copied_tune_command_writes_the_simulated_band(page, own_workbench) 
     assert _js_errors(page) == [] and page.failed_responses == []
 
 
+def test_a_simulator_redraw_keeps_the_focus_on_an_open_in_button(page, workbench: str) -> None:
+    page.goto(f"{workbench}/#policy")
+    _settled(page, CONTAINER["policy"])
+    held = []
+
+    def hold_update(route) -> None:
+        if "error_budget=0.15" in route.request.url and not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/simulate-policy*", hold_update)
+    page.fill("#inp-err-budget", "0.15")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert len(held) == 1
+    first_btn = page.locator('#policy-container .group-links button[data-act="open-group"]').first
+    target_view = first_btn.get_attribute("data-view")
+    first_btn.focus()
+    assert page.evaluate("() => document.activeElement.dataset.view") == target_view
+    held[0].continue_()
+    page.wait_for_function("() => document.getElementById('loaded-at').textContent === 'Simulator updated'")
+    assert page.evaluate("() => [document.activeElement.dataset.act, document.activeElement.dataset.view]") == [
+        "open-group",
+        target_view,
+    ]
+    page.keyboard.press("Enter")
+    _settled(page, CONTAINER[target_view])
+    assert page.evaluate("() => document.activeElement.id") == f"nav-{target_view}"
+    assert _js_errors(page) == [] and page.failed_responses == []
+
+
 def test_a_group_card_opens_its_group_in_another_view(page, workbench: str) -> None:
     page.goto(f"{workbench}/#calib")
     _settled(page, CONTAINER["calib"])

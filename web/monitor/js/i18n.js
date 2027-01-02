@@ -10,9 +10,9 @@ const korean={
   "2 \u00b7 Send data": "2 · 데이터 전송",
   "Import a local file. Clear the dataset selection first for mixed files.": "로컬 파일을 가져오세요. 여러 데이터셋이 섞인 파일은 먼저 모든 데이터셋을 선택하세요.",
   "Choose file": "파일 선택",
-  "Install s1ops with pip. Use the host directory mounted at /data. Run this example to add one labeled prediction.": "pip로 s1ops를 설치하고 /data에 연결한 호스트 경로를 사용하세요. 예제를 실행하면 라벨이 있는 예측 한 건이 추가됩니다.",
+  "Install s1ops with pip. Use the host directory mounted at /data. Run this example to add one labeled prediction.": "pip로 s1ops를 설치하고 /data에 연결한 호스트 경로를 사용하세요. 예제를 실행하면 정답이 있는 예측 한 건이 추가됩니다.",
   "3 \u00b7 Verify the connection": "3 · 연결 확인",
-  "Select a dataset below, then open analysis. The monitor checks for committed batches every two seconds while live.": "아래에서 데이터셋을 선택하고 분석을 여세요. 실시간 모니터는 2초마다 저장된 배치를 확인합니다.",
+  "Select a dataset below, then open analysis. The live monitor checks for committed batches every two seconds while live.": "아래에서 데이터셋을 선택하고 분석을 여세요. 실시간 모니터는 2초마다 저장된 배치를 확인합니다.",
   "Check datasets": "데이터셋 확인",
   "Open analysis": "분석 열기",
   "Compare by ingestion time": "수집 시각 기준 비교",
@@ -21,12 +21,12 @@ const korean={
   "Last 24 hours": "최근 24시간",
   "Last 7 days": "최근 7일",
   "Last 30 days": "최근 30일",
-  "Auto-accept at \u2265": "자동 승인 기준 ≥",
-  "Choose a confidence bar to inspect calls. Accuracy uses labeled predictions. Dashboard and exports remain cumulative.": "신뢰도 막대를 누르면 해당 호출을 봅니다. 정확도는 라벨이 있는 예측 기준이며 대시보드와 내보내기는 누적 기준입니다.",
+  "Accept at \u2265": "자동 분류 기준 ≥",
+  "Choose a confidence bar to inspect calls. Accuracy uses labeled predictions. Dashboard and exports remain cumulative.": "신뢰도 막대를 누르면 해당 호출을 봅니다. 정확도는 정답이 있는 예측 기준이며 대시보드와 내보내기는 누적 기준입니다.",
   "Clear drilldown": "드릴다운 해제",
   "Current": "현재 기간",
-  "Auto-accepted": "자동 승인",
-  "Errors / labeled accepted": "오답 / 라벨 있는 승인",
+  "Accepted": "자동 분류",
+  "Errors / labeled accepted": "오류 / 정답 있는 자동 분류",
   "No ingestion time": "수집 시각 없음",
   "Excluded without ingestion time": "수집 시각 미상으로 제외",
   "Computing\u2026": "집계 중…",
@@ -42,7 +42,8 @@ const korean={
   "Change": "변화",
   "pp": "%p",
 
-  "/ Local monitor": "/ 로컬 모니터",
+  "/ Live monitor": "/ 실시간 모니터",
+  "Color theme: system, light or dark": "테마 선택 (시스템, 라이트 모드, 다크 모드)",
   "Connecting": "연결 중",
   "Pause": "일시 정지",
   "Refresh": "새로고침",
@@ -197,9 +198,26 @@ for(const attr of ["aria-label","placeholder","title"]){
     labels.push(()=>n.setAttribute(attr,tr(key)));
   }
 }
+const nextTheme=mode=>({system:"light",light:"dark",dark:"system"})[mode]||"system";
+let themeMode="system";
+try{
+  const savedTheme=localStorage.getItem("s1ops:v1:theme");
+  if(savedTheme==="light"||savedTheme==="dark")themeMode=savedTheme;
+}catch{}
+function applyTheme(mode){
+  themeMode=mode==="light"||mode==="dark"?mode:"system";
+  if(themeMode==="system")delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme=themeMode;
+  el("theme").textContent=language==="ko"?"테마 · "+({system:"시스템",light:"라이트 모드",dark:"다크 모드"})[themeMode]:"Theme: "+themeMode;
+  try{
+    if(themeMode==="system")localStorage.removeItem("s1ops:v1:theme");
+    else localStorage.setItem("s1ops:v1:theme",themeMode);
+  }catch{}
+}
 function localize(lang){
   language=document.documentElement.lang=el("language").value=lang==="ko"?"ko":"en";
-  document.title=language==="ko"?"실시간 예측 품질 · s1ops Workbench":"Live quality · s1ops Workbench";
+  document.title=language==="ko"?"s1ops · 실시간 모니터":"s1ops · Live monitor";
   for(const label of labels)label();
+  applyTheme(themeMode);
 }
 localize(language);

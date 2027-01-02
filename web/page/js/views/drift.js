@@ -253,7 +253,7 @@
               "latency p95 (ms)": "지연 시간 p95 (ms)",
               "latency mean (ms)": "평균 지연 시간 (ms)"
             }},
-          {key: "ref", name: uiText("Reference", "기준 데이터"), kind: "num", digitsKey: "digits"},
+          {key: "ref", name: uiText("Reference", "기준"), kind: "num", digitsKey: "digits"},
           {key: "cur", name: uiText("Current", "현재"), kind: "num", digitsKey: "digits"},
           {key: "change", name: uiText("Change (cur − ref)", "변화 (현재 − 기준)"), kind: "num", digitsKey: "digits"},
           ...driftUnreadColumn(unread),
@@ -311,7 +311,7 @@
         spec: {id: "drift:model-bins:" + q.question_id, allRows: true, context, caption: uiText("Score bins by served model", "응답 모델별 점수 구간"), file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
-          {key: "side", name: uiText("Side", "구분"), kind: "text", labels: {current: "현재", reference: "기준 데이터"}},
+          {key: "side", name: uiText("Side", "구분"), kind: "text", labels: {current: "현재", reference: "기준"}},
           {key: "model_served", name: uiText("Model served", "응답 모델"), kind: "text"},
           {key: "n_answered", name: uiText("Answered", "응답"), kind: "num", digits: 0},
           {key: "bin", name: uiText("Bin", "구간"), kind: "num", digits: 0},
@@ -520,8 +520,8 @@
       if (!(q.n_ref_answered > 0) && !(q.n_cur_answered > 0)) return `<div class="sub">${uiText("Neither side has an answered record.", "양쪽 모두 응답 기록이 없습니다.")}</div>`;
       const choiceNote = q.primitive === "noul" ? "" : uiText(" The top-class probability of K options is at least 1/K, so the bins below it are empty by construction.", " 선택지 K개의 최고 확률은 1/K 이상이므로 그 아래 구간은 비어 있습니다.");
       const legend = svgLegend([
-        {name: uiText("reference (left in each bin)", "기준 데이터 (왼쪽)"), cls: "ser-1", shape: "square", noLine: true},
-        {name: uiText("current (right in each bin)", "현재 데이터 (오른쪽)"), cls: "ser-2", shape: "square", noLine: true},
+        {name: uiText("reference (left in each bin)", "기준 (왼쪽)"), cls: "ser-1", shape: "square", noLine: true},
+        {name: uiText("current (right in each bin)", "현재 (오른쪽)"), cls: "ser-2", shape: "square", noLine: true},
       ]);
       const qLegend = svgLegend([
         {name: uiText("p10 to p90", "p10~p90"), cls: "ser-1", shape: "square", noLine: true},

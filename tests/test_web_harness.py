@@ -140,7 +140,7 @@ def _hostile(value: object) -> object:
 
 # Inputs the policy loader reads, at the page's defaults.
 _INPUTS = {
-    "inp-tau-low": "0.25", "inp-tau-high": "0.75", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004",
+    "inp-tau-low": "0.20", "inp-tau-high": "0.80", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004",
     "inp-err-budget": "0.10", "inp-dist": "", "inp-group": "",
 }
 

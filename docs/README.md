@@ -31,7 +31,7 @@ when to trust a prediction and when to ask System 2 for a second look.
 
 ## Work with your own data
 
-[Import CSV or JSONL, monitor live quality and export reports](MONITOR.md)
+[Import CSV or JSONL, run the live monitor and export reports](MONITOR.md)
 
 [Turn your own model's answers into records](YOUR_DATA.md) · [내 데이터 넣기 (Korean)](YOUR_DATA_KO.md)
 

@@ -15,6 +15,8 @@ el("language").onchange=()=>{
   paintLogs?.();
   paintAnalysis();
 };
+el("theme").onclick=()=>applyTheme(nextTheme(themeMode));
+const periodTitle=key=>key==="Previous"?(language==="ko"?"이전 기간":"Previous"):tr(key);
 const count = n => n.toLocaleString("en-US");
 const rate = (a,b) => b ? (100*a/b).toFixed(1)+"%" : "—";
 let page=0, current=null, active=true, busy=false, pending=false, uploading=false, timer;
@@ -158,7 +160,7 @@ function rangeName(bucket){
 }
 function showSlice(){
   el("unslice").hidden=!drill;
-  el("slice").textContent=drill?tr(drill.title)+" · "+rangeName(drill.bucket):"";
+  el("slice").textContent=drill?periodTitle(drill.title)+" · "+rangeName(drill.bucket):"";
 }
 function displayPeriod(period=analysis.current,bucket=null){
   logQuery=new URLSearchParams(baseQuery);
@@ -184,16 +186,16 @@ function paintAnalysis(){
     if(!period)continue;
     const block=node("div","","period-card");
     const stamp=t=>new Date(t*1000).toLocaleString(language==="ko"?"ko-KR":"en-US");
-    block.append(node("h3",tr(prior?title:"All time")));
+    block.append(node("h3",prior?periodTitle(title):tr("All time")));
     if(prior)block.append(node("small",stamp(period.start)+" → "+stamp(period.end)));
     const failures=period.bins.find(b=>b.bucket===-1)?.calls||0;
     block.append(node("p",tr("Calls")+" "+count(period.calls)+" · "+tr("Failure rate")+" "+rate(failures,period.calls)));
     block.append(node("strong",tr("Accuracy")+" "+rate(period.correct,period.labeled)+" ("+count(period.correct)+"/"+count(period.labeled)+")"));
     if(period===now && prior?.labeled && now.labeled){
       const delta=100*(now.correct/now.labeled-prior.correct/prior.labeled);
-      block.append(node("span"," · "+tr("Change")+" "+(delta>0?"+":"")+delta.toFixed(1)+" "+tr("pp")));
+      block.append(node("span"," · "+tr("Change")+" "+(delta>0?"+":"")+delta.toFixed(1)+(language==="ko"?"%p":" pp")));
     }
-    block.append(node("p",tr("Auto-accepted")+" "+rate(period.accepted,period.calls)+" · "+tr("Errors / labeled accepted")+" "+count(period.mistakes)+"/"+count(period.reviewed)));
+    block.append(node("p",tr("Accepted")+" "+rate(period.accepted,period.calls)+" · "+tr("Errors / labeled accepted")+" "+count(period.mistakes)+"/"+count(period.reviewed)));
     if(!period.calls)block.append(node("p",tr("No matching calls")));
     else block.append(node("small",tr("Confidence")+" · "+tr("Calls")));
     for(const b of period.bins){

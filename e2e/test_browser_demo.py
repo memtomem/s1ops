@@ -50,11 +50,14 @@ def test_demo_offline(page, width):
     assert page.locator("#cards").inner_text() != original
     page.locator("#threshold").press("End")
     assert "No matching tickets" in page.locator("#rows").inner_text()
-    assert "1,200 for review" in page.locator("#splitLabel").inner_text()
+    assert "1,200 escalated" in page.locator("#splitLabel").inner_text()
     page.locator("#threshold").press("Home")
-    assert "1,200 auto-routed" in page.locator("#splitLabel").inner_text()
+    assert "1,200 accepted" in page.locator("#splitLabel").inner_text()
+    assert page.locator("html").get_attribute("data-theme") is None
     page.locator("#theme").click()
-    assert page.locator("html").get_attribute("class") == "dark"
+    assert page.locator("html").get_attribute("data-theme") == "light"
+    page.locator("#theme").click()
+    assert page.locator("html").get_attribute("data-theme") == "dark"
     for view in ("calibration", "drift"):
         open_drawer(page)
         page.locator(f'[data-view="{view}"]').click()
@@ -69,6 +72,7 @@ def test_demo_offline(page, width):
     page.locator("#reset").click()
     assert page.locator("#cards").inner_text() == original
     assert page.locator("#filter").input_value() == "all"
+    assert page.locator("html").get_attribute("data-theme") is None
     assert not page.locator("a, form, iframe, input[type=file]").count()
     assert requests == [HTML.as_uri()]
     assert not page.js_errors
@@ -90,14 +94,14 @@ def test_korean_demo_and_language_switch(page, width):
     page.locator("#close").click()
     open_drawer(page)
     page.locator("#tryDrift").click()
-    assert "변화 후" in page.locator("#changeHelp").inner_text()
+    assert "현재" in page.locator("#changeHelp").inner_text()
     page.locator("#filter").select_option("review")
     page.locator("#next").click()
     first = page.locator(".ticket-link").first
     ticket = first.inner_text()
     first.click()
-    assert "실제 분류" in page.locator("#ticket").inner_text()
-    assert "검토 필요" in page.locator("#comparison").inner_text()
+    assert "정답" in page.locator("#ticket").inner_text()
+    assert "이관" in page.locator("#comparison").inner_text()
     page.locator("#dismissTicket").click()
     for lang, title in (("en", "Drift"), ("ko", "드리프트")):
         page.locator("#language").select_option(lang)
@@ -119,8 +123,8 @@ def test_demo_accessibility(page, axe_source, lang):
     page.evaluate("() => {" + axe_source + "\n}")
     _style = "el => { const s = getComputedStyle(el); return [s.backgroundColor, s.borderColor, s.color, s.boxShadow]; }"
     for mode in ("light", "dark"):
-        if mode == "dark":
-            page.locator("#theme").click()
+        page.locator("#theme").click()
+        assert page.locator("html").get_attribute("data-theme") == mode
         page.locator('[data-view="calibration"]').hover()
         off_nav = page.eval_on_selector('[data-view="calibration"]', _style)
         page.locator('[data-view="routing"]').hover()
@@ -224,7 +228,7 @@ def test_workbench_controls_and_drilldown(page, width):
     assert page.locator("h1").inner_text() == "Drift"
     assert page.locator("#sample").input_value() == "1"
     assert page.locator("#progress").text_content() == "3 / 3"
-    for series, label in enumerate(("Baseline", "After drift")):
+    for series, label in enumerate(("Reference", "Current")):
         page.locator(f'#plot rect[data-series="{series}"]').nth(6).click()
         assert page.locator("#ticketSample").inner_text() == label
         assert page.locator("#sample").input_value() == str(series)
@@ -258,7 +262,7 @@ def test_ticket_comparison_is_an_isolated_preview(page, width):
     assert page.locator("#ticketTitle").inner_text() == last_on_first
     assert page.locator("#position").inner_text() == "6 of 71 matching tickets"
     assert page.locator("#comparison .active .wrong").count() == 1
-    assert page.locator("#comparison .active .decision").inner_text() == "Auto-routed"
+    assert page.locator("#comparison .active .decision").inner_text() == "Accepted"
     page.keyboard.press("ArrowRight")
     assert page.locator("#ticketTitle").inner_text() == first_on_second
     page.locator("#previousTicket").click()
@@ -271,12 +275,12 @@ def test_ticket_comparison_is_an_isolated_preview(page, width):
     assert ticket.evaluate("el => el.contains(document.activeElement)")
     slider = page.locator("#previewCut")
     slider.press("End")
-    assert page.locator("#comparison .decision").all_inner_texts() == ["Needs review"] * 2
+    assert page.locator("#comparison .decision").all_inner_texts() == ["Escalated"] * 2
     slider.press("ArrowLeft")
     assert slider.input_value() == "99"
     assert page.locator("#ticketTitle").inner_text() == last_on_first
     slider.press("Home")
-    assert page.locator("#comparison .decision").all_inner_texts() == ["Auto-routed"] * 2
+    assert page.locator("#comparison .decision").all_inner_texts() == ["Accepted"] * 2
     page.keyboard.press("Escape")
     assert not ticket.is_visible()
     assert original.evaluate("b => b === document.activeElement")
@@ -308,12 +312,16 @@ def test_comparison_matches_chart_band_and_active_cohort(page):
     assert page.locator("#ticketTitle").inner_text() == ids[-1]
     assert page.locator("#actual").inner_text() == truth
     assert page.locator("#nextTicket").is_disabled()
-    assert "After drift" in page.locator("#comparison .active h3").inner_text()
+    assert "Current" in page.locator("#comparison .active h3").inner_text()
     assert page.locator("#comparison .active .prediction span").inner_text() == prediction
     assert page.locator("#comparison .active .score").inner_text() == "80%"
-    assert page.locator("#comparison .active .decision").inner_text() == "Auto-routed"
+    assert page.locator("#comparison .active .decision").inner_text() == "Accepted"
+    page.locator("#previewCut").press("ArrowLeft")
+    assert "1 pp above" in page.locator("#comparison .active").inner_text()
     page.locator("#previewCut").press("ArrowRight")
-    assert page.locator("#comparison .active .decision").inner_text() == "Needs review"
+    page.locator("#previewCut").press("ArrowRight")
+    assert page.locator("#comparison .active .decision").inner_text() == "Escalated"
+    assert "1 pp below" in page.locator("#comparison .active").inner_text()
     page.locator("#previousTicket").click()
     assert page.locator("#ticketTitle").inner_text() == ids[-2]
     assert page.locator("#previewCut").input_value() == "81"
@@ -348,7 +356,7 @@ def test_drift_change_filters_preserve_pairs_and_table_state(page, width):
     assert page.locator("#position").inner_text() == "7 of 72 matching tickets"
     assert page.locator("#comparison .correct").count() == 1
     assert page.locator("#comparison .active .wrong").count() == 1
-    assert page.locator("#comparison .decision").all_inner_texts() == ["Auto-routed", "Needs review"]
+    assert page.locator("#comparison .decision").all_inner_texts() == ["Accepted", "Escalated"]
     page.locator("#previewCut").press("End")
     page.keyboard.press("Escape")
     assert page.locator("#summary").inner_text() == "7–12 of 72 tickets"

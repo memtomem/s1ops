@@ -65,7 +65,7 @@ After adding a document, follow [Adding a file](#adding-a-file).
 
 The web pages are single self-contained HTML files assembled from their modular parts under `web/`:
 - `web/page/` (`web/page/parts.txt`) → `src/s1ops/web/static/index.html` (the workbench: shared design tokens, shell and component stylesheets, markup, core/view-state/chart/table/shell scripts, and one script file per view)
-- `web/monitor/` (`web/monitor/parts.txt`) → `src/s1ops/web/static/monitor.html` (the local `DecisionStore` monitor)
+- `web/monitor/` (`web/monitor/parts.txt`) → `src/s1ops/web/static/monitor.html` (the live monitor)
 - `web/demo/` (`web/demo/parts.txt`) → `demo/index.html` (the standalone Community demo; building updates `web/demo/head.html`'s inline `<script>` SHA-256 CSP hash, while `REVIEWED_HTML` in `scripts/pages_artifact.py` is updated manually after reviewing the assembled `demo/index.html`, as [release checks](docs/COMMUNITY_RELEASE.md#changing-the-demo) explain)
 
 All three pages are in English and Korean: text goes through `uiText("English", "한국어")` in the

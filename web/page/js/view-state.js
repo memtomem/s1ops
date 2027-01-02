@@ -80,7 +80,7 @@
     }
 
     function defaultState() {
-      return {view: "overview", qid: "", model: "", prim: "", dq: "", cq: "", ck: "", dist: "", lo: 0.25, hi: 0.75, cs1: 0.00004, cs2: 0.004, budget: 0.10, nboot: 200, cbins: "mass", fdrq: 0.1, topk: 15, item: 1};
+      return {view: "overview", qid: "", model: "", prim: "", dq: "", cq: "", ck: "", dist: "", lo: 0.2, hi: 0.8, cs1: 0.00004, cs2: 0.004, budget: 0.10, nboot: 200, cbins: "mass", fdrq: 0.1, topk: 15, item: 1};
     }
 
     // The slices view's pickers: the false discovery rates (inside /api/slices' 0.001..0.50) and

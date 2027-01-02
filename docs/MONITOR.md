@@ -1,9 +1,9 @@
-# Live decision quality
+# Live monitor
 
 [Documentation](README.md) · [Python SDK](PYTHON.md) · [Workbench](WORKBENCH.md)
 
-Use the monitor for repeated batches, large files and live local analysis. The
-Python SDK and authenticated Docker Workbench share a dedicated directory containing
+Use the live monitor for repeated batches, large files and live local analysis. The
+Python SDK and live monitor share a dedicated directory containing
 `decisions.sqlite3`. The default read-only Workbench and the synthetic browser demo
 remain separate. This mode has no sharing service or external provider.
 
@@ -39,7 +39,7 @@ If Python on your computer writes, import files there with `store.import_file(..
 change sides, stop every process that uses the store, on both sides and the monitor too, then call
 `DecisionStore.take_over(directory)` on the side that will write. The name of the side is
 in `decisions.sqlite3-writer` next to the database. It tells macOS from a Linux container,
-and not one Linux virtual machine from another. [Upgrading an older store](#upgrade-a-local-monitor)
+and not one Linux virtual machine from another. [Upgrading an older store](#upgrade-a-live-monitor)
 is a write too, so open it first on the side that will write.
 
 A read from the other side that a write lands in is asked again for 10 to 20 seconds. A store that is
@@ -90,12 +90,12 @@ including any time paused or offline. It starts over when the page reloads.
 **Pause** stops automatic checks, **Refresh** reads once and **Resume** catches up.
 Background tabs suspend polling. A long transaction may defer checks until commit.
 
-## Compare periods in Workbench
+## Compare periods in the live monitor
 
-In the authenticated monitor, open **Connect data**. Choose CSV / JSONL to
+In the live monitor, open **Connect data**. Choose CSV / JSONL to
 download a sample or import an existing file. For Python SDK, use the same
 host directory as the Docker mount. Check datasets, select one, then choose
-**Open analysis**. Start the monitor with the command in [Start locally](#start-locally). The read-only
+**Open analysis**. Start the live monitor with the command in [Start locally](#start-locally). The read-only
 Overview lists it too. It never opens the writer automatically.
 
 - **All time** includes legacy rows. The hour, day, week and 30-day presets
@@ -104,10 +104,10 @@ Overview lists it too. It never opens the writer automatically.
   records its ingestion second, independent of model execution time. Replays
   and later labels preserve that timestamp. Rows without a timestamp are
   counted separately and excluded from both timed windows.
-- **Auto-accept** simulates a threshold on the highest class probability,
-  inclusive. Coverage divides accepted predictions by all filtered attempts,
+- **Accept at ≥** simulates a threshold on the highest class probability,
+  inclusive. **Accepted** divides accepted predictions by all filtered attempts,
   including failures. Accuracy and accepted error counts use available labels.
-  A dash means there is no denominator. Changes are in percentage points.
+  A dash means there is no denominator. Changes are in percentage points (`pp`).
 - Select a bar in either period to see those calls. Confidence bands include
   the lower bound and exclude the upper bound except for 100%. Failures have
   their own bar. **Clear drilldown** returns to the current interval.
@@ -213,7 +213,7 @@ Use the returned numeric ID with `store.report(dataset_id=...)`,
 `store.trace(dataset_id, call_id)` and the optional `dataset_id` on
 `export_report` and `export_records`. Numeric IDs are local to this store.
 
-## Upgrade a local monitor
+## Upgrade a live monitor
 
 Stop the previous writer and server before switching versions. Keep the matching
 SDK and Docker image together. Back up 0.21.0 stores first (one whose write was cut short: see below). Version 0.22.0

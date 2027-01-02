@@ -244,22 +244,123 @@ _INPUTS: dict[str, tuple[str, str | None]] = {
 }
 
 
-def _require_file(value: str, what: str, hint: str | None) -> None:
+_DARWIN_STD_FDS = {"/dev/stdin": 0, "/dev/stdout": 1, "/dev/stderr": 2}
+_DARWIN_DEV_FD = re.compile(r"/dev/fd/([0-9]+)")
+
+
+def _darwin_direct_fd(normalized: str) -> int | None:
+    if normalized in _DARWIN_STD_FDS:
+        return _DARWIN_STD_FDS[normalized]
+    m = _DARWIN_DEV_FD.fullmatch(normalized)
+    if m is not None:
+        fd = int(m[1])
+        if fd < (1 << 31):
+            return fd
+    return None
+
+
+def _has_trailing_dir(raw: str) -> bool:
+    return raw.endswith("/") or raw.endswith("/.") or raw.endswith("/..")
+
+
+def _darwin_fd_target(raw: str) -> tuple[int, bool] | None:
+    """`(fd, must_be_dir)` when `raw` names `/dev/std*` or `/dev/fd/N` on macOS (directly or via
+    symlinks), resolved component by component without calling `stat` or `lstat` on `/dev/fd/N`."""
+    if not raw:
+        return None
+    must_be_dir = _has_trailing_dir(raw)
+    raw_parts = raw.split("/")
+    if raw.startswith("/dev/") and ".." not in raw_parts:
+        fd = _darwin_direct_fd(os.path.normpath(raw))
+        if fd is not None:
+            return fd, must_be_dir
+    trimmed = raw.rstrip("/")
+    base = trimmed.rsplit("/", 1)[-1]
+    if ".." not in raw_parts and not base.isdigit() and not os.path.islink(trimmed or "/"):
+        return None
+    start = raw if os.path.isabs(raw) else os.path.join(os.getcwd(), raw)
+    parts = [p for p in start.split("/") if p and p != "."]
+    resolved = "/"
+    hops = 0
+    while parts:
+        part = parts.pop(0)
+        if part == "..":
+            resolved = os.path.dirname(resolved)
+            continue
+        candidate = os.path.join(resolved, part)
+        if candidate == "/dev/fd":
+            resolved = candidate
+            continue
+        fd = _darwin_direct_fd(candidate)
+        if fd is not None:
+            return (fd, must_be_dir) if not parts else None
+        try:
+            st = os.lstat(candidate)
+        except OSError:
+            return None
+        if stat.S_ISLNK(st.st_mode):
+            hops += 1
+            if hops > 40:
+                return None
+            try:
+                target = os.readlink(candidate)
+            except OSError:
+                return None
+            if not parts and _has_trailing_dir(target):
+                must_be_dir = True
+            if os.path.isabs(target):
+                resolved = "/"
+            parts = [p for p in target.split("/") if p and p != "."] + parts
+            continue
+        if parts and not stat.S_ISDIR(st.st_mode):
+            return None
+        resolved = candidate
+    fd = _darwin_direct_fd(resolved)
+    return (fd, must_be_dir) if fd is not None else None
+
+
+def _stat_path(path: str | Path) -> os.stat_result:
+    """`os.stat(path)`, inspecting `/dev/fd/N` and `/dev/std*` on macOS via `os.fstat(N)`.
+
+    In XNU (`devfs_fdesc_support.c` / `vn_stat_noauth`), `/dev/fd/N` shares one global `fdesc` vnode
+    across every process on the system and mutates `vp->v_type` without locking; concurrent `/dev/fd/N`
+    lookups or releases reset `vp->v_type` to `VNON`, causing `stat` to fail intermittently with `EBADF`
+    (#397), and `devfs` overwrites `st_dev` so `samestat` misses the backing regular file or pipe.
+    """
+    if sys.platform == "darwin":
+        raw = os.fspath(path)
+        found_fd = _darwin_fd_target(raw)
+        if found_fd is not None:
+            fd, must_be_dir = found_fd
+            try:
+                st = os.fstat(fd)
+            except OSError as e:
+                e.filename = raw
+                e.filename2 = None
+                raise
+            if must_be_dir:
+                raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), raw)
+            return st
+    return os.stat(path)
+
+
+def _require_file(value: str, what: str, hint: str | None) -> os.stat_result:
     """Refuse a missing input, a directory, or one that cannot be inspected, naming why. Other
     non-regular files (a FIFO from `<(...)` process substitution) are accepted."""
     p = Path(value)
     try:
-        st = os.stat(p)
+        st = _stat_path(p)
     except (FileNotFoundError, NotADirectoryError):
         try:
             os.lstat(p)
         except OSError:
             raise CliError(f"{what} not found: {p}" + (f" ({hint})" if hint else "")) from None
         raise CliError(f"{what} is a dangling symbolic link: {p}") from None
-    except OSError as e:  # a symlink loop, no search permission on a parent
+    except OSError as e:  # a symlink loop, no search permission on a parent, or a closed /dev/fd/N
         raise CliError(f"{what} cannot be read: {p}: {e.strerror or e}") from None
     if stat.S_ISDIR(st.st_mode):
         raise CliError(f"{what} is a directory: {p}")
+    return st
 
 
 def _file_replaced(args: argparse.Namespace) -> os.stat_result | None:
@@ -269,7 +370,7 @@ def _file_replaced(args: argparse.Namespace) -> os.stat_result | None:
     if output is None or getattr(args, "la_cmd", None) == "sheet" or getattr(args, "policy_cmd", None) == "sample":
         return None  # a review sheet is always a new file (`_refuse_existing`)
     try:
-        st = os.stat(Path(output))  # as the command opens it
+        st = _stat_path(Path(output))  # as the command opens it
     except OSError:
         return None
     return st if stat.S_ISREG(st.st_mode) or stat.S_ISFIFO(st.st_mode) else None
@@ -297,8 +398,7 @@ def _check_inputs(args: argparse.Namespace) -> None:
             hint = f"{use} needs the key written with this sheet"
         value = getattr(args, dest, None)
         for one in value if isinstance(value, list) else [value] if value is not None else []:
-            _require_file(one, what, hint)
-            st = os.stat(Path(one))
+            st = _require_file(one, what, hint)
             # `path` (a journal, a questions file) is left to its command, which replaces no file.
             if replaced is not None and dest != "path" and os.path.samestat(replaced, st):
                 raise CliError(f"--output {Path(args.output)} is the same file as {one}")
@@ -789,7 +889,7 @@ def _check_certifiable_calib(path: str, groups: list[Group], tuned: dict[GroupKe
 def _same_file(a: str, b: str) -> bool:
     """Whether two arguments name one file, each spelled as it is opened (`Path` drops a trailing `/` or `/.`)."""
     try:
-        return os.path.samefile(Path(a), Path(b))
+        return os.path.samestat(_stat_path(Path(a)), _stat_path(Path(b)))
     except OSError:
         return False
 
@@ -1346,7 +1446,7 @@ def _cmd_promote(args: argparse.Namespace) -> int:
     """README's promotion check for one fine-tuned candidate, with its manifest on every step that takes one."""
     inputs = [args.current, args.cal, args.eval, *args.training_manifest, *(args.training_run or [])]
     for path in inputs:
-        if not stat.S_ISREG(os.stat(path).st_mode):
+        if not stat.S_ISREG(_stat_path(path).st_mode):
             raise CliError(f"{path}: more than one step reads each input, so it must be a regular file")
     out_dir = Path(args.output)
     if out_dir.exists() and not out_dir.is_dir():
@@ -1675,7 +1775,7 @@ def _refuse_regular_fd_output(flag: str, shown: str, candidate: str) -> None:
     if not _is_fd_path(candidate):
         return
     try:
-        st = os.stat(candidate)
+        st = _stat_path(candidate)
     except OSError:
         return
     if stat.S_ISREG(st.st_mode):
@@ -1699,7 +1799,7 @@ def _kept_input_inodes(inputs: Sequence[str]) -> dict[tuple[int, int], str]:
     out: dict[tuple[int, int], str] = {}
     for path in inputs:
         try:
-            st = os.stat(Path(path))
+            st = _stat_path(Path(path))
         except OSError:
             continue
         if stat.S_ISREG(st.st_mode) or stat.S_ISFIFO(st.st_mode):
@@ -1729,7 +1829,7 @@ def _resolve_output(path: str, flag: str = "--output") -> tuple[str | None, os.s
     """`(target, None)` for a regular-file entry (existing or to be created), or `(None, expected_stat)`
     when `path` positively names an existing non-regular destination (a pipe, `/dev/fd/N`, `/dev/null`)."""
     try:
-        found = os.stat(path)
+        found = _stat_path(path)
     except FileNotFoundError:
         found = None
     except OSError as e:
@@ -1765,7 +1865,7 @@ def _resolve_output(path: str, flag: str = "--output") -> tuple[str | None, os.s
         except OSError as e:
             raise _named_os_error(e, path) from None
     try:
-        os.stat(path)
+        _stat_path(path)
     except OSError as e:
         raise _named_os_error(e, path) from None
     raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), path)
@@ -2537,7 +2637,7 @@ def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
     Paths are compared as they are opened, through `Path`, which drops a `/.` at the end."""
     def same(a: str, b: str) -> bool:
         try:
-            return os.path.samefile(Path(a), Path(b))
+            return os.path.samestat(_stat_path(Path(a)), _stat_path(Path(b)))
         except OSError:
             return os.path.realpath(Path(a)) == os.path.realpath(Path(b))
 
@@ -2546,9 +2646,16 @@ def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
         a, b = (unicodedata.normalize("NFC", os.path.realpath(Path(p))).casefold() for p in (a, b))
         return a == b
 
+    def exists(path: str) -> bool:
+        try:
+            _stat_path(Path(path))
+            return True
+        except OSError:
+            return False
+
     def kept(path: str) -> bool:  # not a terminal or /dev/null, which can be both or take several
         try:
-            mode = os.stat(Path(path)).st_mode
+            mode = _stat_path(Path(path)).st_mode
         except OSError:
             return True
         return stat.S_ISREG(mode) or stat.S_ISFIFO(mode)
@@ -2561,7 +2668,7 @@ def _refuse_shared_outputs(outputs: dict[str, str], inputs: list[str]) -> None:
         for before in flags[:i]:
             if kept(outputs[flag]) and same(outputs[flag], outputs[before]):
                 raise CliError(f"{flag} {outputs[flag]} is the same file as {before}")
-            if not os.path.exists(Path(outputs[flag])) and not os.path.exists(Path(outputs[before])) and alike(outputs[flag], outputs[before]):
+            if not exists(outputs[flag]) and not exists(outputs[before]) and alike(outputs[flag], outputs[before]):
                 raise CliError(f"{flag} {outputs[flag]} and {before} {outputs[before]} differ only in letter case, which can be one file")
 
 
@@ -2808,7 +2915,7 @@ def _open_output_apart(path: Path, others: list[Path]):
         st = os.fstat(fd)
         for other in others:
             try:
-                ost = os.stat(other)
+                ost = _stat_path(other)
             except FileNotFoundError:
                 continue
             if (ost.st_dev, ost.st_ino) == (st.st_dev, st.st_ino):
@@ -3257,11 +3364,11 @@ def _cmd_web(args: argparse.Namespace) -> int:
         # address would start a server whose Review view refuses every request.
         if args.host not in SHEET_HOSTS and bridge_key is None:
             raise CliError(f"--sheet serves state text to this computer only: --host must be {' or '.join(SHEET_HOSTS)}, not {args.host!r}")
-        if not stat.S_ISREG(os.stat(args.sheet).st_mode):
+        if not stat.S_ISREG(_stat_path(args.sheet).st_mode):
             raise CliError(f"review sheet is not a regular file: {args.sheet} (the workbench reads it again on every request)")
     for flag in WEB_FILE_FLAGS:
         path = getattr(args, flag)
-        if path is not None and not stat.S_ISREG(os.stat(path).st_mode):
+        if path is not None and not stat.S_ISREG(_stat_path(path).st_mode):
             raise CliError(f"{_INPUTS[flag][0]} is not a regular file: {path} (the workbench reads it again on every request)")
     app = create_app(
         workspace_dir=workspace,

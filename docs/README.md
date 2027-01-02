@@ -4,6 +4,9 @@
 
 **처음이신가요?** [한국어 입문 가이드](GETTING_STARTED_KO.md)에서 설치부터 첫 분석까지 한 단계씩 따라 해 보세요.
 
+**내 상황에 맞는 예제가 필요하다면** [활용 사례](USE_CASES_KO.md)에서 역할별 튜토리얼을 고르세요. 예:
+[LLM 분류 답을 믿을지 사람에게 넘길지 정하기](TUTORIAL_LLM_ROUTING_KO.md).
+
 ## Project status
 
 s1ops is a public beta (0.x). Commands, file formats and Python APIs can change between minor

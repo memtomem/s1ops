@@ -146,7 +146,7 @@ def build_manifest(
     )
 
 
-def save_manifest(manifest: TrainingManifest, path: str | Path) -> None:
+def manifest_bytes(manifest: TrainingManifest) -> bytes:
     doc = {
         "schema": MANIFEST_SCHEMA,
         "checkpoint": manifest.checkpoint,
@@ -159,8 +159,12 @@ def save_manifest(manifest: TrainingManifest, path: str | Path) -> None:
         ],
         "inherited_items": [{"dataset": d, "item_id": i} for d, i in manifest.inherited_items],
     }
+    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def save_manifest(manifest: TrainingManifest, path: str | Path) -> None:
     # Encoded before the file is opened, so an id that cannot be written leaves the old file in place.
-    data = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    data = manifest_bytes(manifest)
     with open(path, "wb") as f:
         f.write(data)
 

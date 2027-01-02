@@ -69,7 +69,7 @@ The summary says what you got:
 | `answers_never_trained` | Answers without a label to train on. The model hardly ever gives them |
 
 When no threshold can be certified, the file is written all the same and its policy escalates every answer. When
-the model finds every kept text unfamiliar, nothing is written and the command says so.
+the model finds every kept text unfamiliar, nothing is written and the command says so. Regular output files are staged in a private folder beside their destination, and a directory lock covers revalidation, backup, replacement and rollback on a handled write failure or `KeyboardInterrupt`, so a failed rerun leaves an earlier run's files working together; if rollback itself fails or a published output was modified meanwhile, the retained backup path in `.s1-stage-*` is reported (abrupt termination mid-commit such as `SIGKILL`, or an uncoordinated reader or writer outside the directory lock, can still see a partial update; destination folders must be writable on a local POSIX filesystem — macOS, Linux or WSL2 — and non-regular stream outputs such as pipes are written directly and cannot be rolled back).
 
 ### Options that help
 

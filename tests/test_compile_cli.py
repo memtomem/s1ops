@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -101,7 +102,98 @@ def test_the_summary_is_not_printed_into_an_output(ws, tmp_path, flag) -> None:
 def test_a_link_to_a_new_file_is_an_output(ws, tmp_path, capsys) -> None:
     (tmp_path / "link").symlink_to(tmp_path / "new.s1c")
     assert _run(capsys, "compile", ws / "q.json", "--states", ws / "states.jsonl", "-o", tmp_path / "link")[0] == 0
-    assert load_compiled(tmp_path / "new.s1c").primitive == "noul"
+    assert (tmp_path / "link").is_symlink() and load_compiled(tmp_path / "new.s1c").primitive == "noul"
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes through any mode")
+@pytest.mark.parametrize("blocked", ["m.s1c", "policy.json", "manifest.json", "kept.jsonl"])
+def test_a_compile_rerun_that_cannot_write_one_file_keeps_the_earlier_set(ws, tmp_path, capsys, blocked) -> None:
+    argv = [
+        "compile", ws / "q.json", "--states", ws / "states.jsonl", "--error-budget", "0.1",
+        "-o", tmp_path / "m.s1c", "--policy-output", tmp_path / "policy.json",
+        "--manifest-output", tmp_path / "manifest.json", "--records-output", tmp_path / "kept.jsonl",
+    ]
+    assert _run(capsys, *argv, "--seed", "0")[0] == 0
+    before = {p.name: p.read_bytes() for p in sorted(tmp_path.iterdir())}
+    target = tmp_path / blocked
+    target.chmod(0o444)
+    try:
+        assert _refused(capsys, *argv, "--seed", "1").startswith(f"{target}: ")
+    finally:
+        target.chmod(0o644)
+    assert {p.name: p.read_bytes() for p in sorted(tmp_path.iterdir())} == before
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
+def test_a_compile_write_that_fails_part_way_leaves_the_earlier_set_intact(ws, tmp_path, capsys, monkeypatch, fail_at) -> None:
+    real_fsync = os.fsync
+    argv = [
+        "compile", ws / "q.json", "--states", ws / "states.jsonl", "--error-budget", "0.1",
+        "-o", tmp_path / "m.s1c", "--policy-output", tmp_path / "policy.json",
+        "--manifest-output", tmp_path / "manifest.json", "--records-output", tmp_path / "kept.jsonl",
+    ]
+    assert _run(capsys, *argv, "--seed", "0")[0] == 0
+    before = {p.name: p.read_bytes() for p in sorted(tmp_path.iterdir())}
+    calls = 0
+
+    def fsync(fd: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == fail_at:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        real_fsync(fd)
+
+    monkeypatch.setattr("s1ops.cli.os.fsync", fsync)
+    line = _refused(capsys, *argv, "--seed", "1")
+    assert os.strerror(errno.ENOSPC) in line and ".s1-" not in line
+    assert {p.name: p.read_bytes() for p in sorted(tmp_path.iterdir())} == before
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
+def test_a_compile_replace_that_fails_part_way_rolls_back_the_earlier_set(ws, tmp_path, capsys, monkeypatch, fail_at) -> None:
+    real_replace = os.replace
+    argv = [
+        "compile", ws / "q.json", "--states", ws / "states.jsonl", "--error-budget", "0.1",
+        "-o", tmp_path / "m.s1c", "--policy-output", tmp_path / "policy.json",
+        "--manifest-output", tmp_path / "manifest.json", "--records-output", tmp_path / "kept.jsonl",
+    ]
+    assert _run(capsys, *argv, "--seed", "0")[0] == 0
+    before = {p.name: p.read_bytes() for p in sorted(tmp_path.iterdir())}
+    calls = 0
+
+    def replace(src, dst, **kw) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == fail_at:
+            raise OSError(errno.EACCES, os.strerror(errno.EACCES), src, dst)
+        real_replace(src, dst, **kw)
+
+    monkeypatch.setattr("s1ops.cli.os.replace", replace)
+    line = _refused(capsys, *argv, "--seed", "1")
+    assert os.strerror(errno.EACCES) in line and ".s1-" not in line
+    assert {p.name: p.read_bytes() for p in sorted(tmp_path.iterdir())} == before
+
+
+def test_a_dangling_compile_output_redirected_to_an_input_during_training_is_refused(ws, tmp_path, capsys, monkeypatch) -> None:
+    from s1ops.improve import compiler as compiler_mod
+
+    states = tmp_path / "states.jsonl"
+    states.write_bytes((ws / "states.jsonl").read_bytes())
+    before = states.read_bytes()
+    link = tmp_path / "link-policy.json"
+    link.symlink_to("initial-policy.json")
+    real_compile = compiler_mod.compile_question
+
+    def redirect_to_states(*args, **kwargs):
+        res = real_compile(*args, **kwargs)
+        link.unlink()
+        link.symlink_to(states)
+        return res
+
+    monkeypatch.setattr("s1ops.cli.compile_question", redirect_to_states)
+    line = _refused(capsys, "compile", ws / "q.json", "--states", states, "-o", tmp_path / "m.s1c", "--policy-output", link, "--seed", "0")
+    assert f"is the same file as {states}" in line
+    assert states.read_bytes() == before and not (tmp_path / "m.s1c").exists()
 
 
 def test_the_files_beside_it_agree_with_it(ws) -> None:

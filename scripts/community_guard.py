@@ -10,6 +10,9 @@ import sys
 BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 # Extend only after a source and distribution review. Never auto-discover new roots.
 ADDITIONS = {
+    "docs/USE_CASES_KO.md",
+    "docs/TUTORIAL_LLM_ROUTING_KO.md",
+    "tests/test_tutorials.py",
     "src/s1ops/bridges/logprobs.py",
     "examples/from_logprobs.py",
     "tests/test_logprobs.py",

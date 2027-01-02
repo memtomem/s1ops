@@ -77,6 +77,14 @@ EXPECTED = {
     "count_ok_months": ["JL060"],  # 몇 개월: how many months, a duration
     "count_ok_seat": ["JL060"],
     "catch_flag_bare_eopseum": ["JL023", "JL060"],  # a bare 없음 ("none reported") is an answer of its own
+    "neg_ok_reluctantly": ["JL060"],
+    "neg_ok_soon": ["JL060"],
+    "neg_ok_no_less_than": ["JL060"],
+    "neg_ok_whether_comma": ["JL060"],
+    "neg_ok_whether_polite": ["JL060"],
+    "neg_ok_whether_did_or_not": ["JL060"],
+    "neg_flag_indirect_then_negated": ["JL010", "JL060"],
+    "neg_flag_repeated_verb_whether": ["JL010", "JL060"],  # stated limit: same shape as indirect + negated verb
 }
 
 MESSAGES = {
@@ -94,6 +102,8 @@ MESSAGES = {
     ("count_flag_decimal", "JL012"): '"1.5회 이상"',
     ("count_flag_total_n", "JL012"): '"3건 이상"',
     ("count_flag_grouped_digits", "JL012"): '"1,000개 이상"',
+    ("neg_flag_indirect_then_negated", "JL010"): 'negation "확인하지 않" in instructions',
+    ("neg_flag_repeated_verb_whether", "JL010"): 'negation "요청하지 않" in instructions',
 }
 
 
@@ -213,6 +223,25 @@ def test_an_english_hit_in_any_text_wins_for_every_rule(tmp_path, question, expe
     ("helper", "text", "expected"),
     [
         ("negation", "배송뿐만이 아니라 교환 절차도 묻습니까?", None),
+        ("negation", "배송뿐만이    아니라 교환도 요청했습니까?", None),
+        ("negation", "배송뿐만이\n    아니라 교환도 요청했습니까?", None),
+        ("negation", "다름    아닌 고객 본인입니까?", None),
+        ("negation", "마지못한 동의입니까?", None),
+        ("negation", "머지않은 시점에 해지합니까?", None),
+        ("negation", "그에 못지않은 만족도를 보입니까?", None),
+        ("negation", "환불 요청인지 아닌지를 판단하세요.", None),
+        ("negation", "환불 요청인지 아닌지라고 물었습니까?", None),
+        ("negation", "환불이 가능한가요, 아닌가요?", None),
+        ("negation", "고객이 동의하는지, 하지 않는지 판단하세요.", None),
+        ("negation", "고객이 계약을 연장할지 하지 않을지를 판단하세요.", None),
+        ("negation", "고객이 마지못해 동의하지 않았습니까?", "동의하지 않"),
+        ("negation", "고객이 마지못하지 않았습니까?", "마지못하지 않"),
+        ("negation", "이전 못지않지 않습니까?", "못지않지 않"),
+        ("negation", "배송지 아닌지라 반송했습니까?", "아닌지라"),
+        ("negation", "환불 요청인지, 결제 문의가 아닌지 판단하세요.", "아닌지"),
+        ("negation", "상담원이 사전 공지 하지 않았는지 판단하세요.", "하지 않"),
+        ("negation", "고객과 거리가 멀지 않은 매장입니까?", "멀지 않"),
+        ("negation", "고객이 만족하는지 그렇지 않은지 판단하세요.", "그렇지 않"),
         ("double_negation", "염료가 아닌 건 아닐린 원액입니까?", None),
         ("double_negation", "본인 인증을 하지 않으면 안 되돌려 주나요?", None),
         ("double_negation", "본인 인증을 하지 않으면 안 되나요?", "않으면 안 되"),
@@ -248,8 +277,20 @@ def test_a_text_past_the_limit_gets_no_korean_check() -> None:
     assert time.perf_counter() - started < 1.0
 
 
+def test_negation_scans_many_exempt_matches_in_linear_time() -> None:
+    many_exempt = "못지않 " * (KO.MAX_TEXT // 4)
+    assert len(many_exempt) <= KO.MAX_TEXT
+    started = time.perf_counter()
+    assert KO.negation(many_exempt) is None
+    assert KO.negation("못지않 " * 990 + "요청하지 않았습니까?") == "요청하지 않"
+    assert time.perf_counter() - started < 0.2
+
+
 @pytest.mark.parametrize("pattern", ["_NOT_NEGATION", "_NEGATION", "_DOUBLE_NEGATION", "_COUNTING", "_CATCH_ALL"])
-@pytest.mark.parametrize("text", ["가" * 50_000, "1" * 50_000, "1," * 25_000, "않" * 50_000, "지 " * 25_000, "기타 " * 12_500])
+@pytest.mark.parametrize(
+    "text",
+    ["가" * 50_000, "1" * 50_000, "1," * 25_000, "않" * 50_000, "지 " * 25_000, "는지 " * 16_000, "기타 " * 12_500],
+)
 def test_each_pattern_scans_a_long_text_in_linear_time(pattern, text) -> None:
     # The patterns themselves, past MAX_TEXT, which the public helpers would stop at: a leading open-ended
     # run made a scan quadratic (20,000 characters took 2.5 s), so 50,000 then take seconds, and still

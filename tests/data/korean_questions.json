@@ -56,5 +56,13 @@
   "count_flag_decimal": {"type": "noul", "instructions": "문의당 평균 재시도 횟수가 1.5회 이상입니까?"},
   "count_ok_months": {"type": "noul", "instructions": "고객이 몇 개월 뒤에 환불을 요청했습니까?"},
   "count_ok_seat": {"type": "noul", "instructions": "고객이 몇 번 좌석을 예약했습니까?"},
-  "catch_flag_bare_eopseum": {"type": "choice", "instructions": "고객이 신고한 문제는 무엇입니까?", "criteria": {"없음": "문제를 신고하지 않음", "배송 지연": "배송이 늦어짐", "결제 오류": "결제 실패"}}
+  "catch_flag_bare_eopseum": {"type": "choice", "instructions": "고객이 신고한 문제는 무엇입니까?", "criteria": {"없음": "문제를 신고하지 않음", "배송 지연": "배송이 늦어짐", "결제 오류": "결제 실패"}},
+  "neg_ok_reluctantly": {"type": "noul", "instructions": "고객이 마지못해 동의했습니까?"},
+  "neg_ok_soon": {"type": "noul", "instructions": "고객이 머지않아 해지할 것으로 보입니까?"},
+  "neg_ok_no_less_than": {"type": "noul", "instructions": "이전 못지않게 만족합니까?"},
+  "neg_ok_whether_comma": {"type": "noul", "instructions": "환불 요청인지, 아닌지 판단하세요."},
+  "neg_ok_whether_polite": {"type": "noul", "instructions": "환불 요청인가요, 아닌가요?"},
+  "neg_ok_whether_did_or_not": {"type": "noul", "instructions": "고객이 환불을 요청했는지 하지 않았는지 판단하세요."},
+  "neg_flag_indirect_then_negated": {"type": "noul", "instructions": "상담원이 고객이 왜 문의했는지 확인하지 않았는지 판단하세요."},
+  "neg_flag_repeated_verb_whether": {"type": "noul", "instructions": "고객이 환불을 요청했는지 요청하지 않았는지 판단하세요."}
 }

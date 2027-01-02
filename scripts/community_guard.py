@@ -13,6 +13,7 @@ ADDITIONS = {
     "docs/USE_CASES_KO.md",
     "docs/TUTORIAL_LLM_ROUTING_KO.md",
     "docs/TUTORIAL_CERTIFY_KO.md",
+    "docs/TUTORIAL_LIVE_REVIEW_KO.md",
     "tests/test_tutorials.py",
     "src/s1ops/bridges/logprobs.py",
     "examples/from_logprobs.py",

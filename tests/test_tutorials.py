@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-TUTORIALS = ["TUTORIAL_LLM_ROUTING_KO.md", "TUTORIAL_CERTIFY_KO.md"]
+TUTORIALS = ["TUTORIAL_LLM_ROUTING_KO.md", "TUTORIAL_CERTIFY_KO.md", "TUTORIAL_LIVE_REVIEW_KO.md"]
 PIP_ONLY = (
     "import sys\n"
     "for name in ('s1ops.cli', 's1ops.demo', 's1ops.registry', 's1ops.web', 'fastapi', 'starlette', 'uvicorn', 'httpx', 'pytest'):\n"

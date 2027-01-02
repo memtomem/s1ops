@@ -61,6 +61,7 @@ from s1ops.improve.labelaudit import (
     rank_with_skips,
     score_sheet,
     LabelPatchError,
+    UnverifiedSheetError,
     patch_labels,
     pull_labels,
 )
@@ -973,9 +974,13 @@ def _policy_estimate(args: argparse.Namespace) -> dict[str, Any]:
     form = _read_text(Path(args.sample_sheet))
     key = _read_json(Path(args.key))
     try:
-        return estimate_accepted(form, key)
+        return estimate_accepted(form, key, allow_unverified=args.allow_unverified_sheet)
     except SampleKeyError as e:
         raise CliError(f"{args.key}: {e}") from None
+    except UnverifiedSheetError as e:
+        if os.environ.get("S1_DEBUG"):
+            raise
+        raise _unverified(args.sample_sheet, e) from None
     except ValueError as e:
         if os.environ.get("S1_DEBUG"):
             raise
@@ -1078,6 +1083,10 @@ def _fit_refused(args: argparse.Namespace, error: LabelAuditInputError) -> CliEr
     return CliError(f"{args.records} with --fit {args.fit}: {error}")
 
 
+def _unverified(sheet: str, error: UnverifiedSheetError) -> CliError:
+    return CliError(f"{sheet}: {error}; if you know that it was, pass --allow-unverified-sheet")
+
+
 def _cmd_labelaudit(args: argparse.Namespace) -> int:
     if args.la_cmd == "estimate":
         form_text = _read_text(Path(args.sheet))
@@ -1087,7 +1096,11 @@ def _cmd_labelaudit(args: argparse.Namespace) -> int:
         except ValueError as e:
             raise CliError(f"{args.key}: {e}") from None
         try:
-            scored = score_sheet(form_text, key_doc)
+            scored = score_sheet(form_text, key_doc, allow_unverified=args.allow_unverified_sheet)
+        except UnverifiedSheetError as e:
+            if os.environ.get("S1_DEBUG"):
+                raise
+            raise _unverified(args.sheet, e) from None
         except ValueError as e:
             if os.environ.get("S1_DEBUG"):
                 raise
@@ -1199,7 +1212,11 @@ def _labelaudit_patch(args: argparse.Namespace) -> int:
     key_doc = _read_json(Path(args.key))
     records = read_records(args.records)
     try:
-        patch = patch_labels(records, form_text, key_doc)
+        patch = patch_labels(records, form_text, key_doc, allow_unverified=args.allow_unverified_sheet)
+    except UnverifiedSheetError as e:
+        if os.environ.get("S1_DEBUG"):
+            raise
+        raise _unverified(args.sheet, e) from None
     except LabelPatchError as e:
         if os.environ.get("S1_DEBUG"):
             raise
@@ -2405,6 +2422,7 @@ _FMT: dict[str, Any] = {"formatter_class": _HelpFormatter}  # typed loosely: it 
 
 _H_QUESTION = "only the group with this question_id"
 _H_MODEL = "only the group with this model_served"
+_H_UNVERIFIED = "take a sheet without a `Review ID:` block, as s1ops 0.30.0 and earlier printed it: only when you know that it was written with this key"
 _H_RECORDS = "decision records (jev-record/1 or s1-record/1 JSONL)"
 _H_OUTPUT = "output path"
 _H_FIT_IN = "fits.json from `s1 fit`"
@@ -2584,6 +2602,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pe = sub_pol.add_parser("estimate", help="(beta) Bound how many of the accepted live decisions are wrong, from a finished `s1 policy sample` sheet", **_FMT)
     p_pe.add_argument("sample_sheet", metavar="sheet", help="review sheet completed by the reviewer")
     p_pe.add_argument("--key", required=True, help="secret key JSON from `s1 policy sample`")
+    p_pe.add_argument("--allow-unverified-sheet", action="store_true", help=_H_UNVERIFIED)
     p_pol.set_defaults(func=_cmd_policy)
 
     # slice
@@ -2633,6 +2652,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_lae = sub_la.add_parser("estimate", help="Score completed blind sheet against secret key", **_FMT)
     p_lae.add_argument("sheet", help="review sheet completed by the reviewer")
     p_lae.add_argument("--key", required=True, help="secret key JSON from `s1 labelaudit sheet`")
+    p_lae.add_argument("--allow-unverified-sheet", action="store_true", help=_H_UNVERIFIED)
     p_lap = sub_la.add_parser(
         "patch",
         help="Apply a finished blind review to the records' labels: where the reviewer answered otherwise than the label, the item's labeled records take the answer",
@@ -2641,6 +2661,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_lap.add_argument("records", help=f"the records the sheet was built from: {_H_RECORDS}")
     p_lap.add_argument("--sheet", required=True, help="review sheet completed by the reviewer")
     p_lap.add_argument("--key", required=True, help="secret key JSON from `s1 labelaudit sheet`")
+    p_lap.add_argument("--allow-unverified-sheet", action="store_true", help=_H_UNVERIFIED)
     p_lap.add_argument(
         "-o",
         "--output",

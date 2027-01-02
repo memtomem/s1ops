@@ -34,6 +34,7 @@ from s1ops.improve.labelaudit import (
     Identity,
     SheetInputError,
     check_options,
+    check_review,
     parse_answers,
     render_form,
     sheet_options,
@@ -229,7 +230,7 @@ def sample_accepted(
     # Sorted first, so the same decisions in another file order give the same sample.
     accepted.sort(key=lambda a: (a[0][0] is not None, a[0][0] or "", a[0][1]))
     drawn = random.Random(seed).sample(accepted, size)
-    form = render_form([item for item, _ in drawn], text_of, options, header)
+    form = render_form([item for item, _ in drawn], text_of, options, header, policy.question_id)
     return AcceptedSample(
         form,
         {
@@ -356,7 +357,7 @@ class AcceptedEstimate(TypedDict):
     wrong: list[WrongDecision]
 
 
-def estimate_accepted(form: str, key: Mapping) -> AcceptedEstimate:
+def estimate_accepted(form: str, key: Mapping, *, allow_unverified: bool = False) -> AcceptedEstimate:
     """The finished sheet against its key. Every item must be answered: leaving out the ones that
     are hard to judge would leave a sample that is no longer random.
 
@@ -364,6 +365,10 @@ def estimate_accepted(form: str, key: Mapping) -> AcceptedEstimate:
     `1 - alpha`; `accepted_error_upper` is its share of them and `meets_budget` is that share
     `<= error_budget` (`None` without a budget). `wrong` lists the reviewed decisions the reviewer
     answered otherwise, by id.
+
+    A sheet written with another key is a `ValueError`: its answers are for other decisions. So is one
+    without a review id (`UnverifiedSheetError`; s1ops 0.30.0 and earlier printed none), unless
+    `allow_unverified` says that it belongs to this key.
     """
     doc = _read_key(key)
     asked = sheet_question_id(form)
@@ -371,6 +376,7 @@ def estimate_accepted(form: str, key: Mapping) -> AcceptedEstimate:
     if asked != "\n".join(doc.question_id.splitlines() or [""]):
         # Not quoted: a heading deleted from the sheet would put the first item's state in it.
         raise ValueError(f"the sheet does not ask the key's question, {doc.question_id!r}; pass the key written with this sheet")
+    check_review(form, doc.question_id, [(item.dataset, item.item_id) for item in doc.items], allow_unverified=allow_unverified)
     answers = parse_answers(form, doc.options, quote_answer=False)
     numbers = {str(item.n) for item in doc.items}
     missing = [n for n in sorted(numbers, key=int) if n not in answers]

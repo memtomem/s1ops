@@ -142,7 +142,7 @@
       const unanswered = count - done;
       const downloadNote = [
         unanswered ? `${uiText("{0} of {1} items are not answered yet: ", "전체 {1}개 중 {0}개 미답변. ", unanswered, count)}<code>s1 labelaudit estimate</code>${uiText(" needs every item answered.", " 실행 전 모두 답변하세요.")}` : uiText("Every item is answered.", "모든 항목에 답변했습니다."),
-        sheet.question_id === null ? `${uiText("This sheet does not name its question (s1ops 0.6.0): ", "이 시트에는 질문이 없습니다 (s1ops 0.6.0). ")}<code>s1 labelaudit estimate</code>${uiText(" scores it, ", " 로 채점할 수 있습니다. ")}<code>s1 labelaudit patch</code>${uiText(" needs a sheet from 0.7.0 or later.", " 에는 0.7.0 이상 시트가 필요합니다.")}` : "",
+        sheet.question_id === null ? `${uiText("This sheet does not name its question (s1ops 0.6.0): ", "이 시트에는 질문이 없습니다 (s1ops 0.6.0). ")}<code>s1 labelaudit estimate --allow-unverified-sheet</code>${uiText(" scores it, ", " 로 채점할 수 있습니다. ")}<code>s1 labelaudit patch</code>${uiText(" needs a sheet from 0.7.0 or later.", " 에는 0.7.0 이상 시트가 필요합니다.")}` : "",
         sheet.memory_only
           ? uiText("Bridge session. Download answers before closing or reloading this tab. Drafts stay in memory only.", "브리지 세션입니다. 임시 답변은 메모리에만 있습니다. 탭을 닫거나 새로고침하기 전에 다운로드하세요.")
           : sheet.temporary_demo

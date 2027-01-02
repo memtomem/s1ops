@@ -59,7 +59,9 @@ def made(tmp_path_factory) -> dict:
 
 def _korean(form: str, header: bool) -> str:
     """The sheet as s1ops printed it in Korean: 0.6.0 (no question block) or the unreleased commits
-    before e072369 (`질문 ID:`)."""
+    before e072369 (`질문 ID:`). Neither had a review id."""
+    form, ids = re.subn(r"Review ID:\n\n> r-[0-9a-f]{16}\n\n", "", form, count=1)
+    assert ids == 1
     head, body = form.split("\n## 1\n", 1)
     title, _, instruction = head.split("\n")[:3]
     assert title == "# Label blind review"
@@ -115,7 +117,7 @@ def test_every_answer_map_reads_back_as_written(forms, made, name) -> None:
         assert again.pieces == sheet.pieces
         if None not in merged.values():
             assert parse_answers(out, sheet.options) == {str(n): v for n, v in merged.items()}
-            score_sheet(out, made["key_doc"])
+            score_sheet(out, made["key_doc"], allow_unverified=name in ("v060", "ko-header"))
 
 
 def test_a_partly_answered_sheet_fails_estimate_on_the_first_empty_answer(made) -> None:
@@ -133,7 +135,7 @@ def test_an_answer_goes_right_after_the_marker(made) -> None:
 def test_the_question_and_header_as_each_version_wrote_them(forms, made) -> None:
     fresh, old, ko = read_sheet(forms["fresh"]), read_sheet(forms["v060"]), read_sheet(forms["ko-header"])
     assert fresh.question_id == ko.question_id == made["key_doc"]["question_id"]
-    assert fresh.header.startswith("Question ID:\n\n> q-") and not fresh.header.endswith("\n")
+    assert re.match(r"Review ID:\n\n> r-[0-9a-f]{16}\n\nQuestion ID:\n\n> q-", fresh.header) and not fresh.header.endswith("\n")
     assert (old.question_id, old.header) == (None, "")
     assert fresh.options == old.options == ("True", "False")
     assert [it.state for it in fresh.items] == [it.state for it in old.items]
@@ -491,7 +493,8 @@ def test_the_pages_fill_is_the_librarys(forms, made, name, tmp_path, capsys) -> 
     done = tmp_path / "done.md"
     done.write_text(got[-1], encoding="utf-8")
     capsys.readouterr()
-    assert cli_main(["labelaudit", "estimate", str(done), "--key", str(made["key"])]) == 0
+    old = ["--allow-unverified-sheet"] if name == "v060" else []
+    assert cli_main(["labelaudit", "estimate", str(done), "--key", str(made["key"]), *old]) == 0
 
 
 @needs_node

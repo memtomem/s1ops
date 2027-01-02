@@ -10,6 +10,7 @@ import sys
 BASE = "579625b6f67faa3b1bc0266af7302decf2b63fc9"
 # Extend only after a source and distribution review. Never auto-discover new roots.
 ADDITIONS = {
+    "tests/test_sheet_review_id.py",
     # The typed dictionaries the SDK reports are.
     "tests/test_report_types.py",
     "tests/test_web_bidi.py",

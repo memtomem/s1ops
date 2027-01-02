@@ -53,7 +53,7 @@ The summary says what you got:
 | `certified`, `threshold` | Whether a threshold could be certified, and which |
 | `accepted_share`, `accepted_error` | How many of the kept items the policy accepts, and the error among those |
 | `fit_incomplete`, `unanswered` | Items without an answer from every model that is needed: left out of the learning, and escalated among the kept ones |
-| `labels_needed` | Only when nothing was certified: how many labeled items to plan for in all, or `null` when no threshold came near |
+| `labels_needed`, `note` | Only when nothing was certified: how many labeled items to plan for in all (with `note` when the plan is too large to be practical), or `null` with `note` explaining why no plan was found |
 | `seed` | What the split was drawn with. `--seed` with this number repeats the file |
 
 When no threshold can be certified, the files are written all the same and the policy escalates every answer. Regular output files are staged in a private folder beside their destination, and a directory lock covers revalidation, backup, replacement and rollback on a handled write failure or `KeyboardInterrupt`, so a failed rerun leaves an earlier run's files working together; if rollback itself fails or a published output was modified meanwhile, the retained backup path in `.s1-stage-*` is reported (abrupt termination mid-commit such as `SIGKILL`, or an uncoordinated reader or writer outside the directory lock, can still see a partial update; destination folders must be writable on a local POSIX filesystem — macOS, Linux or WSL2 — and non-regular stream outputs such as pipes are written directly and cannot be rolled back).

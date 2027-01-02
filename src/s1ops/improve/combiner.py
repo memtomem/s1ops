@@ -439,13 +439,37 @@ def _right(group) -> int:
 
 def _labels_needed(certificate: Mapping[str, Any], answered: float, kept: float) -> dict[str, Any]:
     """How many labeled items to plan for, the FIT part and the ones without a merged answer included: `None` when
-    no threshold came near the budget, since more labels alone may never be enough then."""
-    if certificate["nearest"] is not None:
-        return {"labels_needed": math.ceil(round(certificate["nearest"]["records_needed"] / answered / kept, 6))}
-    return {
-        "labels_needed": None,
-        "note": f"No threshold came near the error budget, so more labels alone may not be enough. The least that can ever do is {certificate['min_accepted']} accepted answers, all of them right. A larger error budget or better models may help.",
-    }
+    the certificate carries no `nearest` plan."""
+    nearest = certificate["nearest"]
+    if nearest is not None:
+        out: dict[str, Any] = {"labels_needed": math.ceil(round(nearest["records_needed"] / answered / kept, 6))}
+        if "note" in nearest:
+            out["note"] = nearest["note"]
+        return out
+    min_accepted = certificate["min_accepted"]
+    if certificate.get("method") == "count":
+        if certificate.get("thresholds_tested", 0) > 0:
+            note = (
+                f"The first threshold with at least {min_accepted} accepted answers failed and the 'count' method stopped "
+                "there, without checking any lower thresholds that might still meet the error budget; neither that threshold nor "
+                "any above it gave a sample-size plan (up to a million accepted answers). If no lower threshold meets the "
+                "budget either, more labels alone may not be enough and a larger error budget or better models may help; "
+                "otherwise the 'shares' method on a new labeled sample checks every threshold."
+            )
+        else:
+            note = (
+                f"No threshold accepted {min_accepted} answers, where the 'count' method starts testing, and none gave a "
+                "sample-size plan under the error budget (up to a million accepted answers), so more labels alone may not be "
+                "enough unless too few answers were seen to tell. At least that many accepted answers are needed here, or a "
+                "larger error budget or better models may help."
+            )
+    else:
+        note = (
+            "No threshold gave a sample-size plan under the error budget (up to a million accepted answers), so more labels "
+            f"alone may not be enough unless too few answers were seen to tell. The least that can ever do is {min_accepted} "
+            "accepted answers, all of them right. A larger error budget or better models may help."
+        )
+    return {"labels_needed": None, "note": note}
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ machine, on macOS or Linux. Keep the SDK and the image at the same version. The 
 works independently of Docker.
 
 ```bash
-python -m pip install s1ops==0.29.0
+python -m pip install s1ops==0.30.0
 store_dir="$HOME/s1ops-local/monitor"
 mkdir -p -m 700 "$store_dir"
 secrets_dir=$(mktemp -d)
@@ -22,7 +22,7 @@ secrets_dir=$(mktemp -d)
 echo "Password file at $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  ghcr.io/memtomem/s1ops-community:0.29.0 s1 web --monitor --workspace /data \
+  ghcr.io/memtomem/s1ops-community:0.30.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -136,7 +136,7 @@ secrets_dir=$(mktemp -d)
 echo "비밀번호 파일: $secrets_dir/password"
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 \
   -v "$store_dir:/data" -v "$secrets_dir/password:/run/key:ro" \
-  ghcr.io/memtomem/s1ops-community:0.29.0 s1 web --monitor --workspace /data \
+  ghcr.io/memtomem/s1ops-community:0.30.0 s1 web --monitor --workspace /data \
   --host 0.0.0.0 --bridge-key-file /run/key
 ```
 
@@ -251,7 +251,7 @@ stops if `monitor-repaired` exists or the copy fails:
 test ! -e monitor-repaired && cp -Rp monitor monitor-repaired &&
 docker run --rm --network none --user "$(id -u):$(id -g)" \
   --mount type=bind,src="$PWD",dst=/data --entrypoint python \
-  ghcr.io/memtomem/s1ops-community:0.29.0 \
+  ghcr.io/memtomem/s1ops-community:0.30.0 \
   -c 'from s1ops import DecisionStore as S; d = "/data/monitor-repaired"; S.take_over(d); S(d); print(S.verify_backup(S.backup(d, "/data/backups")))'
 ```
 
@@ -293,7 +293,7 @@ the side that writes the store: if that is Python on your computer, use the exam
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$HOME/s1ops-local:/data" ghcr.io/memtomem/s1ops-community:0.29.0 sh -ec '
+  -v "$HOME/s1ops-local:/data" ghcr.io/memtomem/s1ops-community:0.30.0 sh -ec '
     snapshot=$(s1 store backup /data/monitor /data/backups)
     echo "$snapshot"
     s1 store verify "$snapshot"

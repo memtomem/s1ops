@@ -3954,7 +3954,7 @@ def build_parser() -> argparse.ArgumentParser:
     share.add_argument("--token-file", help="separate access token file, never a command-line token")
     share.set_defaults(func=_cmd_share)
 
-    recovery = sub.add_parser("store", help="Back up, verify or restore a local monitor database", **_FMT)
+    recovery = sub.add_parser("store", help="Back up, verify or restore a live monitor database", **_FMT)
     actions = recovery.add_subparsers(dest="store_action", required=True)
     for action, help_text in (
         ("backup", "Snapshot an existing store without upgrading it"),
@@ -3974,7 +3974,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_web = sub.add_parser("web", help=_h, description=_h, **_FMT)
     p_web.add_argument("--workspace", default=None, help="directory holding records.jsonl, fits.json, policy.json, ... (default: .)")
     p_web.add_argument("--demo", action="store_true", help="try a temporary synthetic workspace and review sheet on loopback, removed on exit (no file or registry arguments)")
-    p_web.add_argument("--monitor", action="store_true", help="live quality, CSV/JSONL imports and reports in a dedicated writable authenticated workspace")
+    p_web.add_argument("--monitor", action="store_true", help="run the live monitor (CSV/JSONL imports and reports) in a dedicated writable authenticated workspace")
     p_web.add_argument("--sharing-config", help="owner-only reporting config for one authenticated bridge workspace. No automatic consent.")
     p_web.add_argument("--bridge-key-file", help="Docker only: protect every route with a mounted key outside /data. "
                        "Requires --host 0.0.0.0. Publish the port to 127.0.0.1 only.")

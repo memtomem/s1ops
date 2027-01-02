@@ -207,7 +207,7 @@ def test_simulator_redraw_restores_focus_to_the_focused_open_in_button(payloads,
     payload = payloads[case]["/api/simulate-policy"]
     js = f"""
 let GROUPS = [], TSTATE = {{}}, viewData = {{}}, policySeq = 0;
-const inputs = {{"inp-tau-low": "0.25", "inp-tau-high": "0.75", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004", "inp-err-budget": "0.10", "inp-dist": "", "inp-group": ""}};
+const inputs = {{"inp-tau-low": "0.20", "inp-tau-high": "0.80", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004", "inp-err-budget": "0.10", "inp-dist": "", "inp-group": ""}};
 const makeButtons = html => {{
   const out = [];
   const re = /<button type="button" class="tool" data-act="([^"]*)"([^>]*)>/g;

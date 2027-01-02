@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzBmMTcyYSIvPjxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzAyODRjNyIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgcng9IjgiIGZpbGw9InVybCgjZykiLz48cmVjdCB4PSIxIiB5PSIxIiB3aWR0aD0iMzAiIGhlaWdodD0iMzAiIHJ4PSI3IiBmaWxsPSJub25lIiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS1vcGFjaXR5PSIuMzUiLz48dGV4dCB4PSIxNiIgeT0iMjEuMiIgZm9udC1mYW1pbHk9InVpLW1vbm9zcGFjZSxTRk1vbm8tUmVndWxhcixNZW5sbyxtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMTQuNSIgZm9udC13ZWlnaHQ9IjcwMCIgbGV0dGVyLXNwYWNpbmc9Ii0wLjUiIGZpbGw9IiNmOGZhZmMiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnMxPC90ZXh0Pjwvc3ZnPg==">
-<title>Live quality · s1ops Workbench</title>
+<title>s1ops · Live monitor</title>
 <style>
 /* Shared design tokens for the s1ops Live Monitor. */
 :root {
@@ -45,7 +45,7 @@
   --ico-download: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik04IDIuNXY3LjUiLz48cGF0aCBkPSJNNSA3LjVsMyAzIDMtMyIvPjxwYXRoIGQ9Ik0zIDEzaDEwIi8+PC9zdmc+");
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #090c12;
     --bg-subtle: #0d111a;
@@ -74,6 +74,35 @@
     --inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     --ico-chevron: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOTRhM2I4IiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDQgNCA0LTQiLz48L3N2Zz4=");
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #090c12;
+  --bg-subtle: #0d111a;
+  --card: #101520;
+  --panel-alt: #161d2b;
+  --surface-hover: #1b2436;
+  --line: #222d42;
+  --line-strong: #2f3e59;
+  --line-subtle: #1a2335;
+  --fg: #f0f4fa;
+  --muted: #94a3bd;
+  --blue: #38bdf8;
+  --blue-hover: #67cffb;
+  --blue-text: #04101d;
+  --tint: #0e293f;
+  --info-text: #56c9fa;
+  --green: #34d399;
+  --green-text: #34d399;
+  --soft: #102e28;
+  --warning: #fca5a5;
+  --warning-soft: #2c191d;
+  --focus: #7dd3fc;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 24px 54px -8px rgba(0, 0, 0, 0.72);
+  --inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --ico-chevron: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOTRhM2I4IiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDQgNCA0LTQiLz48L3N2Zz4=");
 }
 /* Live DecisionStore Monitor styles. */
 * { box-sizing: border-box; }
@@ -113,8 +142,12 @@ header .tools { flex-wrap: nowrap; }
   padding: 7px 10px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(0, 0, 0, 0.14);
 }
+:root[data-theme="dark"] #brand {
+  background: linear-gradient(145deg, var(--blue), color-mix(in srgb, var(--blue) 74%, #0284c7));
+  color: var(--blue-text);
+}
 @media (prefers-color-scheme: dark) {
-  #brand {
+  :root:not([data-theme="light"]) #brand {
     background: linear-gradient(145deg, var(--blue), color-mix(in srgb, var(--blue) 74%, #0284c7));
     color: var(--blue-text);
   }
@@ -495,7 +528,7 @@ button[aria-pressed="true"]:hover:not(:disabled) {
 }
 @media (max-width: 520px) {
   header .tools { flex: 1 0 100%; gap: 8px; }
-  header button { flex: 1; }
+  header .tools button { flex: 1; }
   header strong { display: none; }
   a[download]::before { display: none; }
 }
@@ -532,8 +565,8 @@ button[aria-pressed="true"]:hover:not(:disabled) {
 </style>
 </head>
 <body>
-<noscript><p lang="en">The monitor needs JavaScript. Turn it on for this address, then reload.</p><p lang="ko">모니터를 사용하려면 JavaScript가 필요합니다. 이 주소에서 JavaScript를 켠 뒤 새로고침하세요.</p></noscript>
-<header><div><span id="brand">s1ops</span><strong>Workbench</strong><small id="version"></small><span class="muted">/ Local monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
+<noscript><p lang="en">The live monitor needs JavaScript. Turn it on for this address, then reload.</p><p lang="ko">실시간 모니터를 사용하려면 JavaScript가 필요합니다. 이 주소에서 JavaScript를 켠 뒤 새로고침하세요.</p></noscript>
+<header><div><span id="brand">s1ops</span><strong>Workbench</strong><small id="version"></small><span class="muted">/ Live monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><button id="theme" title="Color theme: system, light or dark">Theme: system</button><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
 <main>
 <div class="row">
 <div><h1>Decision quality</h1><p id="updated">Reading local store…</p></div>
@@ -558,7 +591,7 @@ store.sync([s1.build_record(
     answer={"p": 0.81}, label=True
 )])</pre></div>
 <h3>3 · Verify the connection</h3>
-<p>Select a dataset below, then open analysis. The monitor checks for committed batches every two seconds while live.</p>
+<p>Select a dataset below, then open analysis. The live monitor checks for committed batches every two seconds while live.</p>
 <div class="tools"><button id="recheck">Check datasets</button><button id="finish" class="primary">Open analysis</button></div>
 </section>
 <div class="tools scope">
@@ -579,7 +612,7 @@ store.sync([s1.build_record(
 </div>
 <div class="tools">
 <label>Compare by ingestion time <select id="period"><option value="0">All time</option><option value="3600">Last hour</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option><option value="2592000">Last 30 days</option></select></label>
-<label>Auto-accept at ≥ <select id="threshold"><option>0.5</option><option>0.7</option><option selected>0.8</option><option>0.9</option><option>0.95</option><option>1</option></select></label>
+<label>Accept at ≥ <select id="threshold"><option>0.5</option><option>0.7</option><option selected>0.8</option><option>0.9</option><option>0.95</option><option>1</option></select></label>
 </div>
 <button id="follow" aria-pressed="false">Follow live</button>
 <p id="analysis-status" role="status"></p>
@@ -645,9 +678,9 @@ const korean={
   "2 \u00b7 Send data": "2 · 데이터 전송",
   "Import a local file. Clear the dataset selection first for mixed files.": "로컬 파일을 가져오세요. 여러 데이터셋이 섞인 파일은 먼저 모든 데이터셋을 선택하세요.",
   "Choose file": "파일 선택",
-  "Install s1ops with pip. Use the host directory mounted at /data. Run this example to add one labeled prediction.": "pip로 s1ops를 설치하고 /data에 연결한 호스트 경로를 사용하세요. 예제를 실행하면 라벨이 있는 예측 한 건이 추가됩니다.",
+  "Install s1ops with pip. Use the host directory mounted at /data. Run this example to add one labeled prediction.": "pip로 s1ops를 설치하고 /data에 연결한 호스트 경로를 사용하세요. 예제를 실행하면 정답이 있는 예측 한 건이 추가됩니다.",
   "3 \u00b7 Verify the connection": "3 · 연결 확인",
-  "Select a dataset below, then open analysis. The monitor checks for committed batches every two seconds while live.": "아래에서 데이터셋을 선택하고 분석을 여세요. 실시간 모니터는 2초마다 저장된 배치를 확인합니다.",
+  "Select a dataset below, then open analysis. The live monitor checks for committed batches every two seconds while live.": "아래에서 데이터셋을 선택하고 분석을 여세요. 실시간 모니터는 2초마다 저장된 배치를 확인합니다.",
   "Check datasets": "데이터셋 확인",
   "Open analysis": "분석 열기",
   "Compare by ingestion time": "수집 시각 기준 비교",
@@ -656,12 +689,12 @@ const korean={
   "Last 24 hours": "최근 24시간",
   "Last 7 days": "최근 7일",
   "Last 30 days": "최근 30일",
-  "Auto-accept at \u2265": "자동 승인 기준 ≥",
-  "Choose a confidence bar to inspect calls. Accuracy uses labeled predictions. Dashboard and exports remain cumulative.": "신뢰도 막대를 누르면 해당 호출을 봅니다. 정확도는 라벨이 있는 예측 기준이며 대시보드와 내보내기는 누적 기준입니다.",
+  "Accept at \u2265": "자동 분류 기준 ≥",
+  "Choose a confidence bar to inspect calls. Accuracy uses labeled predictions. Dashboard and exports remain cumulative.": "신뢰도 막대를 누르면 해당 호출을 봅니다. 정확도는 정답이 있는 예측 기준이며 대시보드와 내보내기는 누적 기준입니다.",
   "Clear drilldown": "드릴다운 해제",
   "Current": "현재 기간",
-  "Auto-accepted": "자동 승인",
-  "Errors / labeled accepted": "오답 / 라벨 있는 승인",
+  "Accepted": "자동 분류",
+  "Errors / labeled accepted": "오류 / 정답 있는 자동 분류",
   "No ingestion time": "수집 시각 없음",
   "Excluded without ingestion time": "수집 시각 미상으로 제외",
   "Computing\u2026": "집계 중…",
@@ -677,7 +710,8 @@ const korean={
   "Change": "변화",
   "pp": "%p",
 
-  "/ Local monitor": "/ 로컬 모니터",
+  "/ Live monitor": "/ 실시간 모니터",
+  "Color theme: system, light or dark": "테마 선택 (시스템, 라이트 모드, 다크 모드)",
   "Connecting": "연결 중",
   "Pause": "일시 정지",
   "Refresh": "새로고침",
@@ -832,10 +866,27 @@ for(const attr of ["aria-label","placeholder","title"]){
     labels.push(()=>n.setAttribute(attr,tr(key)));
   }
 }
+const nextTheme=mode=>({system:"light",light:"dark",dark:"system"})[mode]||"system";
+let themeMode="system";
+try{
+  const savedTheme=localStorage.getItem("s1ops:v1:theme");
+  if(savedTheme==="light"||savedTheme==="dark")themeMode=savedTheme;
+}catch{}
+function applyTheme(mode){
+  themeMode=mode==="light"||mode==="dark"?mode:"system";
+  if(themeMode==="system")delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme=themeMode;
+  el("theme").textContent=language==="ko"?"테마 · "+({system:"시스템",light:"라이트 모드",dark:"다크 모드"})[themeMode]:"Theme: "+themeMode;
+  try{
+    if(themeMode==="system")localStorage.removeItem("s1ops:v1:theme");
+    else localStorage.setItem("s1ops:v1:theme",themeMode);
+  }catch{}
+}
 function localize(lang){
   language=document.documentElement.lang=el("language").value=lang==="ko"?"ko":"en";
-  document.title=language==="ko"?"실시간 예측 품질 · s1ops Workbench":"Live quality · s1ops Workbench";
+  document.title=language==="ko"?"s1ops · 실시간 모니터":"s1ops · Live monitor";
   for(const label of labels)label();
+  applyTheme(themeMode);
 }
 localize(language);
 el("language").onchange=()=>{
@@ -855,6 +906,8 @@ el("language").onchange=()=>{
   paintLogs?.();
   paintAnalysis();
 };
+el("theme").onclick=()=>applyTheme(nextTheme(themeMode));
+const periodTitle=key=>key==="Previous"?(language==="ko"?"이전 기간":"Previous"):tr(key);
 const count = n => n.toLocaleString("en-US");
 const rate = (a,b) => b ? (100*a/b).toFixed(1)+"%" : "—";
 let page=0, current=null, active=true, busy=false, pending=false, uploading=false, timer;
@@ -998,7 +1051,7 @@ function rangeName(bucket){
 }
 function showSlice(){
   el("unslice").hidden=!drill;
-  el("slice").textContent=drill?tr(drill.title)+" · "+rangeName(drill.bucket):"";
+  el("slice").textContent=drill?periodTitle(drill.title)+" · "+rangeName(drill.bucket):"";
 }
 function displayPeriod(period=analysis.current,bucket=null){
   logQuery=new URLSearchParams(baseQuery);
@@ -1024,16 +1077,16 @@ function paintAnalysis(){
     if(!period)continue;
     const block=node("div","","period-card");
     const stamp=t=>new Date(t*1000).toLocaleString(language==="ko"?"ko-KR":"en-US");
-    block.append(node("h3",tr(prior?title:"All time")));
+    block.append(node("h3",prior?periodTitle(title):tr("All time")));
     if(prior)block.append(node("small",stamp(period.start)+" → "+stamp(period.end)));
     const failures=period.bins.find(b=>b.bucket===-1)?.calls||0;
     block.append(node("p",tr("Calls")+" "+count(period.calls)+" · "+tr("Failure rate")+" "+rate(failures,period.calls)));
     block.append(node("strong",tr("Accuracy")+" "+rate(period.correct,period.labeled)+" ("+count(period.correct)+"/"+count(period.labeled)+")"));
     if(period===now && prior?.labeled && now.labeled){
       const delta=100*(now.correct/now.labeled-prior.correct/prior.labeled);
-      block.append(node("span"," · "+tr("Change")+" "+(delta>0?"+":"")+delta.toFixed(1)+" "+tr("pp")));
+      block.append(node("span"," · "+tr("Change")+" "+(delta>0?"+":"")+delta.toFixed(1)+(language==="ko"?"%p":" pp")));
     }
-    block.append(node("p",tr("Auto-accepted")+" "+rate(period.accepted,period.calls)+" · "+tr("Errors / labeled accepted")+" "+count(period.mistakes)+"/"+count(period.reviewed)));
+    block.append(node("p",tr("Accepted")+" "+rate(period.accepted,period.calls)+" · "+tr("Errors / labeled accepted")+" "+count(period.mistakes)+"/"+count(period.reviewed)));
     if(!period.calls)block.append(node("p",tr("No matching calls")));
     else block.append(node("small",tr("Confidence")+" · "+tr("Calls")));
     for(const b of period.bins){

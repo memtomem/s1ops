@@ -496,9 +496,9 @@
           "python - <<'PY'\nimport random\nfrom pathlib import Path\nimport s1ops as s1\n\nworkspace = Path(\"s1-data/refunds\")\nworkspace.mkdir(parents=True, exist_ok=True)\nquestion = s1.NoulQuestion(instructions=\"Does the customer ask for a refund?\")\nrng = random.Random(6)\nrows = []\nfor i in range(300):\n    confidence = round(0.5 + 0.49 * rng.random() ** 0.35, 2)  # most answers are confident\n    correct = rng.random() < confidence ** 2                # right less often than it claims\n    says_yes = rng.random() < 0.5\n    rows.append(s1.build_record(\n        dataset=\"refunds\", item_id=f\"ticket-{i}\", question_id=s1.question_id(question),\n        primitive=\"noul\", model_requested=\"refund-v1\", model_served=\"refund-v1\",\n        answer={\"p\": confidence if says_yes else round(1 - confidence, 2)},\n        label=says_yes == correct, latency_ms=60 + i,\n    ))\nprint(s1.sync_records(workspace / \"records.jsonl\", rows))\nPY"],
         [uiText("Start a separate read-only workspace", "읽기 전용 작업 공간 따로 열기"), uiText("Keep this terminal open. Open 127.0.0.1:8775 in your browser and check for 300 records and 75.3% raw accuracy. Calibration marks the sample over-confident.", "터미널을 열어 두고 브라우저에서 127.0.0.1:8775를 여세요. 기록 300건과 보정 전 정확도 75.3%를 확인하세요. 신뢰도 보정 화면에 보정 오차 큼으로 표시됩니다."),
           `docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 -v "$PWD/s1-data/refunds:/data:ro" ${image} s1 web --workspace /data --host 0.0.0.0 --port 8765`],
-        [uiText("Optional · Live Workbench", "선택 · 실시간 Workbench"),
-          uiText("In another terminal, start a dedicated writable monitor. Open 127.0.0.1:8776 as s1ops with the password from the printed file. Choose Connect data to import records.jsonl or use the SDK. Select a dataset for Analysis & logs. On Docker Desktop, never import while the SDK is writing: writing from both sides at once can damage the database.",
-            "다른 터미널에서 쓰기 가능한 전용 모니터를 시작하세요. 127.0.0.1:8776에서 s1ops와 출력된 파일의 비밀번호로 로그인하세요. 데이터 연결에서 records.jsonl을 가져오거나 SDK를 사용한 후 데이터셋을 선택해 분석 및 로그를 여세요. Docker Desktop에서는 SDK가 기록하는 동안 가져오지 마세요. 양쪽에서 동시에 쓰면 데이터베이스가 손상될 수 있습니다."),
+        [uiText("Optional · Live monitor", "선택 · 실시간 모니터"),
+          uiText("In another terminal, start a dedicated writable live monitor. Open 127.0.0.1:8776 as s1ops with the password from the printed file. Choose Connect data to import records.jsonl or use the SDK. Select a dataset for Analysis & logs. On Docker Desktop, never import while the SDK is writing: writing from both sides at once can damage the database.",
+            "다른 터미널에서 쓰기 가능한 전용 실시간 모니터를 시작하세요. 127.0.0.1:8776에서 s1ops와 출력된 파일의 비밀번호로 로그인하세요. 데이터 연결에서 records.jsonl을 가져오거나 SDK를 사용한 후 데이터셋을 선택해 분석 및 로그를 여세요. Docker Desktop에서는 SDK가 기록하는 동안 가져오지 마세요. 양쪽에서 동시에 쓰면 데이터베이스가 손상될 수 있습니다."),
           `(\nset -eu\nstore="$HOME/s1ops-local/monitor"\nmkdir -p -m 700 "$store"\nkeys=$(mktemp -d)\ntrap 'rm -f "$keys/password"; rmdir "$keys"' EXIT\n(umask 077 && openssl rand -hex 32 > "$keys/password")\necho "Password file: $keys/password"\ndocker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 -v "$store:/data" -v "$keys/password:/run/key:ro" ${image} s1 web --monitor --workspace /data --host 0.0.0.0 --bridge-key-file /run/key\n)`],
       ];
       return `<details class="sdk-guide"><summary>${uiText("Connect a local SDK workspace", "로컬 SDK 작업 공간 연결")}</summary>
@@ -568,8 +568,8 @@
     function firstLookHtml(data) {
       if (!(data.groups || []).some(g => g.labeled)) return "";
       const steps = [
-        ["calib", uiText("Calibration", "신뢰도 보정"), uiText("Does the model's confidence match how often it is right? ECE is the average gap between the two, so lower is better.", "모델의 확신이 실제로 맞힌 비율과 맞는지 봅니다. ECE는 둘의 평균 차이라서 낮을수록 좋습니다.")],
-        ["policy", uiText("Simulator", "자동 분류 시뮬레이터"), uiText("Choose the confidence range to send to System 2 and watch wrong answers, reviews and cost change.", "System 2로 넘길 확신 범위를 고르고 오류, 검토 건수와 비용이 어떻게 바뀌는지 봅니다.")],
+        ["calib", uiText("Calibration", "신뢰도 보정"), uiText("Does the model's confidence match how often it is right? ECE is the average gap between the two, so lower is better.", "모델의 신뢰도가 실제로 맞힌 비율과 맞는지 봅니다. ECE는 둘의 평균 차이라서 낮을수록 좋습니다.")],
+        ["policy", uiText("Simulator", "자동 분류 시뮬레이터"), uiText("Choose the confidence range to send to System 2 and watch wrong answers, escalations and cost change.", "System 2로 넘길 신뢰도 범위를 고르고 오류, 이관 건수와 비용이 어떻게 바뀌는지 봅니다.")],
       ];
       return `<div class="card next-steps first-look">
         <h3>${uiText("Start with these two views", "처음이라면 이 두 화면부터")}</h3>
@@ -589,7 +589,7 @@
         ["review", uiText("Blind review", "블라인드 검토"), uiText("Try a twelve-item review. Answers reset when you reload this page.", "12개 항목을 검토해 보세요. 새로고침하면 답변은 초기화됩니다.")],
       ];
       return `<div class="card next-steps">
-        <h3>${uiText("Explore the Community demo", "Community 데모 둘러보기")}</h3>
+        <h3>${uiText("Explore the sample workspace", "예제 작업 공간 둘러보기")}</h3>
         <p class="sub">${uiText("Synthetic data only. Stop the server with Ctrl+C to remove this temporary workspace.", "합성 데이터만 사용합니다. Ctrl+C로 서버를 종료하면 임시 작업 공간이 삭제됩니다.")}</p>
         <ol>${steps.map(([view, title, hint]) => `
           <li><button type="button" class="tool" data-act="ov-open" data-from="demo" data-view="${view}">${title}</button>

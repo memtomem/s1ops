@@ -50,18 +50,18 @@ python -m pip install --upgrade s1ops==0.30.0
 
 **Upgrading from 0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0, 0.28.0 or 0.29.0** · Stop the monitor and all writers, then make a
 [verified backup](MONITOR.md#back-up-and-restore). Keep the original directory and test on a copy. If the
-backup is refused although every process has stopped, [repair a copy first](MONITOR.md#upgrade-a-local-monitor).
+backup is refused although every process has stopped, [repair a copy first](MONITOR.md#upgrade-a-live-monitor).
 Start the new image with the same mount paths, user and bridge key. Compare
 dataset counts and a report before resuming writes. To roll back, stop the new
 container and every writer, and use your previous image and the SDK of the same version with the untouched original. With 0.28.0 or earlier on Docker Desktop,
 [stop the monitor before you write from your computer](MONITOR.md#start-locally). None of 0.23.0, 0.24.0,
-0.25.0, 0.26.0, 0.27.0, 0.28.0, 0.29.0 and 0.30.0 changes the format of the monitor's store. Since 0.29.0, only one side [writes a store on Docker Desktop](MONITOR.md#start-locally), so upgrade the SDK and the image together. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-local-monitor).
+0.25.0, 0.26.0, 0.27.0, 0.28.0, 0.29.0 and 0.30.0 changes the format of the monitor's store. Since 0.29.0, only one side [writes a store on Docker Desktop](MONITOR.md#start-locally), so upgrade the SDK and the image together. From 0.21.0, also read [monitor upgrades](MONITOR.md#upgrade-a-live-monitor).
 
 **0.22.0, 0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0, 0.28.0 또는 0.29.0에서 업그레이드** · 모니터와 기록 작업을 모두 중지한 뒤 [백업을 만들고 검증](MONITOR.md#back-up-and-restore)하세요.
-모든 프로세스를 멈췄는데도 백업이 거부되면 [복사본을 먼저 복구](MONITOR.md#upgrade-a-local-monitor)하세요.
+모든 프로세스를 멈췄는데도 백업이 거부되면 [복사본을 먼저 복구](MONITOR.md#upgrade-a-live-monitor)하세요.
 원본 폴더는 그대로 보관하고 복사본으로 시험하세요. 복사본을 기존과 같은 경로에 마운트하고, 같은 사용자와 인증 키로 새 이미지를 실행하세요.
 기록을 다시 시작하기 전에 데이터셋별 건수와 리포트를 비교하세요. 이전 버전으로 되돌리려면 새 컨테이너와 기록하는 프로그램을 모두 중지하고, 손대지 않은 원본 폴더를 이전 이미지와 같은 버전의 SDK로 사용하세요. Docker Desktop에서 0.28.0 이하를 쓸 때는 [내 컴퓨터에서 기록하기 전에 모니터를 멈추세요](MONITOR.md#한국어-빠른-시작).
-0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0, 0.28.0, 0.29.0, 0.30.0은 모니터 저장소의 형식을 바꾸지 않습니다. 0.29.0부터 [Docker Desktop에서는 한쪽만 저장소에 기록](MONITOR.md#한국어-빠른-시작)하므로 SDK와 이미지를 함께 업그레이드하세요. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-local-monitor)도 확인하세요.
+0.23.0, 0.24.0, 0.25.0, 0.26.0, 0.27.0, 0.28.0, 0.29.0, 0.30.0은 모니터 저장소의 형식을 바꾸지 않습니다. 0.29.0부터 [Docker Desktop에서는 한쪽만 저장소에 기록](MONITOR.md#한국어-빠른-시작)하므로 SDK와 이미지를 함께 업그레이드하세요. 0.21.0에서 올린다면 [모니터 업그레이드](MONITOR.md#upgrade-a-live-monitor)도 확인하세요.
 
 ## Try the browser demo
 
@@ -73,20 +73,20 @@ from a local checkout in a browser. No Python or local server is required.
 On **Routing**, press **Reset** and compare **Balanced** (균형) with **Strict** (엄격).
 The same System 1 predictions are used in both rows. Only the confidence cutoff changes.
 
-| Baseline, 1,200 synthetic tickets | Auto-routed | Auto accuracy | Routing errors | Needs review |
+| Reference, 1,200 synthetic tickets | Accepted | Accepted accuracy | Accepted errors | Escalated |
 | --- | ---: | ---: | ---: | ---: |
 | Balanced (80%) | 731 | 90.3% | 71 | 469 |
 | Strict (95%) | 180 | 97.8% | 4 | 1,020 |
 
-Strict leaves 67 fewer errors in the automatic queue and sends 551 more tickets
-to review. If System 2 can handle only 500 tickets per batch, Balanced fits
-that limit but Strict exceeds it by 520. Check whether 71 automatic errors
+Strict leaves 67 fewer errors in the accepted queue and escalates 551 more tickets.
+If System 2 can handle only 500 tickets per batch, Balanced fits
+that limit but Strict exceeds it by 520. Check whether 71 accepted errors
 are acceptable before choosing Balanced. If neither policy meets both limits,
 try another cutoff or improve the model.
 
-**Auto accuracy** covers only automatically routed tickets. **Needs review**
+**Accepted accuracy** covers only accepted tickets. **Escalated**
 counts handoffs. The demo does not run a second model or measure how many
-handoffs it resolves correctly. Choose **After drift** and repeat the comparison
+handoffs it resolves correctly. Choose **Current** and repeat the comparison
 to see how the same rule behaves when the incoming tickets change.
 
 ### Explore individual tickets
@@ -94,18 +94,18 @@ to see how the same rule behaves when the incoming tickets change.
 Use **Quick start** to try three actions. On narrow screens, open **Views** to find it.
 Press `?` for keyboard shortcuts, `[` or `]` to switch views, and `/` to focus the ticket filter.
 
-1. In **Routing**, change the confidence threshold. Only predictions at or above it are auto-routed.
-   Filter by **Auto-routing errors** to inspect incorrect predictions.
-2. In **Calibration**, compare confidence with observed accuracy. Each bar pair covers a five-point band.
-3. In **Drift**, compare baseline and shifted cohorts. Choose **After drift** to inspect the shifted tickets.
-   **Reset** restores the baseline and the 80% threshold.
+1. In **Routing**, change the confidence threshold. Only predictions at or above it are accepted.
+   Filter by **Accepted errors** to inspect incorrect predictions.
+2. In **Calibration**, compare confidence with observed accuracy and **ECE**. Each bar pair covers a five-point band.
+3. In **Drift**, compare reference and current cohorts. Choose **Current** to inspect the shifted tickets.
+   **Reset** restores **Reference**, the 80% threshold and the system theme.
 
 Select a chart bar or open **Explore tickets by confidence** to filter the table by score.
 A **Drift** bar also selects its cohort. Clear the score with **×**. Use **Compact rows**
 and **Rows** to adjust density and page size independently.
 
 In **Drift**, choose **Inspect changed tickets**. **New errors** finds predictions that were
-correct at baseline and incorrect after drift. **Moved to review** finds tickets that dropped
+correct in reference and incorrect in current. **Newly escalated** finds tickets that dropped
 below the current routing threshold. **Both changes** shows the overlap. The counts respect
 the score and decision filters for the selected dataset. **All matches** keeps those filters.
 
@@ -129,10 +129,10 @@ stops the server. Downloads are yours to keep.
 
 ## Connect SDK records
 
-For growing datasets use the [authenticated live monitor](MONITOR.md). It includes
+For growing datasets use the [live monitor](MONITOR.md). It includes
 CSV and JSONL imports, automatic checks, and downloadable quality reports.
 [Start locally](MONITOR.md#start-locally) starts it in a separate terminal. Use **Connect data**
-and [compare periods](MONITOR.md#compare-periods-in-workbench) without exporting a snapshot.
+and [compare periods](MONITOR.md#compare-periods-in-the-live-monitor) without exporting a snapshot.
 
 Follow [From SDK to first analysis](../README.md#from-sdk-to-first-analysis). The commands
 run on your host in the same directory, and need no source checkout. The last command opens a separate read-only
@@ -273,7 +273,7 @@ A row not checked yet, or without data, is not OK. Calibration is not audited fr
 
 Every chart has SVG and PNG buttons that download it with its legend, in the colors of the current theme, as a file that needs nothing from the page (the PNG at twice the chart's size). Each group's card in Calibration, the Simulator and Slices has buttons that open the same group in the other two, and its question in Compare and Drift; a Drift question opens its group the same way when the same one model answered it on both sides, and otherwise opens Compare, since it pools several models and is no one group.
 
-The view, the group, the question and the simulator's inputs are kept in the URL, so a link reopens the same view and Back restores the previous one. Light, dark or the system's theme. Its views:
+The view, the group, the question and the simulator's non-default inputs are kept in the URL, so a link reopens the same view and Back restores the previous one. Light, dark or the system's theme. Its views:
 
 ### Calibration & Noise Floor
 
@@ -293,15 +293,15 @@ In **Threshold & Escalation Simulator**, use raw probabilities and change
 the lower and upper bounds of the escalation band. Answers inside the band
 go to System 2. With both bounds at 0.50 nothing is sent.
 
-| Lower and upper bounds | System 1 answers | Sent to System 2 | Wrong automatic answers |
+| Lower and upper bounds | Accepted | Escalated | Accepted errors |
 | --- | ---: | ---: | ---: |
 | 0.50 and 0.50 | 300 | 0 | 74 |
 | 0.30 and 0.70 | 271 | 29 | 58 |
 | 0.20 and 0.80 | 228 | 72 | 36 |
 | 0.10 and 0.90 | 135 | 165 | 13 |
 
-Each wider band removes more mistakes and sends more tickets to review. Which
-row is right depends on what a wrong answer and a review cost you. The cost
+Each wider band removes more mistakes and escalates more tickets. Which
+row is right depends on what a wrong answer and an escalation cost you. The cost
 boxes under the sliders take the price of one System 1 call and one System 2
 call; there is no box for the cost of a wrong answer. To include it, add the
 two error cells of **Confusion of the Active Band** (labels true answered
@@ -311,11 +311,11 @@ tickets it receives.
 
 ### Threshold & Escalation Simulator
 
-Interactive `band_lo`, `band_hi`, `cost_s1`, `cost_sys2`, and `error_budget` controls, on raw or calibrated probabilities (a Probabilities control; Auto picks calibrated when any labeled, answered record of the group has `calib.p` for noul or `calib.probabilities` for choice and score).
+Interactive `band_lo`, `band_hi`, `cost_s1`, `cost_sys2`, and `error_budget` controls (default band `0.20` and `0.80`; up to 0.30.0 it was `0.25` and `0.75`, so an older `#/policy` link that omitted `lo` or `hi` reopens with the new default endpoint unless both `lo` and `hi` are written in the hash), on raw or calibrated probabilities (a Probabilities control; Auto picks calibrated when any labeled, answered record of the group has `calib.p` for noul or `calib.probabilities` for choice and score).
 
 For every primitive, when any record of the group can be accepted: the threshold operating curve (error rate among accepted answers against coverage, shaded up to its Clopper-Pearson 95% upper bound, with the error budget marked, and the tuned threshold when one meets the budget) and the cost per 1,000 decisions with its System 2 and error parts; the caption states the error cost and the System 2 accuracy that cost assumes.
 
-For a noul group also: the live System 1 Auto vs System 2 Escalation split, the active band's confusion table and cost, the recommended band, and the 0.10 band sweep with its Pareto frontier as a chart and a table.
+For a noul group also: the live Accepted vs Escalated split, the active band's confusion table and cost, the recommended band, and the 0.10 band sweep with its Pareto frontier as a chart and a table.
 
 Beside the simulation, the policy the workbench reads (`policy.json`, or `--policy`) for the same `(question_id, model_served, primitive)` group: for a band, its numbers counted as the active band's are, with the change between the two, and a button that sets the sliders to it when they can show it (inside their ranges, on their 0.05 step); a threshold policy's threshold and budget beside the simulator's; when `policy.json` holds no policy for the group and no `--policy` was given, the one the command below writes (since 0.26.0), once you have run it and pressed **Refresh**; nothing compared when the policy routes another distribution than the simulated one (raw against calibrated, or another fit), only named.
 
@@ -349,7 +349,7 @@ With more than six questions the view lists them and opens the one you choose. T
 
 The tables sort, filter and export as CSV or JSON.
 
-### Distribution & Model Drift
+### Drift & Canary Monitor
 
 Baseline vs Canary PSI with its permutation p-value, the Kolmogorov-Smirnov D and p, and Jensen-Shannon Divergence on raw probabilities, mean/entropy/escalation rate shift, and silent `model_served` upgrade alerts (`CRITICAL` / `WARN` / `OK`); a table of every question, most severe first, and per question the two score distributions side by side in the PSI's bins, their quantiles, and every per-side statistic of that raw comparison next to each other (the expected accuracy of a calibrated comparison is not one of them).
 

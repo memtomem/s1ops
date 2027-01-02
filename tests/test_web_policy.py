@@ -341,7 +341,7 @@ def test_markers_and_legend_keys_come_in_the_new_shapes() -> None:
 
 # --- the view ----------------------------------------------------------------------------------------
 
-_INPUTS = {"inp-tau-low": "0.25", "inp-tau-high": "0.75", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004",
+_INPUTS = {"inp-tau-low": "0.20", "inp-tau-high": "0.80", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004",
            "inp-err-budget": "0.10", "inp-dist": "", "inp-group": ""}
 
 
@@ -520,7 +520,7 @@ def test_an_input_that_names_the_number_is_left_as_typed(held, value, after) -> 
 TYPING = """
 let STATE, GROUPS = [], groupsState = "ok", groupsError = "", generation = 0, loadedSig = {}, viewData = {}, TSTATE = {}, policySeq = 0;
 const els = {};
-const defaults = {"inp-dist": "", "inp-tau-low": "0.25", "inp-tau-high": "0.75", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004", "inp-err-budget": "0.1", "inp-group": ""};
+const defaults = {"inp-dist": "", "inp-tau-low": "0.20", "inp-tau-high": "0.80", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004", "inp-err-budget": "0.1", "inp-group": ""};
 const el = id => (els[id] ??= {value: defaults[id] ?? "", textContent: "", innerHTML: "", style: {}});
 const document = {getElementById: el, querySelectorAll: () => []};
 const location = {pathname: "/", search: ""};
@@ -585,19 +585,24 @@ def _bands(d: dict) -> list[dict]:
 
 @needs_node
 def test_the_bands_table_holds_every_band_the_chart_draws(clients, payloads) -> None:
-    d = payloads["noul"]
+    # An active band off the 0.10 grid is prepended as a row of its own, first.
+    d = _get(clients["noul"], tau_low=0.25, tau_high=0.75)
     rows = _bands(d)
-    # The default band is not on the 0.10 grid: it is a row of its own, first.
     assert len(rows) == 67 and rows[0]["band"] == "[0.25, 0.75)" and rows[0]["role"] == "active"
     assert [r["band"] for r in rows[1:]] == [b["band"] for b in d["display"]["swept_bands"]]
     assert sorted(r["band"] for r in rows if "frontier" in r["role"]) == sorted(b["band"] for b in d["pareto_frontier"])
     assert [r["band"] for r in rows if "recommended" in r["role"]] == [d["recommended_band_under_35pct_esc"]["band"]]
-    chart = _charts(_view(d)["html"])[0]
+    chart = _charts(_view(d, inputs={"inp-tau-low": "0.25", "inp-tau-high": "0.75"})["html"])[0]
     # Each row is drawn once, in the shape of its role.
     drawn = chart.count('class="dot ctx"') + chart.count('<circle class="dot ser-1"') + chart.count('class="dot ser-3"') + chart.count('class="dot ser-2"')
     assert drawn == len(rows)
     assert chart.count('<rect class="dot ser-2"') == 1 and chart.count('<path class="dot ser-3"') == 1
     assert chart.count('class="hit"') == len(_js(f"bandSpots(policyBands({json.dumps(d)}), b => ({{x: b.cost_usd * 500, y: b.f1 * 240}})).map(s => s.bands.length)"))
+    # The default band [0.2, 0.8) sits on the 0.10 grid, so it merges with its grid row.
+    default_rows = _bands(payloads["noul"])
+    assert len(default_rows) == 66
+    (default_active,) = [r for r in default_rows if "active" in r["role"]]
+    assert default_active["band"] == "[0.2, 0.8)"
 
 
 @needs_node
@@ -624,6 +629,10 @@ def test_the_confusion_table_and_the_cost_parts_are_the_served_bands(payloads) -
     d = payloads["noul"]
     b, costs = d["active_band"], d["display"]["costs"]
     html = _view(d)["html"]
+    esc_pct, auto_pct = _js(f"[({b['escalation_rate']} * 100).toFixed(1), (100 - {b['escalation_rate']} * 100).toFixed(1)]")
+    assert f"Accepted ({auto_pct}%)</div>" in html and f"Escalated ({esc_pct}%)</div>" in html
+    ko_html = _view(d, steps=f'uiText.language = "ko"; run(loadPolicy, "policy-container"); pending.shift().resolve({json.dumps(d)}); await tick(); Object.assign(out, snapshot());')["html"]
+    assert f"자동 분류 ({auto_pct}%)</div>" in ko_html and f"이관 ({esc_pct}%)</div>" in ko_html
     cells = re.findall(r'<tr><th scope="row">Label (true|false)</th><td class="mono num">(\d+)</td><td class="mono num">(\d+)</td></tr>', html)
     assert cells == [("true", str(b["tp"]), str(b["fn"])), ("false", str(b["fp"]), str(b["tn"]))]
     assert f"Precision {b['precision']:.3f} · recall {b['recall']:.3f} · unresolved 0." in html
@@ -729,7 +738,7 @@ def test_a_sort_or_filter_survives_a_slider_move(payloads) -> None:
 """
     out = _view({}, steps=steps)
     assert out["sorted"] and out["filter"] and out["best"]
-    assert 0 < out["count"] < out["total"] == 67 and out["csvRows"] == out["count"]
+    assert 0 < out["count"] < out["total"] == 66 and out["csvRows"] == out["count"]
     assert out["header"].startswith("question_id,model_served,primitive,distribution,band,lo,hi,role,n,escalated,")
 
 
@@ -742,7 +751,7 @@ def test_input_recalculation_keeps_results_until_the_latest_response(payloads) -
   box.removeAttribute = () => {};
   runView("policy"); pending.shift().resolve(PAYLOAD); await tick();
   const before = snapshot();
-  STATE.lo = 0.2; runView("policy", true);
+  STATE.lo = 0.15; runView("policy", true);
   STATE.lo = 0.1; runView("policy", true);
   out.pending = [snapshot().html === before.html, snapshot().kept, el("loaded-at").textContent];
   const old = pending.shift(), latest = pending.shift();

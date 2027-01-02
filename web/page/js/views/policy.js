@@ -200,7 +200,7 @@
       body += curveMarks(curve, f, y, "cost_per_1k_usd");
       const g = d.group || {};
       return svgFrame({w: f.W, h: f.H, details, title: uiText("Cost per 1,000 decisions of ", "천 건당 비용 ") + [g.question_id, g.model_served, g.primitive].join(" · "),
-        desc: uiText("Total cost per 1,000 decisions against coverage over {0} thresholds, with its System 2 delegation part and its expected error part.", "기준 {0}개에 대한 자동 분류 비율별 총비용과 System 2 이관 비용, 예상 오류 비용입니다.", rows.length)}, body);
+        desc: uiText("Total cost per 1,000 decisions against coverage over {0} thresholds, with its System 2 escalation part and its expected error part.", "기준 {0}개에 대한 자동 분류 비율별 총비용과 System 2 이관 비용, 예상 오류 비용입니다.", rows.length)}, body);
     }
 
     // A band's roles in Korean, for the table and the chart's tooltip alike.
@@ -288,7 +288,7 @@
       ]);
       const costLegend = svgLegend([
         {name: uiText("total", "합계"), cls: "ser-1"},
-        {name: uiText("System 2 delegation", "System 2 이관"), cls: "ser-2", dashed: true},
+        {name: uiText("System 2 escalation", "System 2 이관"), cls: "ser-2", dashed: true},
         {name: uiText("expected error cost", "예상 오류 비용"), cls: "ser-3", dotted: true},
         ...mark,
       ]);
@@ -619,7 +619,7 @@
       const thresholdHtml = `
             <div>
               <div class="sub">${uiText("Error-Budget Threshold (budget ≤ {0}%)", "허용 오류율 기준 (≤ {0}%)", (budget*100).toFixed(0))}</div>
-              <div class="kpi">${t.threshold !== null ? 'τ = ' + t.threshold.toFixed(3) : uiText("Delegate All", "모두 이관")}</div>
+              <div class="kpi">${t.threshold !== null ? 'τ = ' + t.threshold.toFixed(3) : uiText("Escalate all", "모두 이관")}</div>
               <span class="badge ${t.threshold !== null ? 'badge-ok' : 'badge-warn'}">
                 ${t.threshold !== null ? uiText("Feasible", "적용 가능") : uiText("No threshold meets error budget", "허용 오류율을 만족하는 기준이 없습니다")}
               </span>
@@ -661,8 +661,8 @@
           ${groupLinksHtml(d.group, "policy")}
           ${distLine}
           <div class="band-bar">
-            <div class="band-seg band-auto" style="width:${autoPct}%">${uiText("System 1 Auto ({0}%)", "System 1 자동 분류 ({0}%)", autoPct)}</div>
-            <div class="band-seg band-escalate" style="width:${escPct}%">${uiText("Escalate to System 2 ({0}%)", "System 2 이관 ({0}%)", escPct)}</div>
+            <div class="band-seg band-auto" style="width:${autoPct}%">${uiText("Accepted ({0}%)", "자동 분류 ({0}%)", autoPct)}</div>
+            <div class="band-seg band-escalate" style="width:${escPct}%">${uiText("Escalated ({0}%)", "이관 ({0}%)", escPct)}</div>
           </div>
           <div class="grid-3">
             <div>

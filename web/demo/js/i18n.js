@@ -6,7 +6,7 @@ const korean = {
   "Keyboard shortcuts (?)": "키보드 단축키 (?)",
   "Shortcuts": "단축키",
   "Compact rows": "행 간격 좁히기",
-  "Dark mode": "다크 모드",
+  "Color theme: system, light or dark": "테마 선택 (시스템, 라이트 모드, 다크 모드)",
   "Reset demo": "데모 초기화",
   "Reset": "초기화",
   "Keyboard shortcuts": "키보드 단축키",
@@ -19,9 +19,9 @@ const korean = {
   "First or last view": "첫 화면 또는 마지막 화면",
   "Browse ticket comparisons": "비교할 티켓 이동",
   "Close menu or dialog": "메뉴 또는 대화 상자 닫기",
-  "Actual category": "실제 분류",
+  "Label": "정답",
   "Preview threshold": "미리보기 기준",
-  "Tickets at or above this score route automatically. Only the preview changes.": "신뢰도가 이 기준 이상이면 자동 분류합니다. 변경 사항은 미리보기에만 적용됩니다.",
+  "Tickets at or above this score are accepted. Only the preview changes.": "신뢰도가 이 기준 이상이면 자동 분류합니다. 변경 사항은 미리보기에만 적용됩니다.",
   "← Previous": "← 이전",
   "Next →": "다음 →",
   "Workbench tools": "Workbench 도구",
@@ -32,12 +32,12 @@ const korean = {
   "Drift": "드리프트",
   "Quick start": "빠른 시작",
   "Try a stricter policy": "더 엄격한 기준 적용하기",
-  "Inspect routing errors": "자동 분류 오류 확인하기",
-  "Compare after drift": "변화 전후 비교하기",
+  "Inspect accepted errors": "자동 분류 오류 확인하기",
+  "Compare reference and current": "기준과 현재 비교하기",
   "Synthetic data": "합성 데이터",
   "Active dataset": "선택한 데이터",
-  "Baseline": "기준 데이터",
-  "After drift": "변화 후",
+  "Reference": "기준",
+  "Current": "현재",
   "Explore tickets by confidence": "신뢰도별 티켓 탐색",
   "Choose a score to filter the active dataset. The decision filter still applies.": "신뢰도를 선택하면 해당 티켓만 표시합니다. 처리 결과 필터도 계속 적용됩니다.",
   "Chart values": "차트 값",
@@ -51,18 +51,17 @@ const korean = {
   "Support tickets": "고객 문의 티켓",
   "Filter tickets": "티켓 필터",
   "All decisions": "모든 처리 결과",
-  "Auto-routed": "자동 분류",
-  "Needs review": "검토 필요",
-  "Auto-routing errors": "자동 분류 오류",
+  "Accepted": "자동 분류",
+  "Escalated": "이관",
+  "Accepted errors": "자동 분류 오류",
   "Impact of drift": "드리프트의 영향",
   "All matches": "전체",
   "New errors": "새 오류",
-  "Moved to review": "검토로 전환",
+  "Newly escalated": "이관으로 전환",
   "Both changes": "두 변화 모두",
   "Ticket results": "티켓 검색 결과",
   "Ticket": "티켓",
   "Prediction": "예측",
-  "True label": "실제 분류",
   "Confidence": "신뢰도",
   "Decision": "처리 결과",
   "Rows": "행 수",
@@ -80,25 +79,23 @@ const korean = {
   ". Add known labels to compare accuracy and confidence in Calibration.": " 함수를 사용하세요. 정답을 추가하면 신뢰도 보정에서 정확도와 신뢰도를 비교할 수 있습니다.",
   "Synthetic tickets only. All calculations run in this tab. Refresh to reset.": "합성 티켓만 사용하며 모든 계산은 이 탭에서 처리합니다. 새로고침하면 초기화됩니다.",
   "Routing simulator": "자동 분류 시뮬레이터",
-  "Choose which support tickets to route automatically and which to review.": "자동 분류할 문의와 직접 검토할 문의를 나누는 기준을 정해 보세요.",
+  "Choose which support tickets to accept automatically and which to escalate.": "자동 분류할 문의와 이관할 문의를 나누는 기준을 정해 보세요.",
   "Confidence distribution": "신뢰도 분포",
   "Compare the model’s confidence with how often it gets the ticket category right.": "모델이 예측한 신뢰도와 실제로 문의 유형을 맞힌 비율을 비교하세요.",
   "Reliability by confidence": "신뢰도 구간별 정확도",
   "Accuracy": "정확도",
   "Compare the same policy before and after a shift in model behavior.": "모델의 예측 경향이 달라지기 전과 후에 같은 정책을 적용하고 결과를 비교하세요.",
   "Confidence shift": "신뢰도 분포 변화",
-  "Auto accuracy": "자동 분류 정확도",
-  "Among auto-routed tickets": "자동 분류한 티켓 기준",
-  "Routing errors": "자동 분류 오류",
-  "Incorrect auto-routes": "잘못 분류한 티켓",
+  "Accepted accuracy": "자동 분류 정확도",
+  "Among accepted tickets": "자동 분류한 티켓 기준",
+  "Incorrect accepted tickets": "잘못 분류한 티켓",
   "Mean confidence": "평균 신뢰도",
   "All predictions": "전체 예측 기준",
-  "Calibration error": "보정 오차",
+  "ECE": "ECE",
   "Weighted absolute gap": "절대 오차의 가중 평균",
   "Mean change": "평균 변화량",
   "Coverage change": "자동 분류 비율 변화",
-  "Review volume": "검토 건수",
-  "Additional tickets": "추가 검토 티켓",
+  "Additional tickets": "추가 이관 티켓",
   "Tickets": "티켓 수",
   "Billing": "결제",
   "Account": "계정",
@@ -125,12 +122,23 @@ for (const attr of ["title", "aria-label"]) {
     labels.push(() => el.setAttribute(attr, tr(original)));
   }
 }
+let theme = "system";
+const nextTheme = mode => ({system: "light", light: "dark", dark: "system"})[mode] || "system";
+function applyTheme(mode) {
+  theme = mode === "light" || mode === "dark" ? mode : "system";
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  $("theme").querySelector("span").textContent = ko
+    ? "테마 · " + ({system: "시스템", light: "라이트 모드", dark: "다크 모드"})[theme]
+    : "Theme: " + theme;
+}
 function applyLanguage() {
   const lang = ko ? "ko" : "en";
   document.documentElement.lang = lang;
   document.title = "s1ops · " + tr("Community demo");
   $("language").value = lang;
   for (const update of labels) update();
+  applyTheme(theme);
   if (band !== null) updateBandLabel();
   render();
 }

@@ -154,7 +154,7 @@ def test_the_captions_state_the_codes_own_numbers() -> None:
     guard = inspect.signature(compare_records).parameters
     rule = _js("replaceableRuleText()")
     assert f"flip rate at most {guard['max_flip_rate'].default * 100:g}%" in rule
-    assert f"at most {guard['max_accuracy_drop'].default * 100:g} points under" in rule
+    assert f"at most {guard['max_accuracy_drop'].default * 100:g} pp under" in rule
     bar = inspect.signature(judge.agreement).parameters
     # The criteria are held to the same bar as the overall figures: `by_criterion` passes no other.
     assert "min_pass_agreement" not in inspect.signature(judge.by_criterion).parameters
@@ -199,7 +199,7 @@ def test_the_circle_is_the_primarys_accuracy_and_the_square_the_shadows(demo) ->
     tips = set(re.findall(r'data-tip="([^"]*)"', svg))
     assert len(tips) == 1
     tip = tips.pop()
-    assert f"primary {q['primary_model']}: 71.3%" in tip and f"shadow {q['shadow_model']}: 93.8% (+22.5 points)" in tip
+    assert f"primary {q['primary_model']}: 71.3%" in tip and f"shadow {q['shadow_model']}: 93.8% (+22.5 pp)" in tip
     assert "over 160 labeled pairs of 160" in tip and "only primary correct 4, only shadow correct 40" in tip
     assert "Holm-adjusted p = &lt; 0.0001, significant at 0.05" in tip and tip.endswith("not replaceable")
 
@@ -258,7 +258,7 @@ def test_accuracy_is_over_the_labeled_pairs_not_every_pair() -> None:
     (q,) = d["shadow"]["questions"]
     assert (q["n"], q["n_labeled"], q["primary_accuracy"], q["shadow_accuracy"]) == (4, 2, 0.5, 1.0)
     html = _render(d)
-    assert "Accuracy over 2 labeled pairs of 4 (+50.0 points)" in _cards(html)[0]
+    assert "Accuracy over 2 labeled pairs of 4 (+50.0 pp)" in _cards(html)[0]
     assert "over 2 labeled pairs of 4" in _svg(html)
     assert _cells(_table(html, "Compared questions"))[0][5:7] == ["4", "2"]
     ((cx, _),), ((sx, _),) = _circle(_svg(html)), _square(_svg(html))

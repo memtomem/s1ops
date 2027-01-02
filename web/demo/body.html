@@ -13,7 +13,7 @@
     </select>
     <button id="help" data-icon="help" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><span>Shortcuts</span></button>
     <button id="density" data-icon="rows" aria-pressed="false" title="Compact rows"><span>Compact rows</span></button>
-    <button id="theme" data-icon="moon" aria-pressed="false" title="Dark mode"><span>Dark mode</span></button>
+    <button id="theme" data-icon="moon" title="Color theme: system, light or dark"><span>Theme: system</span></button>
     <button id="reset" data-icon="reset" title="Reset demo"><span>Reset</span></button>
   </div>
 </header>
@@ -33,7 +33,7 @@
     <h2 id="ticketTitle"></h2>
     <button id="dismissTicket" autofocus>Close</button>
   </div>
-  <p id="ticketContext" class="context">Actual category <strong id="actual"></strong></p>
+  <p id="ticketContext" class="context">Label <strong id="actual"></strong></p>
   <div class="comparison" id="comparison"></div>
   <div class="preview">
     <div class="row">
@@ -41,7 +41,7 @@
       <output id="previewValue" for="previewCut"></output>
     </div>
     <input id="previewCut" type="range" min="50" max="100" step="1" aria-describedby="previewHelp">
-    <small id="previewHelp">Tickets at or above this score route automatically. Only the preview changes.</small>
+    <small id="previewHelp">Tickets at or above this score are accepted. Only the preview changes.</small>
   </div>
   <div class="row paging">
     <small id="position" role="status"></small>
@@ -51,7 +51,7 @@
     </div>
   </div>
 </dialog>
-<noscript>Enable JavaScript to run this demo locally in your browser. <span lang="ko">데모를 실행하려면 자바스크립트를 켜세요.</span></noscript>
+<noscript>Enable JavaScript to run this demo locally in your browser. <span lang="ko">데모를 실행하려면 JavaScript를 켜세요.</span></noscript>
 <div class="shell">
 <aside aria-label="Workbench tools">
   <button id="menu" aria-controls="drawer" aria-expanded="false">Views <span id="current">Routing</span></button>
@@ -64,8 +64,8 @@
     <details id="guide" open>
       <summary>Quick start <span id="progress">0 / 3</span></summary>
       <button id="tryCut"><span class="step">1</span>Try a stricter policy</button>
-      <button id="tryErrors"><span class="step">2</span>Inspect routing errors</button>
-      <button id="tryDrift"><span class="step">3</span>Compare after drift</button>
+      <button id="tryErrors"><span class="step">2</span>Inspect accepted errors</button>
+      <button id="tryDrift"><span class="step">3</span>Compare reference and current</button>
     </details>
   </div>
 </aside>
@@ -75,8 +75,8 @@
     <div class="dataset">
       <span class="label" data-icon="data">Synthetic data</span>
       <select id="sample" aria-label="Active dataset">
-        <option value="0">Baseline</option>
-        <option value="1">After drift</option>
+        <option value="0">Reference</option>
+        <option value="1">Current</option>
       </select>
     </div>
   </div>
@@ -126,9 +126,9 @@
         <button id="band" hidden></button>
         <select id="filter" aria-label="Filter tickets">
           <option value="all">All decisions</option>
-          <option value="auto">Auto-routed</option>
-          <option value="review">Needs review</option>
-          <option value="error">Auto-routing errors</option>
+          <option value="auto">Accepted</option>
+          <option value="review">Escalated</option>
+          <option value="error">Accepted errors</option>
         </select>
       </div>
     </div>
@@ -137,14 +137,14 @@
       <div id="changeOptions" role="group" aria-labelledby="changeTitle" aria-describedby="changeHelp">
         <button data-change="all">All matches <strong></strong></button>
         <button data-change="error">New errors <strong></strong></button>
-        <button data-change="review">Moved to review <strong></strong></button>
+        <button data-change="review">Newly escalated <strong></strong></button>
         <button data-change="both">Both changes <strong></strong></button>
       </div>
       <p id="changeHelp"></p>
     </div>
     <div class="tablewrap" tabindex="0" role="region" aria-label="Ticket results">
       <table role="table" aria-labelledby="tableTitle">
-        <thead><tr><th>Ticket</th><th>Prediction</th><th>True label</th><th>Confidence</th><th>Decision</th></tr></thead>
+        <thead><tr><th>Ticket</th><th>Prediction</th><th>Label</th><th>Confidence</th><th>Decision</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>

@@ -51,7 +51,7 @@
 
     // The report's guard, in words (a test holds the two numbers to compare_records' defaults).
     function replaceableRuleText() {
-      return uiText("Replaceable: flip rate at most 3% and, where the pairs have labels, the shadow's accuracy at most 2 points under the primary's.", "반전율이 3% 이하이고 정답이 있는 쌍에서 섀도 모델 정확도 하락이 2%p 이하면 교체할 수 있습니다.");
+      return uiText("Replaceable: flip rate at most 3% and, where the pairs have labels, the shadow's accuracy at most 2 pp under the primary's.", "반전율이 3% 이하이고 정답이 있는 쌍에서 섀도 모델 정확도 하락이 2%p 이하면 교체할 수 있습니다.");
     }
 
     // Why a count of one side's records is not a count of that file's rows (plain text).
@@ -69,7 +69,7 @@
 
     // A difference of two rates in percentage points, signed; "N/A" for a non-number.
     function fmtPoints(v) {
-      return typeof v === "number" && Number.isFinite(v) ? (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + uiText(" points", "%p") : uiText("N/A", "해당 없음");
+      return typeof v === "number" && Number.isFinite(v) ? (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + uiText(" pp", "%p") : uiText("N/A", "해당 없음");
     }
 
     // A signed number to `digits` places; "N/A" for a non-number.

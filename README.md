@@ -20,8 +20,8 @@ to act on the prediction or call System 2. You choose the reviewer.
 
 **[Try the interactive Community demo](https://memtomem.github.io/s1ops/)** · English or Korean · No install or sign-in.
 
-Switch from **Balanced** to **Strict**. On 1,200 synthetic tickets, automatic routing
-errors drop from **71 to 4**, while **551 more tickets** need review.
+Switch from **Balanced** to **Strict**. On 1,200 synthetic tickets, accepted
+errors drop from **71 to 4**, while **551 more tickets** are escalated.
 [Walk through the trade-off](https://github.com/memtomem/s1ops/blob/main/docs/WORKBENCH.md#compare-two-routing-policies)
 or [learn how System 1 and System 2 work together](https://github.com/memtomem/s1ops/blob/main/docs/CONCEPTS.md#system-1-and-system-2).
 
@@ -137,14 +137,14 @@ stops the server. Your records remain in `s1-data/refunds/records.jsonl`.
 
 ### Monitor a growing dataset
 
-[Run the live quality monitor](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md)
+[Run the live monitor](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md)
 to import CSV or JSONL, track new decisions every two seconds and export a CSV or JSON
 report. Use `s1ops.DecisionStore` from the matching SDK for large files and ongoing
 batches. Open **Connect data**, choose a dataset and use **Analysis & logs** to
-[compare periods](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md#compare-periods-in-workbench)
+[compare periods](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md#compare-periods-in-the-live-monitor)
 and drill into confidence bands. [Explore logs and traces](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md#investigate-one-dataset)
-by dataset, error code and latency. The writable monitor requires an authenticated
-local workspace. [Back up, verify and restore an existing monitor](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md#upgrade-a-local-monitor).
+by dataset, error code and latency. The live monitor requires an authenticated
+local workspace. [Back up, verify and restore an existing live monitor](https://github.com/memtomem/s1ops/blob/main/docs/MONITOR.md#upgrade-a-live-monitor).
 
 ### Keep a workspace
 

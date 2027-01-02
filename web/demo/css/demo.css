@@ -62,9 +62,15 @@ header {
   padding: 0 9px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(0, 0, 0, 0.14);
 }
-:root.dark .logo {
+:root[data-theme="dark"] .logo {
   background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 74%, #0284c7));
   color: var(--accent-text);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo {
+    background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 74%, #0284c7));
+    color: var(--accent-text);
+  }
 }
 .tag {
   color: var(--muted);
@@ -117,10 +123,17 @@ nav button[aria-pressed=true]:hover:not(:disabled) {
   box-shadow: inset 2.5px 0 0 var(--accent), var(--shadow-xs);
   font-weight: 650;
 }
-:root.dark nav button[aria-pressed=true],
-:root.dark nav button[aria-pressed=true]:hover:not(:disabled) {
+:root[data-theme="dark"] nav button[aria-pressed=true],
+:root[data-theme="dark"] nav button[aria-pressed=true]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 10%, var(--card));
   border-color: var(--edge);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) nav button[aria-pressed=true],
+  :root:not([data-theme="light"]) nav button[aria-pressed=true]:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 10%, var(--card));
+    border-color: var(--edge);
+  }
 }
 #menu { display: none; }
 #theme { justify-content: center; }

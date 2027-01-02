@@ -839,7 +839,7 @@
       const apply = lang => {
         uiText.language = document.documentElement.lang = selector.value = lang;
         for (const label of labels) label();
-        document.title = uiText("s1ops · System 1 LLMOps Workbench", "s1ops · System 1 LLMOps 워크벤치");
+        document.title = uiText("s1ops · System 1 LLMOps Workbench", "s1ops · System 1 LLMOps Workbench");
       };
       apply(initialLanguage());
       selector.addEventListener("change", () => {

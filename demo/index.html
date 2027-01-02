@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-G/f0A5ETUVj5a6Ao5Y5FEf2hUDSbTn8zADDRC5FDlXc='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-v4PA4QZdRCl2DHI5+3dvJcGNURYQdo9RGtc6H4nHx8k='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzBmMTcyYSIvPjxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzAyODRjNyIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgcng9IjgiIGZpbGw9InVybCgjZykiLz48cmVjdCB4PSIxIiB5PSIxIiB3aWR0aD0iMzAiIGhlaWdodD0iMzAiIHJ4PSI3IiBmaWxsPSJub25lIiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS1vcGFjaXR5PSIuMzUiLz48dGV4dCB4PSIxNiIgeT0iMjEuMiIgZm9udC1mYW1pbHk9InVpLW1vbm9zcGFjZSxTRk1vbm8tUmVndWxhcixNZW5sbyxtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMTQuNSIgZm9udC13ZWlnaHQ9IjcwMCIgbGV0dGVyLXNwYWNpbmc9Ii0wLjUiIGZpbGw9IiNmOGZhZmMiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnMxPC90ZXh0Pjwvc3ZnPg==">
@@ -49,7 +49,38 @@
   --mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
   --ico-chevron: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjQ3NDhiIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDQgNCA0LTQiLz48L3N2Zz4=");
 }
-:root.dark {
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #090c12;
+    --bg-subtle: #0d111a;
+    --card: #101520;
+    --ink: #f0f4fa;
+    --muted: #94a3bd;
+    --line: #222d42;
+    --line-strong: #2f3e59;
+    --line-subtle: #1a2335;
+    --soft: #161d2b;
+    --surface-hover: #1b2436;
+    --accent: #38bdf8;
+    --accent-text: #04101d;
+    --edge: #1e4d6e;
+    --tint: #0e293f;
+    --info-text: #56c9fa;
+    --blue: #60a5fa;
+    --teal: #2dd4bf;
+    --green: #34d399;
+    --mint: #102e28;
+    --warn: #fca5a5;
+    --grid: #1a2335;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.42);
+    --shadow-lg: 0 24px 54px -8px rgba(0, 0, 0, 0.72);
+    --inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --ico-chevron: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOTRhM2I4IiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDQgNCA0LTQiLz48L3N2Zz4=");
+  }
+}
+:root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #090c12;
   --bg-subtle: #0d111a;
@@ -142,9 +173,15 @@ header {
   padding: 0 9px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(0, 0, 0, 0.14);
 }
-:root.dark .logo {
+:root[data-theme="dark"] .logo {
   background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 74%, #0284c7));
   color: var(--accent-text);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo {
+    background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 74%, #0284c7));
+    color: var(--accent-text);
+  }
 }
 .tag {
   color: var(--muted);
@@ -197,10 +234,17 @@ nav button[aria-pressed=true]:hover:not(:disabled) {
   box-shadow: inset 2.5px 0 0 var(--accent), var(--shadow-xs);
   font-weight: 650;
 }
-:root.dark nav button[aria-pressed=true],
-:root.dark nav button[aria-pressed=true]:hover:not(:disabled) {
+:root[data-theme="dark"] nav button[aria-pressed=true],
+:root[data-theme="dark"] nav button[aria-pressed=true]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 10%, var(--card));
   border-color: var(--edge);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) nav button[aria-pressed=true],
+  :root:not([data-theme="light"]) nav button[aria-pressed=true]:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 10%, var(--card));
+    border-color: var(--edge);
+  }
 }
 #menu { display: none; }
 #theme { justify-content: center; }
@@ -592,7 +636,7 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
     </select>
     <button id="help" data-icon="help" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><span>Shortcuts</span></button>
     <button id="density" data-icon="rows" aria-pressed="false" title="Compact rows"><span>Compact rows</span></button>
-    <button id="theme" data-icon="moon" aria-pressed="false" title="Dark mode"><span>Dark mode</span></button>
+    <button id="theme" data-icon="moon" title="Color theme: system, light or dark"><span>Theme: system</span></button>
     <button id="reset" data-icon="reset" title="Reset demo"><span>Reset</span></button>
   </div>
 </header>
@@ -612,7 +656,7 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
     <h2 id="ticketTitle"></h2>
     <button id="dismissTicket" autofocus>Close</button>
   </div>
-  <p id="ticketContext" class="context">Actual category <strong id="actual"></strong></p>
+  <p id="ticketContext" class="context">Label <strong id="actual"></strong></p>
   <div class="comparison" id="comparison"></div>
   <div class="preview">
     <div class="row">
@@ -620,7 +664,7 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
       <output id="previewValue" for="previewCut"></output>
     </div>
     <input id="previewCut" type="range" min="50" max="100" step="1" aria-describedby="previewHelp">
-    <small id="previewHelp">Tickets at or above this score route automatically. Only the preview changes.</small>
+    <small id="previewHelp">Tickets at or above this score are accepted. Only the preview changes.</small>
   </div>
   <div class="row paging">
     <small id="position" role="status"></small>
@@ -630,7 +674,7 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
     </div>
   </div>
 </dialog>
-<noscript>Enable JavaScript to run this demo locally in your browser. <span lang="ko">데모를 실행하려면 자바스크립트를 켜세요.</span></noscript>
+<noscript>Enable JavaScript to run this demo locally in your browser. <span lang="ko">데모를 실행하려면 JavaScript를 켜세요.</span></noscript>
 <div class="shell">
 <aside aria-label="Workbench tools">
   <button id="menu" aria-controls="drawer" aria-expanded="false">Views <span id="current">Routing</span></button>
@@ -643,8 +687,8 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
     <details id="guide" open>
       <summary>Quick start <span id="progress">0 / 3</span></summary>
       <button id="tryCut"><span class="step">1</span>Try a stricter policy</button>
-      <button id="tryErrors"><span class="step">2</span>Inspect routing errors</button>
-      <button id="tryDrift"><span class="step">3</span>Compare after drift</button>
+      <button id="tryErrors"><span class="step">2</span>Inspect accepted errors</button>
+      <button id="tryDrift"><span class="step">3</span>Compare reference and current</button>
     </details>
   </div>
 </aside>
@@ -654,8 +698,8 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
     <div class="dataset">
       <span class="label" data-icon="data">Synthetic data</span>
       <select id="sample" aria-label="Active dataset">
-        <option value="0">Baseline</option>
-        <option value="1">After drift</option>
+        <option value="0">Reference</option>
+        <option value="1">Current</option>
       </select>
     </div>
   </div>
@@ -705,9 +749,9 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
         <button id="band" hidden></button>
         <select id="filter" aria-label="Filter tickets">
           <option value="all">All decisions</option>
-          <option value="auto">Auto-routed</option>
-          <option value="review">Needs review</option>
-          <option value="error">Auto-routing errors</option>
+          <option value="auto">Accepted</option>
+          <option value="review">Escalated</option>
+          <option value="error">Accepted errors</option>
         </select>
       </div>
     </div>
@@ -716,14 +760,14 @@ html:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
       <div id="changeOptions" role="group" aria-labelledby="changeTitle" aria-describedby="changeHelp">
         <button data-change="all">All matches <strong></strong></button>
         <button data-change="error">New errors <strong></strong></button>
-        <button data-change="review">Moved to review <strong></strong></button>
+        <button data-change="review">Newly escalated <strong></strong></button>
         <button data-change="both">Both changes <strong></strong></button>
       </div>
       <p id="changeHelp"></p>
     </div>
     <div class="tablewrap" tabindex="0" role="region" aria-label="Ticket results">
       <table role="table" aria-labelledby="tableTitle">
-        <thead><tr><th>Ticket</th><th>Prediction</th><th>True label</th><th>Confidence</th><th>Decision</th></tr></thead>
+        <thead><tr><th>Ticket</th><th>Prediction</th><th>Label</th><th>Confidence</th><th>Decision</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -756,7 +800,7 @@ const korean = {
   "Keyboard shortcuts (?)": "키보드 단축키 (?)",
   "Shortcuts": "단축키",
   "Compact rows": "행 간격 좁히기",
-  "Dark mode": "다크 모드",
+  "Color theme: system, light or dark": "테마 선택 (시스템, 라이트 모드, 다크 모드)",
   "Reset demo": "데모 초기화",
   "Reset": "초기화",
   "Keyboard shortcuts": "키보드 단축키",
@@ -769,9 +813,9 @@ const korean = {
   "First or last view": "첫 화면 또는 마지막 화면",
   "Browse ticket comparisons": "비교할 티켓 이동",
   "Close menu or dialog": "메뉴 또는 대화 상자 닫기",
-  "Actual category": "실제 분류",
+  "Label": "정답",
   "Preview threshold": "미리보기 기준",
-  "Tickets at or above this score route automatically. Only the preview changes.": "신뢰도가 이 기준 이상이면 자동 분류합니다. 변경 사항은 미리보기에만 적용됩니다.",
+  "Tickets at or above this score are accepted. Only the preview changes.": "신뢰도가 이 기준 이상이면 자동 분류합니다. 변경 사항은 미리보기에만 적용됩니다.",
   "← Previous": "← 이전",
   "Next →": "다음 →",
   "Workbench tools": "Workbench 도구",
@@ -782,12 +826,12 @@ const korean = {
   "Drift": "드리프트",
   "Quick start": "빠른 시작",
   "Try a stricter policy": "더 엄격한 기준 적용하기",
-  "Inspect routing errors": "자동 분류 오류 확인하기",
-  "Compare after drift": "변화 전후 비교하기",
+  "Inspect accepted errors": "자동 분류 오류 확인하기",
+  "Compare reference and current": "기준과 현재 비교하기",
   "Synthetic data": "합성 데이터",
   "Active dataset": "선택한 데이터",
-  "Baseline": "기준 데이터",
-  "After drift": "변화 후",
+  "Reference": "기준",
+  "Current": "현재",
   "Explore tickets by confidence": "신뢰도별 티켓 탐색",
   "Choose a score to filter the active dataset. The decision filter still applies.": "신뢰도를 선택하면 해당 티켓만 표시합니다. 처리 결과 필터도 계속 적용됩니다.",
   "Chart values": "차트 값",
@@ -801,18 +845,17 @@ const korean = {
   "Support tickets": "고객 문의 티켓",
   "Filter tickets": "티켓 필터",
   "All decisions": "모든 처리 결과",
-  "Auto-routed": "자동 분류",
-  "Needs review": "검토 필요",
-  "Auto-routing errors": "자동 분류 오류",
+  "Accepted": "자동 분류",
+  "Escalated": "이관",
+  "Accepted errors": "자동 분류 오류",
   "Impact of drift": "드리프트의 영향",
   "All matches": "전체",
   "New errors": "새 오류",
-  "Moved to review": "검토로 전환",
+  "Newly escalated": "이관으로 전환",
   "Both changes": "두 변화 모두",
   "Ticket results": "티켓 검색 결과",
   "Ticket": "티켓",
   "Prediction": "예측",
-  "True label": "실제 분류",
   "Confidence": "신뢰도",
   "Decision": "처리 결과",
   "Rows": "행 수",
@@ -830,25 +873,23 @@ const korean = {
   ". Add known labels to compare accuracy and confidence in Calibration.": " 함수를 사용하세요. 정답을 추가하면 신뢰도 보정에서 정확도와 신뢰도를 비교할 수 있습니다.",
   "Synthetic tickets only. All calculations run in this tab. Refresh to reset.": "합성 티켓만 사용하며 모든 계산은 이 탭에서 처리합니다. 새로고침하면 초기화됩니다.",
   "Routing simulator": "자동 분류 시뮬레이터",
-  "Choose which support tickets to route automatically and which to review.": "자동 분류할 문의와 직접 검토할 문의를 나누는 기준을 정해 보세요.",
+  "Choose which support tickets to accept automatically and which to escalate.": "자동 분류할 문의와 이관할 문의를 나누는 기준을 정해 보세요.",
   "Confidence distribution": "신뢰도 분포",
   "Compare the model’s confidence with how often it gets the ticket category right.": "모델이 예측한 신뢰도와 실제로 문의 유형을 맞힌 비율을 비교하세요.",
   "Reliability by confidence": "신뢰도 구간별 정확도",
   "Accuracy": "정확도",
   "Compare the same policy before and after a shift in model behavior.": "모델의 예측 경향이 달라지기 전과 후에 같은 정책을 적용하고 결과를 비교하세요.",
   "Confidence shift": "신뢰도 분포 변화",
-  "Auto accuracy": "자동 분류 정확도",
-  "Among auto-routed tickets": "자동 분류한 티켓 기준",
-  "Routing errors": "자동 분류 오류",
-  "Incorrect auto-routes": "잘못 분류한 티켓",
+  "Accepted accuracy": "자동 분류 정확도",
+  "Among accepted tickets": "자동 분류한 티켓 기준",
+  "Incorrect accepted tickets": "잘못 분류한 티켓",
   "Mean confidence": "평균 신뢰도",
   "All predictions": "전체 예측 기준",
-  "Calibration error": "보정 오차",
+  "ECE": "ECE",
   "Weighted absolute gap": "절대 오차의 가중 평균",
   "Mean change": "평균 변화량",
   "Coverage change": "자동 분류 비율 변화",
-  "Review volume": "검토 건수",
-  "Additional tickets": "추가 검토 티켓",
+  "Additional tickets": "추가 이관 티켓",
   "Tickets": "티켓 수",
   "Billing": "결제",
   "Account": "계정",
@@ -875,12 +916,23 @@ for (const attr of ["title", "aria-label"]) {
     labels.push(() => el.setAttribute(attr, tr(original)));
   }
 }
+let theme = "system";
+const nextTheme = mode => ({system: "light", light: "dark", dark: "system"})[mode] || "system";
+function applyTheme(mode) {
+  theme = mode === "light" || mode === "dark" ? mode : "system";
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  $("theme").querySelector("span").textContent = ko
+    ? "테마 · " + ({system: "시스템", light: "라이트 모드", dark: "다크 모드"})[theme]
+    : "Theme: " + theme;
+}
 function applyLanguage() {
   const lang = ko ? "ko" : "en";
   document.documentElement.lang = lang;
   document.title = "s1ops · " + tr("Community demo");
   $("language").value = lang;
   for (const update of labels) update();
+  applyTheme(theme);
   if (band !== null) updateBandLabel();
   render();
 }
@@ -960,12 +1012,12 @@ function metrics(data, cut) {
 }
 let view = "routing", page = 0;
 const views = {
-  routing: ["Routing simulator", "Choose which support tickets to route automatically and which to review.",
-            "Confidence distribution", "Needs review", "Auto-routed"],
+  routing: ["Routing simulator", "Choose which support tickets to accept automatically and which to escalate.",
+            "Confidence distribution", "Escalated", "Accepted"],
   calibration: ["Calibration", "Compare the model’s confidence with how often it gets the ticket category right.",
                 "Reliability by confidence", "Confidence", "Accuracy"],
   drift: ["Drift", "Compare the same policy before and after a shift in model behavior.",
-          "Confidence shift", "Baseline", "After drift"]
+          "Confidence shift", "Reference", "Current"]
 };
 const color = ["var(--blue)", "var(--teal)"];
 function card(label, value, detail, symbol) {
@@ -984,21 +1036,21 @@ function dashboard(m, base, after, cut) {
   const precision = m.auto ? percent(1 - m.errors / m.auto) : "—";
   if (view === "routing") {
     $("cards").innerHTML =
-      card("Auto-routed", percent(m.coverage), ko ? `${all}건 중 ${number(m.auto)}건` : number(m.auto) + " of " + all + " tickets", "route") +
-      card("Auto accuracy", precision, "Among auto-routed tickets", "correct") +
-      card("Needs review", number(m.review), ko ? "전체의 " + percent(m.review / m.total) : percent(m.review / m.total) + " of all tickets", "review") +
-      card("Routing errors", number(m.errors), "Incorrect auto-routes", "error");
+      card("Accepted", percent(m.coverage), ko ? `${all}건 중 ${number(m.auto)}건` : number(m.auto) + " of " + all + " tickets", "route") +
+      card("Accepted accuracy", precision, "Among accepted tickets", "correct") +
+      card("Escalated", number(m.review), ko ? "전체의 " + percent(m.review / m.total) : percent(m.review / m.total) + " of all tickets", "review") +
+      card("Accepted errors", number(m.errors), "Incorrect accepted tickets", "error");
     $("noteTitle").textContent = ko ? "더 엄격한 기준 적용하기" : "Try a stricter policy";
     $("note").textContent = cut >= 95
-      ? ko ? "기준을 낮추면 더 많은 티켓을 자동 분류합니다. 정책을 정하기 전에 오류 건수를 확인하세요." : "Lower the threshold to automate more tickets. Check the error count before choosing a policy."
-      : ko ? "기준을 높여 직접 검토할 티켓을 늘려 보세요. 자동 분류 오류가 얼마나 남는지 확인하세요." : "Raise the threshold to send more tickets to review. Watch how many routing errors remain.";
-    $("hint").textContent = ko ? `신뢰도가 ${cut}% 이상이면 자동 분류합니다. 막대를 선택해 티켓을 확인하세요.` : `Tickets from ${cut}% confidence are auto-routed. Select a bar to see tickets.`;
+      ? ko ? "기준을 낮추면 더 많은 티켓을 자동 분류합니다. 정책을 정하기 전에 오류 건수를 확인하세요." : "Lower the threshold to accept more tickets. Check the error count before choosing a policy."
+      : ko ? "기준을 높여 이관할 티켓을 늘려 보세요. 자동 분류 오류가 얼마나 남는지 확인하세요." : "Raise the threshold to escalate more tickets. Watch how many accepted errors remain.";
+    $("hint").textContent = ko ? `신뢰도가 ${cut}% 이상이면 자동 분류합니다. 막대를 선택해 티켓을 확인하세요.` : `Tickets from ${cut}% confidence are accepted. Select a bar to see tickets.`;
   } else if (view === "calibration") {
     $("cards").innerHTML =
       card("Mean confidence", percent(m.confidence), ko ? `예측 ${all}건` : all + " predictions", "chart") +
       card("Accuracy", percent(m.accuracy), "All predictions", "correct") +
-      card("Calibration error", percent(m.ece), "Weighted absolute gap", "pulse") +
-      card("Auto accuracy", precision, ko ? `자동 분류 ${number(m.auto)}건` : number(m.auto) + " auto-routed", "route");
+      card("ECE", percent(m.ece), "Weighted absolute gap", "pulse") +
+      card("Accepted accuracy", precision, ko ? `자동 분류 ${number(m.auto)}건` : number(m.auto) + " accepted", "route");
     $("hint").textContent = ko ? "신뢰도 5%p 구간마다 평균 신뢰도와 실제 정확도를 나란히 표시합니다." : "Each pair shows mean confidence and observed accuracy in a 5-point confidence band.";
     $("noteTitle").textContent = ko ? "차이 해석하기" : "Reading the gap";
     $("note").textContent = ko ? "파란 막대가 더 높으면 모델이 실제보다 확신하는 경향이 있습니다. 기준을 바꾸면 자동 분류 여부만 달라집니다." : "When the blue bar is taller, the model is overconfident. Changing the threshold only affects routing.";
@@ -1006,18 +1058,18 @@ function dashboard(m, base, after, cut) {
     $("cards").innerHTML =
       card("Confidence", delta(after.confidence - base.confidence), "Mean change", "pulse") +
       card("Accuracy", delta(after.accuracy - base.accuracy), "All predictions", "correct") +
-      card("Auto-routed", delta(after.coverage - base.coverage), "Coverage change", "route") +
-      card("Review volume", (after.review > base.review ? "+" : "") + (after.review - base.review), "Additional tickets", "review");
+      card("Accepted", delta(after.coverage - base.coverage), "Coverage change", "route") +
+      card("Escalated", (after.review > base.review ? "+" : "") + (after.review - base.review), "Additional tickets", "review");
     $("hint").textContent = ko ? `두 데이터셋에 각각 티켓이 ${all}건 있습니다. 막대를 선택하면 해당 티켓이 표시됩니다. 변화량의 단위는 %p 또는 건입니다.` : "Both cohorts contain " + all + " tickets. Select a bar to inspect that cohort. Changes use percentage points (pp) or tickets.";
     $("noteTitle").textContent = ko ? "두 데이터셋 비교하기" : "Compare both cohorts";
-    $("note").textContent = ko ? "변화 후 신뢰도와 정확도가 떨어졌습니다. 데이터셋을 바꾸면 자동 분류 비율과 티켓 목록이 달라집니다." : "Confidence and accuracy fall after drift. The dataset selector changes the routing split and ticket list.";
+    $("note").textContent = ko ? "현재에서 신뢰도와 정확도가 떨어졌습니다. 데이터셋을 바꾸면 자동 분류 비율과 티켓 목록이 달라집니다." : "Confidence and accuracy fall in current. The dataset selector changes the routing split and ticket list.";
   }
   if (view === "routing" && cut >= 95) $("noteTitle").textContent = ko ? "기준 낮춰 보기" : "Try a lower threshold";
   $("inspectChanges").hidden = view !== "drift";
   $("thresholdValue").textContent = cut + "%";
   $("threshold").setAttribute("aria-valuetext", cut + "%");
   $("autoPart").style.width = m.coverage * 100 + "%";
-  $("splitLabel").innerHTML = ko ? `<small>자동 분류 ${number(m.auto)}건</small><small>직접 검토 ${number(m.review)}건</small>` : `<small>${number(m.auto)} auto-routed</small><small>${number(m.review)} for review</small>`;
+  $("splitLabel").innerHTML = ko ? `<small>자동 분류 ${number(m.auto)}건</small><small>이관 ${number(m.review)}건</small>` : `<small>${number(m.auto)} accepted</small><small>${number(m.review)} escalated</small>`;
   for (const b of document.querySelectorAll("[data-cut]")) b.setAttribute("aria-pressed", Number(b.dataset.cut) === cut);
   for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === view);
 }
@@ -1135,7 +1187,7 @@ function previewTicket() {
     const selected = i === $("sample").selectedIndex;
     const distance = ko
       ? (gap === 0 ? "기준과 일치" : `기준보다 ${Math.abs(gap)}%p ${gap > 0 ? "높음" : "낮음"}`)
-      : gap === 0 ? "At threshold" : Math.abs(gap) + (Math.abs(gap) === 1 ? " point " : " points ") + (gap > 0 ? "above" : "below");
+      : gap === 0 ? "At threshold" : Math.abs(gap) + " pp " + (gap > 0 ? "above" : "below");
     return `<section class="${selected ? "active" : ""} ${gap >= 0 ? "accepted" : ""}">
       <h3>${$("sample").options[i].textContent}<small>${selected ? tr("Active dataset") : ko ? "비교 데이터" : "Comparison"}</small></h3>
       <p class="prediction"><small>${tr("Prediction")}</small><span>${tr(t.prediction)}</span></p>
@@ -1143,7 +1195,7 @@ function previewTicket() {
       <p class="score">${t.confidence}%</p>
       <small>${tr("Confidence")}</small>
       <div class="track" aria-hidden="true"><span style="width:${t.confidence}%"></span><i style="left:${cut}%"></i></div>
-      <p class="decision">${tr(gap >= 0 ? "Auto-routed" : "Needs review")}</p>
+      <p class="decision">${tr(gap >= 0 ? "Accepted" : "Escalated")}</p>
       <small>${distance}</small>
     </section>`;
   }).join("");
@@ -1205,17 +1257,17 @@ function filterChanges(tickets, cut) {
     button.setAttribute("aria-pressed", key === changeFilter);
     button.querySelector("strong").textContent = number(groups[key].length);
   }
-  const sample = $("sample").value === "1" ? "predictions after drift" : "baseline predictions";
+  const sample = $("sample").value === "1" ? "current predictions" : "reference predictions";
   const descriptions = ko ? {
-    all: "같은 티켓의 예측과 처리 결과를 비교하세요. 티켓 번호를 누르면 두 결과가 함께 표시됩니다.",
-    error: "변화 전에는 맞혔지만 변화 후에는 틀린 티켓입니다. 검토 대상으로 분류한 티켓도 포함합니다.",
-    review: `기존에는 자동 분류했지만 변화 후에는 신뢰도가 ${cut}% 미만인 티켓입니다.`,
-    both: `기존에는 정확히 자동 분류했지만 변화 후에는 예측이 틀리고 신뢰도도 ${cut}% 미만인 티켓입니다.`
+    all: "같은 티켓의 예측과 처리 결과를 비교하세요. 티켓 번호를 누르면 기준과 현재 결과가 함께 표시됩니다.",
+    error: "기준에서는 맞혔지만 현재에서는 틀린 티켓입니다. 이관된 티켓도 포함합니다.",
+    review: `기준에서는 자동 분류했지만 현재에서는 신뢰도가 ${cut}% 미만인 티켓입니다.`,
+    both: `기준에서는 정확히 자동 분류했지만 현재에서는 예측이 틀리고 신뢰도도 ${cut}% 미만인 티켓입니다.`
   } : {
     all: "Compare prediction and routing changes for the same tickets. Open an ID to see both outcomes.",
-    error: "Correct at baseline, incorrect after drift. Includes tickets sent for review.",
-    review: `Auto-routed at baseline, below the ${cut}% threshold after drift.`,
-    both: `Correctly auto-routed before drift, now incorrect and below the ${cut}% threshold.`
+    error: "Correct in reference, incorrect in current. Includes escalated tickets.",
+    review: `Accepted in reference, below the ${cut}% threshold in current.`,
+    both: `Correctly accepted in reference, now incorrect and below the ${cut}% threshold.`
   };
   $("changeHelp").textContent = descriptions[changeFilter] + (ko
     ? ` 표에는 ‘${$("sample").selectedOptions[0].textContent}’의 예측이 표시됩니다.`
@@ -1254,11 +1306,11 @@ function results(data, cut) {
     const accepted = t.confidence >= cut;
     return `<tr>
       <td><button class="ticket-link" data-index="${start+i}" aria-haspopup="dialog"
-        aria-label="${ko ? "" : "Compare "}${ticketId(t.id)} ${ko ? "변화 전후 비교" : "before and after drift"}">${ticketId(t.id)}${icon("inspect")}</button></td>
-      <td data-label="${ko ? "예측" : "Predicted"} "><strong>${tr(t.prediction)}</strong></td>
-      <td data-label="${ko ? "실제" : "Actual"} " class="${t.correct ? "" : "wrong"}">${tr(t.truth)}</td>
-      <td data-label="${ko ? "신뢰도" : "Confidence"} "><meter aria-label="${tr("Confidence")}" min="0" max="100" value="${t.confidence}"></meter>${t.confidence}%</td>
-      <td><span class="tag${accepted ? " auto" : ""}">${accepted ? tr("Auto-routed") : ko ? "검토" : "Review"}</span></td>
+        aria-label="${ko ? "" : "Compare "}${ticketId(t.id)} ${ko ? "기준과 현재 비교" : "in reference and current"}">${ticketId(t.id)}${icon("inspect")}</button></td>
+      <td data-label="${tr("Prediction")} "><strong>${tr(t.prediction)}</strong></td>
+      <td data-label="${tr("Label")} " class="${t.correct ? "" : "wrong"}">${tr(t.truth)}</td>
+      <td data-label="${tr("Confidence")} "><meter aria-label="${tr("Confidence")}" min="0" max="100" value="${t.confidence}"></meter>${t.confidence}%</td>
+      <td><span class="tag${accepted ? " auto" : ""}">${tr(accepted ? "Accepted" : "Escalated")}</span></td>
     </tr>`;
   }).join("") || `<tr><td colspan="5">${ko ? "조건에 맞는 티켓이 없습니다. 필터나 신뢰도 기준을 조정하세요." : "No matching tickets. Adjust the filters or threshold."}
     <button id="clearTicketFilters">${ko ? "티켓 필터 초기화" : "Clear ticket filters"}</button></td></tr>`;
@@ -1422,16 +1474,14 @@ $("details").onclick = event => {
   const button = event.target.closest("[data-start]");
   if (button) drill(Number(button.dataset.start));
 };
-$("theme").onclick = () => {
-  const dark = document.documentElement.classList.toggle("dark");
-  $("theme").setAttribute("aria-pressed", dark);
-};
+$("theme").onclick = () => applyTheme(nextTheme(theme));
 $("reset").onclick = () => {
   $("sample").value = "0";
   $("filter").value = "all";
   $("size").value = "6";
   document.body.classList.remove("compact");
   $("density").setAttribute("aria-pressed", "false");
+  applyTheme("system");
   $("threshold").value = "80";
   $("details").open = false;
   $("guide").open = true;

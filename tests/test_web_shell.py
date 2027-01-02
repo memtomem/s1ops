@@ -88,7 +88,7 @@ def test_the_default_state_writes_no_hash() -> None:
 @needs_node
 def test_a_state_round_trips_through_the_hash_with_only_what_differs() -> None:
     state = {"view": "policy", "qid": "q-1", "model": "m/1 b", "prim": "choice", "dq": "q-1", "cq": "", "ck": "",
-             "dist": "true", "lo": 0.3, "hi": 0.75, "cs1": 0.0002, "cs2": 0.01, "budget": 0.05, "nboot": 1000, "cbins": "mass",
+             "dist": "true", "lo": 0.3, "hi": 0.8, "cs1": 0.0002, "cs2": 0.01, "budget": 0.05, "nboot": 1000, "cbins": "mass",
              "fdrq": 0.1, "topk": 15, "item": 3}
     hash_ = _js(f"formatHash({json.dumps(state)})")
     assert hash_.startswith("#/policy?")
@@ -109,9 +109,9 @@ def test_a_state_round_trips_through_the_hash_with_only_what_differs() -> None:
         ("#/checkpoints", "ck", ""),
         ("#/policy?lo=0", "lo", 0.05),
         ("#/policy?hi=7", "hi", 0.95),
-        ("#/policy?lo=NaN", "lo", 0.25),
-        ("#/policy?lo=Infinity", "lo", 0.25),
-        ("#/policy?lo=abc", "lo", 0.25),
+        ("#/policy?lo=NaN", "lo", 0.2),
+        ("#/policy?lo=Infinity", "lo", 0.2),
+        ("#/policy?lo=abc", "lo", 0.2),
         ("#/policy?budget=-1", "budget", 0),
         ("#/policy?cs2=1e400", "cs2", 0.004),
         ("#/policy?cs1=1e400", "cs1", 0.00004),
@@ -141,9 +141,9 @@ def test_the_hash_band_is_the_one_evaluated(hash_, band) -> None:
 
 
 def _from_inputs(**values) -> dict | None:
-    base = {"dist": "", "lo": "0.25", "hi": "0.75", "cs1": "0.00004", "cs2": "0.004", "budget": "0.10", **values}
+    base = {"dist": "", "lo": "0.20", "hi": "0.80", "cs1": "0.00004", "cs2": "0.004", "budget": "0.10", **values}
     st = {"view": "policy", "qid": "q", "model": "m", "prim": "noul", "dq": "q", "cq": "q", "ck": "tickets-r1",
-          "dist": "", "lo": 0.25, "hi": 0.75, "cs1": 0.00004, "cs2": 0.004, "budget": 0.1, "nboot": 200, "cbins": "mass",
+          "dist": "", "lo": 0.2, "hi": 0.8, "cs1": 0.00004, "cs2": 0.004, "budget": 0.1, "nboot": 200, "cbins": "mass",
           "fdrq": 0.1, "topk": 15, "item": 1}
     return _js(f"policyStateFromInputs({json.dumps(st)}, {json.dumps(base)})")
 

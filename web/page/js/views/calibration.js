@@ -164,7 +164,7 @@
             ...groupCols,
             {key: "metric", name: uiText("Metric", "지표"), kind: "text", labels: {
               accuracy: "정확도", brier: "Brier 점수", log_loss: "로그 손실", ece_width: "ECE (동일 너비)",
-              ece_mass: "ECE (동일 표본 수)", confidence_gap: "확신도 차이", mae: "평균 절대 오차 (MAE)",
+              ece_mass: "ECE (동일 표본 수)", confidence_gap: "신뢰도 차이", mae: "평균 절대 오차 (MAE)",
             }},
             {key: "before", name: uiText("Before", "보정 전"), kind: "num", digits: 4},
             {key: "before_ci", name: uiText("Before 95% CI", "보정 전 95% 신뢰구간"), kind: "range", digits: 4},
@@ -275,7 +275,7 @@
                     <span class="badge ${ aboveFloor ? 'badge-warn' : 'badge-ok' }">
                       ${ aboveFloor ? uiText("Miscalibrated", "보정 오차 큼") + (g.direction ? ` (${esc(g.direction)})` : "") : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
                     </span>
-                    <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 확신과 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
+                    <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 신뢰도와 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
                   </div>
                   <div>
                     <div class="sub">${uiText("Calibrated ECE / Brier / LogLoss", "보정 후 ECE / Brier / LogLoss")}</div>

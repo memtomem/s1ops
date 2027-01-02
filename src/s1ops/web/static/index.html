@@ -1959,12 +1959,12 @@
           </select>
         </div>
         <div class="control-group band-control">
-          <label>band_lo (Auto-FALSE below): <span id="lbl-tau-low">0.25</span></label>
-          <input type="range" id="inp-tau-low" aria-label="band_lo (Auto-FALSE below)" min="0.05" max="0.90" step="0.05" value="0.25" />
+          <label>band_lo (Auto-FALSE below): <span id="lbl-tau-low">0.20</span></label>
+          <input type="range" id="inp-tau-low" aria-label="band_lo (Auto-FALSE below)" min="0.05" max="0.90" step="0.05" value="0.20" />
         </div>
         <div class="control-group band-control">
-          <label>band_hi (Auto-TRUE at/above): <span id="lbl-tau-high">0.75</span></label>
-          <input type="range" id="inp-tau-high" aria-label="band_hi (Auto-TRUE at/above)" min="0.10" max="0.95" step="0.05" value="0.75" />
+          <label>band_hi (Auto-TRUE at/above): <span id="lbl-tau-high">0.80</span></label>
+          <input type="range" id="inp-tau-high" aria-label="band_hi (Auto-TRUE at/above)" min="0.10" max="0.95" step="0.05" value="0.80" />
         </div>
         <div class="control-group">
           <label for="inp-cost-s1">System 1 Cost ($/call)</label>
@@ -2457,7 +2457,7 @@
     }
 
     function defaultState() {
-      return {view: "overview", qid: "", model: "", prim: "", dq: "", cq: "", ck: "", dist: "", lo: 0.25, hi: 0.75, cs1: 0.00004, cs2: 0.004, budget: 0.10, nboot: 200, cbins: "mass", fdrq: 0.1, topk: 15, item: 1};
+      return {view: "overview", qid: "", model: "", prim: "", dq: "", cq: "", ck: "", dist: "", lo: 0.2, hi: 0.8, cs1: 0.00004, cs2: 0.004, budget: 0.10, nboot: 200, cbins: "mass", fdrq: 0.1, topk: 15, item: 1};
     }
 
     // The slices view's pickers: the false discovery rates (inside /api/slices' 0.001..0.50) and
@@ -3572,9 +3572,9 @@
           "python - <<'PY'\nimport random\nfrom pathlib import Path\nimport s1ops as s1\n\nworkspace = Path(\"s1-data/refunds\")\nworkspace.mkdir(parents=True, exist_ok=True)\nquestion = s1.NoulQuestion(instructions=\"Does the customer ask for a refund?\")\nrng = random.Random(6)\nrows = []\nfor i in range(300):\n    confidence = round(0.5 + 0.49 * rng.random() ** 0.35, 2)  # most answers are confident\n    correct = rng.random() < confidence ** 2                # right less often than it claims\n    says_yes = rng.random() < 0.5\n    rows.append(s1.build_record(\n        dataset=\"refunds\", item_id=f\"ticket-{i}\", question_id=s1.question_id(question),\n        primitive=\"noul\", model_requested=\"refund-v1\", model_served=\"refund-v1\",\n        answer={\"p\": confidence if says_yes else round(1 - confidence, 2)},\n        label=says_yes == correct, latency_ms=60 + i,\n    ))\nprint(s1.sync_records(workspace / \"records.jsonl\", rows))\nPY"],
         [uiText("Start a separate read-only workspace", "읽기 전용 작업 공간 따로 열기"), uiText("Keep this terminal open. Open 127.0.0.1:8775 in your browser and check for 300 records and 75.3% raw accuracy. Calibration marks the sample over-confident.", "터미널을 열어 두고 브라우저에서 127.0.0.1:8775를 여세요. 기록 300건과 보정 전 정확도 75.3%를 확인하세요. 신뢰도 보정 화면에 보정 오차 큼으로 표시됩니다."),
           `docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8775:8765 -v "$PWD/s1-data/refunds:/data:ro" ${image} s1 web --workspace /data --host 0.0.0.0 --port 8765`],
-        [uiText("Optional · Live Workbench", "선택 · 실시간 Workbench"),
-          uiText("In another terminal, start a dedicated writable monitor. Open 127.0.0.1:8776 as s1ops with the password from the printed file. Choose Connect data to import records.jsonl or use the SDK. Select a dataset for Analysis & logs. On Docker Desktop, never import while the SDK is writing: writing from both sides at once can damage the database.",
-            "다른 터미널에서 쓰기 가능한 전용 모니터를 시작하세요. 127.0.0.1:8776에서 s1ops와 출력된 파일의 비밀번호로 로그인하세요. 데이터 연결에서 records.jsonl을 가져오거나 SDK를 사용한 후 데이터셋을 선택해 분석 및 로그를 여세요. Docker Desktop에서는 SDK가 기록하는 동안 가져오지 마세요. 양쪽에서 동시에 쓰면 데이터베이스가 손상될 수 있습니다."),
+        [uiText("Optional · Live monitor", "선택 · 실시간 모니터"),
+          uiText("In another terminal, start a dedicated writable live monitor. Open 127.0.0.1:8776 as s1ops with the password from the printed file. Choose Connect data to import records.jsonl or use the SDK. Select a dataset for Analysis & logs. On Docker Desktop, never import while the SDK is writing: writing from both sides at once can damage the database.",
+            "다른 터미널에서 쓰기 가능한 전용 실시간 모니터를 시작하세요. 127.0.0.1:8776에서 s1ops와 출력된 파일의 비밀번호로 로그인하세요. 데이터 연결에서 records.jsonl을 가져오거나 SDK를 사용한 후 데이터셋을 선택해 분석 및 로그를 여세요. Docker Desktop에서는 SDK가 기록하는 동안 가져오지 마세요. 양쪽에서 동시에 쓰면 데이터베이스가 손상될 수 있습니다."),
           `(\nset -eu\nstore="$HOME/s1ops-local/monitor"\nmkdir -p -m 700 "$store"\nkeys=$(mktemp -d)\ntrap 'rm -f "$keys/password"; rmdir "$keys"' EXIT\n(umask 077 && openssl rand -hex 32 > "$keys/password")\necho "Password file: $keys/password"\ndocker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8776:8765 -v "$store:/data" -v "$keys/password:/run/key:ro" ${image} s1 web --monitor --workspace /data --host 0.0.0.0 --bridge-key-file /run/key\n)`],
       ];
       return `<details class="sdk-guide"><summary>${uiText("Connect a local SDK workspace", "로컬 SDK 작업 공간 연결")}</summary>
@@ -3644,8 +3644,8 @@
     function firstLookHtml(data) {
       if (!(data.groups || []).some(g => g.labeled)) return "";
       const steps = [
-        ["calib", uiText("Calibration", "신뢰도 보정"), uiText("Does the model's confidence match how often it is right? ECE is the average gap between the two, so lower is better.", "모델의 확신이 실제로 맞힌 비율과 맞는지 봅니다. ECE는 둘의 평균 차이라서 낮을수록 좋습니다.")],
-        ["policy", uiText("Simulator", "자동 분류 시뮬레이터"), uiText("Choose the confidence range to send to System 2 and watch wrong answers, reviews and cost change.", "System 2로 넘길 확신 범위를 고르고 오류, 검토 건수와 비용이 어떻게 바뀌는지 봅니다.")],
+        ["calib", uiText("Calibration", "신뢰도 보정"), uiText("Does the model's confidence match how often it is right? ECE is the average gap between the two, so lower is better.", "모델의 신뢰도가 실제로 맞힌 비율과 맞는지 봅니다. ECE는 둘의 평균 차이라서 낮을수록 좋습니다.")],
+        ["policy", uiText("Simulator", "자동 분류 시뮬레이터"), uiText("Choose the confidence range to send to System 2 and watch wrong answers, escalations and cost change.", "System 2로 넘길 신뢰도 범위를 고르고 오류, 이관 건수와 비용이 어떻게 바뀌는지 봅니다.")],
       ];
       return `<div class="card next-steps first-look">
         <h3>${uiText("Start with these two views", "처음이라면 이 두 화면부터")}</h3>
@@ -3665,7 +3665,7 @@
         ["review", uiText("Blind review", "블라인드 검토"), uiText("Try a twelve-item review. Answers reset when you reload this page.", "12개 항목을 검토해 보세요. 새로고침하면 답변은 초기화됩니다.")],
       ];
       return `<div class="card next-steps">
-        <h3>${uiText("Explore the Community demo", "Community 데모 둘러보기")}</h3>
+        <h3>${uiText("Explore the sample workspace", "예제 작업 공간 둘러보기")}</h3>
         <p class="sub">${uiText("Synthetic data only. Stop the server with Ctrl+C to remove this temporary workspace.", "합성 데이터만 사용합니다. Ctrl+C로 서버를 종료하면 임시 작업 공간이 삭제됩니다.")}</p>
         <ol>${steps.map(([view, title, hint]) => `
           <li><button type="button" class="tool" data-act="ov-open" data-from="demo" data-view="${view}">${title}</button>
@@ -4241,7 +4241,7 @@
             ...groupCols,
             {key: "metric", name: uiText("Metric", "지표"), kind: "text", labels: {
               accuracy: "정확도", brier: "Brier 점수", log_loss: "로그 손실", ece_width: "ECE (동일 너비)",
-              ece_mass: "ECE (동일 표본 수)", confidence_gap: "확신도 차이", mae: "평균 절대 오차 (MAE)",
+              ece_mass: "ECE (동일 표본 수)", confidence_gap: "신뢰도 차이", mae: "평균 절대 오차 (MAE)",
             }},
             {key: "before", name: uiText("Before", "보정 전"), kind: "num", digits: 4},
             {key: "before_ci", name: uiText("Before 95% CI", "보정 전 95% 신뢰구간"), kind: "range", digits: 4},
@@ -4352,7 +4352,7 @@
                     <span class="badge ${ aboveFloor ? 'badge-warn' : 'badge-ok' }">
                       ${ aboveFloor ? uiText("Miscalibrated", "보정 오차 큼") + (g.direction ? ` (${esc(g.direction)})` : "") : uiText("Within Binomial Noise Floor", "이항 잡음 범위 내") }
                     </span>
-                    <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 확신과 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
+                    <div class="sub kpi-gloss">${uiText("ECE is the average gap between confidence and accuracy (0 is a perfect match). The noise floor is the gap chance alone could produce with this many records.", "ECE는 신뢰도와 실제 정확도의 평균 차이입니다 (0이면 완전히 일치). 잡음 기준은 이 건수에서 우연만으로 생길 수 있는 차이입니다.")}</div>
                   </div>
                   <div>
                     <div class="sub">${uiText("Calibrated ECE / Brier / LogLoss", "보정 후 ECE / Brier / LogLoss")}</div>
@@ -4580,7 +4580,7 @@
       body += curveMarks(curve, f, y, "cost_per_1k_usd");
       const g = d.group || {};
       return svgFrame({w: f.W, h: f.H, details, title: uiText("Cost per 1,000 decisions of ", "천 건당 비용 ") + [g.question_id, g.model_served, g.primitive].join(" · "),
-        desc: uiText("Total cost per 1,000 decisions against coverage over {0} thresholds, with its System 2 delegation part and its expected error part.", "기준 {0}개에 대한 자동 분류 비율별 총비용과 System 2 이관 비용, 예상 오류 비용입니다.", rows.length)}, body);
+        desc: uiText("Total cost per 1,000 decisions against coverage over {0} thresholds, with its System 2 escalation part and its expected error part.", "기준 {0}개에 대한 자동 분류 비율별 총비용과 System 2 이관 비용, 예상 오류 비용입니다.", rows.length)}, body);
     }
 
     // A band's roles in Korean, for the table and the chart's tooltip alike.
@@ -4668,7 +4668,7 @@
       ]);
       const costLegend = svgLegend([
         {name: uiText("total", "합계"), cls: "ser-1"},
-        {name: uiText("System 2 delegation", "System 2 이관"), cls: "ser-2", dashed: true},
+        {name: uiText("System 2 escalation", "System 2 이관"), cls: "ser-2", dashed: true},
         {name: uiText("expected error cost", "예상 오류 비용"), cls: "ser-3", dotted: true},
         ...mark,
       ]);
@@ -4999,7 +4999,7 @@
       const thresholdHtml = `
             <div>
               <div class="sub">${uiText("Error-Budget Threshold (budget ≤ {0}%)", "허용 오류율 기준 (≤ {0}%)", (budget*100).toFixed(0))}</div>
-              <div class="kpi">${t.threshold !== null ? 'τ = ' + t.threshold.toFixed(3) : uiText("Delegate All", "모두 이관")}</div>
+              <div class="kpi">${t.threshold !== null ? 'τ = ' + t.threshold.toFixed(3) : uiText("Escalate all", "모두 이관")}</div>
               <span class="badge ${t.threshold !== null ? 'badge-ok' : 'badge-warn'}">
                 ${t.threshold !== null ? uiText("Feasible", "적용 가능") : uiText("No threshold meets error budget", "허용 오류율을 만족하는 기준이 없습니다")}
               </span>
@@ -5041,8 +5041,8 @@
           ${groupLinksHtml(d.group, "policy")}
           ${distLine}
           <div class="band-bar">
-            <div class="band-seg band-auto" style="width:${autoPct}%">${uiText("System 1 Auto ({0}%)", "System 1 자동 분류 ({0}%)", autoPct)}</div>
-            <div class="band-seg band-escalate" style="width:${escPct}%">${uiText("Escalate to System 2 ({0}%)", "System 2 이관 ({0}%)", escPct)}</div>
+            <div class="band-seg band-auto" style="width:${autoPct}%">${uiText("Accepted ({0}%)", "자동 분류 ({0}%)", autoPct)}</div>
+            <div class="band-seg band-escalate" style="width:${escPct}%">${uiText("Escalated ({0}%)", "이관 ({0}%)", escPct)}</div>
           </div>
           <div class="grid-3">
             <div>
@@ -5784,14 +5784,14 @@
       let from = uiText("Scores from {0} probabilities.", "{0} 확률로 계산한 점수입니다.", esc(distributionName(l.distribution)));
       if (l.distribution === "calibrated") from = uiText("Scores from calibrated probabilities (the fit file's fits).", "보정한 확률을 사용합니다.");
       const unread = unreadFiles(l, "fits");
-      if (l.distribution === "raw") from = unread.length ? uiText("Scores from raw probabilities (the fit file could not be read).", "보정 파일을 읽지 못해 원래 확률을 사용합니다.")
-        : uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 원래 확률을 사용합니다.");
+      if (l.distribution === "raw") from = unread.length ? uiText("Scores from raw probabilities (the fit file could not be read).", "보정 파일을 읽지 못해 보정 전 확률을 사용합니다.")
+        : uiText("Scores from raw probabilities (no fit file was read).", "보정 파일이 없어 보정 전 확률을 사용합니다.");
       const topk = typeof d.topk === "number" ? "top_k " + d.topk : uiText("the server's default top_k", "서버 기본 top_k");
       const left = d.grouped
         ? uiText("Left out: {0} unlabeled. Records without a response have no served model, so they belong to no group and are not counted here.", "정답 없는 {0}건을 제외했습니다. 응답이 없으면 모델과 그룹이 없어 집계하지 않습니다.", fmtNum(sk.unlabeled, 0))
         : `${uiText("Left out: {0} without a response, {1} unlabeled. Every group's records are ranked together, as ", "응답 없는 {0}건과 정답 없는 {1}건을 제외했습니다. 모든 그룹을 함께 정렬합니다. ", fmtNum(sk.no_response, 0), fmtNum(sk.unlabeled, 0))}<code>s1 labelaudit rank</code>${uiText(" without ", " 명령에서 다음 옵션을 뺀 것과 같습니다: ")}<code>--question</code>${uiText("; choose a group to rank one.", ". 그룹을 선택하면 따로 정렬합니다.")}`;
       // Above the ranking, not the view: the slices report does not read the fit file.
-      return unreadFilesHtml(unread, uiText("The label ranking below uses raw probabilities: its scores and order can differ from the calibrated ones.", "아래 정답 순위는 원래 확률로 계산합니다. 보정한 확률로 계산할 때와 점수와 순서가 다를 수 있습니다.")) + `
+      return unreadFilesHtml(unread, uiText("The label ranking below uses raw probabilities: its scores and order can differ from the calibrated ones.", "아래 정답 순위는 보정 전 확률로 계산합니다. 보정한 확률로 계산할 때와 점수와 순서가 다를 수 있습니다.")) + `
         <div class="card">
           ${head}
           <div class="sub">${uiText("{0} Showing {1} of {2} labeled, answered records ({3}). {4}", "{0} 정답이 있는 응답 {2}건 중 {1}건 표시 ({3}). {4}", from, t.rows.length, fmtNum(l.n_total_candidates, 0), topk, left)}</div>
@@ -5885,7 +5885,7 @@
 
     // The report's guard, in words (a test holds the two numbers to compare_records' defaults).
     function replaceableRuleText() {
-      return uiText("Replaceable: flip rate at most 3% and, where the pairs have labels, the shadow's accuracy at most 2 points under the primary's.", "반전율이 3% 이하이고 정답이 있는 쌍에서 섀도 모델 정확도 하락이 2%p 이하면 교체할 수 있습니다.");
+      return uiText("Replaceable: flip rate at most 3% and, where the pairs have labels, the shadow's accuracy at most 2 pp under the primary's.", "반전율이 3% 이하이고 정답이 있는 쌍에서 섀도 모델 정확도 하락이 2%p 이하면 교체할 수 있습니다.");
     }
 
     // Why a count of one side's records is not a count of that file's rows (plain text).
@@ -5903,7 +5903,7 @@
 
     // A difference of two rates in percentage points, signed; "N/A" for a non-number.
     function fmtPoints(v) {
-      return typeof v === "number" && Number.isFinite(v) ? (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + uiText(" points", "%p") : uiText("N/A", "해당 없음");
+      return typeof v === "number" && Number.isFinite(v) ? (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + uiText(" pp", "%p") : uiText("N/A", "해당 없음");
     }
 
     // A signed number to `digits` places; "N/A" for a non-number.
@@ -6452,7 +6452,7 @@
               "latency p95 (ms)": "지연 시간 p95 (ms)",
               "latency mean (ms)": "평균 지연 시간 (ms)"
             }},
-          {key: "ref", name: uiText("Reference", "기준 데이터"), kind: "num", digitsKey: "digits"},
+          {key: "ref", name: uiText("Reference", "기준"), kind: "num", digitsKey: "digits"},
           {key: "cur", name: uiText("Current", "현재"), kind: "num", digitsKey: "digits"},
           {key: "change", name: uiText("Change (cur − ref)", "변화 (현재 − 기준)"), kind: "num", digitsKey: "digits"},
           ...driftUnreadColumn(unread),
@@ -6510,7 +6510,7 @@
         spec: {id: "drift:model-bins:" + q.question_id, allRows: true, context, caption: uiText("Score bins by served model", "응답 모델별 점수 구간"), file: "drift-model-bins-" + fileSafe(q.question_id), columns: [
           {key: "question_id", name: "question_id", kind: "text", exportOnly: true},
           {key: "primitive", name: "primitive", kind: "text", exportOnly: true},
-          {key: "side", name: uiText("Side", "구분"), kind: "text", labels: {current: "현재", reference: "기준 데이터"}},
+          {key: "side", name: uiText("Side", "구분"), kind: "text", labels: {current: "현재", reference: "기준"}},
           {key: "model_served", name: uiText("Model served", "응답 모델"), kind: "text"},
           {key: "n_answered", name: uiText("Answered", "응답"), kind: "num", digits: 0},
           {key: "bin", name: uiText("Bin", "구간"), kind: "num", digits: 0},
@@ -6719,8 +6719,8 @@
       if (!(q.n_ref_answered > 0) && !(q.n_cur_answered > 0)) return `<div class="sub">${uiText("Neither side has an answered record.", "양쪽 모두 응답 기록이 없습니다.")}</div>`;
       const choiceNote = q.primitive === "noul" ? "" : uiText(" The top-class probability of K options is at least 1/K, so the bins below it are empty by construction.", " 선택지 K개의 최고 확률은 1/K 이상이므로 그 아래 구간은 비어 있습니다.");
       const legend = svgLegend([
-        {name: uiText("reference (left in each bin)", "기준 데이터 (왼쪽)"), cls: "ser-1", shape: "square", noLine: true},
-        {name: uiText("current (right in each bin)", "현재 데이터 (오른쪽)"), cls: "ser-2", shape: "square", noLine: true},
+        {name: uiText("reference (left in each bin)", "기준 (왼쪽)"), cls: "ser-1", shape: "square", noLine: true},
+        {name: uiText("current (right in each bin)", "현재 (오른쪽)"), cls: "ser-2", shape: "square", noLine: true},
       ]);
       const qLegend = svgLegend([
         {name: uiText("p10 to p90", "p10~p90"), cls: "ser-1", shape: "square", noLine: true},
@@ -8872,7 +8872,7 @@
       const apply = lang => {
         uiText.language = document.documentElement.lang = selector.value = lang;
         for (const label of labels) label();
-        document.title = uiText("s1ops · System 1 LLMOps Workbench", "s1ops · System 1 LLMOps 워크벤치");
+        document.title = uiText("s1ops · System 1 LLMOps Workbench", "s1ops · System 1 LLMOps Workbench");
       };
       apply(initialLanguage());
       selector.addEventListener("change", () => {

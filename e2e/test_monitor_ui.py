@@ -108,7 +108,15 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
                 assert slug+"-30" in page.inner_text("#log-rows")
                 assert page.locator(".call").count() == 1
             page.select_option("#language", "ko")
+            assert page.title() == "s1ops · 실시간 모니터"
             assert page.locator("h1").inner_text() == "예측 품질"
+            assert page.inner_text("#theme") == "테마 · 시스템"
+            page.click("#theme")
+            assert (page.inner_text("#theme"), page.locator("html").get_attribute("data-theme")) == ("테마 · 라이트 모드", "light")
+            page.click("#theme")
+            assert (page.inner_text("#theme"), page.locator("html").get_attribute("data-theme")) == ("테마 · 다크 모드", "dark")
+            page.click("#theme")
+            assert (page.inner_text("#theme"), page.locator("html").get_attribute("data-theme")) == ("테마 · 시스템", None)
             assert page.input_value("#dataset") == "1"
             assert page.input_value("#search") == "timeout"
             assert page.input_value("#outcome") == "failed"
@@ -128,6 +136,7 @@ def test_switch_search_trace_and_export(browser, tmp_path, width, theme, axe_sou
             assert page.eval_on_selector("#trace", "t => t.scrollWidth <= t.clientWidth + 1")
             page.keyboard.press("Escape")
             page.select_option("#language", "en")
+            assert page.title() == "s1ops · Live monitor"
             page.click("#reset-log")
             page.fill("#min-ms", "250")
             page.select_option("#order", "slow")
@@ -510,6 +519,7 @@ def test_analysis_guide_and_drilldown(browser, tmp_path, width, theme, axe_sourc
             page.locator("#log-status").filter(has_text="26–29 of 29").wait_for()
             page.select_option("#language", "ko")
             assert "현재 기간" in page.inner_text("#slice")
+            assert "이전 기간" in page.inner_text("#comparison") and "자동 분류" in page.inner_text("#comparison")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             violations = _axe(page, axe_source)
             assert not violations, _describe(violations)

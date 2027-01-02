@@ -1,8 +1,8 @@
 </style>
 </head>
 <body>
-<noscript><p lang="en">The monitor needs JavaScript. Turn it on for this address, then reload.</p><p lang="ko">모니터를 사용하려면 JavaScript가 필요합니다. 이 주소에서 JavaScript를 켠 뒤 새로고침하세요.</p></noscript>
-<header><div><span id="brand">s1ops</span><strong>Workbench</strong><small id="version"></small><span class="muted">/ Local monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
+<noscript><p lang="en">The live monitor needs JavaScript. Turn it on for this address, then reload.</p><p lang="ko">실시간 모니터를 사용하려면 JavaScript가 필요합니다. 이 주소에서 JavaScript를 켠 뒤 새로고침하세요.</p></noscript>
+<header><div><span id="brand">s1ops</span><strong>Workbench</strong><small id="version"></small><span class="muted">/ Live monitor</span><select id="language" aria-label="Language"><option value="en" lang="en">English</option><option value="ko" lang="ko">한국어</option></select><button id="theme" title="Color theme: system, light or dark">Theme: system</button><span id="state" class="push">Connecting</span><div class="tools"><button id="pause">Pause</button><button id="refresh">Refresh</button></div></div></header>
 <main>
 <div class="row">
 <div><h1>Decision quality</h1><p id="updated">Reading local store…</p></div>
@@ -27,7 +27,7 @@ store.sync([s1.build_record(
     answer={"p": 0.81}, label=True
 )])</pre></div>
 <h3>3 · Verify the connection</h3>
-<p>Select a dataset below, then open analysis. The monitor checks for committed batches every two seconds while live.</p>
+<p>Select a dataset below, then open analysis. The live monitor checks for committed batches every two seconds while live.</p>
 <div class="tools"><button id="recheck">Check datasets</button><button id="finish" class="primary">Open analysis</button></div>
 </section>
 <div class="tools scope">
@@ -48,7 +48,7 @@ store.sync([s1.build_record(
 </div>
 <div class="tools">
 <label>Compare by ingestion time <select id="period"><option value="0">All time</option><option value="3600">Last hour</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option><option value="2592000">Last 30 days</option></select></label>
-<label>Auto-accept at ≥ <select id="threshold"><option>0.5</option><option>0.7</option><option selected>0.8</option><option>0.9</option><option>0.95</option><option>1</option></select></label>
+<label>Accept at ≥ <select id="threshold"><option>0.5</option><option>0.7</option><option selected>0.8</option><option>0.9</option><option>0.95</option><option>1</option></select></label>
 </div>
 <button id="follow" aria-pressed="false">Follow live</button>
 <p id="analysis-status" role="status"></p>

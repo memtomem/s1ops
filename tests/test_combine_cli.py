@@ -187,6 +187,22 @@ def test_a_manifest_checkpoint_that_answered_only_another_question_is_accepted(w
     assert not (tmp_path / "c2.json").exists()
 
 
+def test_impractical_labels_plan_prints_its_warning_note_in_the_cli_summary(tmp_path, capsys) -> None:
+    from s1ops.improve.tune import _IMPRACTICAL
+    from tests.test_combine import row
+
+    rows = [row("noul", m, f"i{i:04d}", [0.05, 0.95], i % 13 != 0) for i in range(500) for m in ("m-a", "m-b")]
+    src = tmp_path / "in.jsonl"
+    src.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    code, out, err = _run(
+        capsys, "combine", "fit", src, "-o", tmp_path / "c.json", "--policy-output", tmp_path / "p.json",
+        "--error-budget", "0.0785", "--seed", "0",
+    )
+    assert code == 0, err
+    shown = json.loads(out)
+    assert shown["certified"] is False and shown["labels_needed"] > 10_000 and shown["note"] == _IMPRACTICAL
+
+
 def test_an_edited_model_is_refused(ws, tmp_path, capsys) -> None:
     doc = json.loads((ws["root"] / "combined.json").read_text(encoding="utf-8"))
     doc["fit_items"].pop()

@@ -430,9 +430,72 @@ def test_when_nothing_can_be_certified_everything_escalates() -> None:
 
 
 def test_the_labels_to_plan_for_hold_both_parts_and_the_unanswered() -> None:
+    from s1ops.improve.tune import _IMPRACTICAL
+
     near = {"nearest": {"records_needed": 300}, "min_accepted": 59}
     assert combiner._labels_needed(near, 0.75, 0.4) == {"labels_needed": 1000}
-    assert combiner._labels_needed(near | {"nearest": None}, 1.0, 0.5)["labels_needed"] is None
+    impractical = {"nearest": {"records_needed": 79000, "note": _IMPRACTICAL}, "min_accepted": 59}
+    assert combiner._labels_needed(impractical, 1.0, 0.8) == {"labels_needed": 98750, "note": _IMPRACTICAL}
+    no_plan_shares = combiner._labels_needed(near | {"nearest": None, "thresholds_tested": 68}, 1.0, 0.5)
+    assert no_plan_shares["labels_needed"] is None and "59 accepted answers, all of them right" in no_plan_shares["note"]
+    no_plan_untested = combiner._labels_needed({"method": "count", "thresholds_tested": 0, "min_accepted": 89, "nearest": None}, 1.0, 0.8)
+    assert no_plan_untested["labels_needed"] is None and "No threshold accepted 89 answers" in no_plan_untested["note"]
+    assert "all of them right" not in no_plan_untested["note"]
+
+
+def test_failed_certificate_carries_impractical_note_and_explains_count_early_stop() -> None:
+    from s1ops.improve.tune import _IMPRACTICAL
+
+    # 1. End-to-end impractical plan: `summary["note"]` carries the certificate's own warning note.
+    impractical_rows = [
+        row("noul", m, f"i{i:04d}", [0.05, 0.95], i % 13 != 0)
+        for i in range(500)
+        for m in ("m-a", "m-b")
+    ]
+    made_big = combine_records(impractical_rows, error_budget=0.0785, seed=0)
+    cert_big = made_big.policy.metrics_on_split["certificate"]
+    assert not made_big.summary["certified"] and cert_big["nearest"] is not None and cert_big["nearest"]["note"] == _IMPRACTICAL
+    assert made_big.summary["labels_needed"] > 10_000 and made_big.summary["note"] == _IMPRACTICAL
+
+    # 2. `count` stops at the first tested threshold (89 surest answers, 6 wrong) while 0.90+ has 30/1000 wrong (< 0.05).
+    # Build a group directly as in #460 and also run `combine_records` end to end.
+    cert_rows = [
+        *(row("noul", "m", f"h{i}", [0.01, 0.99], i >= 6) for i in range(89)),
+        *(row("noul", "m", f"l{i}", [0.09, 0.91], i >= 24) for i in range(911)),
+    ]
+    (grp,) = select(cert_rows).groups
+    count_cert = tune_policy(grp, error_budget=0.05, certify=0.95, certify_method="count", noul_routing="threshold").metrics_on_split["certificate"]
+    shares_cert = tune_policy(grp, error_budget=0.05, certify=0.95, certify_method="shares", noul_routing="threshold").metrics_on_split["certificate"]
+    assert count_cert["nearest"] is None and count_cert["thresholds_tested"] == 1
+    assert shares_cert["certified"] or shares_cert["nearest"] is not None
+    said = combiner._labels_needed(count_cert, 1.0, 0.8)
+    assert said["labels_needed"] is None
+    assert "without checking any lower thresholds" in said["note"]
+    assert "No threshold came near" not in said["note"]
+
+    # End-to-end through `combine_records`: pick a seed's FIT items, give FIT clean answers so weights are positive
+    # and even, and place the 89 high-confidence (6 wrong) + 911 medium-confidence (24 wrong) items on CERTIFY.
+    probe = combine_records([row("noul", m, f"x{i:04d}", [0.05, 0.95], i % 2 == 0) for i in range(1250) for m in ("m-a", "m-b")], seed=4)
+    fit_ids = {item_id for _, item_id in probe.model.fit_items}
+    cert_ids = sorted({f"x{i:04d}" for i in range(1250)} - fit_ids)
+    assert len(cert_ids) == 1000
+    e2e_rows = []
+    for idx, item_id in enumerate(sorted(fit_ids)):
+        ans = idx % 2 == 0
+        lbl = (not ans) if idx % 10 == 0 else ans
+        probs = [0.1, 0.9] if ans else [0.9, 0.1]
+        for m in ("m-a", "m-b"):
+            e2e_rows.append(row("noul", m, item_id, probs, lbl))
+    for idx, item_id in enumerate(cert_ids):
+        p_true = 0.995 if idx < 89 else 0.85
+        wrong = (idx < 6) if idx < 89 else (idx - 89 < 24)
+        for m in ("m-a", "m-b"):
+            e2e_rows.append(row("noul", m, item_id, [1.0 - p_true, p_true], not wrong))
+    made_count = combine_records(e2e_rows, error_budget=0.05, certify_method="count", seed=4)
+    made_shares = combine_records(e2e_rows, error_budget=0.05, certify_method="shares", seed=4)
+    assert not made_count.summary["certified"] and made_count.summary["labels_needed"] is None
+    assert "without checking any lower thresholds" in made_count.summary["note"]
+    assert made_shares.summary["certified"] or (made_shares.summary["labels_needed"] is not None and made_shares.summary["labels_needed"] < 5000)
 
 
 # --- refusals ----------------------------------------------------------------------------------------

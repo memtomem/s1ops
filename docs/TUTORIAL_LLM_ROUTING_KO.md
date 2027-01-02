@@ -351,6 +351,6 @@ python from_logprobs.py batch_output.jsonl s1-data/real-refunds --dataset refund
 
 ## 다음 단계
 
-- 정한 신뢰수준에서 근거 있는 기준 정하기: [기준 인증](REFERENCE.md#certify-a-threshold-before-automating)
+- 정한 신뢰수준에서 근거 있는 기준 정하기: [오류율을 근거 있게 약속하는 자동 처리 기준 정하기](TUTORIAL_CERTIFY_KO.md)
 - 운영 중인 자동 처리가 실제로 얼마나 틀리는지 표본으로 확인하기: [실시간 결정 표본](REFERENCE.md#live-decision-sample-s1-policy-sample)
 - 화면에서 기준을 바꿔 보며 비교하기: [Workbench](WORKBENCH.md)

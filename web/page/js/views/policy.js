@@ -514,6 +514,57 @@
       }, fallback);
     }
 
+    // What inside `#policy-container` holds the focus before an in-place redraw replaces its markup,
+    // so the matching control gets the focus back when the same group is drawn again.
+    function policyFocusKey(el) {
+      if (!el || !el.dataset) return null;
+      const act = el.dataset.act || "";
+      if (act === "open-group") {
+        return {kind: "open-group", view: el.dataset.view, qid: el.dataset.qid, model: el.dataset.model, prim: el.dataset.prim};
+      }
+      if (act === "policy-apply-band") {
+        return {kind: "apply-band", rec: Boolean(el.closest && el.closest(".policy-rec"))};
+      }
+      if (act === "chart-svg" || act === "chart-png") {
+        return {kind: "chart", act, label: el.getAttribute ? el.getAttribute("aria-label") : ""};
+      }
+      if (act) {
+        return {kind: "act", act, table: el.dataset.table || "", col: el.dataset.col || "", dir: el.dataset.dir || ""};
+      }
+      if (el.classList && el.classList.contains("tk-filter")) {
+        return {kind: "filter", table: el.dataset.table || "", start: el.selectionStart, end: el.selectionEnd, dir: el.selectionDirection};
+      }
+      if (el.classList && el.classList.contains("tk-body")) {
+        const tk = el.closest && el.closest(".tk");
+        return tk && tk.dataset ? {kind: "body", table: tk.dataset.table || ""} : null;
+      }
+      return null;
+    }
+
+    function policyFocusMatch(a, b) {
+      return Boolean(a && b) && a.kind === b.kind && a.act === b.act && a.view === b.view &&
+        a.qid === b.qid && a.model === b.model && a.prim === b.prim && a.rec === b.rec &&
+        a.label === b.label && a.table === b.table && a.col === b.col &&
+        (a.kind === "filter" || a.dir === b.dir);
+    }
+
+    function policyTakeFocus(box) {
+      const active = typeof document !== "undefined" ? document.activeElement : null;
+      if (!box || !active || active === box || !(box.contains && box.contains(active))) return null;
+      return policyFocusKey(active);
+    }
+
+    function policyRestoreFocus(box, saved) {
+      if (!saved || !box || !box.querySelectorAll) return;
+      const candidates = box.querySelectorAll("[data-act], input.tk-filter, .tk-body");
+      const found = Array.from(candidates).find(el => !el.disabled && policyFocusMatch(saved, policyFocusKey(el)));
+      if (!found || !found.focus) return;
+      found.focus({preventScroll: true});
+      if (saved.kind === "filter" && typeof saved.start === "number" && typeof saved.end === "number" && found.setSelectionRange) {
+        try { found.setSelectionRange(saved.start, saved.end, saved.dir || "none"); } catch (_) {}
+      }
+    }
+
     // Each simulator request takes a number; a response (or error) for an older request is
     // dropped, so a slow answer for the previous group never overwrites the current one.
     let policySeq = 0;
@@ -579,9 +630,11 @@
       const b = d.band_supported ? d.active_band : null;
       // The band sliders only mean something for a noul group.
       document.querySelectorAll(".band-control").forEach(el => { el.style.display = d.band_supported ? "" : "none"; });
+      const box = document.getElementById("policy-container");
+      const focused = policyTakeFocus(box);
       if (!b) {
         // Choice and score policies are error_budget only: show the threshold and its operating curve.
-        document.getElementById("policy-container").innerHTML = `${notRead}
+        box.innerHTML = `${notRead}
           <div class="card">
             <h3>${uiText("Error-Budget Threshold on {0} ({1}, {2})", "허용 오류율 기준 {0} ({1}, {2})", esc(d.group.question_id), esc(d.group.model_served), esc(d.group.primitive))}</h3>
             ${groupLinksHtml(d.group, "policy")}
@@ -593,6 +646,7 @@
             ${curveHtml}
           </div>
         `;
+        policyRestoreFocus(box, focused);
         // Kept only once it is on screen (both branches): a response a builder throws on leaves
         // nothing behind the error card for a table action to read.
         viewData.policy = d;
@@ -601,7 +655,7 @@
       const escPct = (b.escalation_rate * 100).toFixed(1);
       const autoPct = (100 - b.escalation_rate * 100).toFixed(1);
 
-      document.getElementById("policy-container").innerHTML = `${notRead}
+      box.innerHTML = `${notRead}
         <div class="card">
           <h3>${uiText("Active Escalation Band {0} on {1} ({2})", "선택 이관 구간 {0} · {1} ({2})", esc(b.band), esc(d.group.question_id), esc(d.group.model_served))}</h3>
           ${groupLinksHtml(d.group, "policy")}
@@ -629,6 +683,7 @@
           ${curveHtml}
         </div>
       `;
+      policyRestoreFocus(box, focused);
       viewData.policy = d;
       return partial;
     }

@@ -148,3 +148,73 @@ def test_open_question_changes_the_views_question_and_no_group() -> None:
 @pytest.mark.parametrize("qid, view", [("", "compare"), ("q-9", "calib"), ("q-9", "nope")])
 def test_open_question_takes_only_compare_or_drift(qid, view) -> None:
     assert _shell(f"openQuestion({json.dumps(qid)}, {json.dumps(view)})") == {"commits": [], "focused": []}
+
+
+@needs_node
+@pytest.mark.parametrize("case", ["policy-noul", "policy-choice"])
+def test_simulator_redraw_restores_focus_to_the_focused_open_in_button(payloads, case) -> None:  # noqa: F811
+    payload = payloads[case]["/api/simulate-policy"]
+    js = f"""
+let GROUPS = [], TSTATE = {{}}, viewData = {{}}, policySeq = 0;
+const inputs = {{"inp-tau-low": "0.25", "inp-tau-high": "0.75", "inp-cost-s1": "0.00004", "inp-cost-s2": "0.004", "inp-err-budget": "0.10", "inp-dist": "", "inp-group": ""}};
+const makeButtons = html => {{
+  const out = [];
+  const re = /<button type="button" class="tool" data-act="([^"]*)"([^>]*)>/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {{
+    const dataset = {{act: m[1]}};
+    const attrs = {{}};
+    for (const [, k, v] of m[2].matchAll(/([\\w-]+)="([^"]*)"/g)) {{
+      attrs[k] = v;
+      if (k.startsWith("data-")) dataset[k.slice(5)] = v;
+    }}
+    const btn = {{dataset, disabled: false, getAttribute: k => attrs[k] || "", focus(opts) {{ document.activeElement = btn; btn.focusedWith = opts; }}}};
+    out.push(btn);
+  }}
+  return out;
+}};
+const box = {{
+  _html: "",
+  buttons: [],
+  set innerHTML(v) {{
+    this._html = v;
+    if (this.contains(document.activeElement)) document.activeElement = body;
+    this.buttons = makeButtons(v);
+  }},
+  get innerHTML() {{ return this._html; }},
+  contains(el) {{ return this.buttons.includes(el); }},
+  querySelectorAll() {{ return this.buttons; }},
+}};
+const body = {{id: "body"}};
+const document = {{
+  activeElement: body,
+  getElementById: id => id === "policy-container" ? box : ({{value: inputs[id] ?? "", textContent: ""}}),
+  querySelectorAll: () => [],
+}};
+const fetchJson = async () => ({json.dumps(payload)});
+{_all_functions()}
+(async () => {{
+  await loadPolicy({{inPlace: false}});
+  const before = box.buttons.find(b => b.dataset.act === "open-group" && b.dataset.view === "slices");
+  before.focus();
+  await loadPolicy({{inPlace: true}});
+  const after = document.activeElement;
+  process.stdout.write(JSON.stringify({{
+    replaced: after !== before,
+    onBody: after === body,
+    act: after.dataset && after.dataset.act,
+    view: after.dataset && after.dataset.view,
+    qid: after.dataset && after.dataset.qid,
+    opts: after.focusedWith,
+  }}));
+}})();
+"""
+    out = _node(js)
+    assert out == {
+        "replaced": True,
+        "onBody": False,
+        "act": "open-group",
+        "view": "slices",
+        "qid": payload["group"]["question_id"],
+        "opts": {"preventScroll": True},
+    }

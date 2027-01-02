@@ -5,7 +5,8 @@
 **처음이신가요?** [한국어 입문 가이드](GETTING_STARTED_KO.md)에서 설치부터 첫 분석까지 한 단계씩 따라 해 보세요.
 
 **내 상황에 맞는 예제가 필요하다면** [활용 사례](USE_CASES_KO.md)에서 역할별 튜토리얼을 고르세요. 예:
-[LLM 분류 답을 믿을지 사람에게 넘길지 정하기](TUTORIAL_LLM_ROUTING_KO.md).
+[LLM 분류 답을 믿을지 사람에게 넘길지 정하기](TUTORIAL_LLM_ROUTING_KO.md),
+[오류율을 근거 있게 약속하는 자동 처리 기준 정하기](TUTORIAL_CERTIFY_KO.md).
 
 ## Project status
 

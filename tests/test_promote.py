@@ -324,6 +324,47 @@ def test_a_question_without_labels_is_refused_and_one_label_that_is_false_is_a_l
     assert _json_out(capsys)["policy"]["n_policies"] == 2
 
 
+@pytest.mark.parametrize("kept", [1, 59])
+def test_an_evaluation_item_the_model_in_place_was_not_asked_is_refused(ws: dict, tmp_path: Path, capsys, kept: int) -> None:
+    """Another sample that shares an item, or a file cut short: the shared items spoke for all of them (#457)."""
+    rows = _rows(ws["current"])
+    current = _write(tmp_path / "other.jsonl", [*rows[:kept], *({**r, "item_id": f"x{r['item_id']}"} for r in rows[kept:])])
+    out = tmp_path / "promotion"
+    assert _promote(ws, out, current=current) == 1
+    assert capsys.readouterr().err == (
+        f"s1: promote: compare: {60 - kept} of the 60 items of {ws['eval']} for question {rows[0]['question_id']} are not in {current}; "
+        "the model in place must be asked every evaluation item (a call that failed counts as asked)\n"
+    )
+    assert not out.exists()
+
+
+def test_an_item_asked_for_another_question_only_was_not_asked(ws: dict, tmp_path: Path, capsys) -> None:
+    rows = _two_questions(ws, tmp_path)
+    gone = next(r for r in rows["current"] if r["question_id"] == SECOND)
+    rows["current"].remove(gone)
+    files = {key: _write(tmp_path / f"{key}_two.jsonl", value) for key, value in rows.items()}
+    assert _promote(ws, tmp_path / "promotion", **files) == 1
+    assert f"1 of the 60 items of {files['eval']} for question {SECOND} are not in {files['current']}" in capsys.readouterr().err
+
+
+def test_failed_calls_are_reported_and_do_not_stop_a_promotion(ws: dict, tmp_path: Path, capsys) -> None:
+    current, evaluation = _rows(ws["current"]), _rows(ws["eval"])
+    assert [r["item_id"] for r in current] == [r["item_id"] for r in evaluation]
+    # Items 0-9 fail in place, 5-19 for the candidate; item 20 failed once and was asked again; two are of another fold.
+    current = [*map(_failed, current[:10]), _failed(current[20]), *current[10:], *({**r, "item_id": f"x{r['item_id']}"} for r in current[30:32])]
+    evaluation = [*evaluation[:5], *map(_failed, evaluation[5:20]), *evaluation[20:]]
+    files = {"current": _write(tmp_path / "c.jsonl", current), "eval": _write(tmp_path / "e.jsonl", evaluation)}
+    out = tmp_path / "promotion"
+    assert _promote(ws, out, **files) == 0
+    report = _json_out(capsys)
+    (q,) = report["compare"]["questions"]
+    assert report["coverage"] == [
+        {"question_id": q["question_id"], "items": 60, "compared": 40, "candidate_unanswered": 15, "current_unanswered": 10}
+    ]
+    assert q["n"] == 40 and report["replaceable"] is q["replaceable"]
+    assert json.loads((out / "promotion.json").read_text()) == report
+
+
 @pytest.mark.parametrize("side", ["cal", "eval"])
 def test_a_file_whose_every_call_failed_is_refused(ws: dict, tmp_path: Path, capsys, side: str) -> None:
     failed = _write(tmp_path / "failed.jsonl", [_failed(r) for r in _rows(ws[side])])
@@ -423,10 +464,10 @@ def test_a_promotion_with_tiny_drift_sides_is_strict_json_and_reads_back(ws: dic
     """One answer of the current model, or two tied ones: the KS numbers are finite, never NaN."""
     from s1ops.improve.promotion import load_promotion
 
-    rows = _rows(ws["current"])[:n]
-    for r in rows:
+    rows = _rows(ws["current"])
+    for r in rows[:n]:
         r["p"] = 0.4
-    ws["current"] = _write(tmp_path / "current_few.jsonl", rows)
+    ws["current"] = _write(tmp_path / "current_few.jsonl", [*rows[:n], *map(_failed, rows[n:])])
     out = tmp_path / "promotion"
     assert _promote(ws, out) == 0
     capsys.readouterr()

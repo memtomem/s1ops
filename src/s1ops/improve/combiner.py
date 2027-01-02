@@ -206,10 +206,13 @@ def _by_item(records: Sequence[Record], classes: tuple | None = None) -> dict[It
     return found
 
 
-def _of_question(records: Iterable[Record | Mapping[str, Any]], qid: str | None) -> tuple[list[Record], int]:
-    """The records of the one question (`qid`, or the only one there is), read raw, and how many are of others."""
+def _raw_records(records: Iterable[Record | Mapping[str, Any]]) -> list[Record]:
     # Parsed again, whatever options they were read with: the raw probabilities are what is merged.
-    every = [reparse(r) for r in as_records(records)]
+    return [reparse(r) for r in as_records(records)]
+
+
+def _of_question(every: list[Record], qid: str | None) -> tuple[list[Record], int]:
+    """The records of the one question (`qid`, or the only one there is), and how many are of others."""
     names = sorted({r.question_id for r in every})
     if qid is None:
         if len(names) > 1:
@@ -308,7 +311,8 @@ def combine_records(
     - `seed` decides the split. Leave it out: a fresh one is drawn and kept in the file, and giving that one
       again repeats the file. The certificate rests on a draw that has nothing to do with the items.
     - `question_id`: which question, when the records hold several.
-    - `training_manifests`: what the source models were trained on. An item of theirs among the labeled ones is a
+    - `training_manifests`: what the models were trained on (`ManifestError` when a manifest's checkpoint
+      answered no record in `records`). An item of a source model's training set among the labeled ones is a
       `TrainedItemError`: a model is surer of what it has seen, so neither part would show how it does live.
     - `source` names the records in an error about those.
 
@@ -321,7 +325,9 @@ def combine_records(
         check_option(name, value)
     if certify_method not in CERTIFY_METHODS:
         raise CombineError(f"certify_method must be 'shares' or 'count', got {short_repr(certify_method)}")
-    rows, others = _of_question(records, question_id)
+    every_row = _raw_records(records)
+    trained = trained_by_checkpoint(training_manifests, (r.model_served for r in every_row), source)
+    rows, others = _of_question(every_row, question_id)
     if not rows:
         raise CombineError("there are no records to combine")
     every = _by_item(rows)
@@ -336,9 +342,7 @@ def combine_records(
         if not MODEL_NAME.fullmatch(m):
             raise CombineError(f"model_served {short_repr(m)} is not a model name ({MODEL_NAME.pattern})")
     qid, primitive = rows[0].question_id, rows[0].primitive
-    manifests = list(training_manifests)
-    if manifests:
-        trained = trained_by_checkpoint(manifests, models, source)
+    if trained:
         for m in models:
             check_not_trained((qid, m, primitive), [at.item for at in items if m in at.answers], trained, source)
     classes = _classes(primitive, next(r for at in items for r in at.answers.values()))
@@ -465,7 +469,7 @@ def apply_combined(records: Iterable[Record | Mapping[str, Any]], model: Combine
     same way), a `model_served` that is no source of `model` (`ModelServedMismatchError`), and what
     `combine_records` refuses in records of one item (`RecordError`).
     """
-    rows, others = _of_question(records, model.question_id)
+    rows, others = _of_question(_raw_records(records), model.question_id)
     for r in rows:
         where = f"line {r.line}" if r.path is None else f"{r.path}: line {r.line}"
         if r.primitive != model.primitive:

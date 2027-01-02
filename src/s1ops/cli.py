@@ -1635,7 +1635,7 @@ def _combine_fit(args: argparse.Namespace) -> dict[str, Any]:
         fit_share=args.fit_share,
         seed=args.seed,
         question_id=args.question,
-        training_manifests=[load_manifest(path) for path in args.training_manifest or []],
+        training_manifests=(load_manifest(path) for path in args.training_manifest or []),
         source=" and ".join(args.records),
     )
     to_write: list[tuple[str, str, bytes]] = [("--policy-output", args.policy_output, policies_text([made.policy]).encode("utf-8"))]

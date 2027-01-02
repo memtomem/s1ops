@@ -516,12 +516,32 @@ def test_one_question_of_several_is_chosen() -> None:
 
 
 def test_an_item_a_source_was_trained_on_is_refused() -> None:
+    from s1ops.improve.trainset import ManifestError
+
     records = labeled()
     trained = [r | {"split": "train"} for r in records if r["model_served"] == "m-b" and r["item_id"] == "i3"]
     manifest = build_manifest(trained, split="train", checkpoint="m-b", source_sha256="0" * 64).manifest
     with pytest.raises(TrainedItemError, match=r"1 item\(s\) of group .*m-b.*i3"):
         combine_records(records, training_manifests=[manifest])
     assert combine_records([r for r in records if r["item_id"] != "i3"], training_manifests=[manifest]).summary["labeled"] == 399
+
+    # A manifest is bound to every model that answered in the input, before question and label filtering.
+    other_q = [row("choice", "m-other-q", f"i{i}", [0.7, 0.2, 0.1], "app", question_id="q-2") for i in range(50)]
+    unlabeled_row = row("choice", "m-unlabeled", "u0", [0.7, 0.2, 0.1])
+    failed_only = {"schema": "s1-record/1", "dataset": "d", "item_id": "f0", "question_id": QID, "primitive": "choice", "model_requested": "m-failed", "model_served": None, "error_code": "timeout"}
+    man_other = build_manifest([other_q[0] | {"split": "train"}], split="train", checkpoint="m-other-q", source_sha256="0" * 64).manifest
+    man_unlabeled = build_manifest(
+        [unlabeled_row | {"label": "app", "split": "train"}], split="train", checkpoint="m-unlabeled", source_sha256="0" * 64
+    ).manifest
+    mixed = [*records, *other_q, unlabeled_row, failed_only]
+    made = combine_records(mixed, question_id=QID, training_manifests=[man_other, man_unlabeled], seed=1)
+    assert made.summary["other_questions"] == 50 and made.summary["unlabeled"] == 2
+
+    man_missing = build_manifest(
+        [row("choice", "m-failed", "x0", [0.7, 0.2, 0.1], "app", split="train")], split="train", checkpoint="m-failed", source_sha256="0" * 64
+    ).manifest
+    with pytest.raises(ManifestError, match=r"checkpoint 'm-failed' answered no record .* \['m-a', 'm-b', 'm-c', 'm-other-q', 'm-unlabeled'\]"):
+        combine_records(mixed, question_id=QID, training_manifests=[man_missing], seed=1)
 
 
 def test_applying_refuses_what_the_file_was_not_made_for() -> None:

@@ -160,6 +160,33 @@ def test_a_source_trained_on_an_item_exits_2(ws, tmp_path, capsys) -> None:
     assert "are in the training set of 'm-b'" in line and not (tmp_path / "c.json").exists()
 
 
+def test_a_manifest_checkpoint_that_answered_only_another_question_is_accepted(ws, tmp_path, capsys) -> None:
+    rows_q1 = [r for r in labeled(kind=ws["kind"]) if r["model_served"] in ("m-a", "m-b")]
+    rows_q2 = [r | {"question_id": "q-2"} for r in labeled(50, ws["kind"], seed=6, start=8000) if r["model_served"] == "m-c"]
+    two = tmp_path / "two.jsonl"
+    two.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in (*rows_q1, *rows_q2)), encoding="utf-8")
+    man_c = tmp_path / "man2.json"
+    save_manifest(build_manifest([rows_q2[0] | {"split": "train"}], split="train", checkpoint="m-c", source_sha256="0" * 64).manifest, man_c)
+    code, out, err = _run(
+        capsys, "combine", "fit", two, "--question", QID, "--training-manifest", man_c,
+        "-o", tmp_path / "c.json", "--policy-output", tmp_path / "p.json", "--seed", "3",
+    )
+    assert code == 0, err
+    assert json.loads(out)["other_questions"] == 50
+
+    man_none = tmp_path / "man-none.json"
+    save_manifest(
+        build_manifest([rows_q2[0] | {"model_served": "m-d", "split": "train"}], split="train", checkpoint="m-d", source_sha256="0" * 64).manifest,
+        man_none,
+    )
+    line = _refused(
+        capsys, "combine", "fit", two, "--question", QID, "--training-manifest", man_none,
+        "-o", tmp_path / "c2.json", "--policy-output", tmp_path / "p2.json", "--seed", "3",
+    )
+    assert line == f"{man_none}: checkpoint 'm-d' answered no record in {two}; its answered models are ['m-a', 'm-b', 'm-c']"
+    assert not (tmp_path / "c2.json").exists()
+
+
 def test_an_edited_model_is_refused(ws, tmp_path, capsys) -> None:
     doc = json.loads((ws["root"] / "combined.json").read_text(encoding="utf-8"))
     doc["fit_items"].pop()

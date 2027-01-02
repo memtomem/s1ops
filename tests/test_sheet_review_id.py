@@ -93,13 +93,15 @@ def test_a_sheet_without_an_id_is_taken_only_when_told(made: dict, command: str,
 
 
 LABELS = {"indented": " Review ID:", "two spaces": "Review  ID:", "no-break space": "Review\u00a0ID:", "retyped": "**review id**", "gone": ""}
+JOINED = "on the label's line"
 
 
 @pytest.mark.parametrize("command", COMMANDS)
-@pytest.mark.parametrize("label", LABELS)
+@pytest.mark.parametrize("label", [*LABELS, JOINED])
 def test_the_id_counts_whatever_became_of_its_label(made: dict, command: str, label: str, tmp_path: Path, capsys) -> None:
     """Else an edited label would make another review's sheet one that says nothing, which the option takes."""
-    text = _finished(made, "policy" if command == "policy estimate" else "label").replace("Review ID:", LABELS[label])
+    text = _finished(made, "policy" if command == "policy estimate" else "label")
+    text = text.replace("Review ID:\n\n> ", "Review ID: ") if label == JOINED else text.replace("Review ID:", LABELS[label])
     sheet, out = tmp_path / "done.md", tmp_path / "out.jsonl"
     sheet.write_text(text)
     assert _run(made, command, sheet, "1", out) == 0
@@ -177,6 +179,16 @@ def test_the_id_is_of_the_items_and_says_nothing_of_the_key(made: dict) -> None:
         printed = BLOCK.search((made["root"] / f"{kind}1.md").read_text())[1]
         assert printed == review_id(key["question_id"], [(i["dataset"], i["item_id"]) for i in key["items"]])
         assert printed not in json.dumps(key)
+
+
+def test_a_question_whose_own_id_looks_like_one_is_not_the_sheets_id() -> None:
+    """The record reader takes any question id, and a sheet of 0.30.0 prints no other."""
+    question, items = "r-0123456789abcdef", [("d", "a")]
+    old = f"# t\n\nQuestion ID:\n\n> {question}\n\n## 1\n\n> x\n\nAnswer: True\n"
+    check_review(old, question, items, allow_unverified=True)
+    with pytest.raises(UnverifiedSheetError):
+        check_review(old, question, items, allow_unverified=False)
+    check_review(f"> {review_id(question, items)}\n\n{old}", question, items, allow_unverified=False)
 
 
 def test_text_of_an_item_or_the_question_is_not_the_sheets_id() -> None:

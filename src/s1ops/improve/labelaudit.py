@@ -453,8 +453,10 @@ def _form(items: Sequence[Identity], text_of: Mapping[Identity, StateValue], opt
 
 
 _REVIEW_LABEL = "Review ID:"
-# The value alone on its line, whatever became of the label above it.
-_REVIEW_ID = re.compile(r"^[^\w\n]*(r-[0-9a-f]{16})[^\w\n]*$", re.M)
+# The value wherever it stands above the question block, whatever became of its label or its line. Not
+# below: a question's own id or wording may look like one.
+_REVIEW_ID = re.compile(r"(?<![\w-])r-[0-9a-f]{16}(?![\w-])")
+_BELOW_REVIEW = re.compile(r"^(?:Question ID:|질문 ID:|## \d+[ \t]*$)", re.M)
 
 
 class UnverifiedSheetError(ValueError):
@@ -479,9 +481,9 @@ def check_review(form: str, question_id: str | None, items: Sequence[Identity] |
     Two sheets of one question number their items alike, so without this the answers of one are read as
     answers to the items of the other. `items` is `None` for a key that does not say which items it has.
     `allow_unverified` takes a sheet without an id (s1ops 0.30.0 and earlier printed none), never one
-    with another id. The id is the first above the first item, where the sheet is written with it."""
-    first = _FIRST_ITEM.search(form)
-    found = _REVIEW_ID.search(form[: first.start()] if first else form)
+    with another id."""
+    below = _BELOW_REVIEW.search(form)
+    found = _REVIEW_ID.search(form[: below.start()] if below else form)
     if found is None:
         if allow_unverified:
             return
@@ -490,7 +492,7 @@ def check_review(form: str, question_id: str | None, items: Sequence[Identity] |
         )
     if question_id is None or items is None:
         raise ValueError("the key does not say which question or items it has, so the sheet cannot be matched to it")
-    if found[1] != review_id(question_id, items):
+    if found[0] != review_id(question_id, items):
         raise ValueError("the sheet and the key are of two reviews, so its answers are for other items; pass the key written with this sheet")
 
 

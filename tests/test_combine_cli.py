@@ -933,19 +933,20 @@ def test_intervening_acl_change_during_staging_aborts_before_commit(ws, tmp_path
 
 def test_non_posix_platform_gets_one_refusal_line_without_scratch_files(ws, tmp_path, capsys, monkeypatch) -> None:
     import runpy
+    import types
     import s1ops.cli as cli_mod
 
-    monkeypatch.chdir(ws["root"])
-    monkeypatch.setattr("s1ops.contracts._validation.os.name", "nt")
+    # Simulate `os.name != "posix"` inside `_validation` without mutating global `os.name`, which
+    # causes `pathlib.Path` on Python 3.11–3.12 to instantiate `WindowsPath` on POSIX runners.
+    monkeypatch.setattr("s1ops.contracts._validation.os", types.SimpleNamespace(name="nt"))
     # Also verify `s1ops.cli` imports cleanly when POSIX-only `os.fchmod` / `os.fchown` are absent (Windows).
     with monkeypatch.context() as m:
         m.delattr(os, "fchmod", raising=False)
         m.delattr(os, "fchown", raising=False)
         ns = runpy.run_path(cli_mod.__file__, run_name="_s1ops_cli_non_posix_import")
     assert callable(ns["main"])
-    inputs = [p.name for p in ws["labeled"]]
-    line = _refused(capsys, "combine", "fit", *inputs, "-o", "out-c.json", "--policy-output", "out-p.json", "--seed", "3")
-    assert "requires a local POSIX filesystem" in line and not (ws["root"] / "out-c.json").exists()
+    line = _refused(capsys, *_fit(ws, tmp_path, "--seed", "3"))
+    assert "requires a local POSIX filesystem" in line and list(tmp_path.iterdir()) == []
     with pytest.raises(OSError, match="requires a local POSIX filesystem"):
         cli_mod._write_outputs([(str(tmp_path / "a.json"), b"{}")])
     assert list(tmp_path.iterdir()) == []
@@ -953,7 +954,8 @@ def test_non_posix_platform_gets_one_refusal_line_without_scratch_files(ws, tmp_
 
 @pytest.mark.skipif(not os.path.exists("/dev/fd/0"), reason="no /dev/fd here")
 def test_an_inherited_pipe_descriptor_is_written_directly(ws, tmp_path, capsys, monkeypatch) -> None:
-    monkeypatch.setattr("s1ops.cli.os.readlink", lambda p: pytest.fail(f"readlink called on {p}"))
+    import s1ops.cli as cli_mod
+
     read_fd, write_fd = os.pipe()
     chunks: list[bytes] = []
 
@@ -965,6 +967,10 @@ def test_an_inherited_pipe_descriptor_is_written_directly(ws, tmp_path, capsys, 
     reader = threading.Thread(target=drain)
     reader.start()
     try:
+        # `_resolve_output` detects the pipe via `os.stat` without calling `readlink` (which on Linux yields `pipe:[...]`).
+        with monkeypatch.context() as m:
+            m.setattr("s1ops.cli.os.readlink", lambda p: pytest.fail(f"readlink called on {p}"))
+            assert cli_mod._resolve_output(f"/dev/fd/{write_fd}")[0] is None
         code, _, err = _run(capsys, *_fit(ws, tmp_path, "--records-output", f"/dev/fd/{write_fd}", "--error-budget", "0.1", "--seed", "3"))
     finally:
         os.close(write_fd)

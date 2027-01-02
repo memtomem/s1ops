@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 __version__ = "0.30.0"
 
 if TYPE_CHECKING:
+    from s1ops.bridges.logprobs import LogprobsError, answer_from_logprobs, record_from_chat_completion
     from s1ops.contracts.snapshots import BackupDetails, StoreError
     from s1ops.contracts.store import DecisionStore, StoreAnalysis, StoreDatasets, StoreLogs, StoreReport, StoreTrace
     from s1ops.contracts.collection import SyncResult, sync_records
@@ -132,6 +133,9 @@ if TYPE_CHECKING:
 # Imported on first use (PEP 562): `from s1ops.runtime.gate import DecisionGate` then loads only
 # the runtime path, not the fitting stack (scipy.optimize) or the web app.
 _LAZY = {
+    "LogprobsError": "s1ops.bridges.logprobs",
+    "answer_from_logprobs": "s1ops.bridges.logprobs",
+    "record_from_chat_completion": "s1ops.bridges.logprobs",
     "ChoiceQuestion": "s1ops.contracts.questions",
     "NoulQuestion": "s1ops.contracts.questions",
     "QuestionModel": "s1ops.contracts.questions",
@@ -268,6 +272,9 @@ _LAZY = {
 
 __all__ = [
     "__version__",
+    "LogprobsError",
+    "answer_from_logprobs",
+    "record_from_chat_completion",
     "NoulQuestion",
     "ChoiceQuestion",
     "ScoreQuestion",

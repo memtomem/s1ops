@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import s1ops
+from s1ops.bridges.logprobs import LogprobsError
 from s1ops.cli import CliError
 from s1ops.contracts.snapshots import StoreError
 from s1ops.contracts.records import RecordBuildError, RecordError, parse_record
@@ -39,6 +40,7 @@ RECORD = parse_record(
 # One of each exception with a constructor of its own, every argument given.
 MADE = [
     CliError("m", 3),
+    LogprobsError("low_mass", "m"),
     RecordError(3, "m"),
     RecordError(3, "m", Path("r.jsonl")),
     RecordBuildError("m"),

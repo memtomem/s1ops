@@ -167,7 +167,7 @@ RETURNS = [
 ]
 PLAIN = {  # given back to a function or constructor that asks for a `dict`, where a type checker refuses a typed dictionary
     **dict.fromkeys((s1.NoulQuestion.wire_dict, s1.ChoiceQuestion.wire_dict, s1.ScoreQuestion.wire_dict, s1.to_openai_decision), dict[str, Any]),
-    **dict.fromkeys((CompiledModel.answer, CombinedModel.answer, s1.build_record), dict[str, Any]),
+    **dict.fromkeys((CompiledModel.answer, CombinedModel.answer, s1.build_record, s1.answer_from_logprobs, s1.record_from_chat_completion), dict[str, Any]),
     s1.PolicyEntry.to_dict: dict,
 }
 EXPORTED = (

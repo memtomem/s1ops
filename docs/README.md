@@ -7,7 +7,8 @@
 **내 상황에 맞는 예제가 필요하다면** [활용 사례](USE_CASES_KO.md)에서 역할별 튜토리얼을 고르세요. 예:
 [LLM 분류 답을 믿을지 사람에게 넘길지 정하기](TUTORIAL_LLM_ROUTING_KO.md),
 [오류율을 근거 있게 약속하는 자동 처리 기준 정하기](TUTORIAL_CERTIFY_KO.md),
-[자동 처리된 결정이 실제로 얼마나 틀렸는지 표본으로 확인하기](TUTORIAL_LIVE_REVIEW_KO.md).
+[자동 처리된 결정이 실제로 얼마나 틀렸는지 표본으로 확인하기](TUTORIAL_LIVE_REVIEW_KO.md),
+[공급사가 모델 버전을 바꿀 때 안전하게 갈아타기](TUTORIAL_MODEL_SWAP_KO.md).
 
 ## Project status
 

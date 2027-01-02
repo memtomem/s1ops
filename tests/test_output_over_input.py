@@ -6,6 +6,7 @@ added to `test_the_pairs_are_every_file_each_command_reads`, and a new command w
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import shutil
@@ -16,7 +17,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from s1ops.cli import _INPUTS, _check_inputs, build_parser
+from s1ops import cli as cli_mod
+from s1ops.cli import _INPUTS, CliError, _check_inputs, _refuse_shared_outputs, _resolve_output, _same_file, _stat_path, build_parser
 from s1ops.cli import main as cli_main
 from s1ops.demo import generate_workspace
 from s1ops.web import app
@@ -204,3 +206,118 @@ def test_the_simulator_offers_no_code_that_replaces_the_records(ws, tmp_path, mo
 def test_an_absent_records_file_does_not_break_the_code(tmp_path) -> None:
     kw = dict(band=(0.2, 0.8), use_calib=False, error_budget=None, cost_s1=0.0, cost_sys2=1.0)
     assert tune_python(tmp_path, tmp_path / "r.jsonl", ("q-1", "m", "noul"), **kw) is not None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file descriptors only")
+def test_darwin_fd_paths_use_fstat_and_match_backing_files(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(cli_mod.sys, "platform", "darwin")
+    records = tmp_path / "records.jsonl"
+    records.write_text("{}", encoding="utf-8")
+    deep = tmp_path / "a" / "b"
+    deep.mkdir(parents=True)
+    sym_dir = tmp_path / "jump"
+    sym_dir.symlink_to(deep)
+    link_to_fd = tmp_path / "a" / "via-fd.jsonl"
+    link_trailing_slash = tmp_path / "via-fd-slash"
+    link_trailing_dot = tmp_path / "via-fd-dot"
+
+    r_in, w_in = os.pipe()
+    r_out, w_out = os.pipe()
+    reg_fd = os.open(records, os.O_RDONLY)
+    try:
+        link_to_fd.symlink_to(f"/dev/fd/{reg_fd}")
+        link_trailing_slash.symlink_to(f"/dev/fd/{reg_fd}/")
+        link_trailing_dot.symlink_to(f"/dev/fd/{reg_fd}/.")
+        via_dotdot = str(sym_dir / ".." / "via-fd.jsonl")
+        real_stat = os.stat
+        real_lstat = os.lstat
+        forbidden_fd = {f"/dev/fd/{r_in}", f"/dev/fd/{w_out}", f"/dev/fd/{reg_fd}"}
+        forbidden = forbidden_fd | {
+            str(link_to_fd),
+            via_dotdot,
+            str(link_trailing_slash),
+            str(link_trailing_dot),
+        }
+
+        def guarded_stat(p, *args, **kwargs):
+            if os.fspath(p) in forbidden:
+                raise OSError(errno.EBADF, "Bad file descriptor", os.fspath(p))
+            return real_stat(p, *args, **kwargs)
+
+        def guarded_lstat(p, *args, **kwargs):
+            if os.fspath(p) in forbidden_fd:
+                raise OSError(errno.EBADF, "Bad file descriptor", os.fspath(p))
+            return real_lstat(p, *args, **kwargs)
+
+        monkeypatch.setattr(cli_mod.os, "stat", guarded_stat)
+        monkeypatch.setattr(cli_mod.os, "lstat", guarded_lstat)
+
+        # Distinct pipes succeed without touching os.stat(/dev/fd/N).
+        _check_inputs(argparse.Namespace(records=f"/dev/fd/{r_in}", output=f"/dev/fd/{w_out}"))
+        assert _resolve_output(f"/dev/fd/{w_out}")[0] is None
+
+        # A descriptor open on a regular file compares equal to that file's path (even through sym_dir/..).
+        with pytest.raises(CliError, match="is the same file as"):
+            _check_inputs(argparse.Namespace(records=f"/dev/fd/{reg_fd}", output=str(records)))
+        with pytest.raises(CliError, match="is the same file as"):
+            _check_inputs(argparse.Namespace(records=via_dotdot, output=str(records)))
+        with pytest.raises(CliError, match="is the same file as"):
+            _refuse_shared_outputs({"--output": str(records)}, [f"/dev/fd/{reg_fd}"])
+        assert _same_file(via_dotdot, str(records)) is True
+
+        # Missing or non-directory intermediate components before `..` are rejected rather than collapsed.
+        with pytest.raises(FileNotFoundError):
+            _stat_path(f"{tmp_path}/missing-parent/../records.jsonl")
+        with pytest.raises(FileNotFoundError):
+            _stat_path(f"/dev/nonexistent-s1ops-dir/../fd/{reg_fd}")
+        with pytest.raises(NotADirectoryError):
+            _stat_path(f"{records}/../via-fd.jsonl")
+        with pytest.raises(NotADirectoryError):
+            _stat_path(f"/dev/null/../fd/{reg_fd}")
+
+        # Trailing directory requirements (direct or inside symlink targets) raise ENOTDIR.
+        with pytest.raises(NotADirectoryError):
+            _stat_path(f"/dev/fd/{r_in}/")
+        with pytest.raises(NotADirectoryError):
+            _stat_path(link_trailing_slash)
+        with pytest.raises(NotADirectoryError):
+            _stat_path(link_trailing_dot)
+    finally:
+        os.close(r_in)
+        os.close(w_in)
+        os.close(r_out)
+        os.close(w_out)
+        os.close(reg_fd)
+
+    # Once closed, _stat_path surfaces EBADF naming the path, as macOS stat(/dev/fd/N) does.
+    with pytest.raises(OSError) as exc_info:
+        _stat_path(f"/dev/fd/{reg_fd}")
+    assert exc_info.value.errno == errno.EBADF and exc_info.value.filename == f"/dev/fd/{reg_fd}"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="XNU global /dev/fd/0 vnode race is macOS-specific")
+def test_pipeline_survives_concurrent_macos_dev_stdin_contention(ws) -> None:
+    contend = """
+import os, time
+end = time.monotonic() + 10.0
+while time.monotonic() < end:
+    try:
+        os.stat("/dev/stdin")
+        fd = os.open("/dev/stdin", os.O_RDONLY)
+        os.close(fd)
+    except OSError:
+        pass
+"""
+    payload = Path(ws["records"]).read_bytes()
+    workers: list[subprocess.Popen[bytes]] = []
+    try:
+        for _ in range(3):
+            workers.append(subprocess.Popen([sys.executable, "-P", "-c", contend], stdin=subprocess.DEVNULL))
+        for _ in range(12):
+            done = _cli(["policy", "tune", "/dev/stdin", "-o", "/dev/stdout"], input=payload)
+            assert done.returncode == 0 and b"s1-policy/1" in done.stdout, done.stderr.decode()
+    finally:
+        for w in workers:
+            w.terminate()
+        for w in workers:
+            w.wait()

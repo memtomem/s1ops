@@ -321,6 +321,35 @@ def test_a_simulator_redraw_keeps_the_focus_on_an_open_in_button(page, workbench
     assert _js_errors(page) == [] and page.failed_responses == []
 
 
+def test_typing_in_a_drift_filter_continues_when_groups_answer_late(page, workbench: str) -> None:
+    held = []
+
+    def hold_groups(route) -> None:
+        if not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/groups", hold_groups)
+    page.goto(f"{workbench}/#/drift")
+    _settled(page, CONTAINER["drift"])
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert len(held) == 1
+    first_filter = page.locator("#drift-container input.tk-filter").first
+    first_filter.focus()
+    page.keyboard.type("ab")
+    assert first_filter.input_value() == "ab"
+    held[0].continue_()
+    page.wait_for_function("() => document.querySelectorAll('#flt-group option').length > 1")
+    page.keyboard.type("cd")
+    assert first_filter.input_value() == "abcd"
+    assert page.evaluate("() => document.activeElement.classList.contains('tk-filter')") is True
+    assert _js_errors(page) == [] and page.failed_responses == []
+
+
 def test_a_group_card_opens_its_group_in_another_view(page, workbench: str) -> None:
     page.goto(f"{workbench}/#calib")
     _settled(page, CONTAINER["calib"])

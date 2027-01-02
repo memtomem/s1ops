@@ -26,6 +26,33 @@
       delete held[view];
     }
 
+    // Per view, the signature of what is already drawn in its container. Stored in `viewData`
+    // alongside `overviewStore()`, so a Refresh (or a test resetting `viewData = {}`) clears it.
+    function renderedViews() {
+      return viewData._rendered || (viewData._rendered = {});
+    }
+
+    function viewRenderSlice(view, st) {
+      if (view === "drift") return st.dq;
+      if (view === "compare") return st.cq;
+      if (view === "checkpoints") return st.ck;
+      if (view === "calib") return st.cbins;
+      if (view === "review") return st.item;
+      return "";
+    }
+
+    function viewTableStates(view, tstate) {
+      const colon = view + ":", dash = view + "-";
+      return Object.keys(tstate || {})
+        .filter(k => k.startsWith(colon) || k.startsWith(dash))
+        .sort()
+        .map(k => [k, tableState(tstate, k)]);
+    }
+
+    function viewRenderSig(view, st, sig) {
+      return JSON.stringify([sig, uiText.language || "en", viewRenderSlice(view, st), viewTableStates(view, TSTATE)]);
+    }
+
     function viewSig(view, st) {
       const def = viewDefs()[view];
       const resolved = resolveGroup(st, GROUPS, groupsState);
@@ -185,12 +212,14 @@
       if (view === "calib") applyCalibInputs(STATE);
       if (view === "slices") applySlicesInputs(STATE);
       const sig = viewSig(view, STATE);
+      const rsig = viewRenderSig(view, STATE, sig);
       if (!inPlace && loadedSig[view] === sig) {
         writeViewStatus(view, document.getElementById(def.container).loadMessage || "");
-        rerenderView(view);
+        if (renderedViews()[view] !== rsig) rerenderView(view);
         return;
       }
       loadedSig[view] = sig;
+      delete renderedViews()[view];
       const seq = (viewSeq[view] = (viewSeq[view] || 0) + 1);
       abortView(view);
       // A Refresh outdates every request, a hidden view's too: one answering after it neither
@@ -239,7 +268,11 @@
         fdrq: STATE.fdrq,
         topk: STATE.topk,
         opts: viewOpts,
-        keep: d => { viewData[view] = d; },
+        keep: d => {
+          viewData[view] = d;
+          const st = view === "review" && d && d.sheet ? {...STATE, item: reviewItem(d.sheet, STATE.item)} : STATE;
+          renderedViews()[view] = viewRenderSig(view, st, sig);
+        },
         isCurrent: () => viewSeq[view] === seq && generation === gen,
         signal: (viewAborts()[view] = new AbortController()).signal,
       };
@@ -254,7 +287,10 @@
         if (viewSeq[view] !== seq || generation !== gen) return;
         document.getElementById(def.container).removeAttribute("aria-busy");
         delete viewAborts()[view];
-        if (inPlace && outcome?.failure !== undefined) delete viewData[view];
+        if (outcome?.failure !== undefined) {
+          delete renderedViews()[view];
+          if (inPlace) delete viewData[view];
+        }
         const message = outcome?.failure !== undefined ? uiText("Failed to load ", "불러오기 실패 ") + name + ": " + outcome.failure
           : outcome?.partial || (inPlace ? name + uiText(" updated", " 갱신") : uiText("Loaded ", "불러옴 ") + name + uiText(" at ", " · ") + new Date().toLocaleTimeString(uiText("en-US", "ko-KR")));
         writeViewStatus(view, message);
@@ -273,9 +309,15 @@
       if (view === "checkpoints") document.getElementById("checkpoints-container").innerHTML = renderCheckpoints(d, STATE.ck, viewOpts());
       if (view === "review") {
         const item = reviewItem(d.sheet, STATE.item);
+        const st = {...STATE, item};
+        const sig = typeof loadedSig !== "undefined" && loadedSig.review ? loadedSig.review : viewSig("review", st);
         document.getElementById("review-container").innerHTML = renderReview(d.sheet, d.answers, item);
-        if (STATE.view === "review" && STATE.item !== item) commit({...STATE, item}, "replace");
+        renderedViews().review = viewRenderSig("review", st, sig);
+        if (STATE.view === "review" && STATE.item !== item) commit(st, "replace");
+        return;
       }
+      const sig = typeof loadedSig !== "undefined" && loadedSig[view] ? loadedSig[view] : viewSig(view, STATE);
+      renderedViews()[view] = viewRenderSig(view, STATE, sig);
     }
 
     function applyCalibInputs(st) {
@@ -332,6 +374,12 @@
         const same = buttons.find(b => b.dataset.dir === dir && !b.disabled);
         const other = buttons.find(b => !b.disabled);
         if (same || other) (same || other).focus();
+      }
+      if (typeof loadedSig !== "undefined" && viewData[STATE.view] && loadedSig[STATE.view]) {
+        const cur = STATE.view === "review" && viewData.review?.sheet
+          ? {...STATE, item: reviewItem(viewData.review.sheet, STATE.item)}
+          : STATE;
+        renderedViews()[STATE.view] = viewRenderSig(STATE.view, cur, loadedSig[STATE.view]);
       }
     }
 
@@ -809,6 +857,7 @@
             document.getElementById("review-container").loadMessage = uiText("Loaded Review", "불러옴 블라인드 검토");
           } else {
             delete loadedSig[view];
+            delete renderedViews()[view];
           }
         }
         const scope = pageScope(location.pathname);

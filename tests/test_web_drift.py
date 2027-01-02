@@ -338,7 +338,7 @@ let GROUPS = [], groupsState = "ok", groupsError = "";
 const els = {{}};
 const el = id => (els[id] ??= {{id, innerHTML: "", textContent: "", value: "", attrs: {{}},
   setAttribute(k, v) {{ this.attrs[k] = v; }}, removeAttribute(k) {{ delete this.attrs[k]; }}}});
-const document = {{getElementById: el, querySelectorAll: () => []}};
+const document = {{getElementById: el, querySelectorAll: () => [], createElement: () => ({{value: "", textContent: "", remove() {{}}}})}};
 const pending = [];
 const fetchJson = url => new Promise((resolve, reject) => pending.push({{url, resolve, reject}}));
 const tick = () => new Promise(r => setTimeout(r, 0));
@@ -738,3 +738,191 @@ def test_files_that_share_no_question_are_not_called_missing(tmp_path) -> None:
     d = _get(tmp_path)
     assert d["report"]["questions"] == []
     assert "or the two share no question ID" in _render(d) and "같은 질문 ID가 없습니다" in _korean(d)
+
+
+LATE_GROUPS_STEPS = """
+  let writes = 0;
+  const driftEl = el("drift-container");
+  let driftHtml = "";
+  Object.defineProperty(driftEl, "innerHTML", {
+    get() { return driftHtml; },
+    set(v) { driftHtml = v; writes += 1; },
+  });
+  const bodyEl = {innerHTML: ""};
+  const countEl = {textContent: ""};
+  const pagerEl = {innerHTML: "", contains: () => false, querySelectorAll: () => []};
+  const tkBox = {
+    dataset: {table: "drift:questions"},
+    querySelector: sel => sel === ".tk-body" ? bodyEl : (sel === ".tk-count" ? countEl : pagerEl),
+  };
+  ["flt-group", "inp-group"].forEach(id => {
+    Object.assign(el(id), {querySelectorAll: () => [], querySelector: () => null, appendChild() {}});
+  });
+  el("filter-bar").classList = {toggle() {}};
+  document.createElement = () => ({value: "", textContent: "", remove() {}});
+  document.querySelectorAll = sel => sel === ".tk" ? [tkBox] : [];
+  const history = {pushState() {}, replaceState() {}};
+  const location = {hash: "", pathname: "/", search: ""};
+  globalThis.history = history;
+  globalThis.location = location;
+  globalThis.hideTip = hideTip;
+  groupsState = "loading";
+  GROUPS = [];
+  render();
+  pending.shift().resolve(payload);
+  await tick(); await tick();
+  const afterLoad = writes;
+  const filterKey = payload.report.questions[0].question_id.slice(0, 4);
+  filterTable("drift:questions", filterKey);
+  out.afterFilter = writes - afterLoad;
+  out.filteredBody = bodyEl.innerHTML.includes(payload.report.questions[0].question_id);
+  fillGroupPicker([{question_id: payload.report.questions[0].question_id, model_served: "m1", primitive: "noul", n: 10}]);
+  out.afterFillGroups = writes - afterLoad;
+  groupsFailed(new Error("groups unavailable"));
+  out.afterGroupsError = writes - afterLoad;
+  STATE = {...STATE, view: "lint"};
+  render();
+  pending.shift().resolve({questions_file: null, rules: [], probe_audit: []});
+  await tick(); await tick();
+  STATE = {...STATE, view: "drift"};
+  render();
+  out.afterReturn = writes - afterLoad;
+  STATE = {...STATE, dq: payload.report.questions[0].question_id};
+  render();
+  out.afterPickQuestion = writes - afterLoad;
+"""
+
+
+@needs_node
+def test_late_groups_do_not_redraw_drift_while_filtering(payloads) -> None:
+    out = _shell_run(LATE_GROUPS_STEPS, payloads["noul"])
+    assert out == {
+        "afterFilter": 0,
+        "filteredBody": True,
+        "afterFillGroups": 0,
+        "afterGroupsError": 0,
+        "afterReturn": 0,
+        "afterPickQuestion": 1,
+    }
+    mutant = _mutated("        if (renderedViews()[view] !== rsig) rerenderView(view);\n", "        rerenderView(view);\n")
+    broken = _shell_run(LATE_GROUPS_STEPS, payloads["noul"], functions=mutant)
+    assert broken["afterFillGroups"] == 1 and broken["afterGroupsError"] == 2 and broken["afterReturn"] == 3
+
+
+@needs_node
+def test_late_groups_leave_other_kept_views_untouched_until_their_slice_or_language_moves(tmp_path) -> None:
+    ws = generate_workspace(tmp_path / "w")
+    client = TestClient(create_app(Path(ws["records"]).parent))
+    samples = {
+        "compare": client.get("/api/compare").json(),
+        "lint": client.get("/api/lint").json(),
+        "checkpoints": client.get("/api/checkpoints").json(),
+        "review": {
+            "sheet": {
+                "file_name": "blind_sheet.md",
+                "sheet_sha256": "0" * 64,
+                "question_id": "q1",
+                "header": "",
+                "options": ["true", "false"],
+                "pieces": ["a", "b", "c"],
+                "items": [{"state": "item one", "answer": None}, {"state": "item two", "answer": None}],
+                "temporary_demo": True,
+            }
+        },
+        "calib": client.get("/api/audit", params={"n_boot": 20}).json(),
+    }
+    js = f"""
+let STATE = {{view: "compare"}};
+let viewSeq = {{}}, loadedSig = {{}}, viewData = {{}}, generation = 0, TSTATE = {{}}, policySeq = 0;
+let GROUPS = [], groupsState = "loading", groupsError = "", demoAnswers = null;
+const writes = {{}};
+const els = {{}};
+const el = id => {{
+  if (!els[id]) {{
+    let html = "";
+    writes[id] = 0;
+    els[id] = {{
+      id, textContent: "", value: "", attrs: {{}},
+      classList: {{toggle() {{}}}},
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      appendChild() {{}},
+      setAttribute(k, v) {{ this.attrs[k] = v; }},
+      removeAttribute(k) {{ delete this.attrs[k]; }},
+    }};
+    Object.defineProperty(els[id], "innerHTML", {{
+      get() {{ return html; }},
+      set(v) {{ html = v; writes[id] += 1; }},
+    }});
+  }}
+  return els[id];
+}};
+const document = {{getElementById: el, querySelectorAll: () => [], createElement: () => ({{value: "", textContent: "", remove() {{}}}})}};
+const history = {{pushState() {{}}, replaceState() {{}}}};
+const location = {{hash: "", pathname: "/", search: ""}};
+const pending = [];
+const fetchJson = url => new Promise((resolve, reject) => pending.push({{url, resolve, reject}}));
+const tick = () => new Promise(r => setTimeout(r, 0));
+const samples = {json.dumps(samples)};
+const out = {{}};
+{_all_functions()}
+(async () => {{
+  for (const view of ["compare", "lint", "checkpoints", "review"]) {{
+    groupsState = "loading";
+    GROUPS = [];
+    STATE = {{...defaultState(), view}};
+    render();
+    pending.shift().resolve(samples[view]);
+    await tick(); await tick();
+    const box = view + "-container";
+    const base = writes[box];
+    fillGroupPicker([{{question_id: "q1", model_served: "m1", primitive: "noul", n: 10}}]);
+    const afterOk = writes[box] - base;
+    groupsFailed(new Error("groups failed"));
+    const afterErr = writes[box] - base;
+    out[view] = [afterOk, afterErr];
+  }}
+  const cqBase = writes["compare-container"];
+  STATE = {{...STATE, view: "compare", cq: samples.compare.shadow.questions[0].question_id}};
+  render();
+  out.compareSlice = writes["compare-container"] - cqBase;
+
+  const ckBase = writes["checkpoints-container"];
+  STATE = {{...STATE, view: "checkpoints", ck: samples.checkpoints.checkpoints[0].checkpoint}};
+  render();
+  out.checkpointsSlice = writes["checkpoints-container"] - ckBase;
+
+  const revBase = writes["review-container"];
+  STATE = {{...STATE, view: "review", item: 2}};
+  render();
+  uiText.language = "ko";
+  render();
+  uiText.language = "en";
+  out.reviewMoves = writes["review-container"] - revBase;
+
+  const g = samples.calib.groups[0];
+  fillGroupPicker([{{question_id: g.question_id, model_served: g.model_served, primitive: g.primitive, n: g.n}}]);
+  STATE = {{...defaultState(), view: "calib"}};
+  render();
+  pending.shift().resolve(samples.calib);
+  await tick(); await tick();
+  const calBase = writes["calib-container"];
+  render();
+  const calSame = writes["calib-container"] - calBase;
+  STATE = {{...STATE, cbins: "width"}};
+  render();
+  out.calibMoves = [calSame, writes["calib-container"] - calBase];
+
+  process.stdout.write(JSON.stringify(out));
+}})();
+"""
+    assert _node(js) == {
+        "compare": [0, 0],
+        "lint": [0, 0],
+        "checkpoints": [0, 0],
+        "review": [0, 0],
+        "compareSlice": 1,
+        "checkpointsSlice": 1,
+        "reviewMoves": 2,
+        "calibMoves": [0, 1],
+    }

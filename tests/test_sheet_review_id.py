@@ -199,3 +199,18 @@ def test_text_of_an_item_or_the_question_is_not_the_sheets_id() -> None:
     check_review(f"# t\n\n{own}Question:\n\n{quoted}\n## 1\n\n{quoted}\nAnswer: True\n\n{other}", "q", items, allow_unverified=False)
     with pytest.raises(UnverifiedSheetError):
         check_review(f"# t\n\n## 1\n\n> x\n\nAnswer: True\n\n{own}", "q", items, allow_unverified=False)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("moved", ["Answer: True\n\n> {state}", "Answer: {state}"])
+def test_a_refused_answer_does_not_print_the_items_text(made: dict, command: str, moved: str, tmp_path: Path, capsys) -> None:
+    """Below a marker moved above it, the state counts as the answer (#468)."""
+    text, n = re.subn(r"(?<=^## 1\n\n).*?^Answer: \w+$", moved.format(state="SECRET item text"),
+                      _finished(made, "policy" if command == "policy estimate" else "label"), count=1, flags=re.M | re.S)  # fmt: skip
+    assert n == 1
+    sheet, out = tmp_path / "done.md", tmp_path / "out.jsonl"
+    sheet.write_text(text)
+    capsys.readouterr()
+    assert _run(made, command, sheet, "1", out) == 1
+    assert capsys.readouterr() == ("", f"s1: {sheet}: item 1: the answer is not one of ['False', 'True']; everything after the item's answer marker is read as its answer\n")
+    assert not out.exists()

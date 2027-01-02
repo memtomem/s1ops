@@ -101,7 +101,8 @@ def test_an_invalid_answer_names_the_sheet(ws, tmp_path, capsys) -> None:
     sheet.write_text(form.replace("\nAnswer: \n", "\nAnswer: nope\n", 1), encoding="utf-8")
     assert cli_main(["labelaudit", "estimate", str(sheet), "--key", str(key)]) == 1
     line = _one_line(capsys)
-    assert line.startswith(f"s1: {sheet}: item ") and "nope" in line
+    assert line.startswith(f"s1: {sheet}: item ") and "the answer is not one of [" in line
+    assert "nope" not in line  # what stands there may be the item's text (#468)
 
 
 @pytest.mark.parametrize(

@@ -61,7 +61,7 @@ def test_a_finished_sheet_scores_with_either_marker(ws, tmp_path, capsys, marker
 @pytest.mark.parametrize(
     "form, message",
     [
-        pytest.param("## 1\n\n> Answer: True\n\nAnswer: \n", "is not one of", id="a-quoted-marker-is-not-the-answer"),
+        pytest.param("## 1\n\n> Answer: True\n\nAnswer: \n", "item 1: no answer", id="a-quoted-marker-is-not-the-answer"),
         pytest.param("## 1\n\nAnswer: True\nAnswer: False\n", "expected one line starting with Answer:", id="two-english"),
         pytest.param(f"## 1\n\nAnswer: True\n{_OLD_MARKER} False\n", "expected one line starting with Answer:", id="one-of-each"),
         pytest.param("## 1\n\nno marker here\n", "expected one line starting with Answer:", id="none"),

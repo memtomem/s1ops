@@ -377,7 +377,7 @@ def estimate_accepted(form: str, key: Mapping, *, allow_unverified: bool = False
         # Not quoted: a heading deleted from the sheet would put the first item's state in it.
         raise ValueError(f"the sheet does not ask the key's question, {doc.question_id!r}; pass the key written with this sheet")
     check_review(form, doc.question_id, [(item.dataset, item.item_id) for item in doc.items], allow_unverified=allow_unverified)
-    answers = parse_answers(form, doc.options, quote_answer=False)
+    answers = parse_answers(form, doc.options)
     numbers = {str(item.n) for item in doc.items}
     missing = [n for n in sorted(numbers, key=int) if n not in answers]
     if missing:

@@ -602,21 +602,20 @@ def _sections(form: str) -> list[_Section]:
     ]
 
 
-def parse_answers(form: str, options: Sequence[str], *, quote_answer: bool = True) -> dict[str, str]:
-    """The answer under each item. What is not an option is quoted in the refusal unless
-    `quote_answer` is false: everything below a misplaced marker counts as its answer, the state too."""
+def parse_answers(form: str, options: Sequence[str]) -> dict[str, str]:
+    """The answer under each item. What is not an option is never quoted in the refusal: everything
+    below a misplaced marker counts as its answer, the item's state too."""
     allowed = set(options)
     out: dict[str, str] = {}
     for sec in _sections(form):
         n = sec.n
         if len(sec.markers) != 1:
             raise ValueError(f"item {n}: expected one line starting with Answer:")
-        given = form[sec.markers[0].end() : sec.end]
-        answer = _normalized(given)
+        answer = _normalized(form[sec.markers[0].end() : sec.end])
+        if not answer:
+            raise ValueError(f"item {n}: no answer")
         if answer not in allowed:
-            if quote_answer:
-                raise ValueError(f"item {n}: answer {given.strip()!r} is not one of {sorted(allowed)}")
-            raise ValueError(f"item {n}: the answer is not one of {sorted(allowed)}" if answer else f"item {n}: no answer")
+            raise ValueError(f"item {n}: the answer is not one of {sorted(allowed)}; everything after the item's answer marker is read as its answer")
         if n in out:
             raise ValueError(f"item {n} is answered more than once; keep one `## {n}` section")
         out[n] = answer

@@ -26,9 +26,22 @@ MAX_TEXT = 4000
 """Longer texts get no Korean check: NFC normalization can take quadratic time on adversarial runs of
 combining marks, and a question's text is far shorter."""
 
-# Negation-shaped text that negates nothing: "whether or not", "not only ... but", "yes or no", and every
-# 아니면 ("A 아니면 B" is "A or B"; a negative condition, "본인이 아니면", is missed with it).
-_NOT_NEGATION = re.compile(r"뿐\s*(?:만\s*)?(?:이\s*)?아니라|다름\s*아닌|지\s*아닌지|(?:인가|는가|은가)\s*아닌가|아니면|아니[요오]")
+# Negation-shaped text that negates nothing: fixed words ("마지못하-", "머지않-", "못지않-"), "whether or not"
+# ("-지(, )아닌지", "-인가(요)(, )아닌가(요)", "-는지(, )하지 않(았)는지", "-(할/을)지(, )하지 않을지"; forms that repeat
+# a full verb or use "그렇지 않은지" share their shape with negated clauses and are not stripped), "not only ...
+# but", "yes or no", and every 아니면 ("A 아니면 B" is "A or B"; a negative condition, "본인이 아니면", is
+# missed with it).
+_NOT_NEGATION = re.compile(
+    r"뿐\s*(?:만\s*)?(?:이\s*)?아니라"
+    r"|다름\s*아닌"
+    rf"|(?<!{_H})(?:마지\s*못\s*(?:하|한|했|해|할|합)|머지\s*않|못지\s*않)"
+    rf"|지\s*(?:,\s*)?(?:아니면\s+)?아닌지(?!라(?:서|도)?(?!{_H}))"
+    r"|(?:인가|는가|은가|한가)요?\s*(?:,\s*)?(?:아니면\s+)?아닌가요?"
+    rf"|(?<={_H})는지\s*(?:,\s*)?(?:아니면\s+)?하지\s*않(?:았)?는지(?!라(?:서|도)?(?!{_H}))"
+    rf"|(?<={_H})(?:할|을)지\s*(?:,\s*)?(?:아니면\s+)?하지\s*않을지(?!라(?:서|도)?(?!{_H}))"
+    r"|아니면"
+    r"|아니[요오]"
+)
 
 # No pattern starts with an open-ended repetition: each begins at a fixed syllable, after a lookbehind,
 # so a long run of text is scanned once. The match is widened to its word afterwards (`_word`).
@@ -82,12 +95,16 @@ def negation(text: str) -> str | None:
     text = _nfc(text)
     if text is None:
         return None
-    text = _NOT_NEGATION.sub(" ", text)
-    found = _NEGATION.search(text)
-    if found is None:
-        return None
-    long_form = found.group(0).startswith("지")
-    return _word(text, found.start(), found.end(), left=long_form)
+    exempt = [m.span() for m in _NOT_NEGATION.finditer(text)]
+    idx = 0
+    for found in _NEGATION.finditer(text):
+        start, end = found.span()
+        while idx < len(exempt) and exempt[idx][1] <= start:
+            idx += 1
+        if idx < len(exempt) and exempt[idx][0] <= start and end <= exempt[idx][1]:
+            continue
+        return _word(text, start, end, left=found.group(0).startswith("지"))
+    return None
 
 
 def double_negation(text: str) -> str | None:

@@ -20,8 +20,8 @@ import stat
 import sys
 import unicodedata
 import warnings
-from collections import Counter
-from collections.abc import Mapping
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -1325,6 +1325,18 @@ def _refuse_promoted(out_dir: Path) -> None:
             raise CliError(f"--output {out_dir} already holds {name}; a promotion is written as new files, so give it a new directory")
 
 
+def _items_by_question(rows: Sequence[Record]) -> tuple[dict[str, set], dict[str, set]]:
+    """The items asked and the items answered, per question. A failed call leaves a row without an
+    answer, so an item that was asked and one that never was are told apart."""
+    asked: dict[str, set] = defaultdict(set)
+    answered: dict[str, set] = defaultdict(set)
+    for r in rows:
+        asked[r.question_id].add(r.item)
+        if r.model_served is not None:
+            answered[r.question_id].add(r.item)
+    return asked, answered
+
+
 def _cmd_promote(args: argparse.Namespace) -> int:
     """README's promotion check for one fine-tuned candidate, with its manifest on every step that takes one."""
     inputs = [args.current, args.cal, args.eval, *args.training_manifest, *(args.training_run or [])]
@@ -1378,6 +1390,26 @@ def _cmd_promote(args: argparse.Namespace) -> int:
         unanswered = [path for path in (args.current, args.eval) if all(r.question_id != first for r in answered[path])]
         why = f"{' and '.join(unanswered)}: no answer to it" if unanswered else f"no item of it is answered in both {args.current} and {args.eval}"
         raise CliError(f"promote: compare: {len(uncompared)} question(s) were not compared, first {first} ({why}); a promotion covers every question of both files")
+    # Another sample is not the model in place on these items: one shared item would speak for all of
+    # them. Calls that failed are no reason to refuse; the report says how many there were.
+    in_place, by_current = _items_by_question(records[args.current])
+    asked, by_candidate = _items_by_question(records[args.eval])
+    coverage = []
+    for qid in sorted(compared_ids):
+        if missing := len(asked[qid] - in_place[qid]):
+            raise CliError(
+                f"promote: compare: {missing} of the {len(asked[qid])} items of {args.eval} for question {qid} are not in {args.current}; "
+                "the model in place must be asked every evaluation item (a call that failed counts as asked)"
+            )
+        coverage.append(
+            {
+                "question_id": qid,
+                "items": len(asked[qid]),
+                "compared": len(by_candidate[qid] & by_current[qid]),
+                "candidate_unanswered": len(asked[qid] - by_candidate[qid]),
+                "current_unanswered": len(asked[qid] - by_current[qid]),
+            }
+        )
     unlabeled = sorted(compared_ids - {r.question_id for r in answered[args.eval] if r.label is not None})
     if unlabeled:
         raise CliError(f"promote: policy tune: {len(unlabeled)} question(s) of {args.eval} have no labeled answer, first {unlabeled[0]}; no policy can be tuned for it")
@@ -1402,6 +1434,7 @@ def _cmd_promote(args: argparse.Namespace) -> int:
         "current_models": sorted(current_models),
         "replaceable": all(q["replaceable"] for q in compared["questions"]),
         "output": {key: str(path) for key, path in out.items()},
+        "coverage": coverage,
         "compare": compared,
         "drift": drift,
         "fit": fitted,

@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - name: The policy keeps its error budget
         run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:0.29.0 \
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:0.30.0 \
             s1 policy check holdout.jsonl --policy policy.json --tuned-on tuned_on.jsonl \
             --fit fits.json --require-budget
 ```
@@ -76,7 +76,7 @@ jobs:
       - name: Compare with the reference
         shell: bash  # so that a failure before the pipe counts
         run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:0.29.0 \
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/s1:/data:ro" ghcr.io/memtomem/s1ops-community:0.30.0 \
             s1 drift reference.jsonl current.jsonl --fail-on-critical | tee drift.json
           jq -e '.summary.n_questions > 0' drift.json  # nothing to compare is not a pass
       - name: Tell the team

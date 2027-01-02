@@ -231,7 +231,9 @@ def test_darwin_fd_paths_use_fstat_and_match_backing_files(tmp_path: Path, monke
         via_dotdot = str(sym_dir / ".." / "via-fd.jsonl")
         real_stat = os.stat
         real_lstat = os.lstat
-        forbidden_fd = {f"/dev/fd/{r_in}", f"/dev/fd/{w_out}", f"/dev/fd/{reg_fd}"}
+        # Include `/dev/fd` itself so symlink resolution never `lstat`s it (on Linux `/dev/fd` is a
+        # symlink to `/proc/self/fd`, whereas on macOS it is a `devfs` directory).
+        forbidden_fd = {"/dev/fd", f"/dev/fd/{r_in}", f"/dev/fd/{w_out}", f"/dev/fd/{reg_fd}"}
         forbidden = forbidden_fd | {
             str(link_to_fd),
             via_dotdot,

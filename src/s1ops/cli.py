@@ -288,6 +288,9 @@ def _darwin_fd_target(raw: str) -> tuple[int, bool] | None:
             resolved = os.path.dirname(resolved)
             continue
         candidate = os.path.join(resolved, part)
+        if candidate == "/dev/fd":
+            resolved = candidate
+            continue
         fd = _darwin_direct_fd(candidate)
         if fd is not None:
             return (fd, must_be_dir) if not parts else None
